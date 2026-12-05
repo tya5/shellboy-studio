@@ -50,8 +50,6 @@ pub struct AppHost<O> {
     writes: tokio::sync::Mutex<()>,
     hints: tokio::sync::Mutex<Hints>,
     watch: tokio::sync::watch::Sender<DataSnapshot>,
-    instance_watch:
-        Mutex<std::collections::HashMap<String, tokio::sync::watch::Sender<DataSnapshot>>>,
     /// What the app's one lifecycle task owns: both interests and whether it runs.
     lifecycle: Mutex<Lifecycle>,
 }
@@ -297,7 +295,6 @@ impl<O: Owner> AppHost<O> {
             writes: tokio::sync::Mutex::new(()),
             hints: tokio::sync::Mutex::new(Hints::default()),
             watch: tokio::sync::watch::channel(DataSnapshot::default()).0,
-            instance_watch: Mutex::new(std::collections::HashMap::new()),
             lifecycle: Mutex::new(Lifecycle::default()),
         })
     }
@@ -481,33 +478,6 @@ impl<O: Owner> AppHost<O> {
         else {
             return;
         };
-        let watchers: Vec<_> = self
-            .instance_watch
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .map(|(name, sender)| (name.clone(), sender.clone()))
-            .collect();
-        for (name, sender) in watchers {
-            let prefix = format!("{name}/");
-            let scoped: BTreeMap<_, _> = files
-                .iter()
-                .filter_map(|(path, value)| {
-                    path.strip_prefix(&prefix).map(|p| (p.to_owned(), *value))
-                })
-                .collect();
-            sender.send_if_modified(|snapshot| {
-                let changed = differences(&snapshot.files, &scoped);
-                snapshot.truncated = truncated;
-                if changed.is_empty() {
-                    return false;
-                }
-                snapshot.version += 1;
-                snapshot.files = scoped;
-                snapshot.changed = changed;
-                true
-            });
-        }
         self.watch.send_if_modified(|snapshot| {
             let changed = differences(&snapshot.files, &files);
             snapshot.truncated = truncated;
@@ -567,29 +537,8 @@ impl<O: Owner> AppHost<O> {
     }
 
     /// `version` from the last reply; without one, this only says where things stand.
-    async fn data_wait(
-        self: &Arc<Self>,
-        args: &Value,
-        instance: Option<&str>,
-    ) -> Result<Value, ApiFail> {
-        let mut rx = if let Some(name) = instance {
-            if !super::valid_instance_name(name) {
-                return Err(("invalid_instance", "Invalid instance name".into()));
-            }
-            let mut watchers = self
-                .instance_watch
-                .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            if !watchers.contains_key(name) && watchers.len() >= 128 {
-                return Err(("too_many_instances", "Too many instance watchers".into()));
-            }
-            watchers
-                .entry(name.to_owned())
-                .or_insert_with(|| tokio::sync::watch::channel(DataSnapshot::default()).0)
-                .subscribe()
-        } else {
-            self.watch.subscribe()
-        };
+    async fn data_wait(self: &Arc<Self>, args: &Value) -> Result<Value, ApiFail> {
+        let mut rx = self.watch.subscribe();
         // Only an admitted subscription holds the data interest, so a refused call starts no walks.
         let _lease = Lease::new(self, Kind::Data);
         let Some(known) = args.get("version").and_then(Value::as_u64) else {
@@ -647,7 +596,6 @@ impl<O: Owner> AppHost<O> {
         self: &Arc<Self>,
         op: &str,
         args: Value,
-        instance: Option<&str>,
         latest: &Latest,
     ) -> Result<Value, Value> {
         let fail = |(code, message): ApiFail| json!({"code": code, "message": message});
@@ -659,7 +607,7 @@ impl<O: Owner> AppHost<O> {
             "data.write" => self.data_write(&args).await.map_err(fail),
             "data.list" => self.data_list(&args).await.map_err(fail),
             "events.wait" => self.events_wait(&args, latest).await.map_err(fail),
-            "data.wait" => self.data_wait(&args, instance).await.map_err(fail),
+            "data.wait" => self.data_wait(&args).await.map_err(fail),
             "call" => self.backend_call(&args, latest).await.map_err(fail),
             "thread.send" => {
                 let thread = self.bound(&args, latest);
@@ -704,14 +652,8 @@ impl<O: Owner> AppHost<O> {
 
 impl<O: Owner> AppHost<O> {
     /// One API call from the app's page, already forwarded by the parent frame.
-    pub async fn call(
-        self: &Arc<Self>,
-        op: &str,
-        args: Value,
-        instance: Option<&str>,
-        latest: &Latest,
-    ) -> Value {
-        match self.dispatch(op, args, instance, latest).await {
+    pub async fn call(self: &Arc<Self>, op: &str, args: Value, latest: &Latest) -> Value {
+        match self.dispatch(op, args, latest).await {
             Ok(result) => json!({"ok": true, "result": result}),
             Err(error) => json!({"ok": false, "error": error}),
         }

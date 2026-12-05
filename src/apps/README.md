@@ -6,7 +6,7 @@ returned `shellboy docs get` command for this app guide. If the source was set
 up manually, use its registered name. Without the source, read the installed
 `$SHELLBOY_DATA_DIR/studio/docs/app-guide.md` if available. Studio refreshes it at startup and serves the same text at `/_shellboy/guide.md`, beside `/_shellboy/api.js`.
 
-An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
+An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no required manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
 
 ## Show a page to the person
 
@@ -34,6 +34,7 @@ The page never starts anything. It reads `data/`, and calls a named service of i
 ```text
 kanban/
   index.html  plain HTML and JS; there is no build step
+  app.json    optional launch declarations
   data/       the app's own files, also yours to read and edit from the Thread
 ```
 
@@ -65,6 +66,7 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 
 | Call | Result |
 |---|---|
+| `shellboy.params` | Read-only exact launch strings, after `await shellboy.ready` |
 | `shellboy.app` | `{name, title, thread}`, after `await shellboy.ready` |
 | `shellboy.data.read(path)` | `{exists, text, hash}`, UTF-8, up to 8 MiB |
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
@@ -262,10 +264,22 @@ Before saying the app is done, check from your Thread shell:
 
 These checks do not show what the page looks like or prove that it works in the browser. Tell the person what you verified and ask them to open the app under Apps and report missing values or visible errors.
 
-## Named instances
+## Launch parameters
 
-After `await shellboy.ready`, `shellboy.instance` is the selected instance name,
-or `null` for an ordinary app. Instance names use ASCII letters, digits, `_`,
-and `-`. By convention, put per-instance files under `data/<instance>/` and
-use `data.onChange` to observe that instance's files. Data paths are not an
-authorization boundary; the app can still access other app data.
+Place optional `app.json` beside `index.html`. For example:
+
+```json
+{
+  "params": [
+    {"name":"label","label":"Label","kind":"text"},
+    {"name":"repo","label":"Repository","kind":"folder","required":true},
+    {"name":"view","label":"View","kind":"choice","choices":[{"value":"checks","label":"Checks"}]}
+  ]
+}
+```
+
+The form follows declaration order. Names begin with an ASCII letter and use up to 40 ASCII letters, digits, underscores or hyphens. Names and choice values must be unique within their scope. `folder` is an absolute path on the Studio machine, kept as an exact string; validation does not grant permission or read the folder. Enter it or choose it with Browse. Empty optional form fields are omitted. After `await shellboy.ready`, read `shellboy.params`, a read-only object of validated strings. Apps without a manifest or declarations open directly with an empty parameter object.
+
+The portable contract is this app format, the values and `shellboy` API documented here, and the ordinary Markdown link form. Do not depend on Studio's UI, DOM, internal artifact bookmark representation, or tab state. Identical validated sets focus an existing in-memory tab. Studio does not restore tabs or store parameter history. Use `data/` for app-owned state. Values in links are visible, so do not use them for secrets or access controls.
+
+Named-instance links and `shellboy.instance` are retired. Studio no longer reads or writes `.instances.json` and never migrates or deletes files in `data/`. Check the exact registered folder before manually removing only its obsolete `.instances.json` metadata; choose any mapping of older app data explicitly in the app.

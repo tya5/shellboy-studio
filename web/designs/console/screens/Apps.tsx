@@ -1,14 +1,14 @@
+import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { APP_TEMPLATES, formatRoute, readAppMessage, validAppInstance, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
+import { APP_TEMPLATES, formatRoute, readAppMessage, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
 import { AppFrame } from "../system/components/AppFrame";
 import { SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
-import { Disclosure } from "../system/components/Disclosure";
 import { Field } from "../system/components/Field";
 import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
@@ -28,8 +28,8 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
           title={t("apps.errors", { n: count })}
           actions={
             <>
-              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} disabledReason={t("activity.actionPending")} onClick={() => void apps.sendErrors(tab.name, tab.instance)}>{t("apps.sendErrors")}</Button> : null}
-              <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.instance)} />
+              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} disabledReason={t("activity.actionPending")} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
+              <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.query)} />
             </>
           }
         >
@@ -45,29 +45,13 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
   );
 }
 
-function AppNames({ name, names }: { name: string; names: readonly string[] }) {
-  return names.length ? <div class="app-names">{names.map((value) => <a key={value} class="nav-link" href={formatRoute({ view: "apps", appName: name, appInstance: value })}>{value}</a>)}</div> : null;
-}
-
-function OpenNamed({ model, name }: { model: AppModel; name: string }) {
-  const t = model.t.value;
-  const [value, setValue] = useState("");
-  const valid = validAppInstance(value);
-  return <Disclosure><summary>{t("apps.openNamed")}</summary><form class="fieldrow" onSubmit={event => {
-    event.preventDefault();
-    if (valid) model.navigate({ view: "apps", appName: name, appInstance: value });
-  }}><Field ariaLabel={t("apps.nameLabel")} value={value} onInput={event => setValue(event.currentTarget.value)} />
-    <Button type="submit" disabled={!valid} disabledReason={t("apps.invalidName")} reasonSlot>{t("apps.open")}</Button>
-  </form></Disclosure>;
-}
-
-function AppFolderField({ model, cwd, onChange }: { model: PathPickerModel; cwd: string; onChange(cwd: string): void }) {
+function AppFolderField({ model, cwd, onChange, label }: { model: PathPickerModel; cwd: string; label?: string; onChange(cwd: string): void }) {
   const t = model.t.value;
   const owner = pathPickerOwner(model);
   const browse = useRef<HTMLButtonElement>(null);
   const [picking, setPicking] = useState(false);
   return <div class="stack">
-    <Field ariaLabel={t("apps.cwd")} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
+    <Field ariaLabel={label ?? t("apps.cwd")} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
     {owner ? <Button buttonRef={browse} variant="ghost" onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
       : <span class="muted caption">{t(pathPickerUnavailable(model))}</span>}
     {picking && <CorePathPicker model={model} kind="folder" initial={cwd} onChoose={choice => onChange(choice.path)}
@@ -113,7 +97,7 @@ function AppList({ context }: { context: DesignContext }) {
               note={list.thread === undefined
                 ? (a.threadTitle === undefined ? null : t("apps.bound", { title: a.threadTitle }))
                 : a.thread ? boundNote(a.thread) : t("apps.unbound")}
-            ><AppNames name={a.name} names={a.instances} /><OpenNamed model={model} name={a.name} /></AppCard>
+             />
           ))}
         </div>
       ) : null}
@@ -136,27 +120,27 @@ export function AppsHost({ context }: { context: DesignContext }) {
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const showing = route.view === "apps";
   const current = showing ? route.appName : undefined;
-  const instance = showing ? route.appInstance : undefined;
+  const query = showing ? route.appQuery : undefined;
 
   useEffect(() => {
         // An opaque origin has no name to target, so "*": it goes to this frame's window and nowhere else.
     const send = (frame: HTMLIFrameElement, message: Record<string, unknown>) => frame.contentWindow?.postMessage({ shellboy: true, ...message }, "*");
     for (const tab of apps.tabs.peek()) {
-      const frame = frames.current.get(appTabKey(tab.name, tab.instance));
+      const frame = frames.current.get(appTabKey(tab.name, tab.query));
       if (frame) send(frame, { type: "theme", theme });
     }
     const onMessage = (e: MessageEvent) => {
       // The frame identifies the app, never anything the page says.
-      const tab = apps.tabs.peek().find((x) => frames.current.get(appTabKey(x.name, x.instance))?.contentWindow === e.source);
+      const tab = apps.tabs.peek().find((x) => frames.current.get(appTabKey(x.name, x.query))?.contentWindow === e.source);
       if (!tab || e.origin !== "null") return;
-      const frame = frames.current.get(appTabKey(tab.name, tab.instance));
+      const frame = frames.current.get(appTabKey(tab.name, tab.query));
       const message = readAppMessage(e.data);
       if (!frame || !message) return;
-      if (message.type === "error") apps.report(tab.name, message, tab.instance);
-      else if (message.type === "ready") { send(frame, { type: "theme", theme }); send(frame, { type: "instance", instance: tab.instance ?? null }); }
-      else void apps.call(tab.name, message.op, message.args, tab.instance).then((reply) => {
+      if (message.type === "error") apps.report(tab.name, message, tab.query);
+      else if (message.type === "ready") { send(frame, { type: "theme", theme }); }
+      else void apps.call(tab.name, message.op, message.args, tab.query).then((reply) => {
         if (message.op === "app.info" && reply.ok && typeof reply.result === "object" && reply.result !== null) {
-          reply = { ...reply, result: { ...reply.result, instance: tab.instance ?? null } };
+          reply = { ...reply, result: { ...reply.result, params: tab.params } };
         }
         send(frame, { type: "reply", id: message.id, ...reply });
       });
@@ -166,17 +150,17 @@ export function AppsHost({ context }: { context: DesignContext }) {
   }, [apps, theme]);
 
   if (!showing && tabs.length === 0) return null;
-  const open = tabs.find((x) => x.name === current && x.instance === instance);
+  const open = tabs.find((x) => x.name === current && x.query === query);
   const showLibrary = current === undefined || !open;
   const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
     const selected = tab === open;
-    const title = tab.instance ? `${tab.title}: ${tab.instance}` : tab.title;
+    const title = tab.query ? `${tab.title}: ${Object.values(tab.params).join(" · ")}` : tab.title;
     return {
-      key: appTabKey(tab.name, tab.instance), role: "nav.apps" as const, label: title, current: selected,
-      href: formatRoute({ view: "apps", appName: tab.name, appInstance: tab.instance }),
+      key: appTabKey(tab.name, tab.query), role: "nav.apps" as const, label: title, current: selected,
+      href: formatRoute({ view: "apps", appName: tab.name, appQuery: tab.query }),
       status: tab.errors.length ? t("apps.errors", { n: tab.errors.length }) : undefined,
       close: { label: t("apps.close", { name: title }), run: () => {
-        apps.close(tab.name, tab.instance);
+        apps.close(tab.name, tab.query);
         if (selected) model.navigate({ view: "apps" });
       } },
     };
@@ -188,18 +172,19 @@ export function AppsHost({ context }: { context: DesignContext }) {
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
       {open && apps.openError.value?.name === open.name ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: apps.openError.value.message })}</Notice> : null}
-      {open ? <div class="apps-toolbar"><strong>{open.instance ? `${open.title}: ${open.instance}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.instance)}>{t("apps.reloadTab")}</Button></div> : null}
+      {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.query)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
-      {showLibrary ? <AppList context={context} /> : null}
+      {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
+      {showLibrary ? current !== undefined && query === undefined ? <AppLaunch key={current} model={model} name={current} folderField={(label, cwd, onChange) => <AppFolderField model={model} cwd={cwd} label={label} onChange={onChange} />} /> : <AppList context={context} /> : null}
       {tabs.map((tab) => (
         <AppFrame
-          key={`${appTabKey(tab.name, tab.instance)}:${tab.url}`}
+          key={`${appTabKey(tab.name, tab.query)}:${tab.url}`}
           title={tab.title}
           url={tab.url}
-          hidden={tab.name !== current || tab.instance !== instance}
+          hidden={tab.name !== current || tab.query !== query}
           frameRef={(el) => {
-            if (el) frames.current.set(appTabKey(tab.name, tab.instance), el);
-            else frames.current.delete(appTabKey(tab.name, tab.instance));
+            if (el) frames.current.set(appTabKey(tab.name, tab.query), el);
+            else frames.current.delete(appTabKey(tab.name, tab.query));
           }}
         />
       ))}

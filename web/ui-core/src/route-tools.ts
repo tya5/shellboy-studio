@@ -52,8 +52,8 @@ export function bindRouteTools(ports: Ports) {
     }),
     effect(() => {
       const route = ports.route.value;
-      if (route.view === "apps" && route.appName !== undefined && ports.connection.value === "connected") {
-        void ports.apps.open(route.appName, route.appInstance);
+      if (route.view === "apps" && route.appName !== undefined && route.appQuery !== undefined && ports.connection.value === "connected") {
+        void ports.apps.open(route.appName, route.appQuery);
       }
     }),
   );

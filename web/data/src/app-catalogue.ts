@@ -3,7 +3,6 @@ export interface AppInfo {
   name: string;
   title: string;
   thread: string | undefined;
-  instances: readonly string[];
   threadTitle: string | undefined;
 }
 
@@ -12,19 +11,16 @@ export interface AppPage {
   readonly next?: string;
 }
 
-/** A single portable path component; keep this aligned with bridge validation. */
-export const validAppInstance = (name: string): boolean => /^[a-zA-Z0-9_-]{1,40}$/.test(name);
 
 const str = (v: unknown): string | undefined => typeof v === "string" && v !== "" ? v : undefined;
 
-const readInstances = (items: unknown): readonly string[] => Array.isArray(items) ? items.filter((item): item is string => typeof item === "string" && validAppInstance(item)) : [];
 
 const readApp = (v: unknown): AppInfo | undefined => {
   if (typeof v !== "object" || v === null) return undefined;
   const o = v as Record<string, unknown>;
   const name = str(o.name);
   if (!name) return undefined;
-  return { name, title: str(o.title) ?? name, thread: str(o.thread), instances: readInstances(o.instances), threadTitle: str(o.thread_title) };
+  return { name, title: str(o.title) ?? name, thread: str(o.thread), threadTitle: str(o.thread_title) };
 };
 
 export function decodeAppPage(value: unknown) {

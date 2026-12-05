@@ -1,5 +1,4 @@
-import { validAppInstance } from "../../data/src/app-catalogue";
-export { validAppInstance };
+import { parseLaunchQuery, formatLaunchQuery } from "./app-launch-route";
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
 export type ViewName = "conversation" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
 export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", "agent", "appearance", "studio", "core"] as const;
@@ -13,8 +12,9 @@ export interface Route {
   nodeId?: string;
   /** Apps only: the open tab. Absent shows the list. */
   appName?: string;
-  /** Optional named instance of an app. */
-  appInstance?: string;
+  /** Canonical launch query. An absent query requests the app card flow. */
+  appQuery?: string;
+  appRouteInvalid?: boolean;
   /** Settings and Analytics. Absent means the first section. */
   section?: SettingsSection | AnalyticsSection;
   /** Setup only: embeddings or settings import. Absent shows the connection steps. */
@@ -33,14 +33,17 @@ export function parseRoute(hash: string): Route {
   // Old stored hashes for retired screens land in the surviving Conversation view.
   if (parts[0] === "monitor" || parts[0] === "threads") return START_ROUTE;
   if (parts[0] === "setup") return parts[1] === "embedding" ? { view: "setup", step: "embedding" } : parts[1] === "share" ? { view: "setup", step: "share" } : { view: "setup" };
-  if (parts[0] === "apps") {
+  if (parts[0] === "apps" || parts[0]?.startsWith("apps/")) {
+    const match = /^#\/?apps(?:\/([^/?]+)(?:\?(.*))?)?$/.exec(hash);
+    if (!match) return { view: "apps", appRouteInvalid: true };
+    if (!match[1]) return { view: "apps" };
     try {
-      if (!parts[1] || parts.length > 3) return { view: "apps" };
-      const appName = decodeURIComponent(parts[1]);
-      if (!parts[2]) return { view: "apps", appName };
-      const appInstance = decodeURIComponent(parts[2]);
-      return validAppInstance(appInstance) ? { view: "apps", appName, appInstance } : { view: "apps" };
-    } catch { return { view: "apps" }; }
+      const appName = decodeURIComponent(match[1]);
+      if (match[2] === undefined) return { view: "apps", appName };
+      const parsed = parseLaunchQuery(match[2]);
+      if (!parsed.ok) return { view: "apps", appRouteInvalid: true };
+      return { view: "apps", appName, appQuery: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
+    } catch { return { view: "apps", appRouteInvalid: true }; }
   }
   if (parts[0] === "branches") {
     if (!parts[1]) return { view: "branches" };
@@ -65,7 +68,7 @@ export function parseRoute(hash: string): Route {
 export function formatRoute(route: Route): string {
   if (route.view === "conversation")
     return route.threadId ? `#/conversation/${encodeURIComponent(route.threadId)}` : "#/conversation";
-  if (route.view === "apps" && route.appName) return `#/apps/${encodeURIComponent(route.appName)}${route.appInstance && validAppInstance(route.appInstance) ? `/${encodeURIComponent(route.appInstance)}` : ""}`;
+  if (route.view === "apps" && route.appName) return `#/apps/${encodeURIComponent(route.appName)}${route.appQuery !== undefined ? `?${route.appQuery}` : ""}`;
   if (route.view === "branches" && route.threadId) {
     const thread = `#/branches/${encodeURIComponent(route.threadId)}`;
     return route.nodeId ? `${thread}/${encodeURIComponent(route.nodeId)}` : thread;

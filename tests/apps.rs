@@ -382,114 +382,6 @@ async fn call(f: &Fixture, name: &str, op: &str, args: Value) -> Value {
 }
 
 #[tokio::test]
-async fn instance_wait_ignores_other_instance_changes() {
-    let f = fixture().await;
-    write_app(&f, "one", "t1", &[PAGE]);
-    let apps = f.state.apps.clone();
-    let initial = apps
-        .call_instance("one", "data.wait", json!({}), Some("alpha"))
-        .await;
-    let version = initial["result"]["version"].as_u64().unwrap();
-    let wait_app = apps.clone();
-    let mut wait = tokio::spawn(async move {
-        wait_app
-            .call_instance(
-                "one",
-                "data.wait",
-                json!({"version": version}),
-                Some("alpha"),
-            )
-            .await
-    });
-    let all = apps.call("one", "data.wait", json!({})).await["result"]["version"].clone();
-    let dir = f.apps.join("one/data/beta");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("x"), "other").unwrap();
-    // The app-wide wait wakes from the same look that would have woken alpha.
-    let seen = apps.call("one", "data.wait", json!({"version": all})).await;
-    assert_eq!(seen["result"]["changed"], true, "{seen}");
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(300), &mut wait)
-            .await
-            .is_err()
-    );
-    let dir = f.apps.join("one/data/alpha");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("x"), "own").unwrap();
-    let result = tokio::time::timeout(std::time::Duration::from_secs(4), wait)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(result["result"]["changed"], true);
-}
-
-#[tokio::test]
-async fn instance_registry_is_bounded_validated_and_survives_host_recreation() {
-    let f = fixture().await;
-    write_app(&f, "one", "t1", &[PAGE]);
-    let apps = &f.state.apps;
-    assert!(apps.add_instance("one", "../bad").await.is_err());
-    assert!(apps.add_instance("one", "alpha").await.is_ok());
-    assert!(apps.add_instance("one", "alpha").await.is_ok());
-    assert_eq!(
-        apps.list(Some("t1"), None).await.unwrap()["apps"][0]["instances"],
-        json!(["alpha"])
-    );
-    let other = shellboy_studio::apps::Apps::new(
-        f.owner.clone(),
-        shellboy_studio::hub::Hub::new(),
-        std::sync::Arc::new(tokio::sync::Semaphore::new(8)),
-        CancellationToken::new(),
-    );
-    assert_eq!(
-        other.list(Some("t1"), None).await.unwrap()["apps"][0]["instances"],
-        json!(["alpha"])
-    );
-}
-
-#[tokio::test]
-async fn count_bounds_registry_uses_serialized_bytes() {
-    let f = fixture().await;
-    write_app(&f, "one", "t1", &[PAGE]);
-    let apps = &f.state.apps;
-    let path = f.apps.join("one/.instances.json");
-    let mut names: Vec<_> = (0..150).map(|i| format!("short{i}")).collect();
-    std::fs::write(&path, serde_json::to_vec(&names).unwrap()).unwrap();
-    assert_eq!(
-        apps.add_instance("one", "added").await.unwrap()["changed"],
-        true
-    );
-    let listed = apps.list(Some("t1"), None).await.unwrap();
-    assert!(
-        listed["apps"][0]["instances"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("added"))
-    );
-
-    // Fill the existing registry byte allowance exactly using valid names.
-    names = (0..190).map(|i| format!("{i:040}")).collect();
-    let gap = 8192 - serde_json::to_vec(&names).unwrap().len();
-    names.push("x".repeat(gap - 3));
-    let full = serde_json::to_vec(&names).unwrap();
-    assert_eq!(full.len(), 8192);
-    std::fs::write(&path, full).unwrap();
-    assert_eq!(
-        apps.add_instance("one", &names[0]).await.unwrap()["changed"],
-        false
-    );
-    assert_eq!(
-        apps.add_instance("one", "overflow").await.unwrap_err().0,
-        "too_many_instances"
-    );
-    let listed = apps.list(Some("t1"), None).await.unwrap();
-    let visible: std::collections::BTreeSet<String> =
-        serde_json::from_value(listed["apps"][0]["instances"].clone()).unwrap();
-    assert!(!visible.contains("overflow"));
-    assert_eq!(visible, names.into_iter().collect());
-}
-
-#[tokio::test]
 async fn count_bounds_list_uses_app_filesystem_work_limit() {
     let f = fixture().await;
     write_app(&f, "one", "t1", &[PAGE]);
@@ -1068,32 +960,46 @@ async fn the_api_runs_over_the_web_uis_socket() {
         .unwrap();
     let page = response(&mut ws, 1).await["result"].clone();
     assert_eq!(page["apps"][0]["title"], "one");
-    assert_eq!(page["apps"][0]["instances"], json!([]));
-    ws.send(send(
-        6,
-        "apps.instance.create",
-        json!({"name":"one","instance":"alpha"}),
-    ))
-    .await
+    let app_dir = f.apps.join("one");
+    std::fs::write(
+        app_dir.join("app.json"),
+        r#"{"params":[{"name":"note","label":"Note","kind":"text","required":true}]}"#,
+    )
     .unwrap();
-    let ack = response(&mut ws, 6).await;
-    assert_eq!(ack["result"]["changed"], true);
-    assert_eq!(ack["result"]["thread"], "bound");
-    ws.send(send(
-        9,
-        "apps.instance.create",
-        json!({"name":"one","instance":"alpha"}),
-    ))
-    .await
-    .unwrap();
-    assert_eq!(response(&mut ws, 9).await["result"]["changed"], false);
-    ws.send(send(7, "apps.list", json!({"thread":"bound"})))
+    let legacy = app_dir.join(".instances.json");
+    std::fs::write(&legacy, "legacy metadata").unwrap();
+    ws.send(send(6, "apps.link.resolve", json!({"folder":"one"})))
         .await
         .unwrap();
+    let spec = response(&mut ws, 6).await;
+    assert_eq!(spec["result"]["name"], "one");
     assert_eq!(
-        response(&mut ws, 7).await["result"]["apps"][0]["instances"],
-        json!(["alpha"])
+        spec["result"]["params"][0],
+        json!({"name":"note","label":"Note","kind":"text","required":true})
     );
+    ws.send(send(
+        7,
+        "apps.open",
+        json!({"name":"one","params":{"stale":"no"}}),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        response(&mut ws, 7).await["error"]["code"],
+        "invalid_params"
+    );
+    ws.send(send(
+        9,
+        "apps.open",
+        json!({"name":"one","params":{"note":"Exact note"}}),
+    ))
+    .await
+    .unwrap();
+    let opened = response(&mut ws, 9).await;
+    assert_eq!(opened["result"]["params"], json!({"note":"Exact note"}));
+    assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "legacy metadata");
+    // The rest of this relay test uses the manifest-free app.
+    std::fs::remove_file(app_dir.join("app.json")).unwrap();
     write_app(&f, "two", "other", &[PAGE]);
     write_app(&f, "three", "other", &[PAGE]);
     ws.send(send(20, "apps.list", json!({}))).await.unwrap();
@@ -1261,13 +1167,12 @@ async fn the_api_runs_over_the_web_uis_socket() {
         .await
         .unwrap();
     }
-    std::fs::write(f.apps.join("one/.instances.json"), "not JSON").unwrap();
     ws.send(send(8, "apps.list", json!({"thread":"bound"})))
         .await
         .unwrap();
-    let invalid = response(&mut ws, 8).await;
-    assert_eq!(invalid["ok"], false);
-    assert_eq!(invalid["error"]["code"], "invalid_instances");
+    let listed = response(&mut ws, 8).await;
+    assert_eq!(listed["result"]["apps"][0]["name"], "one");
+    assert!(listed["result"]["apps"][0].get("instances").is_none());
 }
 
 #[tokio::test]

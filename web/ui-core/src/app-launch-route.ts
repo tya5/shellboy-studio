@@ -25,6 +25,17 @@ export function parseLaunchQuery(query: string): LaunchQuery {
 
 // Callers pass the order read from the manifest, not the incoming URL order.
 export function formatLaunchQuery(order: readonly string[], values: LaunchValues): string {
-  return order.filter(key => Object.hasOwn(values, key) && values[key] !== "")
+  return order.filter(key => Object.hasOwn(values, key))
     .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(values[key]!)}`).join("&");
+}
+
+export function parsePortableAppLink(href: string): { folder: string; values: LaunchValues } | undefined {
+  const match = /^#\/apps\/([^/?#]+)(?:\?([^#]*))?$/.exec(href);
+  if (!match?.[1]) return undefined;
+  try {
+    const folder = decodeURIComponent(match[1]);
+    if (!folder || /[/\\\u0000-\u001f]/.test(folder) || folder === "." || folder === "..") return undefined;
+    const parsed = parseLaunchQuery(match[2] ?? "");
+    return parsed.ok ? { folder, values: parsed.values } : undefined;
+  } catch { return undefined; }
 }
