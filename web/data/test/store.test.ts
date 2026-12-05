@@ -1390,12 +1390,15 @@ describe("pinned set", () => {
             expect(budget.usage.peek()).toEqual({ used: pinned, pinned });
             t.ok(id, { items: [summary("p", { title, tags: ["pin"] })] });
             await settled;
-            expect(budget.usage.peek()).toEqual({ used: pinned, pinned });
+            return pinned;
           };
-          await replaceAtLimit("final title");
+          const pinned = await replaceAtLimit("final title");
+          expect(budget.usage.peek()).toEqual({ used: pinned, pinned });
           expect(data.pinnedThreads.value.map(row => row.title)).toEqual(["final title", "tail title"]);
           expect(data.pinnedError.value).toBeUndefined();
-          await replaceAtLimit("a title that cannot fit without growing the charge");
+          const oversized = "a title that cannot fit without growing the charge";
+          await replaceAtLimit(oversized);
+          expect(data.threadRows.value.get("p")?.title).toBe(oversized);
           expect(data.pinnedThreads.value.map(row => row.title)).toEqual(["final title", "tail title"]);
           expect(data.pinnedError.value?.kind).toBe("busy");
         }
