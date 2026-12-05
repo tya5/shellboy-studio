@@ -155,7 +155,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
       capabilities: signal(['thread.settings']), pathBrowse: signal(true), connection: signal('open'),
     },
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
-    ops: { browsePath, setThreadSetting },
+    ops: { browsePath, setThreadSetting, instructionPage: () => { throw new Error("unexpected instruction read"); } },
   };
   const host = document.body.appendChild(document.createElement('div'));
   const click = (root: ParentNode, label: string) => act(() => button(root, label)!.click());

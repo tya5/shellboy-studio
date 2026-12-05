@@ -1,0 +1,63 @@
+import { useSignal } from '@preact/signals';
+import { useId, useLayoutEffect, useRef } from 'preact/hooks';
+import type { Ref } from 'preact';
+import { Cancel } from '../../../data/src';
+import type { AppModel } from '../../../ui-core/src';
+import type { Translate } from '../../../ui-core/src/i18n';
+import { Button } from '../system/components/Button';
+import { Markdown } from '../system/components/Message';
+import { WorkSheet } from '../system/components/WorkSheet';
+import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState } from './instruction-preview-state';
+
+type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'instructionPage'> };
+
+export function InstructionPreview({ model, thread, path }: { model: Model; thread: string; path: string }) {
+  const owner = model.data.owner.value;
+  const instance = owner.state === 'connected' ? owner.info.instance_id : undefined;
+  const state = useSignal(closedInstructionPreview);
+  const active = useRef<{ owner: typeof owner; cancel: Cancel }>();
+  const button = useRef<HTMLButtonElement>(null);
+  const description = useId();
+  const close = () => {
+    active.current?.cancel.cancel();
+    active.current = undefined;
+    state.value = transitionInstructionPreview(state.peek(), { type: 'close' });
+  };
+  useLayoutEffect(() => close, [owner]);
+
+  const open = async () => {
+    if (!instance || state.peek().kind !== 'closed' || model.data.owner.peek() !== owner) return;
+    const cancel = new Cancel();
+    active.current = { owner, cancel };
+    state.value = transitionInstructionPreview(state.peek(), { type: 'open', target: { thread, path, instance } });
+    let pending = state.peek();
+    while (pending.kind === 'loading') {
+      const { read } = pending;
+      const result = await model.ops.instructionPage(read.thread, read.path, read.instance, read.cursor, cancel);
+      if (cancel.cancelled || model.data.owner.peek() !== owner) return;
+      pending = transitionInstructionPreview(state.peek(), { type: 'page', read, result });
+      state.value = pending;
+    }
+  };
+  const view = state.value;
+
+  return <InstructionPreviewView path={path} t={model.t.value} enabled={!!instance}
+    state={active.current?.owner === owner ? view : closedInstructionPreview}
+    description={description} button={button} returnFocus={() => button.current} onOpen={() => void open()} onClose={close} />;
+}
+
+export function InstructionPreviewView({ path, t, enabled, state, description, button, returnFocus, onOpen, onClose }: {
+  path: string; t: Translate; enabled: boolean; state: InstructionPreviewState; description: string;
+  button?: Ref<HTMLButtonElement>; returnFocus(): HTMLElement | null; onOpen(): void; onClose(): void;
+}) {
+  return <>
+    <Button panelLink class="mono" buttonRef={button} disabled={!enabled} onClick={onOpen}>{path}</Button>
+    {state.kind !== 'closed' && <WorkSheet open title={t('threadSettings.instructionPreview')} describedBy={description}
+      close={{ label: t('common.close'), focus: 'initial' }} onClose={onClose} getReturnFocusTarget={returnFocus}>
+      <p id={description} class="mono">{path}</p>
+      {state.kind === 'loading' ? <p role="status">{t('artifact.loading')}</p>
+        : state.kind === 'refused' ? <p role="alert">{state.error.kind === 'owner' ? state.error.message : t('artifact.noPreview')}</p>
+        : <Markdown text={state.text} copyLabel={t('code.copy')} copiedLabel={t('code.copied')} copyFailedLabel={t('output.copyFailed')} />}
+    </WorkSheet>}
+  </>;
+}

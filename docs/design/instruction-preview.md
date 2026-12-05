@@ -9,9 +9,10 @@ selected Core instance. The path is an expectation, not file authority. No
 read is issued on mount. Saved global or launch layer reads are not exposed by
 Studio's preview route. No Apps API or rescue access is added.
 
-The data operation retains only the accepted response pages for the open sheet,
-bounded by Core's loader contract. It validates byte offsets, total length and
-hash continuity, and publishes only the full body. If Core refuses a page,
+The preview transition retains only the accepted response pages for the open
+sheet, bounded by Core's loader contract. It validates byte offsets, total
+length and hash continuity, and publishes only the full body. The shell issues
+each requested page through the selected Core and owns cancellation. If Core refuses a page,
 Studio discards the partial result and displays Core's message verbatim.
 Reopening starts a new exact read. Closing, replacing the shown declaration,
 or changing owner discards the sheet's data and cancels its active read.
