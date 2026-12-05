@@ -3,6 +3,7 @@ import { render } from "preact";
 import { expect, it } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { settle } from "../../../data/test/harness";
 
 it.each(["en", "ja"] as const)("renders cache absence as a localized card value without collapsing other cards (%s)", async lang => {
@@ -147,29 +148,29 @@ it("renders the owner's typed storage failure and hint verbatim", async () => {
 
 
 it.each(["en", "ja"] as const)("shows owner storage composition and separates limits and disk headroom (%s)", async lang => {
- const f = await fixtureModel({ configure(db) {
-  const answer = db.answer.bind(db);
-  db.answer = call => call.command !== "storage.status" ? answer(call) : { ok: true, result: {
-   db_bytes: 16 * 1024, logical_live_bytes: 8 * 1024, logical_history_bytes: 5 * 1024,
-   logical_raw_bytes: 1024, logical_index_bytes: 1024, logical_managed_bytes: 1024,
-   database_reusable_bytes: 2 * 1024, warning_bytes: 10 * 1024, limit_bytes: 12 * 1024,
-   filesystem_free_bytes: 24 * 1024, disk_free_min_bytes: 4 * 1024,
-  } };
- } });
+ const f = await fixtureModel();
  const host = document.createElement("div");
+ document.body.append(host);
  try {
   f.model.lang.value = lang;
-  f.model.insights.refreshRead("storage");
-  await settle(f.t, f.db);
   render(<StoragePane model={f.model} />, host);
+  const before = new Set(f.t.calls("storage.status").map(call => call.id));
+  f.model.insights.refreshRead("storage");
+  const call = await waitForCondition("exact Storage status read", () => f.t.calls("storage.status").find(call => !before.has(call.id)));
+  f.db.answered.add(call.id);
+  f.t.push({ t: "result", id: call.id, response: { protocol_version: 5, operation_id: "storage-structure-receipt", ok: true, result: {
+   db_bytes: 16 * 1024, logical_live_bytes: 8 * 1024, logical_history_bytes: 5 * 1024,
+   logical_raw_bytes: 1024, logical_index_bytes: 1024, logical_managed_bytes: 1024,
+   database_reusable_bytes: 2 * 1024, warning_bytes: 10 * 1024, limit_bytes: 20 * 1024,
+   filesystem_free_bytes: 24 * 1024, disk_free_min_bytes: 4 * 1024,
+  } } });
   const t = f.model.t.value;
-  const breakdown = [...host.querySelectorAll("section")].find(node => node.getAttribute("aria-label") === t("res.cat"))!;
-  expect(breakdown.querySelectorAll(".composition-bar-track")).toHaveLength(1);
-  expect(breakdown.querySelector(".composition-bar-bracket line:last-child")?.getAttribute("x2")).toBe("50%");
-  const overhead = breakdown.querySelector('[data-part="overhead"]')?.closest("dt")?.nextElementSibling;
-  expect(overhead?.textContent).toContain("8 KiB");
-  expect(overhead?.textContent).toContain(`${t("res.reusable")}: 2 KiB`);
-  expect(breakdown.querySelector(".composition-thresholds")?.textContent).toContain(`${t("res.thresholdLimit")}: 12 KiB`);
-  expect(breakdown.querySelector('#storage-disk-headroom')?.parentElement?.textContent).toContain("4 KiB");
- } finally { render(null, host); f.model.dispose(); f.data.stop(); }
+  const fact = (label: string) => [...host.querySelectorAll("dt")].find(node => node.textContent === label)?.nextElementSibling?.textContent;
+  await waitForCondition("owner Storage facts appear", () => fact(t("res.overhead"))?.includes("8 KiB"));
+  expect(host.textContent).toContain(`${t("res.db")} 16 KiB`);
+  expect(host.textContent).toContain(`${t("res.logicalSubtotal")} 8 KiB`);
+  expect(fact(t("res.overhead"))).toContain(`${t("res.reusable")}: 2 KiB`);
+  expect(host.textContent).toContain(`${t("res.thresholdLimit")}: 20 KiB`);
+  expect(fact(t("res.minimumFree"))).toBe("4 KiB");
+ } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

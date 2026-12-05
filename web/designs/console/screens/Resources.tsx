@@ -65,7 +65,7 @@ export function StoragePane({ model }: { model: AppModel }) {
           <>
             <SectionBody>
               <h4>{t("res.db")} <span class="mono">{s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing}</span></h4>
-              {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => c.bytes!)} /> : null}
+              {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => ({ key: c.name, value: c.bytes! }))} /> : null}
               <div class="caption">{t("res.logicalSubtotal")} <span class="mono">{s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing}</span></div>
               <FactList missing={missing} facts={[
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
