@@ -42,6 +42,11 @@ pub fn access(command: &Command) -> Access {
         | Command::StorageStatus(..)
         // Branches view.
         | Command::ThreadBranches(..) => Access::Read,
+        // Only the existing Thread Settings project-file row uses this read.
+        Command::LayerRead(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
+            && args.id == "agents" && args.owner.as_deref().is_none_or(|owner| owner == "user")
+            && args.registration_id.is_none() && !args.launch_provided => Access::Read,
+        Command::LayerRead(..) => Access::Denied,
         Command::DocsSourceList(..) => Access::Read,
         Command::DocsSourceAdd(..) => Access::Mutation,
         Command::DocsSourceRemove(args) if args.expected_path.as_ref().is_some_and(|path| !path.is_empty()) => Access::Mutation,

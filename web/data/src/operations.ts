@@ -643,6 +643,50 @@ export class Operations {
   threadGet(threadId: string, read?: ReadOptions): Promise<Outcome<ThreadDetails>> {
     return this.run("thread.get", { thread_id: threadId }, outcomeDecoder(decodeDetails), undefined, read);
   }
+  async instructionFile(thread: string, path: string, instance: string, cancel: Cancel): Promise<Outcome<string>> {
+    const invalid = { ok: false, error: { kind: "invalid_response", message: "Invalid instruction file page" } } as const;
+    const utf8 = new TextEncoder();
+    type Cursor = { offset: number; hash: string };
+    type Page = { text: string; offset: number; bytes: number; hash: string; next?: Cursor };
+    const decode: Decoder<Page> = raw => {
+      if (isObject(raw) && typeof raw.text === "string" && typeof raw.offset === "number" && Number.isSafeInteger(raw.offset)
+        && typeof raw.bytes === "number" && Number.isSafeInteger(raw.bytes) && typeof raw.hash === "string" && /^[a-f0-9]{64}$/.test(raw.hash)) {
+        const next = raw.next_cursor;
+        if (next == null) return { ok: true, value: { text: raw.text, offset: raw.offset, bytes: raw.bytes, hash: raw.hash } };
+        if (isObject(next) && typeof next.offset === "number" && Number.isSafeInteger(next.offset) && next.hash === raw.hash) {
+          return { ok: true, value: { text: raw.text, offset: raw.offset, bytes: raw.bytes, hash: raw.hash, next: { offset: next.offset, hash: raw.hash } } };
+        }
+      }
+      return { ok: false, reason: invalid.error.message };
+    };
+    let restarted = false;
+    let first: { bytes: number; hash: string } | undefined;
+    let cursor: Cursor | undefined;
+    const chunks: string[] = [];
+    while (!cancel.cancelled) {
+      const page = await this.run("layer.read", { thread_id: thread, id: "agents", expected_path: path, ...(cursor && { cursor }) },
+        outcomeDecoder(decode), undefined, { selectedInstance: instance, cancel });
+      if (cancel.cancelled) break;
+      if (!page.ok) {
+        // A continuation conflict can mean changed content or a stale declaration.
+        // Restart once with the same selector; Core still refuses a stale selector.
+        if (cursor && !restarted && page.error.kind === "owner" && page.error.code === "operation_conflict") {
+          restarted = true; cursor = undefined; first = undefined; chunks.length = 0;
+          continue;
+        }
+        return page;
+      }
+      const { text, offset, bytes, hash, next } = page.value;
+      const end = offset + utf8.encode(text).byteLength;
+      if (offset !== (cursor?.offset ?? 0) || (first && (bytes !== first.bytes || hash !== first.hash))
+        || (next ? end <= offset || end >= bytes || next.offset !== end : end !== bytes)) return invalid;
+      chunks.push(text);
+      if (!next) return { ok: true, value: chunks.join("") };
+      first ??= { bytes, hash };
+      cursor = next;
+    }
+    return { ok: false, error: { kind: "cancelled", message: "Instruction preview closed" } };
+  }
   historyWindow(args: HistoryWindowArgs, read?: ReadOptions): Promise<Outcome<HistoryWindowInput>> {
     if (!this.historyWindowSupported()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
     return this.run<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), undefined, read);
