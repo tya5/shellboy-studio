@@ -479,7 +479,7 @@ async fn load_routes(path: &Path, issuer: Option<&str>) -> Result<Routes, String
             || !sockets.insert(socket.clone())
             || routes.insert(identity, backend).is_some()
         {
-            return Err("invalid or duplicate owner route".into());
+            return Err("invalid or duplicate Core route".into());
         }
     }
     Ok(routes)
@@ -601,9 +601,12 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
     }
     let (auth, uid) = match (&config.trusted_proxy, &config.gateway_url, &config.oidc) {
         (Some(proxy), Some(gateway), None) => {
-            let url = url::Url::parse(gateway).map_err(|_| "invalid team gateway URL")?;
+            let url =
+                url::Url::parse(gateway).map_err(|_| "invalid team identity-aware proxy URL")?;
             if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-                return Err("expected an HTTPS gateway URL without credentials".into());
+                return Err(
+                    "expected an HTTPS identity-aware proxy URL without credentials".into(),
+                );
             }
             let identity = HeaderName::from_bytes(proxy.identity_header.as_bytes())
                 .map_err(|_| "invalid identity header")?;
@@ -1023,7 +1026,7 @@ fn entry_state(auth: &Auth, entry: bool, state: Entry, identity: &str) -> Respon
         Entry::ResolverUnavailable => {
             return rejection(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "team owner resolver unavailable",
+                "team Core resolver unavailable",
             );
         }
         Entry::Busy => return rejection(StatusCode::SERVICE_UNAVAILABLE, "team front is busy"),

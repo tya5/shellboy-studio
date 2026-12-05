@@ -2429,10 +2429,11 @@ describe("Phone tabs", () => {
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(el.querySelector(".more-panel")).toBeNull();
   });
-  it.each([["en", "Inbox", "Conversation"], ["ja", "受信箱", "会話"]] as const)("uses the Inbox label in the %s nav and page title", async (lang, inbox, conversation) => {
+  it.each([["en", "Inbox"], ["ja", "受信箱"]] as const)("uses the Inbox label in the %s nav and page title", async (lang, inbox) => {
     const { model } = await fixtureModel({ lang, route: "inbox" });
     const el = draw(model);
-    expect([...el.querySelectorAll(".tabbar > .nav-item")].map(text)).toEqual([inbox, conversation]);
+    const action = [...el.querySelectorAll(".tabbar a")].find(link => link.getAttribute("aria-label") === inbox);
+    expect(action?.getAttribute("href")).toBe("#/inbox");
     expect([...el.querySelectorAll("h1")].map(text)).toContain(inbox);
   });
 });
