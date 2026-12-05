@@ -1,74 +1,66 @@
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { once } from 'node:events';
+import { launchChrome } from '../../../tools/chrome-pipe.mjs';
 import { waitForCondition } from '../../../web/test-support/wait-for-condition.mjs';
 
+const out = process.env.SHOTS_DIR;
+assert(out, 'Set SHOTS_DIR to an existing output directory');
+const base = process.env.PREVIEW_URL ?? 'http://127.0.0.1:49302/docs/design/302-storage-structure/';
 const profile = await mkdtemp(join(tmpdir(), 'studio302-chrome-'));
-const chrome = spawn(process.env.CHROME ?? 'google-chrome', [
-  '--headless', '--use-mock-keychain', '--password-store=basic',
-  '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
-  `--user-data-dir=${profile}`, 'about:blank',
-], { stdio: 'ignore' });
-const exited = once(chrome, 'exit');
-let socket;
+const browser = launchChrome(process.env.CHROME ?? 'google-chrome', profile);
 try {
-  const port = (await waitForCondition('Chrome debugging port', () => {
-    if (chrome.exitCode !== null || chrome.signalCode !== null) throw new Error('Chrome exited before reporting its port');
-    return readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => null);
-  }, { timeout: 15000, interval: 100 })).split('\n')[0];
-  const [page] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-  socket = new WebSocket(page.webSocketDebuggerUrl);
-  socket.addEventListener('error', () => { chrome.kill(); });
-  await Promise.race([new Promise(resolve => socket.addEventListener('open', resolve, { once: true })), exited.then(() => { throw new Error('Chrome exited'); })]);
-  let next = 0;
-  const pending = new Map();
-  socket.addEventListener('message', ({ data }) => {
-    const { id, result, error } = JSON.parse(data);
-    pending.get(id)?.(error, result);
-    pending.delete(id);
-  });
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++next;
-    const timer = setTimeout(() => reject(new Error(`Timed out: ${method}`)), 15000);
-    pending.set(id, (error, result) => { clearTimeout(timer); error ? reject(new Error(error.message)) : resolve(result); });
-    socket.send(JSON.stringify({ id, method, params }));
-  });
-  const evaluate = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
-  const base = process.env.PREVIEW_URL ?? 'http://127.0.0.1:49302/docs/design/302-storage-structure/';
+  const { sessionId } = await browser.attachStartupPage();
+  const call = (method, params = {}) => browser.call(method, params, sessionId);
+  async function evaluate(fn, ...args) {
+    const { result, exceptionDetails } = await call('Runtime.evaluate', {
+      expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true,
+    });
+    if (exceptionDetails) throw Error(result.description ?? JSON.stringify(exceptionDetails));
+    return result.value;
+  }
   for (const [width, height] of [[1440, 1190], [390, 1840]]) {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width === 390 });
-    if (width === 390) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
-    for (const lang of ['en', 'ja']) for (const view of ['after']) {
-      await send('Page.navigate', { url: `${base}?lang=${lang}&view=${view}` });
-      await waitForCondition('ready Storage view', () => evaluate(`location.search === '?lang=${lang}&view=${view}' && document.documentElement.dataset.mockReady === 'true'`), { timeout: 15000, interval: 100 });
-      await evaluate('document.fonts.ready.then(() => true)');
-      const layout = await evaluate(`(() => {
-        const pane = document.querySelector('.subview-main');
-        const scroller = ${width} === 390 ? pane.closest('.subview') : pane;
-        const chart = pane.querySelector('.composition-bar-track');
-        const disk = pane.querySelector('#storage-disk-headroom');
-        const last = disk ? disk.parentElement : pane.querySelector('.sect');
-        const rect = scroller.getBoundingClientRect();
-        const contents = disk ? [disk, ...last.querySelectorAll('dt, dd')] : [last];
-        return { width: innerWidth, lang: document.documentElement.lang, chart: Boolean(chart),
-          overflow: scroller.scrollWidth - scroller.clientWidth,
-          visible: (!chart || disk && contents.length > 1) && contents.every(node => {
+    await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width === 390 });
+    await call('Emulation.setTouchEmulationEnabled', { enabled: width === 390 });
+    for (const lang of ['en', 'ja']) {
+      const url = new URL(base);
+      url.searchParams.set('lang', lang);
+      url.hash = '/analytics/storage';
+      const { errorText } = await call('Page.navigate', { url: url.href });
+      assert(!errorText, errorText);
+      await waitForCondition(`${lang} Storage facts visible at ${width}px`, () => {
+        browser.check();
+        return evaluate((url, lang, width) => {
+          if (location.href !== url || document.documentElement.lang !== lang || innerWidth !== width || document.fonts.status !== 'loaded') return false;
+          const expected = window.storageCaptureFacts;
+          if (!expected) return false;
+          const section = [...document.querySelectorAll('section')].find(node => node.getAttribute('aria-label') === expected.section);
+          if (!section) return false;
+          const scroller = section.closest(width === 390 ? '.subview' : '.subview-main');
+          if (!scroller || scroller.scrollWidth - scroller.clientWidth > 1) return false;
+          const screen = scroller.getBoundingClientRect();
+          const visible = node => {
+            if (!node) return false;
             const box = node.getBoundingClientRect();
-            return box.top >= rect.top && box.bottom <= rect.bottom && box.height > 0;
-          }) };
-      })()`);
-      if (!layout || layout.width !== width || layout.lang !== lang || layout.chart !== (view === 'after') || layout.overflow > 1 || !layout.visible) throw new Error(JSON.stringify({ width, lang, view, layout }));
-      const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      const file = `${view}-${lang}-${width}.png`;
-      await writeFile(join(process.env.SHOTS_DIR, file), Buffer.from(data, 'base64'));
-      console.log(`${file}: ready, no horizontal overflow, full storage breakdown visible`);
+            return box.height > 0 && box.top >= screen.top && box.bottom <= screen.bottom;
+          };
+          const headings = [...section.querySelectorAll('h4')];
+          const labels = [...section.querySelectorAll('dt')];
+          return expected.headings.every(text => visible(headings.find(node => node.textContent.trim() === text))) &&
+            section.innerText.includes(expected.subtotal) && expected.facts.every(([label, value]) => {
+              const term = labels.find(node => node.textContent.trim() === label);
+              const amount = term?.nextElementSibling;
+              return visible(term) && visible(amount) && amount.innerText.trim().startsWith(value);
+            });
+        }, url.href, lang, width);
+      }, { timeout: 15000, interval: 50 });
+      const { data } = await call('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      const file = `after-${lang}-${width}.png`;
+      await writeFile(join(out, file), Buffer.from(data, 'base64'));
+      console.log(`${file}: database breakdown and disk headroom visible, no horizontal overflow`);
     }
   }
 } finally {
-  socket?.close();
-  chrome.kill();
-  await exited.catch(() => {});
-  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+  try { await browser.close(); } finally { await rm(profile, { recursive: true, force: true, maxRetries: 3 }); }
 }
