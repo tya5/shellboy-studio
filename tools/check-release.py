@@ -37,7 +37,24 @@ def local_links(root):
     return checked
 
 
+def check_workflows(paths):
+    # Job env is evaluated before runner assignment. Step env and action inputs may use runner.
+    for path in paths:
+        in_job_env = False
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line.startswith("     "):
+                in_job_env = re.match(r"^    env\s*:", line) is not None
+            if in_job_env and any(re.search(r"\brunner\s*[.\[]", expr, re.I)
+                                  for expr in re.findall(r"\$\{\{(.*?)\}\}", line)):
+                raise AssertionError(f"{path}:{number}: runner context is not valid in job env")
+    if actionlint := shutil.which("actionlint"):
+        subprocess.run([actionlint, "-shellcheck=", "-pyflakes=", *map(str, paths)], cwd=ROOT, check=True)
+
+
 def main():
+    check_workflows(sorted((ROOT / ".github/workflows").glob("*.yml")))
     manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
     target = next(t for t in manifest["test"] if t["name"] == "real_owner")
     assert target["required-features"] == ["real-owner-tests"]
