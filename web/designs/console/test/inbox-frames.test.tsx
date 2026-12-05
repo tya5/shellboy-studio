@@ -115,8 +115,9 @@ it("publishes refusal only for the active mutation and does not remove a questio
   expect(refused.failure).toMatchObject({ id: question.id, kind: "work.cancelFailed", error });
   expect(refused.request).toBeUndefined();
   expect(step(refused, { type: "visible", ids: [question.id] }).failure).toBeUndefined();
-  const retried = step(refused, { type: "start", action: cancel });
-  expect(step(retried, { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
+  const ready = transition(refused, replacement, { type: "visible", ids: [question.id] });
+  const retried = transition(ready, replacement, { type: "start", action: cancel });
+  expect(transition(retried, replacement, { type: "result", request: retried.request!, result: { ok: true, value: undefined } }).current).toBe(question.id);
 });
 
 
