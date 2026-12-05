@@ -1,3 +1,4 @@
+import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
 import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
@@ -9,7 +10,8 @@ import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies"
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
-import { readCompactionEvent, type CompactionEvent } from "./analytics";
+import { observeThreadAnalytics } from "./thread-analytics";
+import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
 import { AttachmentSection } from "./attachment-section";
 import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
@@ -18,7 +20,8 @@ import { ownSendPresentation } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
 import { senderFact } from "../../data/src/sender";
 import { BranchCompare } from "./branch-compare";
-import { pairingHosts, issuePairing } from "../../data/src/pairing";
+import { Pairing } from "./pairing";
+import { AppRequests } from "./app-request";
 import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
@@ -36,20 +39,15 @@ import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
-import { CAPABILITY_CONNECTION_SETUP, ConnectionSetup } from "./setup";
+import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
-import { analyticsSection, formatRoute, settingsSection, START_ROUTE, type Route, type ViewName } from "./route";
+import { formatRoute, START_ROUTE, type Route, type ViewName } from "./route";
 import { isThreadRecovery, statusOfShell } from "./status"
 import { threadTree, type ThreadRow } from "./threads"
-import { contextFacts, needsConnectionSetup, recoveryFacts, usageFacts, type ContextFacts, type RecoveryFacts, type UsageFacts } from "./usage";
+import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
 
-interface ModelPickerSession {
-  readonly route: Route;
-  readonly owner: ShellboyData["owner"]["value"];
-  readonly handle: ThreadHandle;
-  readonly observation: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
-}
+import { ModelPicker } from "./model-picker";
 
 export type ConnectionView = "connected" | "connecting" | "ownerDown" | "authNeeded";
 
@@ -65,15 +63,13 @@ type ShellPlacement = Pick<ShellEntry, "execution_id" | "thread_id" | "state" | 
 type ShellFact = { listed: ShellEntry; exact?: undefined }
   | { listed?: ShellEntry; exact: { accepted: number; fields: ShellPlacement } };
 const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.executions === b.executions;
-export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
-export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
-export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
+export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
   { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined }
 )>;
 type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
-type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
+
 
 export type RecoveryRunTarget = { ownerId: string; runId: string };
 type RetryUnavailable = "recovery.retryStopping" | "recovery.retryChecking" | "action.retryNoRun" | "recovery.retryNotReady" | "recovery.retryDisconnected";
@@ -187,101 +183,22 @@ export class AppModel {
     return this.deliver(target.thread, text, this.pageDrafts.get(target).pathAttachment?.key, undefined, target);
   }
 
-  readonly pairing = signal<{ hosts: string[]; links: Record<string, { url: string; expires: number }>; error?: string }>({ hosts: [], links: {} });
-  async loadPairingHosts(): Promise<void> {
-    try { this.pairing.value = { ...this.pairing.peek(), hosts: await pairingHosts(), error: undefined }; }
-    catch { this.pairing.value = { ...this.pairing.peek(), error: "pair.error" }; }
-  }
-  async createPairing(host: string): Promise<void> {
-    try {
-      const started = Date.now();
-      const link = await issuePairing(host);
-      const p = this.pairing.peek();
-      this.pairing.value = { ...p, links: { ...p.links, [host]: { url: link.url, expires: started + link.expires_in_seconds * 1000 } }, error: undefined };
-    } catch { this.pairing.value = { ...this.pairing.peek(), error: "pair.error" }; }
-  }
+  private readonly pairingTool: Pairing;
+  readonly pairing: Pairing["view"];
+  loadPairingHosts(): Promise<void> { return this.pairingTool.hosts(); }
+  createPairing(host: string): Promise<void> { return this.pairingTool.create(host); }
 
   readonly threadSettings = computed(() => { const details = this.details.value; return details ? readThreadSettings(details) : undefined; });
   readonly pendingSettingFocus = signal<string | undefined>(undefined);
-  readonly modelPicker = signal<{ open: boolean; thread: string; models: {connection: string; model: string}[]; catalogErrors: string[]; loading: boolean; saving: boolean; error?: string | undefined }>({ open: false, thread: "", models: [], catalogErrors: [], loading: false, saving: false });
-  private modelListCancel = new Cancel();
-  private readonly pickerSession = signal<ModelPickerSession | undefined>(undefined);
-  private pickerCurrent(session: ModelPickerSession): boolean {
-    const picker = this.modelPicker.peek();
-    return this.pickerSession.peek() === session && picker.open && picker.thread === session.handle.threadId
-      && this.route.peek() === session.route && session.route.view === "conversation"
-      && this.selectedId.peek() === session.handle.threadId && this.handle.peek() === session.handle
-      && this.data.owner.peek() === session.owner && this.data.connection.peek() === "open"
-      && session.observation.isCurrent();
-  }
-  openModelPicker(): void {
-    const route = this.route.peek();
-    const handle = this.handle.peek();
-    const owner = this.data.owner.peek();
-    const observation = handle?.captureDetail();
-    if (route.view !== "conversation" || !handle || !observation || owner.state !== "connected"
-      || this.selectedId.peek() !== handle.threadId || observation.value.thread_id !== handle.threadId) {
-      this.closeModelPicker();
-      return;
-    }
-    const d = observation.value;
-    const session: ModelPickerSession = { route, handle, owner, observation };
-    batch(() => {
-      this.closeModelPicker();
-      this.pickerSession.value = session;
-      this.modelPicker.value = { open: true, thread: d.thread_id, models: [], catalogErrors: [], loading: false, saving: false };
-    });
-    if (this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) this.config.ensure();
-  }
-  closeModelPicker(): void {
-    this.modelListCancel.cancel();
-    batch(() => {
-      this.pickerSession.value = undefined;
-      this.modelPicker.value = { ...this.modelPicker.peek(), open: false, models: [], catalogErrors: [] };
-    });
-  }
-  private loadPickerModels(session: ModelPickerSession, connections: string[]): () => void {
-    const cancel = this.modelListCancel = new Cancel();
-    const p = this.modelPicker.peek();
-    this.modelPicker.value = { ...p, models: [], catalogErrors: [], loading: true };
-    void Promise.all(connections.map(async connection => {
-      const out = await this.ops.modelList({ thread_id: p.thread, connection }, { cancel });
-      return out.ok ? { models: [...new Set(out.value.models)].sort().map(model => ({ connection, model })) }
-        : { models: [], error: `${connection}: ${out.error.message}` };
-    })).then(results => {
-      if (cancel.cancelled || !this.pickerCurrent(session)) return;
-      this.modelPicker.value = { ...this.modelPicker.peek(), loading: false,
-        models: results.flatMap(result => result.models), catalogErrors: results.flatMap(result => result.error ? [result.error] : []) };
-    });
-    return () => cancel.cancel();
-  }
-
-  selectPickerModel(choice: { connection: string; model: string }): Promise<void> {
-    if (!this.modelPicker.peek().models.some(row => row.connection === choice.connection && row.model === choice.model)) return Promise.resolve();
-    return this.writePickerSettings({ connection: choice.connection, model: choice.model });
-  }
-
+  private readonly picker: ModelPicker;
+  readonly modelPicker: ModelPicker["view"];
+  openModelPicker(): void { this.picker.open(); }
+  closeModelPicker(): void { this.picker.close(); }
+  selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
   commitPickerModelId(id: string, filteredConnection?: string): Promise<void> {
-    const model = id.trim();
-    const connection = filteredConnection ?? this.details.peek()?.connection;
-    if (!model || !connection) return Promise.resolve();
-    return this.writePickerSettings({ connection, model });
+    return this.picker.write({ kind: "typed", id, connection: filteredConnection ?? this.details.peek()?.connection });
   }
-
-  selectPickerEffort(effort: string): Promise<void> {
-    return this.writePickerSettings({ effort });
-  }
-
-  private async writePickerSettings(changes: Parameters<Operations["setThreadModel"]>[1]): Promise<void> {
-    const session = this.pickerSession.peek();
-    const p = this.modelPicker.peek();
-    if (!session || !this.pickerCurrent(session) || !this.data.capabilities.peek().includes("thread.settings")
-      || p.saving || Object.keys(changes).length === 0) return;
-    this.modelPicker.value = { ...p, saving: true, error: undefined };
-    const out = await this.ops.setThreadModel(p.thread, changes);
-    if (!this.pickerCurrent(session)) return;
-    this.modelPicker.value = { ...this.modelPicker.peek(), saving: false, error: out.ok ? undefined : out.error.message };
-  }
+  selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();
   readonly coreShutdownRefusal = signal<{ owner: ShellboyData["owner"]["value"]; message: string }>();
   readonly data: ShellboyData;
@@ -348,11 +265,11 @@ export class AppModel {
   readonly attachmentSection: AttachmentSection;
   readonly contextCommands: PageRun<ContextCommand>;
   readonly artifacts: ArtifactObservation;
-  readonly panelTab: Signal<RightPanelTab> = signal("work");
-  readonly panelOpener: Signal<Partial<Record<RightPanelTab, RightPanelTarget>>> = signal({});
-  private panelPreference?: PanelPreference;
+  private readonly panel = new RightPanel();
+  readonly panelTab = this.panel.tab;
+  readonly panelOpener = this.panel.opener;
   readonly panelOperations: Signal<ReadonlyMap<string, PanelOperation>> = signal(new Map());
-  readonly panelDetail: Signal<RightPanelDetail | undefined> = signal(undefined);
+  readonly panelDetail = this.panel.detail;
   readonly selectedReply = computed(() => {
     const detail = this.panelDetail.value;
     return detail?.kind === "reply" ? this.replyPages[detail.replySide ?? "asked_by"].value.items.find(row => row.message_id === detail.id) : undefined;
@@ -368,7 +285,8 @@ export class AppModel {
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
   readonly threadOpenError = signal<string | undefined>(undefined);
   readonly actionError: Signal<ActionNotice | undefined> = signal(undefined);
-  readonly appRequestState: Signal<{ kind: "idle" | "sending" | "failed" | "unconfirmed"; message?: string }> = signal({ kind: "idle" });
+  private readonly appRequests: AppRequests;
+  readonly appRequestState: AppRequests["view"];
 
   private readonly lastThread = signal<string | undefined>(undefined);
   private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; inWork: boolean; unpin: () => void }>();
@@ -500,6 +418,10 @@ export class AppModel {
       untracked(() => this.insights.retentionChanged());
     }));
     this.t = computed(() => translator(this.lang.value));
+    this.pairingTool = new Pairing(this.nowMs);
+    this.pairing = this.pairingTool.view;
+    this.appRequests = new AppRequests(this.ops, () => this.t.peek(), thread => this.openThread(thread));
+    this.appRequestState = this.appRequests.view;
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
     this.marks = computed(() => {
       const family = this.branches.family.value;
@@ -523,18 +445,6 @@ export class AppModel {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
       if (instance) this.config.observeInstance(instance);
-    }));
-    const pickerConnections = computed(() => {
-      const session = this.pickerSession.value;
-      if (!session) return "";
-      const config = this.config.read.value.value?.loaded.values?.connections;
-      return JSON.stringify([...new Set([session.observation.value.connection,
-        ...Object.keys(config && typeof config === "object" ? config : {})])].filter(Boolean).sort());
-    });
-    this.disposers.push(effect(() => {
-      const session = this.pickerSession.value;
-      const connections = pickerConnections.value;
-      if (session && connections) return untracked(() => this.loadPickerModels(session, JSON.parse(connections) as string[]));
     }));
     this.disposers.push(effect(() => {
       if (this.data.configChanged.value > 0 && this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) {
@@ -585,6 +495,8 @@ export class AppModel {
       const r = this.route.value;
       return r.threadId ?? this.lastThread.value ?? this.rows.value[0]?.summary.thread_id;
     });
+    this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
+    this.modelPicker = this.picker.view;
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
@@ -656,14 +568,6 @@ export class AppModel {
     this.observeOwnHolds();
     this.observeReceivedAsks();
     this.disposers.push(effect(() => {
-      const session = this.pickerSession.value;
-      this.route.value; this.handle.value; this.data.owner.value; this.data.connection.value;
-      if (session) {
-        session.handle.detail.value;
-        if (!this.pickerCurrent(session)) this.closeModelPicker();
-      }
-    }));
-    this.disposers.push(effect(() => {
       this.route.value; this.handle.value;
       const owner = this.data.owner.value;
       if (owner.state === "connected" && owner.info.instance_id && this.draftOwner !== owner.info.instance_id) {
@@ -718,82 +622,11 @@ export class AppModel {
     this.disposers.push(effect(() => {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);
     }));
-    // Open Analytics reads from the route and period, not owner list hints.
-    this.disposers.push(effect(() => {
-      const route = this.route.value;
-      if (route.view !== "setup") {
-        this.setup.leave();
-        this.embedding.leave();
-      }
-      const owner = this.data.owner.value;
-      const connected = this.connection.value === "connected" && owner.state === "connected";
-      batch(() => {
-        if (connected) this.insights.observePeriodOwner(owner.info.instance_id);
-        const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
-        this.insights.activate(section, route.threadId);
-        if (section) this.insights.ensureAnalytics(section);
-        else if (connected && route.view === "settings") this.insights.ensureSettings(settingsSection(route), this.selectedId.value);
-        else this.insights.showing(undefined);
-      });
+    this.disposers.push(bindRouteTools({
+      route: this.route, connection: this.connection, data: this.data, selectedId: this.selectedId,
+      setup: this.setup, embedding: this.embedding, insights: this.insights, apps: this.apps, branches: this.branches,
+      navigate: route => this.navigate(route),
     }));
-    // Setup: with the capability, the file is read once per connection to the owner. If it has no
-    // connection, the screen opens by itself, once, and only from the start of a session.
-    this.disposers.push(
-      effect(() => {
-        if (this.connection.value !== "connected" || !this.data.capabilities.value.includes(CAPABILITY_CONNECTION_SETUP)) return;
-        const probe = this.setup.probe.peek();
-        if (probe.state === "idle") void this.setup.readFile();
-        else if (this.route.value.view === "setup") this.setup.enter();
-        if (this.setup.needed.value && this.route.peek().view === "conversation" && this.setup.takeAutoShow()) this.navigate({ view: "setup" });
-      }),
-    );
-    // Apps read on opening the view. Open tabs stay open while other views show.
-    this.disposers.push(
-      effect(() => {
-        const route = this.route.value;
-        if (route.view !== "apps" || this.connection.value !== "connected") { this.apps.leaveCatalogue(); return; }
-        this.apps.ensure(route.threadId, this.data.owner.value);
-      }),
-      effect(() => {
-        const route = this.route.value;
-        if (route.view === "apps" && route.appName !== undefined && this.connection.value === "connected") {
-          void this.apps.open(route.appName, route.appInstance);
-        }
-      }),
-    );
-    const selectedFamily = computed(() => {
-      const view = this.route.value.view;
-      return this.connection.value === "connected" && (view === "conversation" || view === "branches") ? this.selectedId.value : undefined;
-    });
-    this.disposers.push(effect(() => {
-      const id = selectedFamily.value;
-      const graph = this.route.value.view === "branches";
-      const owner = this.data.owner.value;
-      untracked(() => this.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, graph));
-    }));
-    this.disposers.push(this.data.link.subscribe(event => {
-      const id = selectedFamily.peek();
-      if (!id || event.kind !== "frame") return;
-      const frame = event.frame;
-      if (frame.t === "resync") this.branches.hint(id);
-      else if (frame.t === "changed") this.branches.hint(id, frame.thread_ids);
-    }));
-    // The route's node is applied when the route changes or the family first arrives, never on a re-read:
-    // a message chosen on the graph stays chosen across event refreshes.
-    let routedNode: string | undefined;
-    this.disposers.push(
-      effect(() => {
-        const route = this.route.value;
-        if (route.view !== "branches") { routedNode = undefined; return; }
-        const selected = this.selectedId.value;
-        const scope = this.branches.familyScope.value;
-        if (!scope || this.branches.family.value?.threadId !== selected) { routedNode = undefined; return; }
-        const key = JSON.stringify([scope, route.nodeId]);
-        if (key === routedNode) return;
-        routedNode = key;
-        untracked(() => this.branches.select(selected, route.nodeId));
-      }),
-    );
     this.disposers.push(effect(() => {
       const h = this.handle.value;
       const active = this.route.value.view === "conversation";
@@ -1040,14 +873,13 @@ export class AppModel {
     this.contextCommands.close();
     this.artifacts.close();
     this.panelOperations.value = new Map();
-    this.panelDetail.value = undefined;
-    this.closeModelPicker();
+    this.panel.close();
+    this.picker.dispose();
     this.senderTitles.close();
     this.branchCompare.leave();
     this.branches.dispose();
     this.insights.dispose();
     this.pending.close?.();
-    this.modelListCancel.cancel();
     // Stop model effects before reader retirement invalidates their accepted-view dependencies.
     for (const d of this.disposers) d();
     this.disposers = [];
@@ -1298,10 +1130,8 @@ export class AppModel {
     current?.close();
     this.lastThread.value = id;
     this.shellFacts.value = { rows: new Map() };
-    this.panelTab.value = "work";
-    this.panelOpener.value = {};
+    this.panel.reset();
     this.panelOperations.value = new Map();
-    this.panelDetail.value = undefined;
     this.releaseOutputWatches();
     this.sendState.value = { kind: "idle" };
     this.openToolGroups.value = new Set();
@@ -1961,73 +1791,14 @@ export class AppModel {
     return false;
   }
 
-  async createAppRequest(text: string, cwd: string): Promise<boolean> {
-    if (!text.trim() || !cwd.trim() || this.appRequestState.peek().kind === "sending" || this.appRequestState.peek().kind === "unconfirmed") return false;
-    this.appRequestState.value = { kind: "sending" };
-    const created = await this.ops.threadCreate({ cwd: cwd.trim() });
-    if (!created.ok) {
-      this.appRequestState.value = { kind: created.error.kind === "unconfirmed" ? "unconfirmed" : "failed", message: created.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: created.error.operationId ?? "unknown" }) : errorMessage(created.error) };
-      return false;
-    }
-    const id = created.value.thread_id;
-    const sent = await this.ops.messageSend({ thread_id: id, text });
-    if (!sent.ok) {
-      this.appRequestState.value = { kind: "unconfirmed", message: `${id}: ${sent.error.kind === "unconfirmed" ? this.t.value("work.cancelUnconfirmed", { id: sent.error.operationId ?? "unknown" }) : errorMessage(sent.error)}` };
-      return false;
-    }
-    this.appRequestState.value = { kind: "idle" };
-    this.openThread(id);
-    return true;
-  }
+  createAppRequest(text: string, cwd: string): Promise<boolean> { return this.appRequests.create(text, cwd); }
 
-  bindPanelPreference(preference: PanelPreference): () => void {
-    this.panelPreference = preference;
-    return () => { if (this.panelPreference === preference) this.panelPreference = undefined; };
-  }
+  bindPanelPreference(preference: PanelPreference): () => void { return this.panel.bind(preference); }
+  togglePanel(): void { this.panel.toggle(); }
 
-  togglePanel(): void {
-    const preference = this.panelPreference;
-    if (preference?.visible()) preference.write(!preference.collapsed());
-  }
+  observeThreadAnalytics(threadId: string) { return observeThreadAnalytics(this.data, threadId); }
 
-  private expandPanel(): void {
-    if (this.panelPreference?.visible() && this.panelPreference.collapsed()) this.panelPreference.write(false);
-  }
-
-  observeThreadAnalytics(threadId: string) {
-    const cancel = new Cancel();
-    let reading = false, again = false;
-    const usage = signal<UsageFacts | undefined>(undefined);
-    const compactions = signal<readonly CompactionEvent[] | undefined>(undefined);
-    const status = signal({ loading: true, usageLoaded: false, usageFailed: false, compactionsFailed: false });
-    const refresh = async () => {
-      if (reading) { again = true; return; }
-      reading = true;
-      do {
-        again = false;
-        const [totals, recent] = await Promise.all([
-          this.ops.usageGet({ thread_id: threadId }, { cancel }),
-          this.ops.compactList({ thread_id: threadId, limit: 3 }, { cancel }),
-        ]);
-        if (cancel.cancelled) return;
-        batch(() => {
-          const validTotals = totals.ok && totals.value.thread_id === threadId;
-          const validRecent = recent.ok && Array.isArray(recent.value.items);
-          if (validTotals) usage.value = usageFacts(totals.value);
-          if (validRecent) compactions.value = recent.value.items.slice(0, 3).flatMap(item => readCompactionEvent(item) ?? []);
-          status.value = { loading: false, usageLoaded: status.peek().usageLoaded || validTotals, usageFailed: !validTotals, compactionsFailed: !validRecent };
-        });
-      } while (again);
-      reading = false;
-    };
-    const hints = this.data.watchHints(threadId, () => void refresh());
-    void refresh();
-    return { usage, compactions, status, close: () => { cancel.cancel(); hints?.close(); } };
-  }
-
-  setPanelTab(tab: RightPanelTab): void {
-    batch(() => { this.panelTab.value = tab; this.panelDetail.value = undefined; this.expandPanel(); });
-  }
+  setPanelTab(tab: RightPanelTab): void { this.panel.select(tab); }
 
   observeContextCommands(threadId: string): () => void {
     return this.contextCommands.observe(threadId, async (cursor, cancel, lease) => {
@@ -2037,19 +1808,9 @@ export class AppModel {
   }
 
   openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false, activityRowOnPhone = false): void {
-    if (!fromPanel && this.panelPreference && !this.panelPreference.visible()) return;
-    const tab: RightPanelTab = (target.kind === "attachment" || target.kind === "artifact") ? "possessions" : target.kind === "reply"
-      ? target.replySide === "owed_by" ? "reply-needed" : "awaiting-reply"
-      : "work";
-    batch(() => {
-      this.panelTab.value = tab;
-      this.panelOpener.value = { ...this.panelOpener.peek(), [tab]: target };
-      this.panelDetail.value = { ...target, opener, ...(activityRowOnPhone ? { activityRowOnPhone } : {}) };
-      this.expandPanel();
-    });
+    this.panel.open(target, opener, fromPanel, activityRowOnPhone);
   }
-
-  closePanelDetail(): void { this.panelDetail.value = undefined; }
+  closePanelDetail(): void { this.panel.close(); }
 
   private panelOperationFacts() {
     const handle = this.handle.value;
