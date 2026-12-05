@@ -27,7 +27,7 @@ it("opens from startup, keeps the same panel when Core becomes ready, and emits 
   const onIntent = vi.fn();
   const root = draw(idle, {}, onIntent);
   expect(rescuePlacement(true, idle)).toBe("startup");
-  act(() => root.querySelector(".help-chat summary")?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+  act(() => root.querySelector<HTMLElement>(".help-chat summary")?.click());
   expect(onIntent).toHaveBeenLastCalledWith("open");
   draw({ ...idle, starting: true }, {}, onIntent);
   const panel = root.querySelector(".help-chat");
