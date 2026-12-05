@@ -39,7 +39,6 @@ t.push({ t: 'hello', bridge_version: 'mock', path_browse: params.has('after') &&
   state: 'connected', info: { protocol_version: 85, instance_id: 'mock', capabilities: ['history.window', 'thread.settings'] },
 } });
 model.setPanelTab('settings');
-Object.assign(window, { pickerFixtureText: model.t.value });
 const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang, weights: { cached: 0.1, output: 5 } });
 const example = params.get('screen');
 const root = document.getElementById('app')!;

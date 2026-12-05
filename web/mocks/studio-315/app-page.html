@@ -6,10 +6,6 @@ const lines = ja ? ['画面の確認','資料の更新','次の作業を整理']
 const heading = document.createElement('h1'); heading.textContent = titles[name]; content.append(heading);
 for (const item of lines) { const line = document.createElement('label'); const input = document.createElement('input'); input.type = 'checkbox'; line.append(input, item); content.append(line); }
 const first = content.querySelector('input');
-const report = () => parent.postMessage({ fixtureChecklist: first.checked }, '*');
-first.addEventListener('change', report);
 addEventListener('message', event => {
-  if (event.source === parent && event.data?.fixtureReadChecklist) report();
 });
-report();
 </script></body></html>

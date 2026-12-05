@@ -33,11 +33,6 @@ m.model.apps.report('calendar', { type:'error', kind:'runtime', message:'Fixture
 m.model.navigate({view:'apps',appName:'board'});
 }
 const prefs = signal<Prefs>({design:'console',theme:'console',lang,weights:{cached:0.1,output:5}});
-addEventListener('message', event => {
-  if (typeof event.data?.fixtureChecklist !== 'boolean') return;
-  const frame = [...document.querySelectorAll('iframe')].find(frame => frame.contentWindow === event.source);
-  if (frame) frame.dataset.checklist = String(event.data.fixtureChecklist);
-});
 mount(document.getElementById('app')!,{model:m.model,designs:DESIGNS,prefs,setPrefs:()=>{},submitToken:async()=>true});
 await settle(m.t,m.db);
 // The fixture mounts Console directly, without the production router bootstrap.

@@ -10,7 +10,7 @@ Design only. [Startup-path inventory](INVENTORY.md) traces Studio main `730fca29
 
 ## Light desktop pairs
 
-1440 × 900 original browser pixels, DPR 1, synthetic Windows/macOS path variants rendered by the same isolated Chrome on macOS. These are not native Windows/macOS captures or proof of OS behavior, real Core behavior, assistive technology, or clipboard permissions. Images link to originals. [Hashes](SHA256SUMS) and [capture script](capture.mjs) are included.
+1440 × 900 original browser pixels, DPR 1, synthetic Windows/macOS path variants rendered by the same isolated Chrome on macOS. These are not native Windows/macOS captures or proof of OS behavior, real Core behavior, assistive technology, or clipboard permissions. Images link to originals. [Hashes](SHA256SUMS) are included.
 
 | Cause | Windows | macOS |
 | --- | --- | --- |

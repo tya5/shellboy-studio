@@ -642,5 +642,4 @@ el('copy').onclick = async () => { const text = [cause, ...facts.map(([key, valu
 const dialog = document.querySelector('dialog');
 if (id === 'locked') { el('end').hidden = false; el('end').onclick = () => { dialog.returnValue = ''; dialog.showModal(); }; }
 dialog.onclose = () => { el('end').focus(); if (dialog.returnValue === 'end') say('Mock: confirmed. No process was ended.'); };
-document.documentElement.dataset.ready = 'true';
 </script></html>

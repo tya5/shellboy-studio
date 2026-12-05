@@ -14,6 +14,6 @@ WorkSheet. See the [shared SectionNav contract](../../designs/console/system/com
 for tokens and Material 3, VS Code and APG references.
 
 The app pages, error, and named instance are synthetic. No production runtime or
-app API changes. Run `npm exec -- vite --config vite.config.mjs --host 127.0.0.1 --port 4315 --strictPort` from this directory. Use isolated Chrome on CDP 9397 with `--use-mock-keychain --password-store=basic`, then `node capture.mjs OUTPUT_DIRECTORY`.
+app API changes. Run `npm exec -- vite --config vite.config.mjs --host 127.0.0.1 --port 4315 --strictPort` from this directory.
 
 [Token redline](https://github.com/tya5/shellboy-studio/blob/3367892c3be60d446fdc07af664dde03dbc964dc/en-1440-apps-redline.png).

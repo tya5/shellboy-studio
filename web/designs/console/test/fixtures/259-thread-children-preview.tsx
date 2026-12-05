@@ -14,8 +14,6 @@ import "../../../../designs/console/system/tokens/terminal.css";
 import "../../../../designs/console/system/components.css";
 import "../../../../designs/console/system/layout.css";
 
-window.addEventListener("error", event => { (window as Window & { __previewError?: string }).__previewError = event.message; });
-window.addEventListener("unhandledrejection", event => { (window as Window & { __previewError?: string }).__previewError = String(event.reason); });
 const params = new URLSearchParams(location.search);
 const state = params.get("state") ?? "collapsed";
 const isMain = params.get("version") === "main";
@@ -92,51 +90,4 @@ if (!isMain && ["loading", "more", "after"].includes(state)) {
   if (archiveToggle?.getAttribute("aria-expanded") === "false") { archiveToggle.click(); await flush(); }
   await expand("Pinned", "pin-parent", !isMain);
   await expand("Archived", "archive-parent", !isMain);
-}
-
-
-const ready = () => {
-  const trees = [...document.querySelectorAll<HTMLElement>("[role=tree]")];
-  if (state === "loading") return isMain ? true : ["All", "Pinned"].every(band => {
-    const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
-    const parent = group?.querySelector<HTMLAnchorElement>(`a[href="#/conversation/${band === "All" ? "all-parent" : "pin-parent"}"]`);
-    const branch = parent?.closest('[role="treeitem"]')?.querySelector(':scope > [role="group"]');
-    return !!group?.querySelector('[role=tree] button[id^="thread-tree-more-"]') && branch?.getAttribute("aria-busy") === "true";
-  });
-  if (state === "more") return isMain ? true : trees.some(tree => tree.querySelector('button[id^="thread-tree-more-"]'));
-  if (state === "after") return isMain ? true : trees.some(tree => tree.querySelectorAll('[role="treeitem"][aria-level="2"]').length > 3);
-  if (state === "bands") return isMain ? true : [["Pinned", "pin-parent"], ["Archived", "archive-parent"]].every(([band, id]) => {
-    const group = [...document.querySelectorAll<HTMLElement>(".tgroup")].find(node => node.getAttribute("aria-label") === band);
-    return parentButton(band!, id!)?.getAttribute("aria-expanded") === "true"
-      && !!group?.querySelector(`a[href="#/conversation/${id}-child-0"]`)
-      && !!group?.querySelector('button[id^="thread-tree-more-"]');
-  });
-  if (state === "leaf") return !!document.querySelector('[href="#/conversation/top-filler-0"]');
-  if (state === "collapsed") return isMain ? !!document.querySelector('[href="#/conversation/all-parent"]') : !!parentButton("All", "all-parent");
-  return isMain ? true : !!parentButton("All", "all-parent")?.getAttribute("aria-expanded");
-};
-await waitForCondition(`preview state ${state}`, ready);
-(document.documentElement as HTMLElement).dataset.previewReady = state;
-(document.documentElement as HTMLElement).dataset.previewVersion = isMain ? "main" : "current";
-(document.documentElement as HTMLElement).dataset.previewTheme = params.get("theme") ?? "light";
-(window as Window & { __previewData?: unknown }).__previewData = { calls: f.t.calls("thread.list").map(call => call.args) };
-
-if (!isMain && state === "more") {
-  // The browser drives Enter. Only owner-side fixture replies are controlled here.
-  Object.assign(window, { previewOwner: {
-    calls: () => f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "all-parent").map(call => call.args),
-    offset: () => f.t.calls("thread.list").length,
-    refresh: () => f.t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] }),
-    flushOtherReads: async () => {
-      for (const call of f.t.calls()) {
-        if (f.db.answered.has(call.id) || call.command === "thread.list" && (call.args as { parent?: string }).parent === "all-parent") continue;
-        f.db.answered.add(call.id);
-        const response = f.db.answer(call);
-        if (response.ok) f.t.ok(call.id, response.result);
-        else f.t.ownerError(call.id, response.code, response.message ?? response.code, response.details);
-      }
-      await flush();
-    },
-    answer: (from: number) => answerOneParentPage("all-parent", from),
-  } });
 }
