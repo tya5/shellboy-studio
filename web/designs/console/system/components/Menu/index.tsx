@@ -5,7 +5,7 @@ import { Popover } from "../Popover";
 import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
 
-type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; selectionFocus?: "stay" | "return" | "transfer"; disabled?: boolean; disabledReason?: string };
+type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void | boolean; destructive?: boolean; selectionFocus?: "stay" | "return" | "transfer"; disabled?: boolean; disabledReason?: string };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
@@ -71,9 +71,9 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
         const role = entry.checked === undefined ? "menuitem" : "menuitemcheckbox";
         const select = () => {
           const focus = entry.selectionFocus ?? "return";
-          if (focus === "transfer") onClose();
-          entry.onSelect?.(returnFocusTo ?? anchor, anchor);
-          if (focus === "return") close();
+          const established = entry.onSelect?.(returnFocusTo ?? anchor, anchor);
+          if (focus === "transfer" && established === true) onClose();
+          else if (focus !== "stay") close();
         };
         return <Button key={entry.key} variant="ghost" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} disabled={entry.disabled} disabledReason={entry.disabledReason ?? ""} onClick={select}>{content}</Button>;
       })}

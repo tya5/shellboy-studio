@@ -177,8 +177,10 @@ type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
 type ConnectionAction = "check" | "setKey" | "clearKey" | "remove";
+export type ConnectionIntent = { readonly name: string; readonly action: ConnectionAction; readonly scope: string | undefined };
+type Started<T> = { reason: MessageKey } | { settled: Promise<T> };
 type CredentialSource = "stored" | "env" | "none" | "unknown";
-type ConnectionAdmission = { visible: boolean; reason?: MessageKey; scope?: string; source: CredentialSource };
+type ConnectionAdmission = { visible: boolean; reason?: MessageKey; intent: ConnectionIntent; source: CredentialSource };
 
 type ConnectionCheckState = {
   readonly results: ReadonlyMap<string, ConnectionCheck>;
@@ -275,7 +277,7 @@ export class ConfigEditor {
     const source = raw === "stored" || raw === "env" || raw === "none" ? raw : "unknown";
     const visible = action === "check" || (action === "remove" ? accepted?.file.valid === true
       : action === "clearKey" ? source === "stored" : accepted?.file.valid === true && (source === "stored" || source === "none"));
-    const unavailable = (reason: MessageKey): ConnectionAdmission => ({ visible, reason, source });
+    const unavailable = (reason: MessageKey): ConnectionAdmission => ({ visible, reason, source, intent: { name, action, scope: undefined } });
     if (!owner.instance) return unavailable("activity.actionDisconnected");
     if (!owner.config || (action !== "remove" && !owner.setup)) return unavailable("config.connectionActionUnsupported");
     if (this.acceptedConnectionGeneration.value !== owner.generation) return unavailable("config.connectionActionWaiting");
@@ -285,7 +287,17 @@ export class ConfigEditor {
     if (!visible) return unavailable("config.connectionActionKeySource");
     const scope = JSON.stringify([owner.generation, name, target]);
     if (expectedScope !== undefined && expectedScope !== scope) return unavailable("config.connectionActionChanged");
-    return { visible, source, scope, ...(this.connectionBusy || (action === "remove" && this.fieldSaving.value) ? { reason: "activity.actionPending" as const } : {}) };
+    return { visible, source, intent: { name, action, scope }, ...(this.connectionBusy || (action === "remove" && this.fieldSaving.value) ? { reason: "activity.actionPending" as const } : {}) };
+  }
+
+  establishConnectionIntent(intent: ConnectionIntent): MessageKey | undefined {
+    const decision = this.connectionAdmission(intent.name, intent.action, intent.scope);
+    return decision.reason ?? (intent.scope === undefined ? "config.connectionActionChanged" : undefined);
+  }
+
+  private startConnectionAction<T>(intent: ConnectionIntent, action: ConnectionAction, run: () => Promise<T>): Started<T> {
+    const reason = intent.action === action ? this.establishConnectionIntent(intent) : "config.connectionActionChanged";
+    return reason ? { reason } : { settled: run() };
   }
 
   connectionCheck(name: string): ConnectionCheck | undefined {
@@ -298,10 +310,11 @@ export class ConfigEditor {
     return !!this.checkState.value.flight || state === "clearing" || state === "setting";
   }
 
-  async testConnection(name: string): Promise<void> {
-    const admission = this.connectionAdmission(name, "check");
-    const { scope } = admission;
-    if (admission.reason || scope === undefined) return;
+  testConnection(intent: ConnectionIntent): Started<void> {
+    return this.startConnectionAction(intent, "check", () => this.runConnectionCheck(intent));
+  }
+
+  private async runConnectionCheck({ name, scope }: ConnectionIntent): Promise<void> {
     const lease = {};
     this.checkState.value = { ...this.checkState.peek(), flight: { name, scope, lease } };
     const result = await this.ops.connectionTest({ connection: name });
@@ -327,8 +340,11 @@ export class ConfigEditor {
     }
   }
 
-  async clearCredential(name: string, scope?: string): Promise<void> {
-    if (this.connectionAdmission(name, "clearKey", scope).reason) return;
+  clearCredential(intent: ConnectionIntent): Started<void> {
+    return this.startConnectionAction(intent, "clearKey", () => this.runCredentialClear(intent.name));
+  }
+
+  private async runCredentialClear(name: string): Promise<void> {
     const pending = { name, state: "clearing" } as const;
     this.connectionAction.value = pending;
     const result = await this.ops.credentialsClear(name);
@@ -337,8 +353,11 @@ export class ConfigEditor {
     this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "clearFailed" };
   }
 
-  async setCredential(name: string, value: string, scope?: string): Promise<void> {
-    if (this.connectionAdmission(name, "setKey", scope).reason) return;
+  setCredential(intent: ConnectionIntent, value: string): Started<void> {
+    return this.startConnectionAction(intent, "setKey", () => this.runCredentialSet(intent.name, value));
+  }
+
+  private async runCredentialSet(name: string, value: string): Promise<void> {
     const pending = { name, state: "setting" } as const;
     this.connectionAction.value = pending;
     const write = this.ops.credentialsSet(name, value);
@@ -454,10 +473,13 @@ export class ConfigEditor {
     return read.value.file;
   }
 
-  async removeConnection(name: string, scope?: string): Promise<"removed" | "required" | "failed" | "unconfirmed"> {
-    if (this.connectionAdmission(name, "remove", scope).reason) return "failed";
-    const file = this.reserveGuardedWrite();
-    if (!file) return "failed";
+  removeConnection(intent: ConnectionIntent): Started<"removed" | "required" | "failed" | "unconfirmed"> {
+    return this.startConnectionAction(intent, "remove", () => this.runConnectionRemoval(intent.name));
+  }
+
+  private async runConnectionRemoval(name: string): Promise<"removed" | "required" | "failed" | "unconfirmed"> {
+    const file = this.read.peek().value!.file;
+    this.fieldSaving.value = true;
     try {
       const out = await this.ops.configSet(file.contentHash, [{ field: fieldOf(["connections", name]) }]);
       if (out.ok) return out.value.written === true ? "removed" : "failed";

@@ -58,7 +58,9 @@ export function SchedulePanel({ model, kind, open, detailId }: {
   };
   const actOnRow = (row: ShellDefinition, action: DefinitionAction) => handle && act(handle.threadId, row, action);
   const confirmRemoval = (row: ShellDefinition, opener: HTMLElement | null) => {
-    if (handle && !reasonFor(row)) setConfirm({ threadId: handle.threadId, id: row.id, opener });
+    if (!handle || reasonFor(row)) return false;
+    setConfirm({ threadId: handle.threadId, id: row.id, opener });
+    return true;
   };
   const status = (row: ShellDefinition, word: boolean) => {
     const value = shellStatus(row);

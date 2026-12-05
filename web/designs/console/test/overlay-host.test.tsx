@@ -19,7 +19,7 @@ it("owns the root and modal menu slots and dismisses only the active layer", asy
     const element = (id: string) => document.getElementById(id);
     return <OverlayHost><button id="outer-trigger" onClick={() => setOuterMenu(true)}>Commands</button>
       <Menu open={outerMenu} anchor={element("outer-trigger")} id="outer-menu" labelledBy="outer-trigger" onClose={() => setOuterMenu(false)} entries={[
-        { key: "edit", icon: "thread.rename", label: "Edit", selectionFocus: "transfer" as const, onSelect: () => setOpen(true) },
+        { key: "edit", icon: "thread.rename", label: "Edit", selectionFocus: "transfer" as const, onSelect: () => { setOpen(true); return true; } },
       ]} />
       {open ? <WorkSheet open title="Outer editor" close={{ label: "Close" }} getReturnFocusTarget={() => element("outer-trigger")} onClose={() => setOpen(false)}>
         <button id="inner-trigger" onClick={() => setInnerMenu(true)}>Child commands</button>

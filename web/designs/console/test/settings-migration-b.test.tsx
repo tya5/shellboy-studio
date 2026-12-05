@@ -95,7 +95,9 @@ it.each(["en", "ja"] as const)("puts accepted credential facts and check feedbac
   draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
   expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
   expect(feedback()).toBe(tr("config.action.ok"));
-  await model.config.testConnection("other");
+  const other = model.config.testConnection(model.config.connectionAdmission("other", "check").intent);
+  if ("reason" in other) throw new Error(other.reason);
+  await other.settled;
   draw(<ConnectionDetail model={model} facts={model.config.read.value.value!} name="proxy" settings={[]} onRemove={nothing} />);
   expect(feedback()).toBe(tr("config.action.ok"));
 })));
@@ -109,23 +111,38 @@ it("blocks retained connection actions until the replacement owner's config publ
   const set = vi.spyOn(model.ops, "credentialsSet");
   const clear = vi.spyOn(model.ops, "credentialsClear");
   const remove = vi.spyOn(model.ops, "configSet");
-  const oldScope = editor.connectionAdmission("proxy", "remove").scope!;
+  const old = { check: editor.connectionAdmission("proxy", "check").intent,
+    set: editor.connectionAdmission("proxy", "setKey").intent, clear: editor.connectionAdmission("proxy", "clearKey").intent,
+    remove: editor.connectionAdmission("proxy", "remove").intent };
+  show();
+  const opener = button(host, t("config.connectionActions", { name: "proxy" }));
+  act(() => opener.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+  const staleItem = button(host, t("config.clearKey"));
+  const menuFocus = new Promise<void>(resolve => staleItem.addEventListener("focus", () => resolve(), { once: true }));
+  if (document.activeElement !== staleItem) await menuFocus;
   const configRead = vi.mocked(model.ops.configGet);
   let reply!: (outcome: Awaited<ReturnType<typeof model.ops.configGet>>) => void;
   const held = new Promise<Awaited<ReturnType<typeof model.ops.configGet>>>(resolve => { reply = resolve; });
   configRead.mockReturnValueOnce(held);
-  editor.observeConnectionOwner("replacement", true, true);
-  editor.configChanged();
+  act(() => {
+    editor.observeConnectionOwner("replacement", true, true);
+    editor.configChanged();
+    staleItem.click();
+  });
+  expect(document.activeElement).toBe(opener);
+  expect(button(host, t("config.confirmClear"))).toBeUndefined();
+  expect(host.textContent).toContain(t("config.connectionActionWaiting"));
   show();
   const control = () => button(host, t("config.check"));
   expect(control().getAttribute("aria-disabled")).toBe("true");
   const reason = control().getAttribute("aria-describedby");
   expect(document.getElementById(reason!)?.textContent).toBe(t("config.connectionActionWaiting"));
   click(control());
-  await editor.testConnection("proxy");
-  await editor.setCredential("proxy", "fixture");
-  await editor.clearCredential("proxy");
-  await editor.removeConnection("proxy");
+  const waiting = { reason: "config.connectionActionWaiting" };
+  expect(editor.testConnection(old.check)).toEqual(waiting);
+  expect(editor.setCredential(old.set, "fixture")).toEqual(waiting);
+  expect(editor.clearCredential(old.clear)).toEqual(waiting);
+  expect(editor.removeConnection(old.remove)).toEqual(waiting);
   expect(check).not.toHaveBeenCalled();
   expect(set).not.toHaveBeenCalled();
   expect(clear).not.toHaveBeenCalled();
@@ -134,12 +151,12 @@ it("blocks retained connection actions until the replacement owner's config publ
   const values = { connections: { proxy: {} } };
   reply({ ok: true, value: { loaded: { values, credential_source: { proxy: "stored" } }, file: { valid: true, values, content_hash: "replacement" } } });
   await accepted;
-  await editor.removeConnection("proxy", oldScope);
+  expect(editor.removeConnection(old.remove)).toEqual({ reason: "config.connectionActionChanged" });
   expect(remove).not.toHaveBeenCalled();
   editor.observeConnectionOwner("replacement", true, false);
   show();
   expect(document.getElementById(control().getAttribute("aria-describedby")!)?.textContent).toBe(t("config.connectionActionUnsupported"));
-  await editor.testConnection("proxy");
+  expect(editor.testConnection(old.check)).toEqual({ reason: "config.connectionActionUnsupported" });
   expect(check).not.toHaveBeenCalled();
   editor.observeConnectionOwner("replacement", true, true);
   show();
@@ -166,10 +183,11 @@ it("publishes Check retirement to a Check-only observer while retaining the requ
   await initialized;
   const observed = signal<string | undefined>();
   const unsubscribe = effect(() => { observed.value = model.config.connectionCheck("proxy")?.state; });
-  let settle!: (outcome: Awaited<ReturnType<typeof model.ops.connectionTest>>) => void;
-  const check = vi.spyOn(model.ops, "connectionTest").mockImplementation(() => new Promise(resolve => { settle = resolve; }));
+  let replyCheck!: (outcome: Awaited<ReturnType<typeof model.ops.connectionTest>>) => void;
+  const check = vi.spyOn(model.ops, "connectionTest").mockImplementation(() => new Promise(resolve => { replyCheck = resolve; }));
   try {
-    const pending = model.config.testConnection("proxy");
+    const pending = model.config.testConnection(model.config.connectionAdmission("proxy", "check").intent);
+    if ("reason" in pending) throw new Error(pending.reason);
     expect(observed.value).toBe("testing");
     replyConfig("https://changed.invalid");
     const changed = accepted("https://changed.invalid");
@@ -181,10 +199,10 @@ it("publishes Check retirement to a Check-only observer while retaining the requ
     const restored = accepted(original);
     model.config.configChanged();
     await restored;
-    await model.config.testConnection("proxy");
+    expect(model.config.testConnection(model.config.connectionAdmission("proxy", "check").intent)).toEqual({ reason: "activity.actionPending" });
     expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" });
-    settle({ ok: true, value: { ok: true, models: [], env: undefined, failure: undefined, httpStatus: undefined } });
-    await pending;
+    replyCheck({ ok: true, value: { ok: true, models: [], env: undefined, failure: undefined, httpStatus: undefined } });
+    await pending.settled;
     expect(model.config.connectionBusy).toBe(false);
     expect(observed.value).toBeUndefined();
   } finally { unsubscribe(); }
