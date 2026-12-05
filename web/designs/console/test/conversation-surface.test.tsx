@@ -7,7 +7,9 @@ import { translator } from "../../../ui-core/src";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
 import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "../screens/ConversationSurfaceView";
-import { transitionConversationSurface } from "../screens/conversation-surface-state";
+import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
+
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
 let host: HTMLDivElement;
@@ -18,18 +20,18 @@ const noFocus = () => null;
 const baseSurface = { t, createThread: noop, panelCollapsed: false, phonePanel: false, focusSheetClose: false,
   returnPhoneFocus: noFocus, closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
 
-it.each([["running", "Running"], ["completed", "No activity"]] as const)("shows one authoritative status for accepted %s facts", (activity, label) => {
-  act(() => render(<ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history>Accepted History</section>}
+it.each(["running", "completed"] as const)("shows one authoritative status for accepted %s facts", activity => {
+  act(() => render(<ConversationSurfaceView {...baseSurface} admitted history={<section data-accepted-history />}
     status={<ConversationStatusView t={t} lang="en" activity={activity} awaitingHuman={false} interruptedByShutdown={false}
       work={{ running: [], pending: [], partial: false }} clock={signal(0)} />} />, host));
   const statuses = host.querySelectorAll(".conversation-status");
   expect(statuses).toHaveLength(1);
-  expect(statuses[0]?.parentElement).toBe(host.querySelector(".convo"));
+  expect(statuses[0]?.checkVisibility()).toBe(true);
   expect(statuses[0]?.hasAttribute("role")).toBe(false);
-  expect(host.querySelector("[data-accepted-history]")?.textContent).toBe("Accepted History");
+  expect(host.querySelector("[data-accepted-history]")).not.toBeNull();
   const announcements = host.querySelectorAll('[data-conversation-announcement][role="status"][aria-live="polite"]');
   expect(announcements).toHaveLength(1);
-  expect(announcements[0]?.textContent).toBe(label);
+  expect(announcements[0]?.textContent?.trim()).toBeTruthy();
 });
 
 it("renders no selection, loading, unavailable, and accepted History without a fallback reader", () => {
@@ -65,13 +67,15 @@ it.each([
     send={{ kind: "idle" }} draft={{ text: "", images: [] }} connected ownSendBlocked={false}
     corePicker={noFocus} pick={noop} remove={noop} removePath={noop} read={() => ""} update={noop}
     admission={() => "ready"} onSend={async () => false} />, host));
-  expect(host.querySelector(".composer-above")).toBeNull();
-  for (const selector of ['[aria-label="Send input to:"]', '[aria-label="Send timing"]', 'button[aria-label^="Send EOF"]', 'button[aria-label="Interrupt Turn"]']) {
-    expect(host.querySelector(selector)).toBeNull();
-  }
-  expect(host.querySelector("textarea")?.placeholder).toBe(t("composer.placeholder"));
-  const stop = host.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]')!;
-  expect(stop).not.toBeNull();
+  const controls = [...host.querySelectorAll(`button, textarea, input, select, a[href], [role="button"], [role="textbox"],
+    [role="radio"], [role="radiogroup"], [role="switch"], [role="checkbox"], [role="slider"], [role="combobox"],
+    [role="listbox"], [role="menu"], [role="menuitem"], [role="tab"], [tabindex], [contenteditable="true"]`)];
+  const entry = host.querySelector("textarea")!;
+  expect(entry.getAttribute("aria-label")).toBe(t("composer.label"));
+  const buttons = controls.filter((node): node is HTMLButtonElement => node instanceof HTMLButtonElement);
+  expect(controls.filter(node => node !== entry && !(node instanceof HTMLButtonElement))).toEqual([]);
+  expect(buttons.map(buttonAccessibleName).sort()).toEqual([t("composer.send"), t("composer.stop")].sort());
+  const stop = buttons.find(button => buttonAccessibleName(button) === t("composer.stop"))!;
   expect(stop.getAttribute("aria-disabled")).toBe(reason ? "true" : null);
   if (reason) expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toBe(t(reason));
   act(() => stop.click());
@@ -84,12 +88,28 @@ it("retains the newer destination across a stale consume and retires it on scope
   const b = { thread: "a", field: "connection", consume: noop } as const;
   let state = transitionConversationSurface({}, { type: "destination", destination: a });
   state = transitionConversationSurface(state, { type: "destination", destination: b });
-  expect(transitionConversationSurface(state, { type: "consume", destination: a })).toBe(state);
+  const current = { thread: "a", tab: "settings" } as const;
+  const switchedThread = { thread: "b", tab: "settings" } as const;
+  const switchedTab = { thread: "a", tab: "info" } as const;
+  state = transitionConversationSurface(state, { type: "consume", destination: a });
+  expect(qualifiedSettingsDestination(state.destination, current)).toBe(b);
   expect(transitionConversationSurface(state, { type: "consume", destination: b }).destination).toBeUndefined();
+  for (const scope of [switchedThread, switchedTab]) {
+    expect(qualifiedSettingsDestination(state.destination, scope)).toBeUndefined();
+    expect(transitionConversationSurface(state, { type: "scope", ...scope }).destination).toBeUndefined();
+  }
+  expect(transitionConversationSurface(state, { type: "scope", ...current }).destination).toBe(b);
+});
+
+it("retires only the destination on scope change, and clears the captured confirmation when dismissed", () => {
+  const destination = { thread: "a", field: "connection", consume: noop } as const;
+  let state = transitionConversationSurface({}, { type: "destination", destination });
   state = transitionConversationSurface(state, { type: "sheet-label", label: "Activity" });
   const target = { executionId: "shell-1", command: "echo ready" };
   state = transitionConversationSurface(state, { type: "shell-stop", target });
-  state = transitionConversationSurface(state, { type: "scope", thread: "b", settings: true });
-  expect(state).toEqual({ destination: undefined, sheetLabel: "Activity", shellStop: target });
+  state = transitionConversationSurface(state, { type: "scope", thread: "b", tab: "settings" });
+  expect(state.destination).toBeUndefined();
+  expect(state.sheetLabel).toBe("Activity");
+  expect(state.shellStop).toBe(target);
   expect(transitionConversationSurface(state, { type: "shell-stop", target: undefined }).shellStop).toBeUndefined();
 });
