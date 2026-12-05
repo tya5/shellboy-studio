@@ -1,3 +1,5 @@
+import { ShellActivity } from "./shell-activity";
+export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
 import { RightPanel, type PanelPreference, type RightPanelTab, type RightPanelTarget } from "./right-panel";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
@@ -27,7 +29,7 @@ import { recentAppFolders } from "./app-templates";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ShellEntry, type StderrRange, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
 import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -58,12 +60,6 @@ export type SendState =
   | { kind: "failed"; message: string; configuration?: boolean; diagnostic?: { code?: string; hint?: string; operationId?: string } }
   | { kind: "unconfirmed"; operationId: string; text: string };
 
-type ShellScope = { handle: ThreadHandle; epoch: number };
-type ShellReadScope = ShellScope & { executions: string };
-type ShellPlacement = Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">;
-type ShellFact = { listed: ShellEntry; exact?: undefined }
-  | { listed?: ShellEntry; exact: { accepted: number; fields: ShellPlacement } };
-const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.executions === b.executions;
 export type { RightPanelTab, RightPanelTarget, RightPanelDetail } from "./right-panel";
 type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "answer"; side?: ReplySide };
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
@@ -109,19 +105,8 @@ export interface PendingOwnMessage {
   readonly clientOrdinal: number;
 }
 
-export interface OutputState {
-  text: string;
-  stderr?: readonly StderrRange[];
-  loading: boolean;
-  /** More output exists than this view reads. */
-  expired?: boolean;
-  error: string | undefined;
-}
-
 /** Failed connection attempts before suggesting that the token may be the problem. */
 const AUTH_HINT_ATTEMPTS = 2;
-/** `shell.list` page for one Thread; steps beyond it fall back to the state in history. */
-const SHELL_LIST_LIMIT = 200;
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
 
@@ -266,11 +251,12 @@ export class AppModel {
   readonly canStop: ReadonlySignal<boolean>;
   readonly work: ReadonlySignal<WorkRegions>;
 
-  private readonly shellFacts = signal<{ rows: ReadonlyMap<string, ShellFact>; stamp?: ShellScope }>({ rows: new Map() });
-  readonly shells = computed<ReadonlyMap<string, ShellEntry>>(() => new Map([...this.shellFacts.value.rows].map(([id, fact]) => [id,
-    fact.exact ? { ...fact.listed, ...fact.exact.fields } : fact.listed,
-  ])));
-  readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
+  private readonly shellActivity: ShellActivity;
+  get shells() { return this.shellActivity.shells; }
+  get outputs() { return this.shellActivity.outputs; }
+
+  watchOutput(id: string): () => void { return this.shellActivity.watchOutput(id); }
+
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
   }
@@ -300,14 +286,12 @@ export class AppModel {
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
-  private readonly watchedOutputs = new Map<string, { count: number; state: string | undefined; inWork: boolean; unpin: () => void }>();
   private readonly ownHoldFacts = signal<ReadonlyMap<string, { threadId: string; executionId?: string }>>(new Map());
   // The screen calls this only for local rows that the accepted History plan has not replaced.
   ownMessageWaitsForShell(row: PendingOwnMessage): boolean {
     const fact = row.phase === "accepted" && row.messageId ? this.ownHoldFacts.value.get(row.messageId) : undefined;
     return fact?.threadId === row.threadId && fact.executionId !== undefined;
   }
-  private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
   private listHandle: Handle | undefined;
@@ -315,13 +299,8 @@ export class AppModel {
   private readerTick = 0;
   private shellScan?: { reader: ConversationWindow; rows: WindowAcceptedSnapshot['rows'] };
   private disposers: (() => void)[] = [];
-  private shellRead?: { scope: ShellReadScope; cancel: Cancel };
-  private shellExactRevision = 0;
-  private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
-  /** A step's output read, cancelled when its row closes. */
-  private outputReads = new Map<string, { cancel: Cancel; changed: boolean }>();
   private autoBodyReads = new WeakMap<ThreadHandle, WeakMap<ConversationWindow, string>>();
 
 
@@ -389,13 +368,16 @@ export class AppModel {
   constructor(options: AppModelOptions) {
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
+    this.shellActivity = new ShellActivity({ data: this.data, handle: this.handle, route: this.route,
+      connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
+      running: () => this.work.value.running, holds: () => this.ownHoldFacts.value, threadCancel: () => this.threadReads });
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
-    this.disposers.push(() => { this.retainedBodies.clear(); this.clearOutputs(); });
+    this.disposers.push(() => { this.retainedBodies.clear(); this.shellActivity.clearOutputs(); });
     let bodyOwner: string | undefined;
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
-      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.clearOutputs(true); }
+      if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.shellActivity.clearOutputs(true); }
     }));
     this.attachmentSection = new AttachmentSection(this.data);
     this.contextCommands = new PageRun(this.data, row => row.name, "Invalid Context commands continuation");
@@ -458,7 +440,6 @@ export class AppModel {
     }));
     this.setup = new ConnectionSetup(this.ops);
     this.embedding = new EmbeddingSetup(this.ops, this.setup);
-    this.retainedOutputs = new RetainedMap(this.data.retainedBudget, id => this.writeOutput(id), true);
     this.ownSendHolds = new RetainedMap(this.data.retainedBudget);
     this.receivedAsks = new RetainedMap(this.data.retainedBudget, undefined, true);
     this.apps = new AppsModel(this.ops, this.data);
@@ -639,43 +620,7 @@ export class AppModel {
       untracked(() => h.setWorkActive(active));
       return () => untracked(() => h.setWorkActive(false));
     }));
-    // Only accepted shell demand changes renew metadata; History notifications alone do not.
-    this.disposers.push(effect(() => {
-      const handle = this.handle.value;
-      const executions = this.shellDemand.value;
-      if (!handle || this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
-      const epoch = handle.liveEpochSignal.value;
-      untracked(() => { void this.refreshShells({ handle, epoch, executions }); });
-    }));
-    this.disposers.push(this.data.link.subscribe(event => {
-      if (event.kind !== "frame") return;
-      const handle = this.handle.peek();
-      if (!handle || this.route.peek().view !== "conversation" || this.connection.peek() !== "connected") return;
-      const frame = event.frame;
-      if (frame.t === "resync") this.dirtyShellPlacements(handle, this.placementDemand.peek());
-      else if (frame.t === "shell_placement" && frame.thread_id === handle.threadId)
-        this.dirtyShellPlacements(handle, [frame.execution_id]);
-    }));
-    let outputTick: number | undefined;
-    this.disposers.push(effect(() => {
-      if (this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
-      const tick = this.handle.value?.historyTick.value;
-      const changed = tick !== outputTick;
-      outputTick = tick;
-      const observations = this.shellObservations.value;
-      untracked(() => {
-        for (const [id, watch] of this.watchedOutputs) {
-          const observation = observations.get(id);
-          const state = observation?.outputState;
-          const inWork = observation?.workState !== undefined;
-          const observedChange = state !== watch.state || inWork !== watch.inWork;
-          watch.state = state;
-          watch.inWork = inWork;
-          if (this.retainedOutputs.peek(id)?.completeAt === undefined &&
-              (observedChange || (changed && statusOfShell(state, undefined) === "running"))) void this.readOutput(id);
-        }
-      });
-    }));
+    this.shellActivity.bind(this.disposers);
     this.data.start();
   }
 
@@ -800,7 +745,7 @@ export class AppModel {
       const ownerId = owner.state === "connected" ? owner.info.instance_id : scope?.ownerId ?? null;
       const pending = this.pendingOwnMessage.value;
       const accepted = this.acceptedOwnMessages.value;
-      const shellStamp = this.shellFacts.value.stamp;
+      const shellStamp = this.shellActivity.stamp;
       let facts = this.ownHoldFacts.value;
       completed.value;
       if (scope?.handle !== handle || scope?.epoch !== epoch || scope?.ownerId !== ownerId) {
@@ -1084,13 +1029,9 @@ export class AppModel {
   }
 
   private cancelThreadReads(): void {
-    this.shellFacts.value = { rows: this.shellFacts.peek().rows };
     this.threadReads.cancel();
     this.threadReads = new Cancel();
-    const shellRead = this.shellRead;
-    this.shellRead = undefined;
-    shellRead?.cancel.cancel();
-    this.clearPlacementReads();
+    this.shellActivity.retireScope();
   }
 
   private syncOpenThread(): void {
@@ -1100,7 +1041,7 @@ export class AppModel {
     switch (next.kind) {
       case "pause":
         this.selection.value = next.state;
-        this.releaseOutputWatches();
+        this.shellActivity.releaseOutputWatches();
         next.handle.pause();
         this.cancelThreadReads();
         break;
@@ -1124,10 +1065,10 @@ export class AppModel {
     this.cancelThreadReads();
     if (settled.previous) this.releaseConversationReader();
     settled.previous?.close();
-    this.shellFacts.value = { rows: new Map() };
+    this.shellActivity.resetFacts();
     this.panel.reset();
     this.panelOperations.value = new Map();
-    this.releaseOutputWatches();
+    this.shellActivity.releaseOutputWatches();
     this.sendState.value = { kind: "idle" };
     this.openToolGroups.value = new Set();
     this.toolStepChoices.value = new Map();
@@ -1138,265 +1079,6 @@ export class AppModel {
   }
 
   // ---- reads on demand ----
-
-  private readonly shellObservations = computed(() => {
-    const observations = new Map<string, { accepted?: { state?: string }; workState?: string; outputState?: string }>();
-    const entry = (id: string) => {
-      let observation = observations.get(id);
-      if (!observation) { observation = {}; observations.set(id, observation); }
-      return observation;
-    };
-    const snapshot = this.longReader.value?.acceptedView.current;
-    for (const item of snapshot?.rows ?? []) for (const step of item.executions ?? [])
-      entry(step.execution_id).accepted = { state: step.state };
-    for (const item of this.handle.value?.work.value.value?.items ?? [])
-      if (item.kind === "shell" && item.execution_id) entry(item.execution_id).accepted = { state: item.state };
-    for (const row of this.work.value.running) entry(row.id).workState = row.state;
-    const metadata = this.shells.value;
-    for (const id of metadata.keys()) entry(id);
-    for (const [id, observation] of observations) {
-      const fact = metadata.get(id);
-      const status = statusOfShell(fact?.state, fact?.exit_code);
-      // Only recognized terminal metadata can supersede an accepted execution state.
-      observation.outputState = status && status !== "running" ? fact?.state : observation.accepted?.state ?? fact?.state;
-    }
-    return observations;
-  });
-
-  private readonly shellDemand = computed(() => {
-    const executions = [...this.shellObservations.value].flatMap(([id, observation]) =>
-      observation.accepted ? [[id, observation.accepted.state] as const] : []);
-    return executions.length ? JSON.stringify(executions.sort(([a], [b]) => a.localeCompare(b))) : "";
-  });
-
-  private async refreshShells(scope: ShellReadScope): Promise<void> {
-    const previous = this.shellRead;
-    if (sameShellScope(previous?.scope, scope)) return;
-    previous?.cancel.cancel();
-    if (!scope.executions) { this.shellRead = undefined; return; }
-    if (this.placementReads && (this.placementReads.handle !== scope.handle || this.placementReads.epoch !== scope.epoch)) this.clearPlacementReads();
-    const attempt = { scope, cancel: new Cancel() };
-    const exactAtStart = this.shellExactRevision;
-    this.shellRead = attempt;
-    const { handle, epoch } = scope;
-    const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
-    if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled || this.handle.peek() !== handle
-        || handle.liveEpoch() !== epoch || this.connection.peek() !== "connected") return;
-    const rows = new Map<string, ShellFact>(out.value.items.map(listed => [listed.execution_id, { listed }]));
-    for (const [id, { exact }] of this.shellRows(scope)) {
-      const row = rows.get(id);
-      // A newer exact read owns only its qualified fields. List omission is not a fact about placement.
-      if (exact && (row ? exact.accepted > exactAtStart : this.placementDemand.peek().has(id)))
-        rows.set(id, { listed: row?.listed, exact });
-    }
-    this.publishShellFacts(rows, scope);
-  }
-
-  private shellRows({ handle, epoch }: ShellScope): ReadonlyMap<string, ShellFact> {
-    const { rows, stamp } = this.shellFacts.peek();
-    return stamp?.handle === handle && stamp.epoch === epoch ? rows : new Map();
-  }
-
-  private clearPlacementReads(): void {
-    const reads = this.placementReads;
-    this.placementReads = undefined;
-    reads?.cancel.cancel();
-  }
-
-  private dirtyShellPlacements(handle: ThreadHandle, ids: Iterable<string>): void {
-    const epoch = handle.liveEpoch();
-    let reads = this.placementReads;
-    if (reads?.handle !== handle || reads.epoch !== epoch) {
-      this.clearPlacementReads();
-      this.placementReads = reads = { handle, epoch, cancel: new Cancel(), dirty: new Set(), reading: false };
-    }
-    // Keep dirty work scoped to live Work and current delivery holds, not historical executions.
-    const demand = this.placementDemand.peek();
-    for (const pending of reads.dirty) if (!demand.has(pending)) reads.dirty.delete(pending);
-    for (const id of ids) if (demand.has(id)) reads.dirty.add(id);
-    if (reads.dirty.size && !reads.reading) void this.refreshShellPlacements(reads);
-  }
-
-  private readonly placementDemand = computed(() => new Set([
-    ...this.work.value.running.filter(row => row.state === "running").map(row => row.id),
-    ...[...this.ownHoldFacts.value.values()].flatMap(fact => fact.executionId ? [fact.executionId] : []),
-  ]));
-
-  private publishShellFacts(rows: Map<string, ShellFact>, stamp: ShellScope): void {
-    // An exact admission may add a live execution outside the bounded listing.
-    const demand = this.placementDemand.peek();
-    for (const id of rows.keys()) {
-      if (rows.size <= SHELL_LIST_LIMIT) break;
-      if (!demand.has(id)) rows.delete(id);
-    }
-    while (rows.size > SHELL_LIST_LIMIT) rows.delete(rows.keys().next().value!);
-    this.shellFacts.value = { rows, stamp };
-  }
-
-  private async refreshShellPlacements(reads: NonNullable<AppModel["placementReads"]>): Promise<void> {
-    const { handle, epoch, cancel, dirty } = reads;
-    const current = () => this.placementReads === reads && !cancel.cancelled && this.handle.peek() === handle
-      && handle.liveEpoch() === epoch && this.route.peek().view === "conversation" && this.connection.peek() === "connected";
-    reads.reading = true;
-    try {
-      for (const id of dirty) {
-        if (!current()) break;
-        dirty.delete(id);
-        if (!this.placementDemand.peek().has(id)) continue;
-        const out = await this.ops.shellPlacement(handle.threadId, id, { cancel });
-        if (!current()) break;
-        if (!out.ok || dirty.has(id)) continue;
-        const stamp = { handle, epoch };
-        const rows = new Map(this.shellRows(stamp));
-        rows.set(id, { listed: rows.get(id)?.listed, exact: { accepted: ++this.shellExactRevision, fields: out.value } });
-        this.publishShellFacts(rows, stamp);
-      }
-    } finally {
-      reads.reading = false;
-      if (!current()) dirty.clear();
-    }
-  }
-
-  private writeOutput(id: string, next?: OutputState): void {
-    const outputs = new Map(this.outputs.peek());
-    if (next) outputs.set(id, next); else outputs.delete(id);
-    this.outputs.value = outputs;
-  }
-
-  private releaseOutputWatches(): void {
-    for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
-    this.watchedOutputs.clear();
-  }
-
-  private releaseOutput(id: string): void {
-    const active = this.outputReads.get(id);
-    this.outputReads.delete(id);
-    if (!this.retainedOutputs.peek(id)) this.writeOutput(id);
-    active?.cancel.cancel();
-    this.watchedOutputs.get(id)?.unpin();
-  }
-
-  private clearOutputs(keepWatches = false): void {
-    if (keepWatches) {
-      for (const id of this.watchedOutputs.keys()) this.releaseOutput(id);
-      for (const watch of this.watchedOutputs.values()) { watch.state = undefined; watch.inWork = false; }
-    } else this.releaseOutputWatches();
-    this.retainedOutputs.clear();
-    if (keepWatches) for (const [id, watch] of this.watchedOutputs) watch.unpin = this.retainedOutputs.pin(id);
-    this.outputs.value = new Map();
-  }
-
-  private outputStamp(): string {
-    const handle = this.handle.peek();
-    return JSON.stringify([handle?.threadId, handle?.historyTick.peek()]);
-  }
-
-  /** A step pins its retained output. Only owner-confirmed complete results skip a read. */
-  watchOutput(executionId: string): () => void {
-    let watch = this.watchedOutputs.get(executionId);
-    if (watch) watch.count++;
-    else {
-      this.retainedOutputs.touch(executionId);
-      const observation = this.shellObservations.peek().get(executionId);
-      watch = { count: 1, state: observation?.outputState, inWork: observation?.workState !== undefined, unpin: this.retainedOutputs.pin(executionId) };
-      this.watchedOutputs.set(executionId, watch);
-      const retained = this.retainedOutputs.get(executionId);
-      if (retained?.completeAt !== this.outputStamp()) void this.readOutput(executionId);
-    }
-    let released = false;
-    return () => {
-      if (released || this.watchedOutputs.get(executionId) !== watch) return;
-      released = true;
-      if (--watch.count > 0) return;
-      this.releaseOutput(executionId);
-      this.watchedOutputs.delete(executionId);
-    };
-  }
-
-  private async readOutput(executionId: string): Promise<void> {
-    const current = this.outputReads.get(executionId);
-    if (current) { current.changed = true; return; }
-    const cancel = new Cancel();
-    const read = { cancel, changed: false };
-    this.outputReads.set(executionId, read);
-    const forget = this.threadReads.add(() => cancel.cancel());
-    try {
-      do {
-        read.changed = false;
-        await this.readOutputPages(executionId, cancel);
-      } while (read.changed && this.retainedOutputs.peek(executionId)?.completeAt === undefined && !cancel.cancelled && this.outputReads.get(executionId) === read);
-    } finally {
-      forget();
-      if (this.outputReads.get(executionId) === read) this.outputReads.delete(executionId);
-    }
-  }
-
-  private async readOutputPages(id: string, cancel: Cancel): Promise<void> {
-    const cur = this.outputs.peek().get(id);
-    let text = "";
-    let stderr: StderrRange[] = [];
-    let cursor: string | undefined;
-    let error: string | undefined;
-    let expired = false;
-    let complete = false;
-    const stamp = this.outputStamp();
-    const current = () => !cancel.cancelled && this.outputReads.get(id)?.cancel === cancel;
-    const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
-      96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
-    const reservation = this.data.retainedBudget.reserve(bytes(text, stderr, cursor), () => {}, true)!;
-    const releaseOnCancel = cancel.add(() => {
-      reservation.release();
-      if (this.outputReads.get(id)?.cancel === cancel && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
-    });
-    try {
-      if (!cur) this.writeOutput(id, { text: "", loading: true, error: undefined });
-      while (current()) {
-        const out = await this.ops.shellRead({ execution_id: id, segments: true, ...(cursor !== undefined && { cursor }) }, { cancel });
-        if (!current()) return;
-        if (!out.ok) {
-          if (out.error.kind === "cancelled") return;
-          expired = out.error.kind === "owner" && out.error.code === "output_expired";
-          error = errorMessage(out.error);
-          break;
-        }
-        if (out.value.execution_id !== id) { error = "shell.read returned a different execution"; break; }
-        const next = out.value.output_complete === true ? undefined : out.value.cursor ?? undefined;
-        const chunk = out.value.text;
-        if (chunk && next !== undefined && next === cursor) { error = "Shell output continuation did not advance"; break; }
-        const ranges = out.value.stderr ?? [];
-        reservation.resize(bytes(text, stderr, next) + retainedStringBytes(chunk) + ranges.length * 48);
-        stderr.push(...ranges.map(({ start, end }) => ({ start: text.length + start, end: text.length + end })));
-        text += chunk;
-        complete = out.value.output_complete === true;
-        cursor = next;
-        if (!chunk || cursor === undefined) break;
-      }
-      if (!current()) return;
-      if (error !== undefined) {
-        text = expired ? "" : cur?.text ?? "";
-        stderr = expired ? [] : [...(cur?.stderr ?? [])];
-        cursor = undefined;
-      }
-      const completeAt = complete && error === undefined ? stamp : undefined;
-      const ranges = stderr.length ? stderr : undefined;
-      const next: OutputState = { text, loading: false, error, ...(ranges && { stderr: ranges }), ...(expired && { expired }) };
-      if (cur && cur.text === next.text && !cur.loading && cur.error === next.error && cur.expired === next.expired &&
-          cur.stderr?.length === ranges?.length && (!ranges || ranges.every(({ start, end }, i) => cur.stderr?.[i]?.start === start && cur.stderr?.[i]?.end === end))) {
-        const retained = this.retainedOutputs.get(id);
-        if (retained) retained.completeAt = completeAt;
-        return;
-      }
-      const finalBytes = bytes(text, stderr) + (error ? retainedStringBytes(error) : 0);
-      batch(() => {
-        // The staged bytes become the published result, without charging both.
-        reservation.release();
-        if (this.retainedOutputs.set(id, { completeAt }, finalBytes)) this.writeOutput(id, next);
-      });
-    } finally {
-      releaseOnCancel();
-      reservation.release();
-    }
-  }
 
   /** Read one message beyond its excerpt. On request only. */
   async loadBody(nodeId: string, expected?: { handle?: ThreadHandle; reader?: ConversationWindow; kind: "deferred" | "typed"; identity?: string }, panel?: HistoryBodies): Promise<void> {
@@ -1914,7 +1596,7 @@ export class AppModel {
   }
 
   canActOnShell(executionId: string): boolean {
-    return this.connection.value === "connected" && this.shellObservations.value.get(executionId)?.workState === "running";
+    return this.connection.value === "connected" && this.shellActivity.shellObservations.value.get(executionId)?.workState === "running";
   }
 
   async backgroundShell(executionId: string): Promise<void> {
