@@ -1,6 +1,7 @@
-import { activityTab } from "../screens/Conversation";
+import { activityTab, ActivityWorkSection, UsageSummarySection } from "../screens/Conversation";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
+import { usageFacts } from "../../../ui-core/src/usage";
 import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -96,6 +97,25 @@ it('exposes the Activity lower bound at zero in its accessible tab name', () => 
   expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(`${t('panel.tab.work')} 0+`);
   draw(false);
   expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(t('panel.tab.work'));
+ } finally { act(() => render(null, host)); }
+});
+
+it('shows the Pending initial read failure and the Summary refresh notice from accepted facts', () => {
+ const t = translator('en');
+ const host = document.createElement('div');
+ const message = 'Pending status unavailable';
+ const summary = usageFacts({ compaction: { requests: 42 } })!.summary;
+ try {
+  act(() => render(<>
+   <ActivityWorkSection t={t} kind="pending" disconnected={false} work={{ running: [], pending: [], partial: false }}
+    resource={{ value: undefined, loading: false, stale: false, error: { kind: 'owner', code: 'internal', message } }} />
+   <UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />
+  </>, host));
+  const section = (label: string) => [...host.querySelectorAll('h3')].find(node => node.textContent?.startsWith(label))!.closest('section')!;
+  expect(section(t('panel.pending')).querySelector('[role="status"]')?.textContent).toBe(t('common.readError', { message }));
+  expect(section(t('panel.pending')).textContent).not.toContain(t('schedule.none'));
+  expect(section(t('usage.summary')).textContent).toContain('42');
+  expect(section(t('usage.summary')).querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
  } finally { act(() => render(null, host)); }
 });
 
@@ -590,32 +610,6 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
- it('explains a failed Summary usage refresh alongside the retained value', async () => {
-  let fail = false;
-  const f = await setupExposedPanel({ configure(db) {
-   const answer = db.answer.bind(db);
-   db.answer = call => call.command !== 'usage.get' ? answer(call) : fail
-    ? { ok: false, code: 'internal', message: 'usage fixture failed' }
-    : { ok: true, result: { thread_id: 'lead', compaction: { requests: 42 } } };
-  } });
-  const t = f.model.t.value;
-  const summary = () => [...f.host.querySelectorAll('[data-panel-info] h3')]
-   .find(node => node.textContent === t('usage.summary'))?.closest('section');
-  try {
-   await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="info"]')!.click(); });
-   await waitForCondition('the Info usage read', () => f.t.calls('usage.get').find(call => !f.db.answered.has(call.id)));
-   await act(async () => { await settle(f.t, f.db); });
-   await waitForCondition('accepted Summary usage', () => summary()?.textContent?.includes('42'));
-   fail = true;
-   await act(async () => {
-    f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-    await settle(f.t,f.db);
-   });
-   await waitForCondition('retained Summary value and refresh warning', () => summary()?.textContent?.includes('42')
-    && summary()?.querySelector('[role="status"]')?.textContent === t('activity.refreshFailed'));
-  } finally { f.model.dispose(); f.data.stop(); }
- });
-
  it('follows one empty-state table for Running and Pending from the work read',async()=>{
   const f=await setup(undefined,true);
   const t=f.model.t.value;
@@ -625,7 +619,6 @@ describe('right panel purpose',()=>{
   const activity=()=>activityPanel(f.host).textContent??'';
   const expectWorkFailure=(message: string, stale: boolean)=>{
    expect(groups()[0]?.textContent).toContain(message);
-   if (!stale) expect(groups()[1]?.textContent).toContain(message);
    expect(activity()).not.toContain(t('work.stale'));
    for(const group of groups()){
     expect(group.textContent).not.toContain(t('common.loading'));

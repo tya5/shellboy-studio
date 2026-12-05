@@ -882,6 +882,18 @@ function ContextCommands({ model }: { model: AppModel }) {
   </PanelSection>;
 }
 
+export function ActivityWorkSection({ t, kind, work, resource, disconnected, action, children }: {
+  t: AppModel["t"]["value"]; kind: "running" | "pending"; work: AppModel["work"]["value"];
+  resource?: NonNullable<AppModel["handle"]["value"]>["work"]["value"]; disconnected: boolean;
+  action?: ComponentChildren; children?: ComponentChildren;
+}) {
+  const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : t("activity.listReadFailed");
+  return <PanelSection label={t(kind === "running" ? "work.running" : "panel.pending")} count={work[kind].length}
+    resource={resource} disconnected={disconnected} partial={work.partial} action={action}
+    loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={readError}
+    refreshFailedLabel={kind === "running" ? t("activity.refreshFailed") : undefined}>{children}</PanelSection>;
+}
+
 function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }) {
   const t = model.t.value;
   const [runStopConfirm, setRunStopConfirm] = useState<{ runId: string; opener: HTMLButtonElement }>();
@@ -891,7 +903,6 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
   const runId = model.details.value?.run_id;
   const runStopMenu = useRowMenu(runId ? { label: t("activity.runningActions"), entries: [{ key: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
   const resource = model.handle.value?.work.value;
-  const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : undefined;
   const disconnected = model.connection.value !== "connected";
   return <div class="panel-list" data-panel-list="work">
     {activitySections.map(section => {
@@ -902,10 +913,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
       }
       const rows = work[section.key];
       const showRunStop = section.key === "running";
-      return <PanelSection key={section.key} label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={work.partial}
-        loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")}
-        unavailableLabel={readError ?? t("activity.listReadFailed")}
-        refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined}
+      return <ActivityWorkSection key={section.key} kind={section.key} t={t} work={work} resource={resource} disconnected={disconnected}
         action={showRunStop ? <>{runStopMenu.trigger}{runStopMenu.menu}</> : undefined}>
         {rows.map(row => {
         const state = row.state === "accepted" ? t("work.accepted") : t("work.held");
@@ -923,7 +931,7 @@ function PanelActivity({ model, visible }: { model: AppModel; visible: boolean }
           actions={section.kind === "message" ? [panelCancel(model, row.id)] : section.kind === "step" && model.canActOnShell(row.id) ? shellActionEntries(model, row.id, command ?? row.label, requestStop) : undefined} error={panelOperationError(model, row.id)}>
           {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
         </ListRow></SectionRow>;
-      })}</PanelSection>;
+      })}</ActivityWorkSection>;
     })}
     {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
   </div>;
@@ -991,15 +999,8 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
       {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{usageUnavailable}</p>}
       {status?.usageFailed && status.usageLoaded ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
-    <Section title={t("usage.summary")} source={<code>usage.get</code>}>
-      {summary ? <KeyValue rows={[
-        { key: t("usage.input"), value: tokenTotal(t, summary.parts.input, summary.incomplete, model.lang.value), mono: true },
-        { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete, model.lang.value), mono: true },
-        { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete, model.lang.value), mono: true },
-        { key: t("usage.requests"), value: summary.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests, mono: true },
-      ]} /> : <p class="muted caption">{usageUnavailable}</p>}
-      {status?.usageFailed && status.usageLoaded ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
-    </Section>
+    <UsageSummarySection t={t} summary={summary} language={model.lang.value} usageUnavailable={usageUnavailable}
+      refreshFailed={status?.usageFailed && status.usageLoaded} />
     <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
         rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={model.localDate} at={event.at} language={model.lang.value} seconds /> : unreadable, event.kind,
@@ -1008,6 +1009,21 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
       {status?.compactionsFailed && compactions !== undefined ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
     </Section>
   </div>;
+}
+
+export function UsageSummarySection({ t, summary, language, usageUnavailable, refreshFailed }: {
+  t: AppModel["t"]["value"]; summary: NonNullable<ReturnType<AppModel["observeThreadAnalytics"]>["usage"]["value"]>["summary"];
+  language: AppModel["lang"]["value"]; usageUnavailable: string; refreshFailed?: boolean;
+}) {
+  return <Section title={t("usage.summary")} source={<code>usage.get</code>}>
+      {summary ? <KeyValue rows={[
+        { key: t("usage.input"), value: tokenTotal(t, summary.parts.input, summary.incomplete, language), mono: true },
+        { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete, language), mono: true },
+        { key: t("usage.output"), value: tokenTotal(t, summary.parts.output, summary.incomplete, language), mono: true },
+        { key: t("usage.requests"), value: summary.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests, mono: true },
+      ]} /> : <p class="muted caption">{usageUnavailable}</p>}
+      {refreshFailed ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
+    </Section>;
 }
 
 /** Core's message and attachment delivery states, in Shellboy's own words; an unknown value stays as sent. */
