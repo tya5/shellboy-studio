@@ -42,7 +42,7 @@ import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
-import { ConnectionSetup } from "./setup";
+import { CAPABILITY_CONNECTION_SETUP, ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
@@ -435,7 +435,8 @@ export class AppModel {
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-      this.config.observeConnectionOwner(instance ?? undefined);
+      const capabilities = this.data.capabilities.value;
+      this.config.observeConnectionOwner(instance ?? undefined, capabilities.includes(CAPABILITY_CONFIG), capabilities.includes(CAPABILITY_CONNECTION_SETUP));
       if (instance) this.config.observeInstance(instance);
     }));
     this.disposers.push(effect(() => {
