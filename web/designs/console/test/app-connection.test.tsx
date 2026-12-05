@@ -99,7 +99,7 @@ it("renders Core startup activity and qualified estimates independently of the l
   vi.spyOn(Date, "now").mockReturnValue(now);
   document.body.appendChild(el);
   drawStartup({ ...desktop, launcher: starting });
-  const record = { version: 1 as const, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage_started_at_ms: now - 24000, last_progress_at_ms: now - 2000 };
+  const record = { version: 1 as const, instance_id: "d6bc1f07-553b-4123-a67a-d61b43bf2ffc", stage_started_at_ms: now - 24000, last_progress_at_ms: now - 2000, interruption: "retry" };
   const push = (progress: StartupProgressRecord | null) => drawStartup({ ...desktop, launcher: starting }, "database", progress);
   const show = (stage: string, fields: Omit<Partial<StartupProgressRecord>, "stage">) => {
     push({ ...record, ...fields, stage });
