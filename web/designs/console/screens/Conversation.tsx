@@ -862,11 +862,15 @@ function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = 
   };
 }
 
-function panelOperationError(model: AppModel, id: string): string | undefined {
-  const state = model.panelOperations.value.get(id);
+type PanelOperation = NonNullable<ReturnType<AppModel["panelOperations"]["value"]["get"]>>;
+
+function operationError(t: AppModel["t"]["value"], state: PanelOperation | undefined) {
   if (!state || state.disposition === "pending") return undefined;
-  const t = model.t.value;
   return typeof state.error === "string" ? t(state.kind === "answer" ? "inbox.answerFailed" : "work.cancelFailed", { message: state.error }) : t(state.error.key);
+}
+
+function panelOperationError(model: AppModel, id: string) {
+  return operationError(model.t.value, model.panelOperations.value.get(id));
 }
 
 function ContextCommands({ model }: { model: AppModel }) {
@@ -1057,6 +1061,19 @@ function ShellActionMenu({ model, executionId, command }: { model: AppModel; exe
   return <span class="shell-action-menu">{menu.trigger}{menu.menu}</span>;
 }
 
+export function PendingDetail({ t, back, row, body, action, operation }: {
+  t: AppModel["t"]["value"]; back?: ComponentChildren; row?: AppModel["work"]["value"]["pending"][number];
+  body?: { text?: string; loading?: boolean }; action?: ReturnType<typeof panelCancel>; operation?: PanelOperation;
+}) {
+  const error = operationError(t, operation);
+    return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
+      {row ? <KeyValue rows={[{ key: t("work.pending"), value: body?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
+      {action ? <Button disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
+      {error ? <p role="alert">{error}</p> : null}
+      {body?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
+    </section>;
+}
+
 function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { visible: boolean; model: AppModel; tabLabel: string; onBack: () => void; artifactPlatform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
   const detail = model.panelDetail.value;
@@ -1114,12 +1131,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   if (detail.kind === "message") {
     const row = model.work.value.pending.find(item => item.id === detail.id);
     const action = row ? panelCancel(model, row.id) : undefined;
-    return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}<h3>{t("work.pending")}</h3></div>
-      {row ? <KeyValue rows={[{ key: t("work.pending"), value: detailBody?.text ?? (row.label || t("work.textUnavailable")) }, { key: t("details.status"), value: deliveryStateLabel(t, row.state) }]} /> : <p class="muted caption">{t("work.textUnavailable")}</p>}
-      {action ? <Button disabled={action.disabled} disabledReason={action.disabledReason} onClick={action.run}>{action.label}</Button> : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {detailBody?.loading ? <p role="status">{t("convo.loadingBody")}</p> : null}
-    </section>;
+    return <PendingDetail t={t} back={back} row={row} body={detailBody} action={action} operation={operation} />;
   }
   if (detail.kind === "artifact") return <section class="panel-detail" data-panel-detail=""><div class="panel-detail-head">{back}</div><ArtifactDetail model={model} platform={artifactPlatform} /></section>;
   if (detail.kind === "attachment") {

@@ -72,6 +72,16 @@ type PanelAction = { kind: "cancel"; target: "pending" | "reply" } | { kind: "an
 type PanelOperation = Readonly<{ kind: "cancel" | "answer" } & (
   { disposition: "pending"; source: "pending" | ReplySide; state: string } | { disposition: "failed" | "unconfirmed"; error: string | { key: "activity.actionRefused" }; field?: string | undefined }
 )>;
+export function admitPanelIntent(id: string, action: PanelAction, source: "pending" | ReplySide,
+  pending: ReturnType<AppModel["panelOperationFacts"]>["pending"], hasReply: boolean) {
+  const state = source === "pending"
+    ? pending?.items.find(row => row.kind === "message" && row.message_id === id)?.state
+    : hasReply ? "pending" : undefined;
+  return state === undefined
+    ? { kind: "refused", reason: "activity.actionRefused", failure: { kind: action.kind, disposition: "failed", error: { key: "activity.actionRefused" } } } as const
+    : { kind: "ready", source, state } as const;
+}
+
 type PanelFailure = { disposition: "failed" | "unconfirmed"; error: string; field?: string | undefined };
 type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
@@ -2106,10 +2116,7 @@ export class AppModel {
     const evict = !previous && operations.size >= PANEL_OPERATION_LIMIT
       ? [...operations].find(([, operation]) => operation.disposition === "failed")?.[0] : undefined;
     if (!previous && operations.size >= PANEL_OPERATION_LIMIT && evict === undefined) return { kind: "blocked", reason: "activity.actionLimit" } as const;
-    const state = source === "pending"
-      ? facts.pending?.items.find(row => row.kind === "message" && row.message_id === id)?.state
-      : reply ? "pending" : undefined;
-    return state === undefined ? { kind: "refused", reason: "activity.actionRefused", handle, evict } as const : { kind: "ready", handle, source, state, evict } as const;
+    return { ...admitPanelIntent(id, action, source, facts.pending, !!reply), handle, evict };
   }
 
   async runPanelOperation(id: string, action: Extract<PanelAction, { kind: "cancel" }> | (Extract<PanelAction, { kind: "answer" }> & { text: ReplyInput })): Promise<void> {
@@ -2120,7 +2127,7 @@ export class AppModel {
     const next = new Map(this.panelOperations.peek());
     if (evict !== undefined) next.delete(evict);
     if (decision.kind === "refused") {
-      next.set(id, { kind: action.kind, disposition: "failed", error: { key: decision.reason } });
+      next.set(id, decision.failure);
       this.panelOperations.value = next;
       return;
     }
