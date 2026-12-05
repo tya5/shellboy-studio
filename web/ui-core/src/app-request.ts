@@ -1,4 +1,4 @@
-import { computed, signal } from "@preact/signals-core";
+import { batch, computed, signal } from "@preact/signals-core";
 import type { OpError, Operations, OwnerView } from "../../data/src";
 import type { DispatchHooks } from "../../data/src/operations";
 import type { Translate } from "./i18n";
@@ -6,16 +6,20 @@ import type { Translate } from "./i18n";
 type Qualification = { owner: OwnerView; instance: string };
 type Request = { cwd: string; text: string; qualification: Qualification };
 export type AppRequest = { kind: "idle" } | { kind: "creating"; request: Request }
-  | { kind: "sending"; request: Request; thread: string } | { kind: "failed" | "unconfirmed"; error: OpError; thread?: string };
+  | { kind: "sending"; request: Request; thread: string } | { kind: "accepted"; thread: string } | { kind: "failed" | "unconfirmed"; error: OpError; thread?: string };
 type Event = { type: "start"; cwd: string; text: string; qualification: Qualification | undefined } | { type: "created"; request: Request; thread: string; owner: OwnerView; ownerChanged: string }
   | { type: "sent"; request: Request; owner: OwnerView } | { type: "refused"; request: Request; error: OpError };
-function transitionAppRequest(state: AppRequest, event: Event): { state: AppRequest; navigate?: string } {
-  return event.type === "sent" && state.kind === "sending" && state.request === event.request && state.request.qualification.owner === event.owner
-    ? { state: { kind: "idle" }, navigate: state.thread }
-    : { state: nextState(state, event) };
+type Decision = { state: AppRequest; accepted?: { thread: string; navigate: boolean } };
+function transitionAppRequest(state: AppRequest, event: Event): Decision {
+  if (event.type === "sent") {
+    if (state.kind !== "sending" || state.request !== event.request) return { state };
+    return { state: { kind: "accepted", thread: state.thread },
+      accepted: { thread: state.thread, navigate: state.request.qualification.owner === event.owner } };
+  }
+  return { state: nextState(state, event) };
 }
 
-function nextState(state: AppRequest, event: Event): AppRequest {
+function nextState(state: AppRequest, event: Exclude<Event, { type: "sent" }>): AppRequest {
   if (event.type === "start") {
     const cwd = event.cwd.trim();
     return !event.qualification || !cwd || !event.text.trim() || state.kind === "creating" || state.kind === "sending" || state.kind === "unconfirmed"
@@ -28,17 +32,16 @@ function nextState(state: AppRequest, event: Event): AppRequest {
       error: { kind: "not_applied", message: event.ownerChanged } };
     return { kind: "sending", request: state.request, thread: event.thread };
   }
-  if (event.type === "sent") return state.kind === "sending" ? { kind: "idle" } : state;
   return state.kind === "sending" ? { kind: "unconfirmed", error: event.error, thread: state.thread }
     : { kind: event.error.kind === "unconfirmed" ? "unconfirmed" : "failed", error: event.error };
 }
 
 export class AppRequests {
   private readonly state = signal<AppRequest>({ kind: "idle" });
-  readonly view = computed<{ kind: "idle" | "sending" | "failed" | "unconfirmed"; message?: string }>(() => {
+  readonly view = computed<{ kind: "idle" | "sending"; message?: never } | { kind: "accepted"; thread: string; message?: never } | { kind: "failed" | "unconfirmed"; message: string }>(() => {
     const state = this.state.value;
     if (state.kind === "creating" || state.kind === "sending") return { kind: "sending" as const };
-    if (state.kind === "idle") return state;
+    if (state.kind === "idle" || state.kind === "accepted") return state;
     const error = state.error.kind === "unconfirmed" ? this.translate()("work.cancelUnconfirmed", { id: state.error.operationId ?? "unknown" }) : state.error.message;
     return { kind: state.kind, message: state.thread ? `${state.thread}: ${error}` : error };
   });
@@ -63,9 +66,10 @@ export class AppRequests {
     if (pending.kind !== "sending" || pending.request !== request) return false;
     const sent = await this.ops.messageSend({ thread_id: pending.thread, text: request.text }, undefined, undefined, dispatch);
     if (!sent.ok) { this.advance({ type: "refused", request, error: sent.error }); return false; }
-    const { navigate } = this.advance({ type: "sent", request, owner: this.owner() });
-    if (navigate === undefined || !dispatch.canSend()) return false;
-    this.open(navigate);
-    return true;
+    return batch(() => {
+      const { accepted } = this.advance({ type: "sent", request, owner: this.owner() });
+      if (accepted?.navigate) this.open(accepted.thread);
+      return accepted !== undefined;
+    });
   }
 }
