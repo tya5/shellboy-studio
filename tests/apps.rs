@@ -5,6 +5,7 @@ use common::*;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use shellboy::protocol::{ApiError, Command, ErrorCode};
+use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use shellboy_studio::{
     auth::Auth,
     hub::Hub,
@@ -51,7 +52,7 @@ async fn http(addr: &str, method: &str, path: &str, extra: &[(&str, &str)], body
         .await
         .unwrap();
     let (parts, body) = response.into_parts();
-    let body = axum::body::to_bytes(axum::body::Body::new(body), 4 * 1024 * 1024)
+    let body = axum::body::to_bytes(axum::body::Body::new(body), MAX_FRAME_BYTES + 1)
         .await
         .unwrap();
     connection.await.unwrap().unwrap();
@@ -331,9 +332,6 @@ async fn fixture_with_transport(local_ipc: bool) -> Fixture {
             }
             common::ok_reply(reply)
         }
-        Command::ConfigGet(_) => common::ok_reply(json!({
-            "loaded":{"values":{"limits":{"attachment_file_bytes":1024}}}
-        })),
         _ => common::ok_reply(json!({})),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -705,17 +703,20 @@ async fn app_entry_distinguishes_oversized_and_missing_files() {
     let entry = open(&f, "one").await;
     let web = f.addr.to_string();
     let file = f.apps.join("one/index.html");
-    std::fs::write(&file, vec![b'x'; 1025]).unwrap();
+    let size = MAX_FRAME_BYTES + 1;
+    std::fs::File::create(&file)
+        .unwrap()
+        .set_len(size as u64)
+        .unwrap();
     let oversized = http(&web, "GET", &entry, &[], "").await;
     assert_eq!(oversized.status, 413);
     assert_eq!(oversized.body, "Content not reachable from here");
-    let asset = "x".repeat(8192);
-    std::fs::write(f.apps.join("one/large.txt"), &asset).unwrap();
+    std::fs::rename(&file, f.apps.join("one/large.txt")).unwrap();
     let (session, _) = entry.rsplit_once('/').unwrap();
     let streamed = http(&web, "GET", &format!("{session}/large.txt"), &[], "").await;
     assert_eq!(streamed.status, 200);
-    assert_eq!(streamed.body, asset);
-    std::fs::remove_file(file).unwrap();
+    assert_eq!(streamed.body.len(), size);
+    assert!(streamed.body.bytes().all(|byte| byte == 0));
     let missing = http(&web, "GET", &entry, &[], "").await;
     assert_eq!(missing.status, 404);
     assert_eq!(missing.body, "Content not reachable from here");

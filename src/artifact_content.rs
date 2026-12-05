@@ -8,9 +8,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use shellboy::protocol::{
-    ArtifactGetArgs, ArtifactSelected, Command, ConfigGetArgs, PROTOCOL_VERSION,
-};
+use shellboy::protocol::{ArtifactGetArgs, ArtifactSelected, Command, PROTOCOL_VERSION};
+use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
@@ -157,7 +156,7 @@ pub(crate) async fn content<O: Owner>(
         return StatusCode::NO_CONTENT.into_response();
     }
     match target.action {
-        Action::Preview if preview_type(&mime) => preview(&state, &version.version.uri).await,
+        Action::Preview if preview_type(&mime) => preview(&version.version.uri).await,
         Action::Open if open_type(&mime) => match local_path(&version.version.uri) {
             Some(path) => open_file(&path).await,
             None => StatusCode::NO_CONTENT.into_response(),
@@ -433,13 +432,29 @@ async fn run_reveal(runner: &impl RevealRunner, platform: Platform, path: &Path)
         .ok_or(())
 }
 
-pub(crate) async fn artifact_limit<O: Owner>(owner: &O) -> Option<u64> {
-    let config = read(owner, Command::ConfigGet(ConfigGetArgs {})).await?;
-    config
-        .pointer("/loaded/values/limits/attachment_file_bytes")?
-        .as_u64()
+pub(crate) struct OpenFile {
+    file: tokio::fs::File,
+    len: u64,
 }
 
+impl OpenFile {
+    pub(crate) fn stream(self) -> tokio_util::io::ReaderStream<tokio::io::Take<tokio::fs::File>> {
+        // Appends after open cannot extend an in-flight response.
+        tokio_util::io::ReaderStream::new(self.file.take(self.len))
+    }
+
+    pub(crate) async fn read_buffered(self) -> Result<Vec<u8>, ReadFileError> {
+        let limit = MAX_FRAME_BYTES as u64;
+        if self.len > limit {
+            return Err(ReadFileError::TooLarge);
+        }
+        let mut bytes = Vec::new();
+        self.file.take(self.len).read_to_end(&mut bytes).await?;
+        Ok(bytes)
+    }
+}
+
+#[derive(Debug)]
 pub(crate) enum ReadFileError {
     Missing,
     Refused,
@@ -459,7 +474,7 @@ impl From<std::io::Error> for ReadFileError {
 pub(crate) async fn open_regular(
     path: &Path,
     folder: Option<&Path>,
-) -> Result<tokio::fs::File, ReadFileError> {
+) -> Result<OpenFile, ReadFileError> {
     if local_path(path.to_str().ok_or(ReadFileError::Refused)?).is_none() {
         return Err(ReadFileError::Refused);
     }
@@ -469,7 +484,7 @@ pub(crate) async fn open_regular(
     if folder.is_some_and(|root| !canonical.starts_with(root)) {
         return Err(ReadFileError::Refused);
     }
-    // Check before opening (notably on Windows); verify the handle and cap growing files too.
+    // Check before opening (notably on Windows); then verify the handle itself.
     if !tokio::fs::metadata(&canonical).await?.is_file() {
         return Err(ReadFileError::Refused);
     }
@@ -491,38 +506,21 @@ pub(crate) async fn open_regular(
             return Err(ReadFileError::Refused);
         }
     }
-    Ok(file)
+    Ok(OpenFile {
+        file,
+        len: metadata.len(),
+    })
 }
 
-pub(crate) async fn read_bounded(
-    file: tokio::fs::File,
-    limit: u64,
-) -> Result<Vec<u8>, ReadFileError> {
-    if file.metadata().await?.len() > limit {
-        return Err(ReadFileError::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .await?;
-    if bytes.len() as u64 > limit {
-        return Err(ReadFileError::TooLarge);
-    }
-    Ok(bytes)
-}
-
-async fn preview<O: Owner>(state: &AppState<O>, uri: &str) -> Response {
+async fn preview(uri: &str) -> Response {
     let unavailable = StatusCode::NO_CONTENT;
     let Some(path) = local_path(uri) else {
-        return unavailable.into_response();
-    };
-    let Some(limit) = artifact_limit(state.owner.as_ref()).await else {
         return unavailable.into_response();
     };
     let Ok(file) = open_regular(&path, None).await else {
         return unavailable.into_response();
     };
-    let Ok(bytes) = read_bounded(file, limit).await else {
+    let Ok(bytes) = file.read_buffered().await else {
         return unavailable.into_response();
     };
     (
@@ -845,6 +843,34 @@ mod reveal_tests {
         .unwrap();
     }
 
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn unchanged_asset_stream_excludes_bytes_appended_after_open() {
+        use futures_util::TryStreamExt;
+        use std::io::Write;
+
+        let dir =
+            Cleanup(std::env::temp_dir().join(format!("studio-stream-{}", uuid::Uuid::new_v4())));
+        std::fs::create_dir(&dir.0).unwrap();
+        let asset = dir.0.join("asset.txt");
+        std::fs::write(&asset, b"original").unwrap();
+        let open = open_regular(&asset, None).await.unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(asset)
+            .unwrap()
+            .write_all(b"append")
+            .unwrap();
+        let content: Vec<_> = open.stream().try_collect().await.unwrap();
+        assert_eq!(content.concat(), b"original");
+    }
+
     #[tokio::test]
     async fn reveal_requires_a_canonical_regular_file_and_refuses_redirects() {
         let temp = std::env::temp_dir().join(format!(
@@ -856,12 +882,6 @@ mod reveal_tests {
                 .as_nanos()
         ));
         std::fs::create_dir(&temp).unwrap();
-        struct Cleanup(PathBuf);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
         let _cleanup = Cleanup(temp.clone());
         let root = std::fs::canonicalize(temp).unwrap();
         #[cfg(windows)]

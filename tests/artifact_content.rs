@@ -6,6 +6,7 @@ use axum::{
 };
 use serde_json::{Value, json};
 use shellboy::protocol::Command;
+use shellboy_protocol::wire_defaults::MAX_FRAME_BYTES;
 use shellboy_studio::server::router;
 use tower::ServiceExt;
 
@@ -18,14 +19,17 @@ impl Drop for FixtureDir {
 }
 
 #[tokio::test]
-async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
+async fn preview_requires_cookie_and_exact_owner_version_within_frame_limit() {
     let dir = std::env::temp_dir().join(format!("studio-artifact-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).unwrap();
     let dir = FixtureDir(dir);
     let report = dir.0.join("report.md");
     std::fs::write(&report, b"# fixture").unwrap();
     let oversized = dir.0.join("oversized.md");
-    std::fs::write(&oversized, b"# too large").unwrap();
+    std::fs::File::create(&oversized)
+        .unwrap()
+        .set_len(MAX_FRAME_BYTES as u64 + 1)
+        .unwrap();
     let report = url::Url::from_file_path(report).unwrap().to_string();
     let handler = move |cmd: &Command| match cmd {
         Command::ArtifactGet(args) => {
@@ -39,10 +43,6 @@ async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
                 "version":{"version":args.version, "uri":uri, "title":"Report", "mime":if args.version == Some(3) { "text/html" } else { "text/markdown" }, "created_at":"now"}
             }))
         }
-        Command::ConfigGet(_) => common::ok_reply(json!({
-            "loaded":{"values":{"limits":{"attachment_file_bytes":9}}},
-            "file":{"values":{"limits":{"attachment_file_bytes":100}}}
-        })),
         _ => panic!("unexpected owner call: {cmd:?}"),
     };
     let (owner, _unused) = common::mock_transport(true, handler.clone());
@@ -124,7 +124,7 @@ async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
             status
         );
     }
-    for (version, reason) in [(4, "over the loaded limit"), (5, "refused URI")] {
+    for (version, reason) in [(4, "over the frame limit"), (5, "refused URI")] {
         let mut body = target.clone();
         body["version"] = json!(version);
         let response = app
