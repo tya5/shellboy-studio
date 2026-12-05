@@ -1,7 +1,7 @@
 import { parseLaunchQuery, formatLaunchQuery } from "./app-launch-route";
 // Location of the UI, as a fragment. `#token=` belongs to the entry point, not to routing.
 export type ViewName = "conversation" | "inbox" | "analytics" | "settings" | "branches" | "apps" | "setup";
-export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", "agent", "appearance", "studio", "core"] as const;
+export const SETTINGS_SECTIONS = ["general", "connections", "storage", "index", "instructions", "docs", "appearance", "studio", "core"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export const ANALYTICS_SECTIONS = ["overview", "tokens", "compaction", "threads", "storage", "memory", "index"] as const;
 export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
@@ -17,6 +17,8 @@ export interface Route {
   appRouteInvalid?: boolean;
   /** Settings and Analytics. Absent means the first section. */
   section?: SettingsSection | AnalyticsSection;
+  /** Settings Instructions only: focus an accepted global layer. */
+  instruction?: string;
   /** Setup only: embeddings or settings import. Absent shows the connection steps. */
   step?: "embedding" | "share";
 }
@@ -58,7 +60,10 @@ export function parseRoute(hash: string): Route {
     catch { return { view: "analytics", section }; }
   }
   if (parts[0] === "settings") {
-    const section = parts[1] === "compaction" ? "connections" : SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    const section = parts[1] === "compaction" ? "connections" : parts[1] === "agent" ? "instructions" : SETTINGS_SECTIONS.find((s) => s === parts[1]);
+    if (section === "instructions" && parts[2]) {
+      try { return { view: "settings", section, instruction: decodeURIComponent(parts[2]) }; } catch { return { view: "settings", section }; }
+    }
     return section ? { view: "settings", section } : { view: "settings" };
   }
   if (parts[0] === "conversation" && parts[1]) return { view: "conversation", threadId: decodeURIComponent(parts[1]) };
@@ -75,6 +80,7 @@ export function formatRoute(route: Route): string {
   }
   if (route.view === "setup" && route.step) return `#/setup/${route.step}`;
   if (route.view === "analytics" && route.section === "compaction" && route.threadId) return `#/analytics/compaction/${encodeURIComponent(route.threadId)}`;
+  if (route.view === "settings" && route.section === "instructions" && route.instruction) return `#/settings/instructions/${encodeURIComponent(route.instruction)}`;
   if ((route.view === "settings" || route.view === "analytics") && route.section) return `#/${route.view}/${route.section}`;
   return `#/${route.view}`;
 }

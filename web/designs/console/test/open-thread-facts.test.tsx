@@ -143,7 +143,7 @@ describe("Open Thread facts (#103)", () => {
       expect(retryButtons(el)[0]!.hasAttribute("title")).toBe(false);
       expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("error");
       const entries = await headerMenu(el);
-      expect(entries).toEqual(expect.arrayContaining(["Rename Thread", "Archive", "Retry", "Stop", "Review deletion"]));
+      expect(entries).toEqual(expect.arrayContaining(["Thread settings", "Archive", "Retry", "Stop", "Review deletion"]));
       await act(async () => { retryButtons(el)[0]!.click(); await settle(t, db); });
       expect(t.calls("run.retry").map(call => call.args)).toEqual([expect.objectContaining({ run_id: "run-2" })]);
     } finally { model.dispose(); }

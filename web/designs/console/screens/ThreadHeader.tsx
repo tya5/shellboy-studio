@@ -13,8 +13,8 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
-  renameRef?: Ref<() => void>; phonePanelToggle?: ComponentChildren; model: AppModel; actions: ThreadActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
+export function ThreadHeader({ model, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef, onThreadSettings }: {
+  onThreadSettings(): void; renameRef?: Ref<() => void>; phonePanelToggle?: ComponentChildren; model: AppModel; actions: ThreadActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -40,16 +40,13 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
   const entries: MenuEntry[] = id ? [
-    { key: "rename", modalHandoff: true, icon: "thread.rename", label: t("header.rename"), onSelect: (focus) => open("title", focus) },
+    { key: "thread-settings", icon: "settings.applicationPanel", label: t("instructions.threadSettings"), onSelect: onThreadSettings },
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
-  if (phone) entries.push(
-    ...(cwd ? [{ key: "cwd", modalHandoff: true, icon: "thread.directory" as const, label: t("header.directory"), onSelect: (focus: HTMLElement | null) => open("cwd", focus) }] : []),
-    { key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings },
-  );
+  if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
   return <>
     <ConversationHeader folder={folderName(cwd)} label={t("thread.rowMenu")} entries={entries}
-      title={id ? <Button buttonRef={titleButton} variant="ghost" title={t("header.rename")} onClick={() => open("title")}>{title}</Button> : <b>{title}</b>}
+      title={<b>{title}</b>}
       status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>

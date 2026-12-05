@@ -17,3 +17,5 @@ Field also renders a tokenized native select when given `as="select"` and option
 Styles: style.css in this directory
 
 An outward Field outline uses the common focus stroke and offset. Scrollports containing Fields reserve the sum of both values; do not substitute ordinary layout spacing.
+
+Use `MultilineField` for labelled editable prose (for example Instructions #372), not for the Composer or single-line paths.

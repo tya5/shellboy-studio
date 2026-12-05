@@ -2,7 +2,6 @@ import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
-import { createGuidePreference } from "../../../app/guide-preference";
 import { backToConnections, connectionButton, connectionRowButton, openConnection } from "./connection-navigation";
 import { animationClock } from "../../../test-support/animation-clock";
 import { AppRescueConversation } from "../screens/app-rescue";
@@ -319,6 +318,7 @@ describe("App request and guide", () => {
     const { model, t } = await fixtureModel({ route: "apps" });
     const el = draw(model);
     expect(el.textContent).not.toContain("Guide your agent");
+    expect(el.querySelector('[data-setting-id="guide.manual"]')).toBeNull();
     act(() => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => text(b) === "New app")!.click());
     const section = [...el.querySelectorAll("section")].find((node) => text(node).includes("Create an app"))!;
     const request = section.querySelector("textarea")!;
@@ -776,27 +776,6 @@ describe("Conversation", () => {
     act(() => button("spill", "Undo").click());
     expect(t.calls("thread.set").at(-1)?.args).toEqual({ thread_id: "lead", spill: "off" });
   });
-  it("explains when an AGENTS change takes effect after readback", async () => {
-    const { model, t, db } = await fixtureModel({ capabilities: ["thread.settings"] });
-    const el = draw(model);
-    act(() => model.setPanelTab("settings"));
-    const row = el.querySelector('[data-setting-id="thread.agents"]')!;
-    const button = (label: string) => [...row.querySelectorAll("button")].find(b => b.textContent === label)!;
-    act(() => button("Change").click());
-    const input = row.querySelector("input")!;
-    act(() => { input.value = "/fixture/new-agents.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => button("Save").click());
-    const call = t.calls("thread.set").at(-1)!;
-    expect(call.args).toEqual({ thread_id: "lead", agents: "/fixture/new-agents.md" });
-    const saved = { ...db.details.lead!, agents_path: "/fixture/new-agents.md" };
-    db.answered.add(call.id);
-    await act(async () => { t.ok(call.id, saved); });
-    db.details.lead = saved;
-    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(text(row)).toContain("Applies on the next new Turn");
-    expect(text(row)).not.toContain("Applies now");
-  });
-
   it("closes an untouched title editor without writing the display title", async () => {
     const { model, t } = await fixtureModel({ capabilities: ["thread.settings"] });
     const el = draw(model);
@@ -1851,102 +1830,15 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(text(el)).toContain("Applies after Core restarts");
   });
 
-  it("offers the instance-bound serve command only for an attached owner", async () => {
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent" });
-    const instance = model.data.owner.value;
-    if (instance.state !== "connected" || !instance.info.instance_id) throw new Error("expected attached fixture owner");
-    const line = "shellboy serve --instructions '/fixture/space path/studio/agent-pointer.md'";
-    let release!: (value: undefined) => void;
-    const withheld = new Promise<undefined>(resolve => { release = resolve; });
-    let requested!: () => void;
-    const managedRead = new Promise<void>(resolve => { requested = resolve; });
-    const read: NonNullable<DesignContext["readGuideServeLine"]> = async () => {
-      if (model.data.launcher.value?.phase !== "running") return { instance: instance.info.instance_id!, line };
-      requested();
-      return withheld;
-    };
-    const el = draw(model, {}, undefined, undefined, read);
-    await act(async () => { await settle(t, db); });
-    const copy = () => el.querySelector('button[aria-label="Copy Core serve command"]');
-    const code = () => [...el.querySelectorAll("code")].some(node => text(node) === line);
-    expect(code()).toBe(true);
-    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    try {
-      await act(async () => { copy()!.dispatchEvent(new MouseEvent("click", { bubbles: true })); await flushPromises(); });
-      expect(write).toHaveBeenCalledWith(line);
-    } finally { write.mockRestore(); }
-    await act(async () => { t.push({ t: "launcher_state", state: { phase: "running", instance_id: instance.info.instance_id,
-      ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null } }); await flushPromises(); });
-    await managedRead;
-    expect(copy()).toBeNull();
-    expect(code()).toBe(false);
-    await act(async () => { release(undefined); await withheld; });
-    expect(copy()).toBeNull();
-    expect(code()).toBe(false);
-  });
-
-  it("offers manual guide setup without reading or writing owner settings", async () => {
-    const { model, t } = await fixtureModel({ route: "settings", section: "agent" });
-    const legacyBrowserPrefs = { lang: "en" as const, guideOptOut: true };
-    const el = draw(model, legacyBrowserPrefs);
-    expect(el.querySelector('[data-setting-id="guide.manual"]')).not.toBeNull();
+  it("retires the guide installation controls and exposes Docs separately", async () => {
+    const { model, t } = await fixtureModel({ route: "settings", section: "instructions" });
+    const el = draw(model);
+    expect(el.querySelector('a[href="#/settings/docs"]')).not.toBeNull();
+    expect(el.querySelector('[data-setting-id="guide.manual"]')).toBeNull();
     expect(el.querySelector('[data-setting-id="guide.registration"]')).toBeNull();
-    const toggle = () => el.querySelector('[data-setting-id="guide.registration"] button[aria-pressed]');
-    act(() => { model.guidePreference.value = { enabled: true, busy: false }; });
-    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
-    act(() => { model.guidePreference.value = { enabled: false, busy: false }; });
-    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    expect(el.querySelector('button[aria-label="Copy Core serve command"]')).toBeNull();
     expect(t.calls("config.set")).toHaveLength(0);
   });
-
-  it("shows the source and manual removal of saved Core instructions without a delete action", async () => {
-    const path = "/fixture/configured-guide.md";
-    const file = { present: true, valid: true, content_hash: "instructions", values: { extra_instructions: [path] } };
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "agent", capabilities: ["config.edit"], configure(db) {
-      const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { file, loaded: file } } : answer(call);
-    } });
-    let finish!: (response: Response) => void;
-    const held = new Promise<Response>(resolve => { finish = resolve; });
-    const changes: unknown[] = [];
-    const guide = createGuidePreference(model.guidePreference, async (_url, options) => {
-      if (options?.method !== "POST") return Response.json({ enabled: true });
-      changes.push(JSON.parse(String(options.body)));
-      return held;
-    });
-    await guide.read();
-    const el = draw(model, {}, undefined, guide.setEnabled);
-    await act(async () => { await settle(t, db); });
-    const configured = [...el.querySelectorAll("section")].find(region => region.getAttribute("aria-label") === model.t.value("guide.configured"));
-    expect(configured).toBeDefined();
-    expect(text(configured!)).toContain(path);
-    expect(text(configured!)).toContain("extra_instructions");
-    const guidance = [...configured!.querySelectorAll("p")].find(note => /\bremove\b/i.test(text(note)));
-    expect(guidance?.checkVisibility()).toBe(true);
-    expect(text(guidance!)).toMatch(/restart Core/i);
-    const controls = configured!.querySelectorAll("button, [role=button], a[href]");
-    expect([...controls].some(action => /delete/i.test(action.getAttribute("aria-label") ?? text(action)))).toBe(false);
-    const actions = () => [...el.querySelectorAll("button")];
-    const button = actions().find(action => text(action) === model.t.value("guide.disable"))!;
-    act(() => button.click());
-    expect(changes).toEqual([{ enabled: false }]);
-    const pending = actions().find(action => text(action) === model.t.value("guide.disable"))!;
-    expect(pending.getAttribute("aria-disabled")).toBe("true");
-    expect(pending).toBe(button);
-    pending.focus();
-    expect(document.activeElement).toBe(pending);
-    act(() => pending.click());
-    expect(changes).toEqual([{ enabled: false }]);
-    const reason = document.getElementById(pending.getAttribute("aria-describedby")!);
-    expect(reason?.checkVisibility()).toBe(true);
-    expect(reason?.textContent?.trim()).toBeTruthy();
-    await act(async () => { finish(Response.json({ enabled: false })); await flushPromises(); });
-    const confirmed = actions().find(action => text(action) === model.t.value("guide.enable"));
-    expect(confirmed?.disabled).toBe(false);
-    expect(reason?.isConnected).toBe(false);
-    expect(t.calls("config.set")).toHaveLength(0);
-  });
-
 
   it("mounts Content to index as a named multi-choice fieldset", async () => {
     const values = { indexing: { auto_kinds: ["user", "summary"] } };
@@ -1971,11 +1863,11 @@ describe("Settings controls previously colocated with Threads", () => {
     await act(async () => { await settle(made.t, made.db); });
     expect(text(el)).toContain("Getting started");
     expect(el.querySelector('.secnav-group[aria-label="Agent"] h3 svg')).toBeNull();
-    expect(text(el.querySelector('a[href="#/settings/agent"]')!)).toBe("Guide registration");
+    expect(text(el.querySelector('a[href="#/settings/instructions"]')!)).toBe("Instructions");
     const search = el.querySelector<HTMLInputElement>('.secnav-search input')!;
     expect(search.placeholder).toBe("Search settings");
-    act(() => { search.value = "Guide registration"; search.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(el.querySelector('.secnav-item[href="#/settings/agent"]')).not.toBeNull();
+    act(() => { search.value = "Instructions"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(el.querySelector('.secnav-item[href="#/settings/instructions"]')).not.toBeNull();
     expect(el.querySelector('.secnav-item[href="#/settings/general"]')).toBeNull();
   });
 
@@ -2421,7 +2313,7 @@ describe("Settings", () => {
     await act(async () => { await settle(t, db); });
     expect(loading()).toBe(false);
   });
-  const open = async (section: "connections" | "general" | "index" | "storage" | "studio" | "agent" | "appearance") => {
+  const open = async (section: "connections" | "general" | "index" | "storage" | "studio" | "instructions" | "appearance") => {
     const { model, t, db } = await fixtureModel({ route: "settings" });
     const el = draw(model);
     await act(async () => {

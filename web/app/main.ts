@@ -1,5 +1,4 @@
 import { browserScheduler } from "../ui-core/browser-scheduler";
-import { createGuidePreference } from "./guide-preference";
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
 import { signOut } from "./team-session";
@@ -85,8 +84,6 @@ async function main(): Promise<void> {
       if (location.hash !== hash) location.hash = hash;
     },
   });
-  const guide = createGuidePreference(model.guidePreference);
-  await guide.read();
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
   model.applyRoute(parseRoute(location.hash));
   addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
@@ -100,13 +97,6 @@ async function main(): Promise<void> {
     designs: DESIGNS,
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
-    setGuideEnabled: guide.setEnabled,
-    async readGuideServeLine(signal) {
-      const response = await fetch("/guide-serve-line", { credentials: "same-origin", signal });
-      if (response.status !== 200) return;
-      const value = await response.json();
-      if (typeof value?.instance === "string" && typeof value?.line === "string") return value;
-    },
     setPrefs(change) {
       const next = { ...prefs.value, ...change };
       prefs.value = next;
@@ -116,7 +106,6 @@ async function main(): Promise<void> {
     async submitToken(token) {
       const ok = await exchangeToken(token.trim());
       if (ok) {
-        await guide.read();
         data.stop();
         data.start();
       }

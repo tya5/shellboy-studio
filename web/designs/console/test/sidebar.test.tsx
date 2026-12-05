@@ -1428,7 +1428,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each(["settings", "drawer", "rename"] as const)("preserves header controls on owner replacement with %s focused", async target => {
+it.each(["settings", "drawer"] as const)("preserves header controls on owner replacement with %s focused", async target => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead" });
   const host = document.createElement("div"); document.body.append(host);
   const style = document.createElement("style");
@@ -1439,26 +1439,19 @@ it.each(["settings", "drawer", "rename"] as const)("preserves header controls on
   const t = f.model.t.value;
   const settings = () => host.querySelector<HTMLButtonElement>("[data-settings-toggle]");
   const drawer = () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("threads.open")}"]`);
-  const rename = () => host.querySelector<HTMLButtonElement>(`button[title="${t("header.rename")}"]`);
-  const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     const originalSettings = settings()!;
     const originalDrawer = drawer()!;
-    const invokingControl = target === "settings" ? originalSettings : target === "drawer" ? originalDrawer : rename()!;
+    const invokingControl = target === "settings" ? originalSettings : originalDrawer;
     invokingControl.focus();
-    if (target === "rename") {
-      await act(async () => invokingControl.click());
-      field()!.focus();
-      expect(document.activeElement).toBe(field());
-    } else expect(document.activeElement).toBe(invokingControl);
+    expect(document.activeElement).toBe(invokingControl);
     await act(async () => {
       f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "header-successor", capabilities: [] } } });
       await settle(f.t, f.db);
     });
     expect(settings()).toBe(originalSettings);
     expect(drawer()).toBe(originalDrawer);
-    expect(field()).toBeNull();
     expect(document.activeElement).toBe(invokingControl);
   } finally {
     await act(async () => { render(null, host); });
@@ -1467,7 +1460,7 @@ it.each(["settings", "drawer", "rename"] as const)("preserves header controls on
 });
 
 it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the %s draft and focus with its own surface", async intent => {
-  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.reparent"], configure(db) {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.reparent", "thread.settings"], configure(db) {
     db.threads = { lead: summary("lead"), other: summary("other") };
     db.details.lead = details("lead"); db.details.other = details("other");
   } });
@@ -1482,7 +1475,8 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     if (intent === "rename") {
-      const rename = () => host.querySelector<HTMLButtonElement>(`button[title="${t("header.rename")}"]`);
+      const rename = () => host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button');
+      act(() => f.model.setPanelTab("settings"));
       const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
       await click(rename());
       const oldField = field()!;
@@ -1490,6 +1484,7 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
       await act(async () => { f.model.openThread("other"); await settle(f.t, f.db); });
       expect(oldField.isConnected).toBe(false);
       expect(field()).toBeNull();
+      act(() => f.model.setPanelTab("settings"));
       await click(rename());
       expect(field()?.value).toBe("t-other");
     } else if (intent === "rail" || intent === "target" || intent === "moved focus") {

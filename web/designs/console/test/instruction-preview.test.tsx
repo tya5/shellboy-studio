@@ -7,7 +7,7 @@ import type { Cancel, Outcome, ThreadDetails } from '../../../data/src';
 import type { InstructionCursor, InstructionPage } from '../../../data/src/operations';
 import { translator } from '../../../ui-core/src/i18n';
 import { OverlayHost } from '../system/components/OverlayHost';
-import { ThreadSettingsPanel } from '../screens/ThreadSettingsPanel';
+import { InstructionPreview } from '../screens/InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as step, type InstructionPreviewState, type InstructionRead } from '../screens/instruction-preview-state';
 
 const path = '/workspace/AGENTS.md';
@@ -66,7 +66,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
   const t = translator('en');
   const details: ThreadDetails = { thread_id: target.thread, title: 'Lead', cwd: '/workspace', connection: 'local',
     model: 'default', shells_count: 0, agents_path: path };
-  type Port = Parameters<typeof ThreadSettingsPanel>[0]['model']['ops']['instructionPage'];
+  type Port = Parameters<typeof InstructionPreview>[0]['model']['ops']['instructionPage'];
   let reserved: ((...args: Parameters<Port>) => ReturnType<Port>) | undefined;
   const reserve = (expected: InstructionCursor | undefined) => {
     expect(reserved).toBeUndefined();
@@ -87,15 +87,12 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
       },
     };
   };
-  const unexpected = () => { throw new Error('unexpected settings command'); };
-  const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
-    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => ({ threadId: target.thread }) },
+  const model: Parameters<typeof InstructionPreview>[0]['model'] = {
+    t: signal(t),
     data: {
       owner: signal({ state: 'connected', info: { instance_id: target.instance, protocol_version: 94, capabilities: ['thread.settings'] } }),
-      capabilities: signal(['thread.settings']), pathBrowse: signal(undefined), connection: signal('open'),
     },
-    guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
-    ops: { browsePath: unexpected, setThreadSetting: unexpected, instructionPage: (...args) => {
+    ops: { instructionPage: (...args) => {
       const read = reserved;
       reserved = undefined;
       if (!read) throw new Error('unreserved instruction page');
@@ -105,7 +102,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
   const dialog = () => host.querySelector('dialog[open]');
   const close = () => act(() => dialog()!.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
   try {
-    act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} /></OverlayHost>, host));
+    act(() => render(<OverlayHost><InstructionPreview model={model} thread={details.thread_id} path={path} /></OverlayHost>, host));
     expect(dialog()).toBeNull();
     const trigger = [...host.querySelectorAll('button')].find(button => button.textContent === path)!;
     const start = reserve(undefined);

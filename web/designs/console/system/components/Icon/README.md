@@ -62,7 +62,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `settings.connections` | Identify the Connections settings section. | Lucide `plug` (`icons/plug.svg`) |
 | `settings.storage` | Identify the Storage settings section. | Lucide `fileText` (`icons/file-text.svg`) |
 | `settings.index` | Identify the Index settings section. | Lucide `database` (`icons/database.svg`) |
-| `settings.agent` | Identify the Guide registration section. | Lucide `fileText` (`icons/file-text.svg`) |
+| `settings.agent` | Identify instruction and documentation settings. | Lucide `fileText` (`icons/file-text.svg`) |
 | `settings.studio` | Identify the Studio settings section. | Lucide `settings` (`icons/settings.svg`) |
 | `analytics.overview` | Identify Analytics overview. | Lucide `chartNoAxesColumnIncreasing` (`icons/chart-no-axes-column-increasing.svg`) |
 | `analytics.tokens` | Identify token-usage analytics. | Lucide `layers` (`icons/layers.svg`) |

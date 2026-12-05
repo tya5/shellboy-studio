@@ -52,7 +52,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, path_browse: "available",
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={context} />, host);
-      f.model.navigate({ view: 'settings', section: 'agent' });
+      f.model.navigate({ view: 'settings', section: 'docs' });
     });
     const committed = f.observe(() => sources().textContent?.includes(t('guide.configOwned')) === true);
     await f.reply(await initial, { items: [config] });
@@ -92,7 +92,7 @@ it('settles the same-owner guide registry before a single refresh for a hint bur
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={f.context} />, f.host);
-      f.model.navigate({ view: 'settings', section: 'agent' });
+      f.model.navigate({ view: 'settings', section: 'docs' });
     });
     const first = await initial;
     const refresh = f.list('i1');
@@ -114,7 +114,7 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
   const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const reads = vi.spyOn(f.data.operations, 'guideSources');
   const registry = () => f.model.guideSources.value.rows?.map(row => row.name);
-  const navigate = (section: 'agent' | 'general') => act(async () => f.model.navigate({ view: 'settings', section }));
+  const navigate = (section: 'docs' | 'general') => act(async () => f.model.navigate({ view: 'settings', section }));
   const budget = f.data.retainedBudget;
   try {
     const initial = f.list('i1');
@@ -122,7 +122,7 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
         owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
       render(<App context={f.context} />, f.host);
-      f.model.navigate({ view: 'settings', section: 'agent' });
+      f.model.navigate({ view: 'settings', section: 'docs' });
     });
     const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
     const first = await initial;
@@ -150,14 +150,14 @@ it('keeps the prior registry on offscreen retention refusal and reads once on re
     budget.setLimit(DEFAULT_RETAINED_BYTES);
     expect(f.listIds('i1')).toEqual([first.id, held.id]);
     const reopened = f.list('i1');
-    await navigate('agent');
+    await navigate('docs');
     const next = await reopened;
     expect(visible()).toContain(config.path);
     const updated = f.observe(() => visible().includes(team.path) && !visible().includes(config.path));
     await f.reply(next, { items: [team] });
     await updated;
     await navigate('general');
-    await navigate('agent');
+    await navigate('docs');
     expect(visible()).toContain(team.path);
     expect(f.listIds('i1')).toEqual([first.id, held.id, next.id]);
   } finally { reads.mockRestore(); f.close(); }
@@ -174,7 +174,7 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await act(async () => {
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
       render(<App context={f.context} />, f.host);
-      f.model.navigate({ view: 'settings', section: 'agent' });
+      f.model.navigate({ view: 'settings', section: 'docs' });
     });
     const committed = f.observe(() => visible().includes(team.path));
     await f.reply(await initial, { items: [team] });
@@ -186,7 +186,7 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
     expect(f.listIds('i1')).toEqual(beforeHiddenHint);
     const reopening = f.list('i1');
-    await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
+    await act(async () => f.model.navigate({ view: 'settings', section: 'docs' }));
     const retired = await reopening;
     expect(visible()).toContain(team.path);
 
@@ -208,14 +208,14 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     expect(visible()).toContain(config.path); // The active Guides consumer pins the shared cut.
     await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
     const cold = f.list('i2');
-    await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
+    await act(async () => f.model.navigate({ view: 'settings', section: 'docs' }));
     await cold;
     expect(visible()).not.toContain(config.path); // The cold cut was evicted under pressure.
   } finally { f.close(); }
 });
 
 it('keeps Guide registry refresh and recovery independent of Add acknowledgement', async ({ onTestFinished }) => {
-  const f = await mountRegistry({ route: 'settings', section: 'agent', settle: false });
+  const f = await mountRegistry({ route: 'settings', section: 'docs', settle: false });
   const t = f.model.t.value;
   let observer: MutationObserver | undefined;
   onTestFinished(() => { observer?.disconnect(); f.close(); });

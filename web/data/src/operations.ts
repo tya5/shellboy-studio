@@ -1,3 +1,4 @@
+import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
 import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
 import { decodeAppLaunchSpec, decodeAppPage, type AppLaunchSpec, type AppPage } from "./app-catalogue";
 import type { ReadCache, ReadLease, ReadScope } from "./read-cache";
@@ -701,6 +702,13 @@ export class Operations {
     return this.run("thread.get", { thread_id: threadId }, outcomeDecoder(decodeDetails), undefined, read);
   }
   instructionPage(thread: string, path: string, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<Outcome<InstructionPage>> {
+    return this.readInstruction({ thread_id: thread, id: "agents", expected_path: path }, instance, cursor, cancel);
+  }
+  layerFilePage(row: InstructionLayer, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<Outcome<InstructionPage>> {
+    if (row.source.kind !== "file") return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Expected a file-backed layer" } });
+    return this.readInstruction({ ...layerTarget(row), expected_path: row.source.path, ...(row.launch && { launch_provided: true }) }, instance, cursor, cancel);
+  }
+  private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<Outcome<InstructionPage>> {
     const decode: Decoder<InstructionPage> = raw => {
       if (isObject(raw) && typeof raw.text === "string" && typeof raw.offset === "number" && Number.isSafeInteger(raw.offset)
         && typeof raw.bytes === "number" && Number.isSafeInteger(raw.bytes) && typeof raw.hash === "string" && /^[a-f0-9]{64}$/.test(raw.hash)) {
@@ -712,8 +720,21 @@ export class Operations {
       }
       return { ok: false, reason: "Invalid instruction file page" };
     };
-    return this.run("layer.read", { thread_id: thread, id: "agents", expected_path: path, ...(cursor && { cursor }) },
+    return this.run("layer.read", { ...target, ...(cursor && { cursor }) },
       outcomeDecoder(decode), undefined, { selectedInstance: instance, cancel });
+  }
+  instructionLayers(thread: string | undefined, cursor: string | undefined, read: ReadOptions): Promise<Outcome<LayerPage>> {
+    return this.run("layer.list", { limit: 50, ...(thread && { thread_id: thread }), ...(cursor && { cursor }) }, outcomeDecoder(raw => {
+      const value = readLayerPage(raw, thread);
+      return value ? { ok: true, value } : { ok: false, reason: "Invalid instruction layer page" };
+    }), undefined, read);
+  }
+  writeInstruction(change: LayerWrite, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
+    const source = (input: Extract<LayerWrite, { source: unknown }>["source"]) => input.kind === "file" ? { file: input.path } : { text: input.text };
+    const command = change.kind === "add" ? "layer.add" : change.kind === "remove" ? "layer.remove" : "layer.update";
+    const args = change.kind === "add" ? { id: change.id, ...source(change.source) }
+      : { ...(change.kind === "remove" ? layerTarget(change.row) : { id: change.row.id, owner: change.row.owner, ...(change.row.thread && { thread_id: change.row.thread }) }), ...(change.kind === "edit" ? source(change.source) : change.kind === "toggle" ? { enabled: change.enabled } : {}) };
+    return this.run(command, args, outcomeDecoder(decodeRecord), { dispatch });
   }
   historyWindow(args: HistoryWindowArgs, read?: ReadOptions): Promise<Outcome<HistoryWindowInput>> {
     if (!this.historyWindowSupported()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });

@@ -52,12 +52,20 @@ export function InstructionPreviewView({ path, t, enabled, state, description, b
 }) {
   return <>
     <Button panelLink class="mono" buttonRef={button} disabled={!enabled} onClick={onOpen}>{path}</Button>
-    {state.kind !== 'closed' && <WorkSheet open title={t('threadSettings.instructionPreview')} describedBy={description}
+    <InstructionPreviewSheet {...{ path, t, state, description, returnFocus, onClose }} />
+  </>;
+}
+
+
+export function InstructionPreviewSheet({ path, t, state, description, returnFocus, onClose }: {
+  path: string; t: Translate; state: InstructionPreviewState; description: string;
+  returnFocus(): HTMLElement | null; onClose(): void;
+}) {
+  return state.kind !== 'closed' && <WorkSheet open title={t('threadSettings.instructionPreview')} describedBy={description}
       close={{ label: t('common.close'), focus: 'initial' }} onClose={onClose} getReturnFocusTarget={returnFocus}>
       <p id={description} class="mono">{path}</p>
       {state.kind === 'loading' ? <p role="status">{t('artifact.loading')}</p>
         : state.kind === 'refused' ? <p role="alert">{state.error.kind === 'owner' ? state.error.message : t('artifact.noPreview')}</p>
         : <Markdown text={state.text} copyLabel={t('code.copy')} copiedLabel={t('code.copied')} copyFailedLabel={t('output.copyFailed')} />}
-    </WorkSheet>}
-  </>;
+    </WorkSheet>;
 }
