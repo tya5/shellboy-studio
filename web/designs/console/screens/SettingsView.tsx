@@ -15,8 +15,6 @@ import { Section } from "../system/components/Section";
 import { SubView } from "../system/components/SubView";
 import { Icon, type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
-import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
-import { StudioStorage } from "./StudioStorage";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
 import { ListRow } from "../system/components/ListRow";
@@ -183,7 +181,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         </>;
       }
       case "storage":
-        return <><ManagedAttachmentStorage model={model} />{model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null && <StudioStorage model={model} />}<Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
           fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
           fileFact("set.store.maxBytes", "limits.data_max_bytes"),
           fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),
@@ -197,7 +195,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           fileFact("set.store.rawBytes", "retention.tool_raw_bytes"),
           fileFact("set.store.clipDays", "retention.clipboard_days"),
           fileFact("set.store.clipBytes", "retention.clipboard_bytes"),
-        ]} /></ConfigPanel></Section></>;
+        ]} /></ConfigPanel></Section>;
       case "agent":
         rows.set(section, guideSearchRows(context));
         return <GuideRegistrationView context={context} />;

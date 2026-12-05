@@ -11,6 +11,8 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section, SectionBody } from "../system/components/Section";
 import { Rich } from "./Rich";
+import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
+import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";
 
 const cacheName = (t: Translate, name: string): string => (["body", "layout", "attachment", "replay"].includes(name) ? t(`res.cache.${name}` as "res.cache.body") : name);
@@ -104,6 +106,9 @@ export function StoragePane({ model }: { model: AppModel }) {
           </>
         ) : null}
       </Section>
+
+      <ManagedAttachmentStorage model={model} />
+      {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null ? <StudioStorage model={model} /> : null}
 
       <Section title={t("res.receipts")} source={<>{t("common.source", { source: "" })}<code>status</code></>}>
         {receipts.error ? <Notice tone="bad"><ReadDiagnostic t={t} error={receipts.error} ownerOperationId={receipts.ownerOperationId} /></Notice> : null}
