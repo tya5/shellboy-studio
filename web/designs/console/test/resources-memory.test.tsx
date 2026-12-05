@@ -90,7 +90,8 @@ it.each(["en", "ja"] as const)("shows a localized failed-refresh state while ret
   expect(f.model.insights.memory.peek().error).toMatchObject({kind:"owner",code:"invalid_argument"});
   render(<MemoryPane model={f.model}/>,host);
   const cacheSection=[...host.querySelectorAll("section")].find(section=>section.getAttribute("aria-label")===f.model.t.value("res.caches"))!;
-  expect(cacheSection.querySelectorAll(".meter")).toHaveLength(4);
+  expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.attachment"));
+  expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.replay"));
   expect(host.querySelector('[role="status"]')?.textContent).toContain(f.model.t.value("res.memory.unsupported"));
   expect(host.querySelector('[role="status"]')?.textContent).toContain(f.model.t.value("res.memory.readFailedStale"));
   expect(cacheSection.textContent).toContain("56 KiB");
