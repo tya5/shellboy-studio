@@ -31,7 +31,7 @@ export function ThreadTagEditor({ model, actions: org, threadId, opener, fallbac
   return <div ref={panel} style={{ display: "contents" }}><Section title={t("org.tag.title", { n: 1 })} sub={t("org.tag.sub")} actions={<Button variant="ghost" onClick={() => org.openTags(false, draft.id)}>{t("common.close")}</Button>}>
     <div class="band">
       <Field ariaLabel={t("org.tag.add")} placeholder={t("org.tag.add")} value={text} disabled={applying} onInput={e => setText(e.currentTarget.value)} onKeyDown={e => { if (!isImeKeydown(e) && e.key === "Enter") add(text); }} />
-      <Button variant="ghost" disabled={applying} disabledReason={t("activity.actionPending")} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
+      <Button disabled={applying} disabledReason={t("activity.actionPending")} onClick={() => add(text)}>{t("org.tag.addButton")}</Button>
     </div>
     {problem ? <Notice tone="bad">{t(`org.tag.invalid.${problem}`)}</Notice> : null}
     {draft.add.length ? <ButtonGroup label={t("org.tag.toAdd")}>{draft.add.map(tag => <Button key={tag} disabled={applying} disabledReason={t("activity.actionPending")} aria-pressed onClick={() => org.unaddTag(tag, draft.id)}>{tag}</Button>)}</ButtonGroup> : null}

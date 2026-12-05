@@ -37,13 +37,13 @@ References: [WAI-ARIA APG Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/
 
 Step 3 must enforce host membership and exercise nested menu, Escape and focus handoff, plus editor- and Picker-over-separator behavior. No visual redesign, per-screen z-index fixes, new table/state/dependency/product command, or implementation in this branch.
 
-### Reproduce the presentation preview
+### Presentation preview
 
-From `web/`, run `npx vite . --config vite.config.ts --host 127.0.0.1 --port 4489 --strictPort`, then open `/designs/console/test/browser/overlay-299-mock.html?lang=ja#/conversation/lead`. Call `overlay299("rename", false)` (also `"tags"` or `"parent"`; `true` for after). Reload between scenarios. After uses the existing WorkSheet for tags and the shared #298 Picker, with synthetic Thread rows, for Set parent. Rename already uses WorkSheet. This fixture does not move a Thread. Not built: changes to the Model picker's placement.
+Rename already uses WorkSheet. The Edit tags proposal uses WorkSheet; Set parent uses the shared #298 Picker. In the Japanese after sequence, choosing the synthetic Thread **Inspect storage** advances to the existing parent preview. The preview names **Inspect storage** and offers the separate Confirm action. Nothing is moved. The Model picker is unchanged.
 
 ### Focus clipping inventory
 
-The shared WorkSheet scrollport reserves the full outward outline (2 px stroke + 2 px offset) on each side; ordinary secondary text actions use the shared Button color/hover treatments without a decorative border. No per-editor fixes.
+The proposal gives the shared WorkSheet scrollport room for the full outward outline (2 px stroke + 2 px offset) on each side. Add to list and Picker Cancel use the shared Ghost treatment; Outline, Warn and Stop are unchanged. No per-editor focus fixes.
 
 | Clipping owner | Focusable contents / focus check boundary |
 | --- | --- |
@@ -55,6 +55,6 @@ The shared WorkSheet scrollport reserves the full outward outline (2 px stroke +
 
 Text truncation, measurement nodes, and visually-hidden labels are not scrollports for focusable descendants. This inventory identifies inspection points, not WCAG conformance. References: [WCAG 2.4.11 Focus Not Obscured](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html) and [WCAG 2.4.13 Focus Appearance](https://www.w3.org/WAI/WCAG22/Understanding/focus-appearance.html).
 
-For the geometry check and JA captures, run `CHROME=/path/to/chrome node designs/console/test/browser/overlay-299-capture.mjs <output-directory>` from `web/`. The process-bound Chrome pipe owns the exact page and cleans up the temporary profile. The Set parent Picker advances to the existing preview without sending a move. The fixture captures the inline and proposed placements at 1440 and 390 CSS px. Use optional final argument `before` or `after` to capture one placement. For the before images, use the same fixture in a clean checkout of main `8e25e774` with the unmodified shared Button and WorkSheet styles. The after images use this branch.
+The before images show the unmodified product at `8e25e774`; the after images show the proposal with synthetic data. This branch carries only the design note; product component changes and capture automation are not included.
 
-[Japanese before/after and parent preview captures at 1440 and 390 CSS px](https://github.com/tya5/shellboy-studio/tree/98a9bceb7dec4264e109542cfae525ed967ce00f).
+[Japanese before/after and named parent preview captures at 1440 and 390 CSS px](https://github.com/tya5/shellboy-studio/tree/ed0e40c43444112540d38a38a5065c21df75276b).
