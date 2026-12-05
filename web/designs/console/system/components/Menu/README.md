@@ -58,4 +58,6 @@ Supply `disabledReason` for a retained unavailable action: the reason is an in-f
 
 Menu lays out links and command Buttons as full-width, start-aligned rows. Its caption slot sits below the command; Button still owns the reason association and blocked activation.
 
-Menu selection has one handler and one focus disposition: `return` (default) closes and returns focus to the trigger; `stay` leaves the menu and focus in place; `transfer` passes the opener to the handler and closes without restoring focus only when the handler returns `true` to confirm the receiving intent is established. A refusal closes and returns focus to the opener. Dismissal without selection still uses the normal return target.
+Use modalHandoff only for a command that opens an editor or Picker. It closes the menu without restoring focus ahead of the receiving dialog.
+
+For an action that stays in the same surface but changes the focus destination, pass `focusAfterSelect`. Menu closes and invokes this handoff instead of focusing the trigger. Escape and outside dismissal keep the normal return target. Do not use `modalHandoff` for this case.

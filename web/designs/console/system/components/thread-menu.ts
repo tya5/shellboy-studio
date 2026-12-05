@@ -31,21 +31,17 @@ export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete:
       void actions.run(ops => verb === "stop" ? ops.runStop(id) : ops.runRetry(id), result => publish(feedback(action, result)));
     });
   };
-  const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => {
-    let established = false;
-    actions.scope.admit(() => { work(opener); established = true; });
-    return established;
-  };
+  const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => actions.scope.admit(() => work(opener));
   const pinned = row.tags?.includes(SIDEBAR_PIN_TAG) ?? false;
   const pinLabel = model.t.value(pinned ? "sidebar.unpin" : "sidebar.pin");
   return [
-    ...(opts?.onMove ? [{ key: "move", selectionFocus: "transfer" as const, icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: intent(opts.onMove) }] : []),
+    ...(opts?.onMove ? [{ key: "move", modalHandoff: true, icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: intent(opts.onMove) }] : []),
     ...(opts?.onEditTags ? [
       { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinLabel, async ops => {
         const result = await ops.threadTag({ thread_ids: [row.thread_id], ...(pinned ? { remove: [SIDEBAR_PIN_TAG] } : { add: [SIDEBAR_PIN_TAG] }) });
         return result.ok && result.value.not_found.includes(row.thread_id) ? { ok: false } : result;
       }, false) },
-      { key: "edit-tags", selectionFocus: "transfer" as const, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), onSelect: intent(opts.onEditTags) },
+      { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), onSelect: intent(opts.onEditTags) },
     ] : []),
     { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },
