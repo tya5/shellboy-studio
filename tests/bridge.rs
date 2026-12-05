@@ -995,8 +995,6 @@ async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
         for host in ["127.0.0.1:8751", "studio.example.ts.net"] {
             for (path, method, body) in [
                 ("/auth-mode", "GET", ""),
-                ("/guide-preference", "GET", ""),
-                ("/guide-preference", "POST", "{\"enabled\":false}"),
                 ("/auth", "POST", "{\"token\":\"wrong\"}"),
                 ("/pairing", "GET", ""),
                 ("/pairing", "POST", "{\"host\":\"studio.example.ts.net\"}"),
@@ -1019,8 +1017,6 @@ async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
                     .unwrap();
                 let expected = if path == "/auth-mode" {
                     StatusCode::OK
-                } else if disabled && path == "/guide-preference" {
-                    StatusCode::NOT_FOUND // This fixture has no desktop launcher.
                 } else if disabled && method == "POST" && path.starts_with("/pairing") {
                     StatusCode::CONFLICT
                 } else if disabled && method == "GET" {
@@ -1675,105 +1671,6 @@ async fn ordinary_bridge_cannot_run_launcher_actions() {
     );
     assert!(!state.cancel.is_cancelled());
     cancel.cancel();
-}
-
-#[tokio::test]
-async fn guide_serve_route_returns_fixture_paths_only_for_attached_owner() {
-    use shellboy_studio::{
-        envelope::{OwnerEvent, OwnerInfo, OwnerState},
-        hub::EventUpdate,
-        launcher::{Control, Phase, State},
-        server::router,
-    };
-    use tokio::sync::{mpsc, watch};
-    let scratch = SyntheticDir::new();
-    let data = scratch.path().join("fixture space");
-    let docs = shellboy_studio::docs_source::install(&data, "fixture").unwrap();
-    let pointer = data.join("studio").join("agent-pointer.md");
-    std::fs::write(&pointer, "fixture").unwrap();
-    let (owner, _tx) = mock(list_handler);
-    let mut state = app_state(owner, false, "127.0.0.1:8751".parse().unwrap());
-    let shared = std::sync::Arc::get_mut(&mut state).unwrap();
-    shared.config.data_dir = data;
-    let (lifecycle, phase) = watch::channel(State {
-        phase: Phase::External,
-        ..State::starting()
-    });
-    shared.launcher = Some(Control {
-        rescue: None,
-        exit_requested: tokio_util::sync::CancellationToken::new(),
-        setup_warning: watch::channel(None).1,
-        studio_log: None,
-        core_log: None,
-        diagnostic: watch::channel(None).1,
-        requests: mpsc::channel(1).0,
-        state: phase,
-        marker: "test-marker".into(),
-        startup_attempt: None,
-    });
-    let instance = "fixture-owner";
-    shared.hub.apply_events(
-        Some((
-            OwnerState::Connected {
-                info: OwnerInfo {
-                    protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-                    instance_id: Some(instance.into()),
-                    owner_version: None,
-                    operation_epoch: None,
-                    capabilities: vec![],
-                },
-            },
-            OwnerEvent::Connected,
-        )),
-        [],
-        None,
-        vec![],
-        EventUpdate::default(),
-    );
-    let cookie = format!(
-        "{}={}",
-        shellboy_studio::auth::cookie_name(8751),
-        shared.auth.issue_session().unwrap()
-    );
-    let app = router(state);
-    let request = |authenticated| {
-        let mut request = Request::get("/guide-serve-line").header(header::HOST, "127.0.0.1:8751");
-        if authenticated {
-            request = request.header(header::COOKIE, &cookie);
-        }
-        request.body(Body::empty()).unwrap()
-    };
-    assert_eq!(
-        app.clone().oneshot(request(false)).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let result = app.clone().oneshot(request(true)).await.unwrap();
-    assert_eq!(result.status(), StatusCode::OK);
-    assert_eq!(result.headers()[header::CACHE_CONTROL], "no-store");
-    let body: Value = serde_json::from_slice(
-        &axum::body::to_bytes(result.into_body(), 16384)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(body["instance"], instance);
-    let line = body["line"].as_str().unwrap();
-    assert!(line.starts_with("shellboy serve "));
-    assert!(line.contains(&format!("--instructions '{}'", pointer.display())));
-    assert!(line.contains(&format!("--docs-source 'studio-guide={}'", docs.display())));
-    lifecycle.send_replace(State {
-        phase: Phase::Running,
-        instance_id: Some(instance.into()),
-        ..State::starting()
-    });
-    let result = app.oneshot(request(true)).await.unwrap();
-    assert_eq!(result.status(), StatusCode::NO_CONTENT);
-    assert!(
-        axum::body::to_bytes(result.into_body(), 16384)
-            .await
-            .unwrap()
-            .is_empty()
-    );
 }
 
 #[tokio::test]
