@@ -96,7 +96,7 @@ Pending detail displays a local Cancel refusal directly; an RPC failure retains 
 Search and filter controls sit above the `.side-list`. Filters include Awaiting you
 and, when supported, directory and tag choices; active filters appear as removable
 chips. Awaiting you flattens the list and hides Pinned and Archived bands while it
-is active. Pinned and All start expanded; Archived starts collapsed.
+is active. Pinned and All start expanded; Archived starts collapsed. An accepted live pin appears once, in Pinned only, even if a parent page also contains it. All preserves the relative creation order of the remaining rows.
 
 ### PanelSection read states (#202)
 
@@ -159,7 +159,7 @@ A parent continuation appears after the last visible row in its branch as a `rol
 
 ## Thread children sidebar (#259)
 
-Each band is built from its own accepted root membership and accepted parent-page rows. One visible-branch projection emits the rendered occurrences, branch-end loading/continuation treeitems, and demanded parent reads; closed bands and collapsed ancestors emit no demand. Reconcile reads by data-owner instance, parent ID, and archive scope so matching All/Pins copies share an unarchived page while Archive remains independent. Keep `has_children` from the accepted row for that page; never splice it from the shared exact-summary map. The child continuation is the last treeitem in its visible branch and uses the APG tree arrow model, then focuses the first newly accepted child after activation. Do not add recursive prefetch or a separate `.side-note` for child continuation.
+Each band is built from its own accepted root membership and accepted parent-page rows. One visible-branch projection emits the rendered occurrences, branch-end loading/continuation treeitems, and demanded parent reads; closed bands and collapsed ancestors emit no demand. Reconcile reads by data-owner instance, parent ID, and archive scope so expansion uses the accepted unarchived pages while Archive remains independent. Keep `has_children` from the accepted row for that page; never splice it from the shared exact-summary map. The child continuation is the last treeitem in its visible branch and uses the APG tree arrow model, then focuses the first newly accepted child after activation. Do not add recursive prefetch or a separate `.side-note` for child continuation.
 
 Core Settings keeps its existing status watch and launcher controls. A pending
 external Stop and its refusal belong to the owner publication that admitted it;
