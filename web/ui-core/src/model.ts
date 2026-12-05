@@ -283,7 +283,7 @@ export class AppModel {
     this.modelPicker.value = { ...this.modelPicker.peek(), saving: false, error: out.ok ? undefined : out.error.message };
   }
   readonly coreActivityThread = signal<string>();
-  readonly coreShutdownRefusal = signal<{ instance: string; message: string }>();
+  readonly coreShutdownRefusal = signal<{ owner: ShellboyData["owner"]["value"]; message: string }>();
   readonly data: ShellboyData;
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;

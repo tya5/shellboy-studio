@@ -144,6 +144,11 @@ A parent continuation appears after the last visible row in its branch as a `rol
 
 Each band is built from its own accepted root membership and accepted parent-page rows. One visible-branch projection emits the rendered occurrences, branch-end loading/continuation treeitems, and demanded parent reads; closed bands and collapsed ancestors emit no demand. Reconcile reads by data-owner instance, parent ID, and archive scope so matching All/Pins copies share an unarchived page while Archive remains independent. Keep `has_children` from the accepted row for that page; never splice it from the shared exact-summary map. The child continuation is the last treeitem in its visible branch and uses the APG tree arrow model, then focuses the first newly accepted child after activation. Do not add recursive prefetch or a separate `.side-note` for child continuation.
 
+Core Settings keeps its existing status watch and launcher controls. A pending
+external Stop and its refusal belong to the owner publication that admitted it;
+a replacement owner stays actionable. Share key submission settles the form,
+while the existing config readback alone confirms stored-key availability.
+
 Settings connection removal uses the existing guarded config unset after explicit
 confirmation. The guarded write result closes the dialog on success; the
 ordinary owner refresh changes the row. Close or Escape dismisses the modal

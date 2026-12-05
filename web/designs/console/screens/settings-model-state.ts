@@ -1,17 +1,26 @@
+import type { OwnerView } from "../../../data/src";
 import type { ConnectionModel } from "../system/components/ModelPicker/ConnectionModelList";
 
 type CatalogItem = { choices: ConnectionModel[]; error?: string };
-export type ModelCatalogState = { sequence: number; request?: { id: number; connections: readonly string[] }; results?: CatalogItem[] };
-export type ModelCatalogEvent = { type: "load"; connections: readonly string[] } | { type: "retire" }
-  | { type: "result"; id: number; results: readonly { models: string[]; error?: string }[] };
+export type CatalogDemand = { owner: OwnerView; connections: readonly string[] };
+type Request = CatalogDemand;
+export type ModelCatalogState = { demand?: CatalogDemand; request?: Request; results?: CatalogItem[] };
+export type ModelCatalogEvent = { type: "load" } | { type: "retire"; request: Request }
+  | { type: "result"; request: Request; results: readonly { models: string[]; error?: string }[] };
 
-export function transitionModelCatalog(state: ModelCatalogState, event: ModelCatalogEvent): ModelCatalogState {
+function matches(demand: CatalogDemand, other?: CatalogDemand) {
+  return other !== undefined && demand.owner === other.owner && demand.connections.length === other.connections.length
+    && demand.connections.every((connection, index) => connection === other.connections[index]);
+}
+
+export function transitionModelCatalog(state: ModelCatalogState, demand: CatalogDemand, event: ModelCatalogEvent): ModelCatalogState {
+  const current = matches(demand, state.demand) ? state : {};
   switch (event.type) {
-    case "load": return { ...state, sequence: state.sequence + 1, request: { id: state.sequence + 1, connections: event.connections } };
-    case "retire": return { ...state, request: undefined };
+    case "load": return demand.owner.state === "connected" && demand.connections.length ? { demand, request: demand } : {};
+    case "retire": return current.request === event.request ? {} : current;
     case "result": {
-      if (state.request?.id !== event.id) return state;
-      return { ...state, request: undefined, results: state.request.connections.map((connection, index) => {
+      if (current.request !== event.request) return current;
+      return { demand, results: event.request.connections.map((connection, index) => {
         const { models, error } = event.results[index]!;
         return { choices: [...new Set(models)].sort().map(model => ({ connection, model })), error };
       }) };
@@ -19,12 +28,13 @@ export function transitionModelCatalog(state: ModelCatalogState, event: ModelCat
   }
 }
 
-export function modelCatalogView(state: ModelCatalogState, current: ConnectionModel) {
-  const choices = state.results?.flatMap(item => item.choices) ?? [];
+export function modelCatalogView(state: ModelCatalogState, demand: CatalogDemand, current: ConnectionModel) {
+  const results = matches(demand, state.demand) ? state.results : undefined;
+  const choices = results?.flatMap(item => item.choices) ?? [];
   return {
     choices: current.connection && current.model && !choices.some(choice => choice.connection === current.connection && choice.model === current.model)
       ? [current, ...choices] : choices,
-    loading: !state.results,
-    errors: state.results?.flatMap(item => item.error ? [item.error] : []) ?? [],
+    loading: !results,
+    errors: results?.flatMap(item => item.error ? [item.error] : []) ?? [],
   };
 }

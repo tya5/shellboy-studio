@@ -34,14 +34,14 @@ function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
     facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: model.data.capabilities.value.includes(CAPABILITY_CONFIG),
       saving: model.config.fieldSaving.value, saved: model.config.lastSaved.value })}
     applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops}
-    onCredentialStored={() => model.config.configChanged()} onStart={() => model.setup.takeAutoShow()}
+    onStart={() => model.setup.takeAutoShow()}
     restartControl={<RestartAfterSetup model={model} />} />;
 }
 
-export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, onCredentialStored, onStart, restartControl }: {
+export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, onStart, restartControl }: {
   firstRun: boolean; settingId?: string; t: AppModel["t"]["value"]; facts(): ShareFacts;
   applyChanges: AppModel["config"]["applyChanges"]; ops: Pick<AppModel["ops"], "credentialsSet">;
-  onCredentialStored(): void; onStart(): void; restartControl?: ComponentChildren;
+  onStart(): void; restartControl?: ComponentChildren;
 }) {
   const state = useSignal(initShare(firstRun));
   function advance(event: ShareEvent) {
@@ -85,7 +85,6 @@ export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChang
       void ops.credentialsSet(request.name, value).then(result => {
         if (state.peek().request?.id !== id) return;
         const stored = result.ok && result.value.stored === true;
-        if (stored) onCredentialStored();
         advance({ type: "keyResult", id, stored });
       }, () => advance({ type: "failed", id }));
     }
