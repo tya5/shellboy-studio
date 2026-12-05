@@ -13,29 +13,38 @@ export class GuideSources {
   private readonly error = signal<OpError>();
   private readonly pickers = signal(0);
   private instance?: string;
-  private hint?: number;
+  private active = false;
+  private published?: number;
+  private attempted?: { hint: number; outcome: "retained" | "retention-refused" | "failed" | "cancelled" };
   private readonly read = signal<Cancel>();
   readonly dispose: () => void;
 
   constructor(private readonly data: ShellboyData, route: ReadonlySignal<Route>) {
-    this.cut = new RetainedMap(data.retainedBudget, () => {
-      if (!this.read.peek()) this.hint = undefined;
-    }, true);
+    this.cut = new RetainedMap(data.retainedBudget, undefined, true);
     const stop = effect(() => {
       const instance = this.owner();
       const hint = data.configChanged.value;
       const current = route.value;
       const active = this.pickers.value > 0 || current.view === "settings" && current.section === "agent";
       this.read.value;
+      this.cut.get(registry);
       untracked(() => batch(() => {
         if (this.instance !== instance) {
           this.read.peek()?.cancel(); this.read.value = undefined;
-          this.instance = instance; this.hint = undefined;
+          this.instance = instance;
+          this.published = undefined; this.attempted = undefined;
           this.cut.delete(registry);
           this.error.value = undefined;
         }
         this.cut.select(active && instance ? visible : hidden);
-        if (active && instance && !this.read.peek() && this.hint !== hint) void this.load(instance, hint);
+        const renewed = active && !this.active;
+        this.active = active;
+        if (this.cut.peek(registry) === undefined) this.published = undefined;
+        if (!active || !instance || this.read.peek() || this.published === hint) return;
+        const attempt = this.attempted;
+        // A settled refusal waits for renewed demand or a newer generation; eviction reopens retained success.
+        if (attempt?.hint !== hint || attempt.outcome === "retained" ||
+          (renewed && attempt.outcome === "retention-refused")) void this.load(instance, hint);
       }));
     });
     this.dispose = () => { stop(); this.read.peek()?.cancel(); this.cut.clear(); };
@@ -56,16 +65,23 @@ export class GuideSources {
   }
 
   private async load(instance: string, hint: number) {
-    this.hint = hint;
     const cancel = this.read.value = new Cancel();
     const result = await this.data.operations.guideSources({ cancel, selectedInstance: instance });
     if (cancel.cancelled || this.read.peek() !== cancel) return;
     batch(() => {
       if (result.ok) {
         const bytes = result.value.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
-        this.cut.set(registry, result.value, bytes);
-        this.error.value = undefined;
-      } else if (result.error.kind !== "cancelled") {
+        if (this.cut.set(registry, result.value, bytes)) {
+          this.published = hint;
+          this.attempted = { hint, outcome: "retained" };
+          this.error.value = undefined;
+        } else {
+          this.attempted = { hint, outcome: "retention-refused" };
+        }
+      } else if (result.error.kind === "cancelled") {
+        this.attempted = { hint, outcome: "cancelled" };
+      } else {
+        this.attempted = { hint, outcome: "failed" };
         this.error.value = result.error;
       }
       // Settlement wakes the same admission effect as a config hint or a demand change.

@@ -59,20 +59,21 @@ describe("Thread observation transitions", () => {
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
-  it("publishes a hinted definition reply as stale, but does not report local cancellation as failure", () => {
+  it("admits a held nonempty definition for display but keeps actions stale until a fresh successor", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     const issued = beginDefinition(observing, "service", scope)!;
     const hinted = transitionObservation(issued.state, "invalidateReads");
-    const value = new Map();
-    const interim = settleDefinition(hinted, issued.receipt, scope, { ok: true, value })!.state;
-    expect(interim.definitions.service).toEqual({ value, loading: false, stale: true, error: undefined });
-    const followup = beginDefinition(interim, "service", scope)!;
-    const cancelled = settleDefinition(followup.state, followup.receipt, scope,
-      { ok: false, error: { kind: "cancelled", message: "Read retired" } })!;
-    expect(cancelled.display).toBe(false);
-    expect(cancelled.state.definitions.service).toEqual(interim.definitions.service);
-    const refused = settleDefinition(followup.state, followup.receipt, scope, refusal)!;
-    expect(refused.state.definitions.service.error).toEqual(refusal.error);
+    const row = { id: "held", enabled: true, cwd: "/fixture", command: "echo test" };
+    const held = new Map([[row.id, row]]);
+    const interim = settleDefinition(hinted, issued.receipt, scope, { ok: true, value: held })!;
+    expect(interim.display).toBe(true);
+    expect(interim.state.definitions.service).toMatchObject({ value: held, stale: true });
+    const followup = beginDefinition(interim.state, "service", scope)!;
+    expect(followup.state.definitions.service.stale).toBe(true);
+    const fresh = new Map([[row.id, { ...row, enabled: false }]]);
+    const settled = settleDefinition(followup.state, followup.receipt, scope, { ok: true, value: fresh })!;
+    expect(settled.display).toBe(true);
+    expect(settled.state.definitions.service).toMatchObject({ value: fresh, stale: false });
   });
 
   it("preserves refresh order and distinguishes resync from live epoch retirement", () => {

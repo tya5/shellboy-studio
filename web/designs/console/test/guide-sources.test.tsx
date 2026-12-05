@@ -1,10 +1,11 @@
-import { domPublication } from '../../../test-support/dom-publication';
 // @vitest-environment happy-dom
+import { DEFAULT_RETAINED_BYTES, retainedStringBytes } from '../../../data/src/retained-budget';
+import { domPublication } from '../../../test-support/dom-publication';
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel } from '../../../ui-core/test/fixture';
@@ -107,6 +108,59 @@ it('settles the same-owner guide registry before a single refresh for a hint bur
     await updated;
     expect(f.listIds('i1')).toEqual([first.id, next.id]);
   } finally { f.close(); }
+});
+
+it('keeps the prior registry on offscreen retention refusal and reads once on renewed demand', async () => {
+  const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
+  const reads = vi.spyOn(f.data.operations, 'guideSources');
+  const registry = () => f.model.guideSources.value.rows?.map(row => row.name);
+  const navigate = (section: 'agent' | 'general') => act(async () => f.model.navigate({ view: 'settings', section }));
+  const budget = f.data.retainedBudget;
+  try {
+    const initial = f.list('i1');
+    await act(async () => {
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+        owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
+      render(<App context={f.context} />, f.host);
+      f.model.navigate({ view: 'settings', section: 'agent' });
+    });
+    const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
+    const first = await initial;
+    const prior = f.observe(() => visible().includes(config.path));
+    await f.reply(first, { items: [config] });
+    await prior;
+
+    const refresh = f.list('i1');
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    const held = await refresh;
+    const receipt = reads.mock.results[1]!.value;
+    await navigate('general');
+    const oversized = '/guides/' + 'x'.repeat(32 * 1024);
+    const limit = budget.usage.peek().used + 16 * 1024;
+    budget.setLimit(limit);
+    expect(registry()).toEqual(['company']);
+    expect(retainedStringBytes(oversized)).toBeGreaterThan(limit - budget.usage.peek().pinned);
+    // Await the held operation after Guide Sources registered its settlement continuation.
+    await f.reply(held, { items: [{ ...team, path: oversized }] });
+    expect(await receipt).toMatchObject({ ok: true });
+    expect(registry()).toEqual(['company']);
+    expect(f.listIds('i1')).toEqual([first.id, held.id]);
+    expect(f.t.cancels()).not.toContain(held.id);
+
+    budget.setLimit(DEFAULT_RETAINED_BYTES);
+    expect(f.listIds('i1')).toEqual([first.id, held.id]);
+    const reopened = f.list('i1');
+    await navigate('agent');
+    const next = await reopened;
+    expect(visible()).toContain(config.path);
+    const updated = f.observe(() => visible().includes(team.path) && !visible().includes(config.path));
+    await f.reply(next, { items: [team] });
+    await updated;
+    await navigate('general');
+    await navigate('agent');
+    expect(visible()).toContain(team.path);
+    expect(f.listIds('i1')).toEqual([first.id, held.id, next.id]);
+  } finally { reads.mockRestore(); f.close(); }
 });
 
 it('reopens after an offscreen hint and never renders a retired owner list', async () => {
