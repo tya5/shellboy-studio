@@ -32,7 +32,7 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
 export type CutReceipt = { request: number; epoch: number; filter: Readonly<ListFilter> };
 type CutScope = { request: number | undefined; epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
 
-export function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
+function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
   return scope.leased && receipt.request === scope.request && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
 }
 
@@ -93,11 +93,14 @@ export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, ex
     .map(id => [id, returned.get(id)] as const) };
 }
 
-export function nextActivePage(seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary | WorkItem>>) {
+export const ACTIVE_SOURCES = [undefined, "failed", "recovery_wait"] as const;
+export type ActivePosition = { source: number; cursor?: string; retryable: boolean };
+
+export function nextActivePage(position: ActivePosition, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary | WorkItem>>) {
   if (!out.ok) return { kind: "partial", retryable: !(out.error.kind === "owner" && out.error.code === "cursor_expired") } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return { kind: "partial", retryable: false } as const;
   const ids = out.value.items.flatMap(item => "activity" in item ||
     (item.kind === "run" && ["live", "stopping", "running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
-  return { kind: "page", cursor, ids } as const;
+  return { kind: "page", position: { ...position, cursor, source: cursor === undefined ? position.source + 1 : position.source }, ids } as const;
 }

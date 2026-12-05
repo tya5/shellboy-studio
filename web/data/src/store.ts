@@ -1,4 +1,4 @@
-import { acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, sameListFilter, startList, type ChildPageState, type ListFilter, type PagedState, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, sameListFilter, startList, type ActivePosition, type ChildPageState, type ListFilter, type PagedState, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -371,11 +371,9 @@ export class ShellboyData {
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
   private activeWalk?: {
     epoch: number;
-    source: number;
-    cursor?: string;
+    position: ActivePosition;
     seen: Set<string>;
     cursorBytes: number;
-    retryable: boolean;
     ids: Set<string>;
     hold?: RetainedReservation;
   };
@@ -1260,29 +1258,28 @@ export class ShellboyData {
     if (!this.canRead()) return;
     const epoch = this.readQualificationEpoch;
     const previous = this.activeWalk;
-    if (previous && (previous.epoch !== epoch || !previous.retryable)) this.retireActiveWalk();
+    if (previous && (previous.epoch !== epoch || !previous.position.retryable)) this.retireActiveWalk();
     const walk: NonNullable<typeof this.activeWalk> = this.activeWalk ?? {
-      epoch, source: 0, seen: new Set(), cursorBytes: 0, retryable: true, ids: new Set(),
+      epoch, position: { source: 0, retryable: true }, seen: new Set(), cursorBytes: 0, ids: new Set(),
     };
     this.activeWalk = walk;
-    const sources = [undefined, "failed", "recovery_wait"] as const;
     let unpin = walk.hold?.pin();
     const currentWalk = () => epoch === this.readQualificationEpoch && this.activeWalk === walk;
     try {
-      for (; walk.source < sources.length;) {
-        const state = sources[walk.source];
-        const cursor = walk.cursor;
+      for (; walk.position.source < ACTIVE_SOURCES.length;) {
+        const state = ACTIVE_SOURCES[walk.position.source];
+        const cursor = walk.position.cursor;
         const out = state === undefined
           ? await this.operations.activeStatus(cursor, { onSent })
           : await this.operations.threadList({ state, archived: "include", limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, { onSent });
         if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
-        const page = nextActivePage(walk.seen, out);
+        const page = nextActivePage(walk.position, walk.seen, out);
         if (page.kind === "partial") {
-          walk.retryable = page.retryable;
+          walk.position = { ...walk.position, retryable: page.retryable };
           this.activePartialSig.value = true;
           return;
         }
-        const next = page.cursor;
+        const next = page.position.cursor;
         const fresh: string[] = [];
         for (const id of page.ids) if (!walk.ids.has(id)) { walk.ids.add(id); fresh.push(id); }
         const cursorBytes = next === undefined ? 0 : walk.cursorBytes + this.walkIdBytes(next);
@@ -1295,10 +1292,10 @@ export class ShellboyData {
         } else if (!walk.hold.resize(bytes)) this.retireActiveWalk();
         this.activePartialSig.value = true;
         if (!walk.hold || this.activeWalk !== walk) { if (this.activeWalk === walk) this.retireActiveWalk(); return; }
-        walk.cursor = next;
+        walk.position = page.position;
         walk.cursorBytes = cursorBytes;
         if (next !== undefined) walk.seen.add(next);
-        else { walk.seen.clear(); walk.source++; }
+        else walk.seen.clear();
         const store = this;
         await this.refreshActiveRows((function* () {
           for (const id of fresh) if (!store.threadRowsSig.peek().has(id)) yield id;
