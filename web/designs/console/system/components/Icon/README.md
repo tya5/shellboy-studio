@@ -21,6 +21,8 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `action.power` | Turn a schedule on or off. | `power` |
 | `action.editTags` | Open the tag editor for a Thread from any shared row menu. | Lucide `tag` (`icons/tag.svg`) |
 | `row.menu` | Open a row’s action menu in the sidebar. | Lucide `ellipsisVertical` (`icons/ellipsis-vertical.svg`) |
+| `path.ancestors` | Open the menu of collapsed filesystem ancestors in a path breadcrumb. | Lucide `more` (`icons/ellipsis-vertical.svg`) |
+| `path.separator` | Separate successive filesystem path segments; decorative, not a control. | Lucide `chevronRight` (`icons/chevron-right.svg`) |
 | `output.copy` | Copy a command or output to the clipboard. | Lucide `copy` (`icons/copy.svg`) |
 | `output.copied` | Confirm a successful clipboard copy. | Lucide `check` (`icons/check.svg`) |
 | `output.wrap` | Toggle line wrapping in inline shell output. | Lucide `textWrap` (`icons/text-wrap.svg`) |

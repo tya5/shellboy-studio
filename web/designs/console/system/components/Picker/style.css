@@ -11,8 +11,7 @@ dialog[data-picker-sheet] {
 [data-picker-sheet] [data-sheet-body] { overflow:hidden; min-block-size:0; }
 [data-picker-layout] { display:grid; grid-template-rows:minmax(0,1fr); gap:var(--space-16); flex:1; min-block-size:0; }
 [data-picker-layout] > * { min-inline-size:0; overflow:auto; }
-[data-picker-controls], [data-picker-completions], [data-picker-sheet] nav { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:center; }
-[data-picker-sheet] nav button { padding-inline:0; }
+[data-picker-controls], [data-picker-completions] { display:flex; flex-wrap:wrap; gap:var(--space-8); align-items:center; }
 [data-picker-sheet] [role=status], [data-picker-completions] button { overflow-wrap:anywhere; }
 [data-picker-sheet] footer { display:flex; flex:none; align-items:baseline; justify-content:space-between; gap:var(--space-8); padding-block-start:var(--space-12); border-block-start:thin solid var(--line); font:var(--type-body); }
 [data-picker-sheet] footer [role=status] { min-inline-size:0; }
@@ -42,3 +41,15 @@ dialog[data-picker-sheet][data-picker-preview] {
 }
 [data-picker-preview] [data-sheet-body] { overflow:auto; }
 [data-picker-preview] footer { justify-content:flex-end; }
+
+/* Keep a native table and its header in the same scrollport so column tracks stay aligned. */
+[data-picker-layout] > [data-picker-table-column] { display:flex; flex-direction:column; min-block-size:0; overflow:hidden; }
+[data-picker-table-controls] { flex:none; }
+[data-picker-table-scroll] { overflow:auto; min-block-size:0; flex:1; }
+[data-picker-table-scroll] thead { position:sticky; inset-block-start:0; z-index:1; background:var(--panel); }
+[data-picker-table-scroll] th { box-shadow:inset 0 -1px var(--line-strong); }
+[data-picker-suggestions] { margin-block-end:var(--space-8); }
+[data-picker-completions] { max-block-size:calc(2 * var(--size-touch)); overflow:auto; }
+@media (width < 37.5625rem) {
+  [data-picker-layout='with-places']:has(> [data-picker-table-column]) > details { max-block-size:calc(3 * var(--size-touch)); }
+}
