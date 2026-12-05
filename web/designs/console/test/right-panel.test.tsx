@@ -109,11 +109,13 @@ it('shows the Pending initial read failure and the Summary refresh notice from a
   act(() => render(<>
    <ActivityWorkSection t={t} kind="pending" disconnected={false} work={{ running: [], pending: [], partial: false }}
     resource={{ value: undefined, loading: false, stale: false, error: { kind: 'owner', code: 'internal', message } }} />
+   <ActivityWorkSection t={t} kind="running" disconnected work={{ running: [], pending: [], partial: false }} />
    <UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />
   </>, host));
   const section = (label: string) => [...host.querySelectorAll('h3')].find(node => node.textContent?.startsWith(label))!.closest('section')!;
   expect(section(t('panel.pending')).querySelector('[role="status"]')?.textContent).toBe(t('common.readError', { message }));
   expect(section(t('panel.pending')).textContent).not.toContain(t('schedule.none'));
+  expect(section(t('work.running')).querySelector('[role="status"]')).toBeNull();
   expect(section(t('usage.summary')).textContent).toContain('42');
   expect(section(t('usage.summary')).querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
  } finally { act(() => render(null, host)); }
