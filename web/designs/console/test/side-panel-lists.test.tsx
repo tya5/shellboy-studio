@@ -13,26 +13,30 @@ it("renders Running and Pending loading, absent failure, accepted empty, retaine
   const none = t("schedule.none");
   const loading = t("common.loading");
   const refresh = t("activity.refreshFailed");
-  const firstError = "first status refusal";
+  const refusal = { message: "first status refusal" };
+  const readError = t("common.readError", refusal);
   const cases = [
-    { value: undefined, loading: true, lines: [[loading], [loading]] },
-    { value: undefined, loading: false, error: firstError, lines: [[firstError], []] },
-    { value: [], loading: false, lines: [[none], [none]] },
-    { value: [], loading: true, lines: [[none], [none]] },
-    { value: [], loading: false, error: "refresh refused", lines: [[refresh, none], [none]] },
-    { value: [], loading: false, partial: true, lines: [[], []] },
+    { name: "loading", resource: { value: undefined, loading: true }, status: { running: loading, pending: loading } },
+    { name: "initial refusal", resource: { value: undefined, loading: false, error: refusal }, status: { running: readError, pending: readError } },
+    { name: "disconnected without a snapshot", disconnected: true, status: { pending: t("activity.listReadFailed") } },
+    { name: "accepted empty", resource: { value: [], loading: false }, empty: true },
+    { name: "refreshing accepted empty", resource: { value: [], loading: true }, empty: true },
+    { name: "retained empty after a refusal", resource: { value: [], loading: false, error: refusal }, empty: true, status: { running: refresh } },
+    { name: "bounded empty", resource: { value: [], loading: false }, partial: true },
   ];
   try {
-    for (const fact of cases) {
+    for (const { name, resource, status, disconnected = false, empty = false, partial = false } of cases) {
       act(() => render(<>{workListSections.map(section => <SidePanelWorkSection key={section.key} section={section} rows={[]}
-        resource={fact} disconnected={false} partial={fact.partial ?? false} readError={fact.error} t={t} />)}</>, host));
-      expect([...host.querySelectorAll("section")].map(section => [...section.querySelectorAll("p")].map(p => p.textContent))).toEqual(fact.lines);
-      for (const heading of [t("work.running"), t("panel.pending")]) {
-        const text = [...host.querySelectorAll("h2,h3,h4")].find(node => node.textContent?.startsWith(heading))?.textContent;
-        expect(text?.includes("0+")).toBe(fact.partial ?? false);
+        resource={resource} disconnected={disconnected} partial={partial} t={t} />)}</>, host));
+      for (const [key, label] of [["running", "work.running"], ["pending", "panel.pending"]] as const) {
+        const where = `${name}: ${key}`;
+        const heading = [...host.querySelectorAll("h3")].find(node => node.textContent?.startsWith(t(label)));
+        const section = heading?.closest("section");
+        expect(section, where).toBeTruthy();
+        expect(section?.querySelector('[role="status"]')?.textContent, where).toBe(status?.[key]);
+        expect(section?.textContent?.includes(none), where).toBe(empty);
+        expect(heading?.textContent?.includes("0+"), where).toBe(partial);
       }
-      expect(host.textContent).not.toContain(t("work.stale"));
-      expect(host.textContent).not.toContain("More work may exist; counts are lower bounds.");
     }
   } finally { act(() => render(null, host)); }
 });
@@ -40,7 +44,7 @@ it("renders Running and Pending loading, absent failure, accepted empty, retaine
 it("uses the canonical unknown sender without substituting the missing body label", () => {
   const host = document.createElement("div");
   try {
-    act(() => render(<SidePanelReplyRow side="owed_by" t={t} onSelect={() => {}} reply={{
+    act(() => render(<SidePanelReplyRow speaker={{ kind: "unknown", model: false }} side="owed_by" t={t} onSelect={() => {}} reply={{
       message_id: "asked-child", created_at: "2026-01-01T00:00:00Z", asked_by: null, sender: { kind: "unknown" },
       recipient: { kind: "thread", thread_id: "lead" }, excerpt: "Exact saved question",
     }} />, host));
