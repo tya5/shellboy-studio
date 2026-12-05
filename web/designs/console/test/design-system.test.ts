@@ -224,7 +224,9 @@ describe("approved list section and status rules", () => {
     expect(app).toContain("ThreadMovePicker");
     expect(app).toContain("ThreadTagEditor");
     expect(app).toContain("pages.loaded ? t(\"org.bandCount\"");
-    expect(app).toContain("LoadingRows label={t(\"common.loading\")}");
+    expect(app).toContain("<AppSidebarListStatus");
+    const frame = screenSources["../screens/AppFrame.tsx"] ?? "";
+    expect(frame).toContain("LoadingRows label={t(\"common.loading\")}");
     expect(app).toContain('leading={<Icon role="thread.search" size="small" />}');
     expect(source).toContain('class="tgroup-chevron"');
   });
