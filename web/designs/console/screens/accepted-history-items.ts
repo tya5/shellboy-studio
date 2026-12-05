@@ -2,7 +2,7 @@ import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-
 import type { ConversationItem } from "./ConversationItems";
 
 type AssistantTextMembership = "message" | "live-presence" | "empty-saved" | "content-unavailable";
-function assistantTextMembership(item: ConversationItem): AssistantTextMembership {
+export function assistantTextMembership(item: ConversationItem): AssistantTextMembership {
   const source=item.source;
   if(source.kind!=="text"||typeof source.text!=="string")return "message";
   if(source.text.length > 0 && "domain" in source)return "live-presence";
