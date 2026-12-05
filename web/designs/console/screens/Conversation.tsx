@@ -30,12 +30,13 @@ import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
 import { ConversationItems, type ConversationItem, type ConversationToolSummary, type ConversationWorkGroup } from "./ConversationItems";
-import { ConversationCharacter } from "../system/components/ConversationCharacter";
+import { ConversationStatusView } from "./ConversationStatusView";
+export { statusCharacter } from "./ConversationStatusView";
 import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MAX, RIGHT_PANEL_WIDTH_MIN, collectExecutionSteps, toolLabel, activityLabel, activityStatus, activityStatusLabel, statusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { readRightPanelWidth, RIGHT_PANEL_WIDTH_MAX, RIGHT_PANEL_WIDTH_MIN, collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatTokens, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -403,50 +404,15 @@ function useStepDuration(model: AppModel, step: Step | undefined, visible: boole
 
 const exitText = (s: Step): string | undefined => (typeof s.exitCode === "number" ? `exit ${s.exitCode}` : undefined);
 
-export function statusCharacter(status: string): string {
-  switch (status) {
-    case "awaiting": return "ask";
-    case "recovery": case "failed": return "error";
-    case "running": case "waiting": return "thinking";
-    default: return "neutral";
-  }
-}
-
 function ConnectionRecovery({ model }: { model: AppModel }) {
   const t = model.t.value;
   return <><a class="nav-link" href={formatRoute({ view: "setup" })}>{t("setup.openConnection")}</a><External href={FIRST_SETUP_GUIDE}>{t("setup.guide")}</External></>;
 }
 
 export function ConversationStatus({ model }: { model: AppModel }) {
-  const t = model.t.value;
-  const work = model.work.value;
-  const row = model.selectedRow.value;
-  const status = model.replyPages.asked_by.value.items.some(r => r.recipient.kind === "name" && r.recipient.name === "human") ? "awaiting" : row?.status === "awaiting" ? "awaiting" : activityStatus(row?.summary.activity);
-  const running = work.running[0];
-  const start = running?.startedAt ? parseTime(running.startedAt) : undefined;
-  const activity = row?.summary.activity;
-  const errorActivity = status === "error" && (activity === "recovery" || activity === "failed") ? activity : undefined;
-  const character = errorActivity ?? status;
-  const label = errorActivity ? t(`status.${errorActivity}`) : status === "running" && activity ? activityLabel(model.lang.value, activity) : status ? activityStatusLabel(t, status) : "";
-  const interrupted = status !== "running" && row?.summary.latest_run_stop_reason === "app_shutdown";
-  // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
-  const settlement = work.stopSettlementFailure;
-  const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={interrupted ? t("core.runInterrupted") : statusLabel(t, "idle")} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{interrupted ? t("core.runInterrupted") : label}</span>
-    {running ? <span class="conversation-status-run">
-      <Tooltip className="conversation-status-description-tooltip" label={running.label}><span tabIndex={0} data-status-description>{running.label}</span></Tooltip>
-      <span class="conversation-status-facts">
-        {work.running.length > 1 ? <span>{t("work.runningCount", { n: work.running.length })}</span> : null}
-        {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={model.now} started={start} /></span>}
-      </span>
-    </span> : null}
-  </> : " "}</div>;
-  // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
-  return <>{line}
-    {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
-    <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
-      {interrupted ? t("core.runInterrupted") : status === "idle" ? statusLabel(t, "idle") : label}
-    </span>
-  </>;
+  return <ConversationStatusView t={model.t.value} lang={model.lang.value} row={model.selectedRow.value}
+    work={model.work.value} clock={model.now}
+    awaitingHuman={model.replyPages.asked_by.value.items.some(r => r.recipient.kind === "name" && r.recipient.name === "human")} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };
