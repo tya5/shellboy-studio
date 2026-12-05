@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { Operations, RetainedBudget, ShellboyData } from "../../data/src";
+import { Operations, ShellboyData } from "../../data/src";
+import { RetainedBudget } from "../../data/src/retained-budget";
+
 import { signalArrival } from "../../test-support/signal-arrival";
 import { AppsModel } from "../src/apps";
 
