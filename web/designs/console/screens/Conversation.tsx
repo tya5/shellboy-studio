@@ -1,4 +1,5 @@
 import { compactionInputLabel, compactionKindLabel } from "./compaction-cells";
+import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
@@ -14,7 +15,7 @@ import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
-import { exactTokens, excludedUsageLabel, tokenTotal } from "./usage-label";
+import { excludedUsageLabel, tokenTotal } from "./usage-label";
 import { ArtifactDetail, ArtifactList, useArtifactReveal } from "./ArtifactPanel";
 import { CAPABILITY_ARTIFACTS, CAPABILITY_ATTACHMENT_PAGE } from "../../../data/src";
 import {messageRelationship} from "../../../ui-core/src/sender-display";
@@ -40,7 +41,7 @@ import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, exactTokens, formatTokens, type UsageFacts, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { ThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -326,9 +327,8 @@ export function OutputLimitNotice({ model, fact, openThreadSettings }: { model: 
       : undefined;
   const limit = fact.sent_max_tokens;
   const limitText = (value: string) => t("convo.outputLimitNotice", { limit: value });
-  const exact = limit == null ? undefined : limitText(exactTokens(limit, model.lang.value));
   return <OutputLimitNoticeRow actions={<>{target ? <Button variant="ghost" onClick={target}>{t("convo.outputLimitAction")}</Button> : null}<Button variant="ghost" onClick={() => void model.send(t("convo.continue"))}>{t("convo.continue")}</Button></>}>
-    <Icon role="conversation.outputLimit" size="small" /><span title={exact} aria-label={exact}>{limit == null ? t("convo.outputLimitNoticeUnknown") : limitText(formatTokens(limit))}</span>
+    <Icon role="conversation.outputLimit" size="small" /><span>{limit == null ? t("convo.outputLimitNoticeUnknown") : <CompactValue exact={limitText(exactTokens(limit, model.lang.value))} compact={limitText(formatTokens(limit))} />}</span>
   </OutputLimitNoticeRow>;
 }
 
@@ -886,22 +886,13 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
   }, [model, threadId]);
   const t = model.t.value;
   const usage = observation?.usage.value;
-  const rows = usage ? [
-    { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete, model.lang.value), mono: true },
-    { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete, model.lang.value), mono: true },
-    { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete, model.lang.value), mono: true },
-    { key: t("series.cacheRate"), value: [usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%`, usage.cacheExcluded ? excludedUsageLabel(t, usage.cacheExcluded) : undefined].filter(Boolean).join(" · "), mono: true },
-    { key: t("usage.attempts"), value: usage.attempts, mono: true },
-  ] : [];
   const summary = usage?.summary;
   const status = observation?.status.value;
   const unavailable = (failed: boolean | undefined) => !status || status.loading ? t("common.loading") : t(failed ? "threadSettings.infoReadFailed" : "common.notReadable");
   const usageUnavailable = unavailable(status?.usageFailed && !status.usageLoaded);
   return <div class="stack" data-panel-info="">
-    <Section title={t("usage.conversation")} sub={t("usage.retained")} source={<code>usage.get</code>}>
-      {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{usageUnavailable}</p>}
-      {status?.usageFailed && status.usageLoaded ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
-    </Section>
+    <ConversationUsageSection t={t} usage={usage} language={model.lang.value} usageUnavailable={usageUnavailable}
+      refreshFailed={status?.usageFailed && status.usageLoaded} />
     <UsageSummarySection t={t} summary={summary} language={model.lang.value} usageUnavailable={usageUnavailable}
       refreshFailed={status?.usageFailed && status.usageLoaded} />
     <RecentCompactions t={t} read={observation?.compactions.value} loading={!status || status.loading}
@@ -909,8 +900,25 @@ function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: strin
   </div>;
 }
 
+export function ConversationUsageSection({ t, usage, language, usageUnavailable, refreshFailed }: {
+  t: AppModel["t"]["value"]; usage: UsageFacts | undefined;
+  language: AppModel["lang"]["value"]; usageUnavailable: string; refreshFailed?: boolean;
+}) {
+  const rows = usage ? [
+    { key: t("usage.input"), value: tokenTotal(t, usage.conversation.input, usage.scopeIncomplete, language), mono: true },
+    { key: t("usage.output"), value: tokenTotal(t, usage.conversation.output, usage.scopeIncomplete, language), mono: true },
+    { key: t("usage.cached"), value: tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete, language), mono: true },
+    { key: t("series.cacheRate"), value: [usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%`, usage.cacheExcluded ? excludedUsageLabel(t, usage.cacheExcluded) : undefined].filter(Boolean).join(" · "), mono: true },
+    { key: t("usage.attempts"), value: usage.attempts, mono: true },
+  ] : [];
+  return <Section title={t("usage.conversation")} sub={t("usage.retained")} source={<code>usage.get</code>}>
+    {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{usageUnavailable}</p>}
+    {refreshFailed ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
+  </Section>;
+}
+
 export function UsageSummarySection({ t, summary, language, usageUnavailable, refreshFailed }: {
-  t: AppModel["t"]["value"]; summary: NonNullable<ReturnType<AppModel["observeThreadAnalytics"]>["usage"]["value"]>["summary"];
+  t: AppModel["t"]["value"]; summary: UsageFacts["summary"];
   language: AppModel["lang"]["value"]; usageUnavailable: string; refreshFailed?: boolean;
 }) {
   return <Section title={t("usage.summary")} source={<code>usage.get</code>}>

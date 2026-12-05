@@ -3,7 +3,7 @@ import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, exactTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
   splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -21,7 +21,7 @@ import { Tooltip } from "../system/components/Tooltip";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
-import { exactTokens, excludedUsageLabel, tokenAmount, tokenTotal } from "./usage-label";
+import { excludedUsageLabel, tokenAmount, tokenTotal } from "./usage-label";
 import { ClockTime } from "./clock-display";
 
 import { RollingOverview } from "./RollingOverview";

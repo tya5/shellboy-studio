@@ -1,4 +1,4 @@
-import { activityTab, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
+import { activityTab, ConversationUsageSection, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
 import { SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
 import { ShellboyData } from "../../../data/src/store";
@@ -8,7 +8,7 @@ import { admitPanelIntent, AppModel } from "../../../ui-core/src/model";
 import { noPending } from "../../../ui-core/src/pending";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
-import { usageFacts } from "../../../ui-core/src/usage";
+import { usageFacts, type UsageFacts } from "../../../ui-core/src/usage";
 import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 
@@ -101,6 +101,38 @@ it('exposes the Activity lower bound at zero in its accessible tab name', () => 
   expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(`${t('panel.tab.work')} 0+`);
   draw(false);
   expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(t('panel.tab.work'));
+ } finally { act(() => render(null, host)); }
+});
+
+it('renders compact and exact Conversation and Summary token rows from accepted usage', () => {
+ const t = translator('en');
+ const host = document.createElement('div');
+ const counters = (known: number, unknown = 0) => ({ known, unknown, overflow: false });
+ const usage: UsageFacts = {
+  conversation: { input: counters(12_345), cached: counters(100), output: counters(10) },
+  scopeIncomplete: false, attempts: 2, cacheExcluded: 0, cachedPercent: 1,
+  summary: { parts: { input: counters(1_239_567, 1), cached: counters(100), output: counters(10) }, incomplete: false, requests: 2 },
+ };
+ const display = { t, language: 'en' as const, usageUnavailable: t('common.notReadable') };
+ const input = (title: string) => {
+  const section = host.querySelector(`section[aria-label="${title}"]`)!;
+  const term = [...section.querySelectorAll('dt')].find(node => node.textContent === t('usage.input'));
+  return term?.nextElementSibling;
+ };
+ try {
+  act(() => render(<><ConversationUsageSection {...display} usage={usage} /><UsageSummarySection {...display} summary={usage.summary} /></>, host));
+  for (const [section, compact, exact] of [
+   [t('usage.conversation'), '12.3k', '12,345'],
+   [t('usage.summary'), 'At least 1.23M', 'At least 1,239,567'],
+  ] as const) {
+   const row = input(section);
+   const visual = row?.querySelector('[aria-hidden="true"]');
+   expect(visual?.textContent).toBe(compact);
+   expect(visual?.getAttribute('title')).toBe(exact);
+   const spoken = [...row?.childNodes ?? []].filter(node => !(node instanceof Element && node.getAttribute('aria-hidden') === 'true'));
+   expect(spoken.map(node => node.textContent).join('')).toBe(exact);
+   expect(spoken[0]).not.toHaveProperty('hidden', true);
+  }
  } finally { act(() => render(null, host)); }
 });
 

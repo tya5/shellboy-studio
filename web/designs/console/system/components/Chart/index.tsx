@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { niceMax } from "../../../../../ui-core/src";
+import { CompactValue } from "../CompactValue";
 import { DataTable } from "../DataTable";
 
 export interface ChartSeries {
@@ -257,7 +258,7 @@ export function Chart({
               return (
                 <div class="tip-row" key={s.id}>
                   <span class={`tip-key t${s.tone}`} aria-hidden="true" />
-                  <b title={exact} aria-label={exact}>{v === undefined ? noData : format(v)}</b>
+                  <b>{v === undefined ? noData : exact === undefined ? format(v) : <CompactValue exact={exact} compact={format(v)} />}</b>
                   <span>{s.label}</span>
                 </div>
               );
@@ -285,7 +286,7 @@ export function Chart({
                 const v = p.values[s.id];
                 if (v === undefined) return <span class="muted">{noData}</span>;
                 const exact = exactFormat?.(v);
-                return exact === undefined ? format(v) : <span title={exact} aria-label={exact}>{format(v)}</span>;
+                return exact === undefined ? format(v) : <CompactValue exact={exact} compact={format(v)} />;
               }),
               ...(comparison ? [<>
                 {comparison.values.has(p.key) ? format(comparison.values.get(p.key)!) : <span class="muted">{noData}</span>}

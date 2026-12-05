@@ -1,16 +1,17 @@
 import { Tooltip } from "../Tooltip";
 import { Button } from "../Button";
-import { formatNumber, type ContextFacts } from "../../../../../ui-core/src";
+import { exactTokens, formatTokens, type ContextFacts } from "../../../../../ui-core/src";
 
 export function ContextRing({ facts, lang, label, stateLabel, offLabel, onOpen }: {
   facts: ContextFacts; lang: string; label: string; stateLabel: string; offLabel: string; onOpen: () => void;
 }) {
   const { inputTokens, threshold, state, fill } = facts;
-  const thousands = (tokens: number) => `${formatNumber(tokens / 1000, lang, { maximumFractionDigits: 3 })} K`;
-  const amounts = inputTokens !== undefined && threshold !== undefined
-    ? `${thousands(inputTokens)} / ${threshold === 0 ? offLabel : thousands(threshold)}` : undefined;
-  const description = `${label}: ${amounts ? `${amounts} - ` : ""}${stateLabel}`;
-  return <Tooltip label={description}><Button variant="ghost" icon label={description} onClick={onOpen}>
+  const describe = (format: (value: number) => string) => {
+    const amounts = inputTokens !== undefined && threshold !== undefined
+      ? `${format(inputTokens)} / ${threshold === 0 ? offLabel : format(threshold)}` : undefined;
+    return `${label}: ${amounts ? `${amounts} - ` : ""}${stateLabel}`;
+  };
+  return <Tooltip label={describe(formatTokens)}><Button variant="ghost" icon label={describe(n => exactTokens(n, lang))} onClick={onOpen}>
       <span class="context-ring-motion" data-running={state === "summarizing" ? "" : undefined}>
         <svg class="context-ring" viewBox="0 0 24 24" aria-hidden="true" data-context-state={state}>
           <circle class="context-ring-track" cx="12" cy="12" r="9" />
