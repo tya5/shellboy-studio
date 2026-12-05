@@ -53,8 +53,15 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
   cleanup = () => { render(null, host); host.remove(); r.model.dispose(); r.data.stop(); };
   const prefs = signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS));
   const context: DesignContext = { model: r.model, prefs, setPrefs: update => { prefs.value = { ...prefs.value, ...update }; }, designs: DESIGNS, submitToken: async () => false };
+  if (phone) {
+    const frame = document.head.appendChild(document.createElement("style"));
+    frame.textContent = "[data-tool-test-phone] .shell { --thread-sidebar-mode: drawer; } [data-tool-test-phone] .convo[data-conversation-panel=sheet-closed] ~ .details { display: none; }";
+    host.dataset.toolTestPhone = "";
+    const release = cleanup;
+    cleanup = () => { release?.(); frame.remove(); };
+  }
   await act(async () => { render(phone ? <App context={context} /> : <Conversation model={r.model} />, host); await settle(r.t, r.db); });
-  if (phone) host.querySelector<HTMLElement>('[data-panel-root]')!.style.display = 'none';
+
   const group = host.querySelector<HTMLDetailsElement>('[data-work-group]')!;
   const expand = async () => {
     await act(async () => { group.open = true; group.dispatchEvent(new Event('toggle')); await settle(r.t, r.db); });

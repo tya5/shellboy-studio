@@ -12,6 +12,7 @@ import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { details, flush, settle } from "../../../data/test/harness";
 import type { Lang } from "../../../ui-core/src/i18n";
+import { useConversationPanel } from "../screens/ConversationSurfaceView";
 import { Conversation } from "../screens/Conversation";
 
 let host: HTMLElement | undefined;
@@ -38,8 +39,11 @@ async function open(lang: Lang = "en", phone = false) {
   host = document.createElement("div");
   document.body.append(host);
   const View = () => {
-    const [opened, setOpened] = useState(false);
-    return <><style>{phone ? "[data-panel-root]:not([data-phone-panel]){display:none}" : ""}</style><Conversation model={f.model} phonePanel={opened} onOpenPhonePanel={() => setOpened(true)} panelSheet={{ close: () => setOpened(false), returnFocus: () => null }} /></>;
+    const [requestedThread, setRequestedThread] = useState<string>();
+    const thread = f.model.handle.value?.threadId;
+    const panel = useConversationPanel({ t: f.model.t.value, placement: phone ? "header" : "dock",
+      admittedThread: thread, requestedThread, open: () => setRequestedThread(thread), close: () => setRequestedThread(undefined) });
+    return <Conversation model={f.model} panelView={panel} />;
   };
   await act(async () => { render(<View />, host!); await settle(f.t, f.db); });
   return f;
