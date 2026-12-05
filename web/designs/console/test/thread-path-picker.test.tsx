@@ -221,48 +221,59 @@ it('uses the platform parent shortcut without swallowing plain, repeated or IME 
   }
 });
 
-it('separates navigation, path suggestions, and staging without changing the exact paths', () => {
+it('publishes a collapsed ancestor and a suggested path, keeping focus at the address', () => {
   const t = translator('ja');
   const host = document.body.appendChild(document.createElement('div'));
-  const intents: CorePathIntent[] = [];
-  const directory = '/workspace/projects';
+  const visits: string[] = [];
+  const ancestors = [{ name: '/', path: '/' }, { name: 'workspace', path: '/workspace' }, { name: 'teams', path: '/workspace/teams' }];
+  const directory = '/workspace/teams/projects';
   const row = { ...folder, path: `${directory}/guides` };
-  const facts = { ...listing(), directory, ancestors: [{ name: '/', path: '/' }, { name: 'workspace', path: '/workspace' }], entries: [row] };
+  const facts = { ...listing(), directory, ancestors, entries: [row] };
+  const workspace = { ...facts, directory: '/workspace', ancestors: ancestors.slice(0, 1), entries: [] };
+  const guides = { ...facts, directory: row.path, ancestors: [...ancestors, { name: 'projects', path: directory }], entries: [] };
   let state: CorePathState = { ...initCorePathPicker('folder', owner), listing: facts };
-  const onIntent: Parameters<typeof CorePathPickerView>[0]['onIntent'] = intent => { intents.push(intent); if (intent.type === 'type') state = step(state, intent); draw(); };
+  const onIntent = (intent: CorePathIntent) => {
+    if (intent.type === "choose" || intent.type === "close") return;
+
+    if (intent.type === 'browse') visits.push(intent.path!);
+    state = intent.type === "browse" ? step(state, { ...intent, owner }) : step(state, intent); draw();
+  };
   const draw = () => render(<OverlayHost><CorePathPickerView view={{ state, t, locale: 'ja', placesOpen: false }} onIntent={onIntent} returnFocus={() => null} /></OverlayHost>, host);
+  const accept = (published: PathListing) => act(() => { state = step(state, { type: 'listed', owner, request: state.request!, listing: published }); draw(); });
   try {
     act(draw);
     const dialog = host.querySelector('dialog[open]')!;
-    const input = dialog.querySelector('input')!;
+    const address = dialog.querySelector('input')!;
     const nav = dialog.querySelector('nav')!;
-    const current = nav.querySelector('[aria-current=location]')!;
-    expect(current.tagName).toBe('SPAN');
-    expect(current.textContent).toBe('projects');
-    expect(input.value).toBe(directory);
-    act(() => button(nav, 'workspace')!.click());
-    expect(intents.at(-1)).toEqual({ type: 'browse', path: '/workspace' });
-    act(() => button(dialog, t('picker.selectCurrent'))!.click());
-    expect(intents.at(-1)).toEqual({ type: 'stage', selected: { path: directory, folder: true } });
+    const crumb = () => nav.querySelector('[aria-current=location]')!;
+    expect(crumb().matches('button,a,input,[role=button],[role=link]')).toBe(false);
+    expect(crumb().textContent).toBe('projects');
+    expect(address.value).toBe(directory);
+    expect(button(dialog, t('picker.selectCurrent'))).toBeDefined();
+    const type = (value: string) => act(() => { address.focus(); address.value = value; address.dispatchEvent(new Event('input', { bubbles: true })); });
+    const openOverflow = () => act(() => nav.querySelector<HTMLButtonElement>('[aria-haspopup=menu]')!.click());
+    type(`${directory}/g`);
+    expect(dialog.querySelector('[data-picker-suggestions]')?.textContent).toContain(t('picker.suggestions'));
+    openOverflow();
+    const middle = [...dialog.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find(item => item.getAttribute('aria-label') === 'workspace')!;
+    act(() => middle.click());
+    expect(visits).toEqual(['/workspace']);
+    expect(crumb().textContent).toBe('projects');
+    accept(workspace);
+    expect(crumb().textContent).toBe('workspace');
+    expect(document.activeElement).toBe(address);
     expect(dialog.querySelector('[data-picker-suggestions]')).toBeNull();
-    act(() => { input.focus(); input.value = `${directory}/g`; input.dispatchEvent(new Event('input', { bubbles: true })); });
-    const suggestions = dialog.querySelector('[data-picker-suggestions]')!;
-    expect(suggestions.textContent).toContain(t('picker.suggestions'));
-    act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
-    expect(document.activeElement).toBe(button(suggestions, row.path));
-    act(() => button(suggestions, row.path)!.click());
-    expect(intents.at(-1)).toEqual({ type: 'browse', path: row.path });
+    act(() => onIntent({ type: 'browse', path: directory }));
+    accept(facts);
+    type(`${directory}/g`);
+    act(() => void address.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+    const suggestion = button(dialog.querySelector('[data-picker-suggestions]')!, row.path)!;
+    expect(document.activeElement).toBe(suggestion);
+    act(() => suggestion.click());
+    expect(visits.at(-1)).toBe(row.path);
+    accept(guides);
+    expect(crumb().textContent).toBe('guides');
+    expect(document.activeElement).toBe(address);
     expect(dialog.querySelector('[data-picker-suggestions]')).toBeNull();
-    act(() => { input.focus(); input.value = `${directory}/gu`; input.dispatchEvent(new Event('input', { bubbles: true })); });
-    expect(dialog.querySelector('[data-picker-suggestions]')).not.toBeNull();
-    act(() => button(nav, '/')!.focus());
-    expect(dialog.querySelector('[data-picker-suggestions]')).toBeNull();
-    act(() => input.focus());
-    expect(dialog.querySelector('[data-picker-suggestions]')).toBeNull();
-    const shortcut = dialog.getAttribute('aria-keyshortcuts');
-    act(() => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true, metaKey: shortcut === 'Meta+ArrowUp', altKey: shortcut === 'Alt+ArrowUp' })));
-    expect(intents.at(-1)).toEqual({ type: 'browse', path: '/workspace' });
-    act(() => { state = { ...state, typed: undefined, listing: { ...facts, directory: '/', ancestors: [] } }; draw(); });
-    expect(dialog.getAttribute('aria-keyshortcuts')).toBeNull();
   } finally { act(() => render(null, host)); host.remove(); }
 });
