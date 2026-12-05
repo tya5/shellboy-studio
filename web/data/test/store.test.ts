@@ -678,6 +678,43 @@ describe("resync, restart and loss", () => {
     } finally { replacement.close(); data.stop(); }
   });
 
+  it("does not cache a retired definition reply for a new observer of the same Thread", async () => {
+    const { t, data, db } = await setup();
+    db.details.a = details("a");
+    const handle = mustOpen(data.openThread("a", nextOrdinal()));
+    await settle(t, db);
+    let sent!: (id: number) => void;
+    const nextSchedule = () => new Promise<number>(resolve => { sent = resolve; });
+    t.onCall = call => {
+      if (call.command === "schedule.list") sent(call.id);
+      else if (call.command === "service.list") queueMicrotask(() => t.ok(call.id, { thread_id: "a", items: [] }));
+    };
+    const reply = (id: number, schedule_id: string) => t.ok(id, { thread_id: "a", items: [
+      { schedule_id, enabled: true, command: "fixture", cwd: "/", latest: null },
+    ] });
+    const first = nextSchedule();
+    const release = handle.observeDefinitions();
+    const old = await first;
+    release();
+    const successor = nextSchedule();
+    const releaseSuccessor = handle.observeDefinitions();
+    try {
+      reply(old, "retired");
+      const replacement = await successor;
+      expect(replacement).not.toBe(old);
+      expect(handle.definitions.schedule.value).toMatchObject({ loading: true, value: undefined, error: undefined });
+      let stop: (() => void) | undefined;
+      const published = new Promise<void>(resolve => {
+        stop = effect(() => { if (handle.definitions.schedule.value.value?.has("new")) resolve(); });
+      });
+      try {
+        reply(replacement, "new");
+        await published;
+        expect([...handle.definitions.schedule.value.value!.keys()]).toEqual(["new"]);
+      } finally { stop?.(); }
+    } finally { releaseSuccessor(); handle.close(); data.stop(); }
+  });
+
   it("sends no History window for a closed handle even when a sibling keeps its entry open", async () => {
     const { t, data } = await setup({ capabilities: ["history.window"] });
     const old = mustOpen(data.openThread("a", nextOrdinal()));

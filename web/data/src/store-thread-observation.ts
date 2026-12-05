@@ -19,13 +19,14 @@ export interface ObservationState {
   detail: Resource<ThreadDetails>;
   detailEpoch?: number;
   definitionRefs: number;
+  definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
   historyHint: number;
   historyTick: number;
 }
 
 export function initObservation(): ObservationState {
-  return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0,
+  return { refs: 0, lifetime: "reading", detail: empty(false), definitionRefs: 0, definitionGeneration: 0,
     definitions: { schedule: empty(true), service: empty(true) }, historyHint: 0, historyTick: 0 };
 }
 
@@ -40,6 +41,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
     case "resume": return s.lifetime === "paused" ? { ...s, lifetime: "reading" } : s;
     case "observeDefinitions": return { ...s, definitionRefs: s.definitionRefs + 1 };
     case "releaseDefinitions": return { ...s, definitionRefs: s.definitionRefs - 1,
+      definitionGeneration: s.definitionGeneration + Number(s.definitionRefs === 1),
       definitions: s.definitionRefs === 1 ? {
         schedule: { ...s.definitions.schedule, loading: false }, service: { ...s.definitions.service, loading: false },
       } : s.definitions };
@@ -58,10 +60,6 @@ export function retireObservation(s: ObservationState): ObservationState {
 
 export function beginDetail(s: ObservationState): ObservationState {
   return { ...s, detail: { ...s.detail, loading: true } };
-}
-
-export function beginDefinition(s: ObservationState, kind: DefinitionKind): ObservationState {
-  return { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } };
 }
 
 export type EntryReceipt = { ownerEpoch: number; cancellation: object };
@@ -88,12 +86,17 @@ export function settleDetail(s: ObservationState, receipt: EntryReceipt, now: En
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });
 
-export function canReadDefinition(s: ObservationState, receipt: EntryReceipt, now: EntryScope): boolean {
-  return s.definitionRefs > 0 && canObserve(s, now, true) && sameScope(receipt, now);
+type DefinitionReceipt = EntryReceipt & { demand: number; kind: DefinitionKind };
+
+export function beginDefinition(s: ObservationState, kind: DefinitionKind, scope: EntryScope) {
+  if (!s.definitionRefs || !canObserve(s, scope, true)) return undefined;
+  const receipt: DefinitionReceipt = { ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, kind };
+  return { receipt, state: { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } } };
 }
 
-export function settleDefinition(s: ObservationState, kind: DefinitionKind, receipt: EntryReceipt, now: EntryScope, out: Outcome<DefinitionRows>) {
-  if (!canReadDefinition(s, receipt, now)) return undefined;
+export function settleDefinition(s: ObservationState, receipt: DefinitionReceipt, now: EntryScope, out: Outcome<DefinitionRows>) {
+  if (!s.definitionRefs || s.definitionGeneration !== receipt.demand || !canObserve(s, now, true) || !sameScope(receipt, now)) return undefined;
+  const { kind } = receipt;
   const rows = out.ok ? accepted(out.value) : { ...s.definitions[kind], loading: false, stale: true, error: out.error };
   return { state: { ...s, definitions: { ...s.definitions, [kind]: rows } }, display: out.ok };
 }
