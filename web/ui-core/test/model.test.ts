@@ -902,15 +902,19 @@ it("restarts watched shell output on the same handle's live epoch change before 
     const next = await successor;
     expect(next.id).not.toBe(held.id);
     expect(next.args).toEqual({ execution_id: "exec-1", segments: true });
-    t.ok(held.id, { execution_id: "exec-1", text: "retired", output_complete: true });
-    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "", loading: true });
+    const published: string[] = [];
     const accepted = new Promise<void>(resolve => {
       unobserve = effect(() => {
-        if (model.outputs.value.get("exec-1")?.text === "current output") resolve();
+        const output = model.outputs.value.get("exec-1");
+        if (output && !output.loading) published.push(output.text);
+        if (output?.text === "current output") resolve();
       });
     });
+    t.ok(held.id, { execution_id: "exec-1", text: "retired", output_complete: true });
+    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "", loading: true });
     t.ok(next.id, { execution_id: "exec-1", text: "current output", output_complete: true });
     await accepted;
+    expect(published).toEqual(["current output"]);
     expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "current output", loading: false, error: undefined });
   } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
 });
