@@ -679,10 +679,10 @@ describe("resync, restart and loss", () => {
   });
 
   it("does not cache a retired definition reply for a new observer of the same Thread", async () => {
-    const { t, data, db } = await setup();
-    db.details.a = details("a");
+    const { t, data } = await setup();
     const handle = mustOpen(data.openThread("a", nextOrdinal()));
-    await settle(t, db);
+    const detail = t.calls("thread.get")[0]!;
+    t.ok(detail.id, details("a"));
     let sent!: (id: number) => void;
     const nextSchedule = () => new Promise<number>(resolve => { sent = resolve; });
     t.onCall = call => {
