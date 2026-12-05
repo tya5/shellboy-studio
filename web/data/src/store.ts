@@ -1,4 +1,4 @@
-import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, canReadDefinition, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
+import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
 import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
@@ -194,6 +194,7 @@ class ThreadEntry {
   /** Unsaved model text; its signal is the handle's `preview`. */
   live: Handoff;
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
+  definitionLeases = new Cancel();
   cancel = new Cancel();
   constructor(readonly id: string, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
     this.live = new Handoff(schedule, nextOrdinal, budget);
@@ -766,13 +767,20 @@ export class ShellboyData {
         if (closed) return () => {};
         e.transition("observeDefinitions");
         if (e.observation.peek().definitionRefs === 1 && readable()) for (const kind of definitionsNeeded(e.observation.peek())) {
-          void this.refresher.request(`${kind}:${threadId}`);
+          void this.refresher.requestFresh(`${kind}:${threadId}`);
         }
         let observing = true;
         return () => {
           if (!observing) return;
           observing = false;
-          e.transition("releaseDefinitions");
+          batch(() => {
+            e.transition("releaseDefinitions");
+            if (!e.observation.peek().definitionRefs) {
+              const retired = e.definitionLeases;
+              e.definitionLeases = new Cancel();
+              retired.cancel();
+            }
+          });
         };
       },
       preview: e.preview,
@@ -1190,15 +1198,18 @@ export class ShellboyData {
     if (!entry) return; // closed since the request
     if (kind === "thread") return this.readDetail(entry, onSent);
     if (kind === "schedule" || kind === "service") {
-      const receipt = this.entryScope(entry);
-      if (!canReadDefinition(entry.observation.peek(), receipt, receipt)) return;
+      const issued = beginDefinition(entry.observation.peek(), kind, this.entryScope(entry));
+      if (!issued) return;
       const cancel = entry.cancel;
-      entry.observation.value = beginDefinition(entry.observation.peek(), kind);
       const lease = new ReadLease();
       const off = cancel.add(() => lease.close());
+      // Retire unfinished cache writes with the demand even if the wire call is still running.
+      const offDemand = entry.definitionLeases.add(() => lease.close());
+      entry.observation.value = issued.state;
       const out = await this.operations.definitions(kind, entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
       off();
-      const settled = settleDefinition(entry.observation.peek(), kind, receipt, this.entryScope(entry), out);
+      offDemand();
+      const settled = settleDefinition(entry.observation.peek(), issued.receipt, this.entryScope(entry), out);
       if (settled?.display) entry.display(kind, lease);
       else lease.close();
       if (settled) entry.observation.value = settled.state;

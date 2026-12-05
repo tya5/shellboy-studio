@@ -39,18 +39,23 @@ describe("Thread observation transitions", () => {
       state: { detail: { value: detail.value, loading: false, stale: true, error: refusal.error } } });
   });
 
-  it("settles definitions only with current demand and retains the opposite definition kind", () => {
+  it("cannot settle a successor's pending definition with the retired demand's success or refusal", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     expect(definitionsNeeded(observing)).toEqual(["schedule", "service"]);
-    const pending = beginDefinition(observing, "schedule");
-    const released = transitionObservation(pending, "releaseDefinitions");
+    const old = beginDefinition(observing, "schedule", scope)!;
+    const released = transitionObservation(old.state, "releaseDefinitions");
     expect(released.definitions.schedule.loading).toBe(false);
+    const reattached = transitionObservation(released, "observeDefinitions");
+    const successor = beginDefinition(reattached, "schedule", scope)!;
     const response = { ok: true, value: new Map() } as const;
-    expect(settleDefinition(released, "schedule", scope, scope, response)).toBeUndefined();
-    expect(settleDefinition(pending, "schedule", scope, { ...scope, ownerEpoch: 3 }, response)).toBeUndefined();
-    const settled = settleDefinition(pending, "schedule", scope, scope, response)!;
-    expect(settled.display).toBe(true);
-    expect(settled.state.definitions.service).toBe(pending.definitions.service);
+    expect(settleDefinition(released, old.receipt, scope, response)).toBeUndefined();
+    expect(settleDefinition(successor.state, old.receipt, scope, response)).toBeUndefined();
+    expect(settleDefinition(successor.state, old.receipt, scope, refusal)).toBeUndefined();
+    expect(successor.state.definitions.schedule).toMatchObject({ loading: true, value: undefined, error: undefined });
+    expect(settleDefinition(successor.state, successor.receipt, { ...scope, ownerEpoch: 3 }, response)).toBeUndefined();
+    const settled = settleDefinition(successor.state, successor.receipt, scope, response)!;
+    expect(settled).toMatchObject({ display: true, state: { definitions: { schedule: { loading: false, value: response.value } } } });
+    expect(settled.state.definitions.service).toEqual(successor.state.definitions.service);
     expect(definitionsNeeded(settled.state)).toEqual(["service"]);
   });
 
@@ -77,6 +82,6 @@ describe("Thread observation transitions", () => {
     expect(hinted.historyTick).toBe(state.historyTick);
     expect(transitionObservation(hinted, "historyNotification").historyTick).toBe(1);
     expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
-    expect(settleWindow(state, { ...receipt, thread: "b" }, now, response)).toMatchObject({ ok: false, error: { message: "window Thread mismatch" } });
+    expect(settleWindow(state, { ...receipt, thread: "b" }, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
   });
 });
