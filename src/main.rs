@@ -585,7 +585,12 @@ mod tests {
         );
         std::fs::write(&path, "edited").unwrap();
         super::install_agent_guide(&root).unwrap();
-        assert_eq!(std::fs::read_to_string(path).unwrap(), super::AGENT_GUIDE);
+        let installed = std::fs::read_to_string(path).unwrap();
+        assert_eq!(installed, super::AGENT_GUIDE);
+        assert!(installed.contains("## Show a page to the person"));
+        assert!(installed.contains("[Open the notes](#/apps/board?label=Release%20notes)"));
+        assert!(installed.contains("[Open the repository](#/apps/board?repo=%2Fwork%2Fstudio)"));
+        assert!(installed.contains("[Show the checks](#/apps/board?view=checks)"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
