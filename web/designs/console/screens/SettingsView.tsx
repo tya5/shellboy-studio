@@ -40,6 +40,14 @@ export function SettingsView({ context, narrow }: { context: DesignContext; narr
   const [selectedConnection, selectConnection] = useState<string>();
   const [shareOpen, setShareOpen] = useState(false);
   const section = settingsSection(model.route.value);
+  const returnToConversation = formatRoute({ view: "conversation", threadId: model.selectedId.value });
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event)) window.location.hash = returnToConversation.slice(1);
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [returnToConversation]);
   const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLButtonElement }>();
   useEffect(() => {
     if (section === "connections") return;
@@ -236,7 +244,7 @@ export function SettingsView({ context, narrow }: { context: DesignContext; narr
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "compaction" || s === "index" || s === "agent" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
   return <SubView disclosure={{ narrow, collapsed: !!context.prefs.value.sectionNavCollapsed?.settings,
     setCollapsed: settings => context.setPrefs({ sectionNavCollapsed: { ...context.prefs.value.sectionNavCollapsed, settings } }),
-    show: t("sections.expand"), hide: t("sections.collapse"), close: t("common.close") }} title={t("set.title")} close={{ href: formatRoute({ view: "conversation", threadId: model.selectedId.value }), label: t("common.close") }} groupedNav onSearchResult={id => {
+    show: t("sections.expand"), hide: t("sections.collapse"), close: t("common.close") }} title={t("set.title")} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;
