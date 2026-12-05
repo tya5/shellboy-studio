@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptOutputPage, acceptShellList, acceptShellPlacement, appendOutputPage, initialOutputWalk, initialShellFacts } from "../src/shell-activity";
+import { acceptShellList, acceptShellPlacement, beginOutput, initialShellFacts, settleOutput } from "../src/shell-activity";
 
 describe("Shell facts", () => {
   it("keeps newer exact placement across an older list and rejects carryover across epochs", () => {
@@ -16,15 +16,42 @@ describe("Shell facts", () => {
     expect(acceptShellList(exact, { ...stamp, epoch: 2 }, start.exactRevision, [], demand).rows.size).toBe(0);
   });
 
-  it("qualifies exact output pages, advances the cursor and rebases stderr offsets", () => {
-    const root = initialOutputWalk();
-    const first = { execution_id: "exec", text: "out\n", cursor: "tail", output_complete: false };
-    expect(acceptOutputPage(root, "exec", first)).toEqual({ kind: "page", cursor: "tail", more: true });
-    const pending = appendOutputPage(root, first, "tail");
-    expect(acceptOutputPage(pending, "exec", first).kind).toBe("refused");
-    expect(acceptOutputPage(pending, "other", first).kind).toBe("refused");
+  it("settles exact output pages and advances the issued cursor", () => {
+    const scope = { handle: {}, epoch: 1 };
+    const watch = {};
+    const root = beginOutput(scope, watch, "exec");
+    const first = { ok: true, value: { execution_id: "exec", text: "out\n", cursor: "tail", output_complete: false } } as const;
+    const next = settleOutput(root, root.receipt, scope, watch, first);
+    if (next.kind !== "continue") throw new Error("expected a continuation");
+    expect(next.walk.receipt.cursor).toBe("tail");
+    expect(settleOutput(next.walk, root.receipt, scope, watch, first)).toEqual({ kind: "obsolete" });
+    const tail = next.walk.receipt;
+    expect(settleOutput(next.walk, tail, scope, watch, first)).toMatchObject({ kind: "finished", output: { error: "Shell output continuation did not advance" } });
+    expect(settleOutput(next.walk, tail, scope, watch, { ok: true, value: { ...first.value, execution_id: "other" } }))
+      .toMatchObject({ kind: "finished", output: { error: "shell.read returned a different execution" } });
     const last = { execution_id: "exec", text: "err\n", stderr: [{ start: 0, end: 4 }], output_complete: true };
-    expect(acceptOutputPage(pending, "exec", last)).toEqual({ kind: "page", cursor: undefined, more: false });
-    expect(appendOutputPage(pending, last, undefined)).toMatchObject({ text: "out\nerr\n", stderr: [{ start: 4, end: 8 }], complete: true });
+    expect(settleOutput(next.walk, tail, scope, watch, { ok: true, value: last })).toEqual({
+      kind: "finished", complete: true, output: { text: "out\nerr\n", stderr: [{ start: 4, end: 8 }], loading: false, error: undefined },
+    });
+  });
+
+  it("rejects held success and refusal across scope retirement and replacement", () => {
+    const scope = { handle: {}, epoch: 1 };
+    const watch = {};
+    const retired = beginOutput(scope, watch, "exec");
+    const replacementScope = { ...scope, epoch: 2 };
+    const replacement = beginOutput(replacementScope, watch, "exec");
+    const success = { ok: true, value: { execution_id: "exec", text: "retired", output_complete: true } } as const;
+    const refusal = { ok: false, error: { kind: "owner", code: "output_expired", message: "expired" } } as const;
+    for (const out of [success, refusal]) {
+      expect(settleOutput(retired, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
+      expect(settleOutput(retired, retired.receipt, { ...scope, handle: {} }, watch, out)).toEqual({ kind: "obsolete" });
+      expect(settleOutput(retired, retired.receipt, scope, {}, out)).toEqual({ kind: "obsolete" });
+      expect(settleOutput(replacement, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
+    }
+    expect(settleOutput(replacement, replacement.receipt, replacementScope, watch, refusal))
+      .toMatchObject({ kind: "finished", complete: false, output: { text: "", expired: true, error: "expired" } });
+    expect(settleOutput(replacement, replacement.receipt, replacementScope, watch, { ok: true, value: { ...success.value, text: "replacement" } }))
+      .toMatchObject({ kind: "finished", complete: true, output: { text: "replacement" } });
   });
 });
