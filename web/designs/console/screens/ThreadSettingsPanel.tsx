@@ -1,4 +1,4 @@
-import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
+import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
 import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
@@ -45,7 +45,13 @@ function wireValue(value: Value) {
   return typeof value === "boolean" ? value ? "on" : "off" : value === unreadable ? "" : String(value ?? "");
 }
 
-export function ThreadSettingsPanel({ model, details, destination, onChangeOwner }: { model: AppModel; details: ThreadDetails; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+type ThreadSettingsModel = PathPickerModel & {
+  data: Pick<AppModel["data"], "capabilities">;
+  ops: Pick<AppModel["ops"], "setThreadSetting">;
+  handle: { peek(): { threadId: string } | undefined };
+};
+
+export function ThreadSettingsPanel({ model, details, destination, onChangeOwner }: { model: ThreadSettingsModel; details: ThreadDetails; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<FieldName>();
@@ -73,7 +79,7 @@ export function ThreadSettingsPanel({ model, details, destination, onChangeOwner
   </div>;
 }
 
-function ThreadSetting({ model, row, details, enabled, highlighted }: { model: AppModel; row: Row; details: ThreadDetails; enabled: boolean; highlighted: boolean }) {
+function ThreadSetting({ model, row, details, enabled, highlighted }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; enabled: boolean; highlighted: boolean }) {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);

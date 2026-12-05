@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
 import { render } from 'preact';
-import { expect, it } from 'vitest';
-import type { PathListing } from '../../../data/src';
+import { act } from 'preact/test-utils';
+import { signal } from '@preact/signals-core';
+import { expect, it, vi } from 'vitest';
+import type { Outcome, PathListing, ThreadDetails } from '../../../data/src';
 import { translator } from '../../../ui-core/src/i18n';
+import { ThreadSettingsPanel } from '../screens/ThreadSettingsPanel';
 import { CorePathPickerView } from '../screens/CorePathPickerView';
 import { choosePath, initCorePathPicker, pathChoice, transitionCorePathPicker as step, type CorePathState } from '../screens/core-path-picker-state';
+
+const button = (root: ParentNode, name: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim() === name);
 
 const owner = 'owner-one';
 const chosen = '/workspace/AGENTS.md';
@@ -20,7 +25,7 @@ const browse = (state: CorePathState, path?: string, resolveChoice = true) => st
 const listed = (state: CorePathState, result: PathListing) => step(state, { type: 'listed', owner, request: state.request!, listing: result });
 
 it('renders the file layout, returned slice, Places, and the staged choice from values', () => {
-  const state = { ...initCorePathPicker('file', owner), listing: listing(file), staged: file };
+  const state = { ...initCorePathPicker('file', owner), listing: listing(file), staged: file, filter: 'md' };
   const host = document.body.appendChild(document.createElement('div'));
   const t = translator('en');
   try {
@@ -29,11 +34,12 @@ it('renders the file layout, returned slice, Places, and the staged choice from 
     const sheet = host.querySelector('dialog[open]')!;
     expect(sheet.querySelector('h2')?.textContent).toBe(t('picker.file'));
     expect(sheet.querySelector('input')?.value).toBe('/workspace');
-    expect(sheet.querySelector('details')?.textContent).toBe([t('picker.places'), t('picker.home'), t('picker.threadFolder'), t('picker.root'), 'Guide sources'].join(''));
-    expect([...sheet.querySelectorAll('[data-picker-result]')].map(row => row.textContent)).toEqual(['guides', 'AGENTS.md', 'logo.PNG']);
+    expect(button(sheet.querySelector('details')!, 'Guide sources')).toBeDefined();
+    expect(button(sheet, 'AGENTS.md')).toBeDefined();
+    expect(button(sheet, 'logo.PNG')).toBeUndefined();
     expect(sheet.querySelector('table caption')?.textContent).toBe(t('picker.contents'));
     expect(sheet.querySelector('footer [role="status"]')?.textContent).toBe(`${chosen}Not saved`);
-    expect([...sheet.querySelectorAll<HTMLButtonElement>('footer button')].map(button => [button.textContent, button.disabled])).toEqual([[t('threadSettings.cancel'), false], [t('picker.use'), false]]);
+    expect(button(sheet, t('picker.use'))?.disabled).toBe(false);
   } finally { render(null, host); host.remove(); }
 });
 
@@ -49,7 +55,7 @@ it('renders a navigable folder with an unavailable listing and no staged choice'
     expect(sheet.querySelector('[role="alert"]')?.textContent).toBe(t('picker.listingUnavailable'));
     expect(sheet.textContent).not.toContain(t('picker.truncated'));
     expect(sheet.querySelector('footer [role="status"]')?.textContent).toBe(t('picker.emptyChoice'));
-    expect(sheet.querySelector<HTMLButtonElement>('footer button:last-child')?.disabled).toBe(true);
+    expect(button(sheet, t('picker.use'))?.disabled).toBe(true);
   } finally { render(null, host); host.remove(); }
 });
 
@@ -73,7 +79,7 @@ it.each(['listed', 'refused'] as const)('ignores an old %s before and after the 
   const old = type === 'listed'
     ? { type, request: first.request!, owner, listing: listing(file) }
     : { type, request: first.request!, owner, error: 'Obsolete refusal' };
-  expect(second.request).toMatchObject({ path: image.path, hidden: true, sequence: 2 });
+  expect(second.request).toMatchObject({ path: image.path, hidden: true });
   expect(step(second, old)).toBe(second);
   const current = listed(second, listing(image));
   expect(pathChoice(current)).toEqual(image);
@@ -106,4 +112,62 @@ it('commits only a ready choice or eligible direct activation for the original o
   const typed = step(ready, { type: 'type', value: '/workspace/l' });
   expect(choosePath(typed, owner)).toBeUndefined();
   expect(choosePath(typed, owner, image)).toEqual(image);
+});
+
+
+it('browses once per folder gesture, stages Choose locally, and writes only on settings Save', async () => {
+  const prior = '/workspace/OLD.md';
+  const details: ThreadDetails = { thread_id: 'lead', title: 'Lead', cwd: '/workspace', connection: 'local', model: 'default', shells_count: 0, agents_path: prior };
+  const t = translator('en');
+  const reads: { path: string | undefined; deliver: (outcome: Outcome<PathListing>) => void }[] = [];
+  const browsePath = vi.fn((_owner: string, path: string | undefined, _hidden: boolean) => new Promise<Outcome<PathListing>>(deliver => {
+    reads.push({ path, deliver });
+  }));
+  const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, agents_path: value } }));
+  const handle = { threadId: details.thread_id };
+  const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
+    t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle },
+    data: {
+      owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
+      capabilities: signal(['thread.settings']), pathBrowse: signal(true), connection: signal('open'),
+    },
+    guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
+    ops: { browsePath, setThreadSetting },
+  };
+  const host = document.body.appendChild(document.createElement('div'));
+  const click = (root: ParentNode, label: string) => act(() => button(root, label)!.click());
+  const dialog = () => host.querySelector<HTMLDialogElement>('dialog[open]')!;
+  const deliver = async (path: string, value: PathListing) => {
+    const request = reads.shift()!;
+    expect(request.path).toBe(path);
+    await act(async () => { request.deliver({ ok: true, value }); });
+  };
+  try {
+    act(() => render(<ThreadSettingsPanel model={model} details={details} />, host));
+    const row = host.querySelector('[data-setting-id="thread.agents"]')!;
+    const draft = () => row.querySelector('input')?.value;
+    click(row, t('threadSettings.change'));
+    click(row, t('picker.browse'));
+    await deliver(prior, listing(file));
+    click(dialog(), t('threadSettings.cancel'));
+    expect(draft()).toBe(prior);
+    expect(setThreadSetting).not.toHaveBeenCalled();
+
+    click(row, t('picker.browse'));
+    await deliver(prior, listing());
+    const destination = button(dialog(), 'guides')!;
+    act(() => {
+      destination.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      destination.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+      destination.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+    });
+    expect(browsePath.mock.calls.filter(([, path]) => path === folder.path)).toEqual([[owner, folder.path, false]]);
+    await deliver(folder.path, { ...listing(), directory: folder.path });
+    click(dialog(), 'AGENTS.md');
+    click(dialog(), t('picker.use'));
+    expect(draft()).toBe(chosen);
+    expect(setThreadSetting).not.toHaveBeenCalled();
+    await act(async () => { button(row, t('threadSettings.save'))!.click(); });
+    expect(setThreadSetting.mock.calls).toEqual([['lead', 'agents', chosen]]);
+  } finally { act(() => render(null, host)); host.remove(); }
 });

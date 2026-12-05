@@ -7,14 +7,20 @@ import { focusByPrefix } from "../system/typeahead";
 import { CorePathPickerView } from "./CorePathPickerView";
 import { choosePath, initCorePathPicker, transitionCorePathPicker, type CorePathEvent, type CorePathIntent, type PickerKind, type Selection } from "./core-path-picker-state";
 
-export function pathPickerOwner(model: AppModel) {
+export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
+  data: Pick<AppModel["data"], "owner" | "pathBrowse" | "connection">;
+  ops: Pick<AppModel["ops"], "browsePath">;
+  guideSources: Pick<AppModel["guideSources"], "value" | "watchPicker">;
+};
+
+export function pathPickerOwner(model: Pick<PathPickerModel, "data">) {
   const owner = model.data.owner.value;
   return model.data.pathBrowse.value && model.data.connection.value === "open" && owner.state === "connected"
     ? owner.info.instance_id ?? undefined : undefined;
 }
 
 export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {
-  model: AppModel; kind: PickerKind; initial?: string; onClose(): void; onChoose(selected: Selection): void;
+  model: PathPickerModel; kind: PickerKind; initial?: string; onClose(): void; onChoose(selected: Selection): void;
   returnFocus(): HTMLElement | null; chooseLabel?: string; choiceNote?: string;
 }) {
   const owner = pathPickerOwner(model);
