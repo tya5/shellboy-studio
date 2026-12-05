@@ -15,6 +15,15 @@ open. The delete request's later completion never changes dialog or focus.
 
 ConversationItems renders live rows at the insertion point supplied by the conversation plan. It does not infer an input boundary or a terminal outcome from render order.
 
+## Top-level Settings (#353)
+
+Settings stays in the application frame. Keep the existing app header, the
+Settings heading in SectionNav, and the active pane's title. Do not repeat
+Settings and the section name in a SubView breadcrumb or add a Close control.
+Leave through the desktop sidebar or the phone bottom navigation. The existing
+Escape shortcut still returns to Conversation; it ignores IME composition and
+already-handled key events. See the [Settings mock](../../../mocks/studio-353/README.md).
+
 ## Conversation Analytics and Settings
 
 The selected Thread's Analytics panel reads ungrouped `usage.get` facts and at most

@@ -7,16 +7,14 @@
 
 The frame for a view split into sections, used by Settings and Analytics. Prefer panes to one long scroll when a view holds subjects read separately. Keep the selected section in the URL hash and read a section's data only when it opens. Each pane starts with a shared `PageHeader`, so the section's name stays visible when the list collapses to a selector on a phone.
 
-Styles: style.css in this directory
+Layout: `system/layout.css`.
 
 
 SubView supports optional grouped navigation and local search while preserving the existing ungrouped mode used by Analytics. Inspired by Orca, VS Code, and macOS System Settings. Use grouped search when a section list is long; do not add it to a small, already-scannable navigation.
 
-The optional close destination adds a breadcrumb and an Escape action to a dedicated view. Omit it in embedded and analytics views. Styles live in `style.css`.
+Keep navigation inside the section column and the title inside the pane. The application frame owns navigation to other views; SubView does not render a breadcrumb row or an exit control.
 
 Search highlights the destination with a matching `data-setting-id` instead of matching translated text.
-
-Escape during IME composition does not dismiss the view.
 
 When a search result belongs to a detail that is not yet mounted, the owning
 screen may handle it with `onSearchResult` and return `true` to bypass SubView's

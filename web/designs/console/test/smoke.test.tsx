@@ -185,7 +185,7 @@ describe("Desktop navigation", () => {
     } finally { model.dispose(); data.stop(); }
   });
 
-  it("keeps the desktop Thread sidebar in Settings and opens the selected Conversation", async () => {
+  it.each(["desktop", "phone"])("leaves top-level Settings through the existing %s navigation", async layout => {
     const { model, t, db, data } = await fixtureModel({ route: "analytics" });
     const previousUrl = location.href;
     history.replaceState(null, "", "#/settings/general");
@@ -203,8 +203,13 @@ describe("Desktop navigation", () => {
       expect(el.querySelector("#thread-sidebar")).toBe(sidebar);
       expect(el.querySelector(".main > .top .crumb")?.textContent).toBe("Settings");
       expect(el.querySelector('.main .view .subview-nav a[href="#/settings/general"]')).not.toBeNull();
-      expect(el.querySelector(".main .tabbar")).not.toBeNull();
-      const link = sidebar!.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"][href="#/conversation/lead"]')!;
+      const pane = el.querySelector(".view .subview")!;
+      expect(pane.querySelector(".secnav-label")?.textContent).toBe("Settings");
+      expect(pane.querySelector(".subview-main h1")?.textContent).toBe("General");
+      expect(pane.querySelector(":scope > header, a[aria-label='Close']")).toBeNull();
+      const link = layout === "desktop"
+        ? sidebar!.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"][href="#/conversation/lead"]')!
+        : el.querySelector<HTMLAnchorElement>('.tabbar a[href="#/conversation"]')!;
       expect(link).toBeTruthy();
       await act(async () => {
         const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
@@ -212,8 +217,9 @@ describe("Desktop navigation", () => {
         await changed;
         await settle(t, db);
       });
-      expect(location.hash).toBe("#/conversation/lead");
-      expect(model.route.value).toMatchObject({ view: "conversation", threadId: "lead" });
+      expect(location.hash).toBe(layout === "desktop" ? "#/conversation/lead" : "#/conversation");
+      expect(model.route.value.view).toBe("conversation");
+      if (layout === "desktop") expect(model.route.value.threadId).toBe("lead");
       expect(el.querySelector(".view .subview-nav")).toBeNull();
       expect(el.querySelector("#thread-sidebar")).toBe(sidebar);
     } finally {
