@@ -10,9 +10,9 @@ export interface DataColumn {
   onSort?: () => void;
 }
 
-export function DataTable({ caption, columns, rows, flat, centerRows, compact }: { caption: string; columns: DataColumn[]; rows: { key: string; cells: ComponentChildren[] }[]; /** Keep columns on a phone: only for tables known to fit. */ flat?: boolean; /** Center cells in rows with taller interactive content. */ centerRows?: boolean; /** Fit action rows and exact values into a narrow flat table. */ compact?: boolean }) {
+export function DataTable({ caption, columns, rows, flat, centerRows, compact, contained }: { caption: string; columns: DataColumn[]; rows: { key: string; cells: ComponentChildren[] }[]; /** Keep columns on a phone: only for tables known to fit. */ flat?: boolean; /** Center cells in rows with taller interactive content. */ centerRows?: boolean; /** Fit action rows and exact values into a narrow flat table. */ compact?: boolean; /** The parent owns scrolling, including the native header. */ contained?: boolean }) {
   return (
-    <div class="tbl-wrap">
+    <div class="tbl-wrap" data-contained={contained || undefined}>
       <table class={flat ? "tbl" : "tbl tbl-stack"} data-center-rows={centerRows || undefined} data-compact={compact || undefined}>
         <caption class="vh">{caption}</caption>
         {columns.some(c => c.track) ? <colgroup>{columns.map(c => <col key={c.track ?? c.label} data-picker-track={c.track} />)}</colgroup> : null}

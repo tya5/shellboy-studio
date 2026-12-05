@@ -72,10 +72,10 @@ export function CorePathPicker({ model, kind, initial, onClose, onChoose, return
   const onResultKeyDown: JSX.KeyboardEventHandler<HTMLDivElement> = event => {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button[data-picker-result]")];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (index < 0 || isImeKeydown(event)) return;
+    if (index < 0 || isImeKeydown(event) || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     const to = event.key === "ArrowUp" ? index - 1 : event.key === "ArrowDown" ? index + 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : undefined;
-    if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus(); return; }
-    if (event.key.length !== 1 || event.key === " " || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (to !== undefined) { event.preventDefault(); buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus({ preventScroll: true }); return; }
+    if (event.key.length !== 1 || event.key === " ") return;
     focusByPrefix(typeAhead.current, event.key, buttons, index);
   };
   return <CorePathPickerView view={{ state: state.value, t: model.t.value, locale: model.lang.value,

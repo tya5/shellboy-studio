@@ -356,7 +356,7 @@ describe("App request and guide", () => {
     const cwd = () => el.querySelector<HTMLInputElement>(`input[aria-label="${tr("apps.cwd")}"]`)!;
     const listing = (directory: string) => ({ directory, home: "/home/me", ancestors: [], file: null, entries: [], listing_status: "complete" });
     const publish = async (id: number, path: string) => {
-      const committed = domPublication(el, () => dialog()?.querySelector('[aria-current="location"]')?.textContent === path);
+      const committed = domPublication(el, () => dialog()?.querySelector('[aria-current="location"]')?.getAttribute("title") === path);
       try { await act(async () => { t.ok(id, listing(path)); }); await committed.promise; }
       finally { committed.dispose(); }
     };

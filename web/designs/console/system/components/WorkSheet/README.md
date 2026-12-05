@@ -61,3 +61,5 @@ Only the native open dialog has a flex layout. A closed mounted sheet is hidden 
 The App overlay host mounts WorkSheet dialogs. The modal slot keeps child menus within native focus scope; the standard body and Picker scrollports reserve the full Field outline. Use the shared content-sized preview only after an explicit Picker selection.
 
 The outline uses the same stroke and offset tokens as Field. For the native clipping invariant, start Vite from `web/` with `npx vite .` and open `/designs/console/test/browser/overlay-focus.html` at desktop/phone width. The test reports PASS only after checking the actual focused Field outline against each clipping ancestor. Use `?mode=picker` for the Picker results scrollport and `?theme=light` or `?theme=terminal` to vary the theme (combine parameters with `&`). This is a browser geometry test, not a screenshot driver.
+
+A caller may pass a dialog-scoped `onKeyDown` with the matching `keyShortcuts` advertisement for an action owned by that dialog (for example, path parent navigation). Do not intercept Escape, IME composition, or keys its children already handled; focus and dismissal remain with WorkSheet.

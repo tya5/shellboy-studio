@@ -1,4 +1,5 @@
 .tbl-wrap{overflow-x:auto;min-width:0}
+.tbl-wrap[data-contained]{overflow:visible}
 .tbl{width:100%;border-collapse:collapse;font:var(--type-label)}
 .tbl th{padding:var(--space-4) var(--space-8);border-bottom:1px solid var(--line-strong);color:var(--muted);font:var(--type-caption);text-align:left;white-space:nowrap}
 .tbl td{padding:var(--space-8);border-bottom:1px solid var(--line);vertical-align:top}
