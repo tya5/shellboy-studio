@@ -173,7 +173,7 @@ fn read_token(path: &Path) -> Result<Option<Auth>, String> {
         {
             Ok(Some(Auth::new(text.trim().to_owned())))
         }
-        Ok(_) => Err(format!("{} is not a bridge token file", path.display())),
+        Ok(_) => Err(format!("{} is not a Studio token file", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }

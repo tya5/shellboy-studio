@@ -8,9 +8,9 @@ it("keeps navigation a native link and actions native buttons", () => {
   const destination = { href: "https://gateway.example.test/access?team=example" };
   const retry = vi.fn();
   try {
-    render(<><Button variant="primary" {...destination}>Open team gateway</Button><Button onClick={retry}>Retry</Button></>, host);
+    render(<><Button variant="primary" {...destination}>Open team sign-in page</Button><Button onClick={retry}>Retry</Button></>, host);
     const link = host.querySelector("a[href]");
-    expect(link?.textContent).toBe("Open team gateway");
+    expect(link?.textContent).toBe("Open team sign-in page");
     expect(link?.getAttribute("href")).toBe(destination.href);
     const button = host.querySelector("button");
     expect(button?.textContent).toBe("Retry");

@@ -141,7 +141,7 @@ export class Link {
       return { promise, cancel() {} };
     };
     if (this.conn.value !== "open")
-      return fail({ kind: "not_connected", message: "not connected to the bridge" });
+      return fail({ kind: "not_connected", message: "not connected to Studio" });
     if (this.queue.length + this.inFlight.size >= MAX_OUTSTANDING)
       return fail({ kind: "busy", message: "too many calls waiting" });
     const id = this.nextId++;
@@ -172,7 +172,7 @@ export class Link {
       if (!this.transport.send(p.frame)) {
         this.inFlight.delete(id);
         this.waiting.delete(id);
-        return fail({ kind: "not_connected", message: "not connected to the bridge" });
+        return fail({ kind: "not_connected", message: "not connected to Studio" });
       }
       p.sent = true;
     } else this.pump();
@@ -202,7 +202,7 @@ export class Link {
       if (!this.transport.send(p.frame)) {
         // Closed between check and send: nothing reached the bridge.
         this.inFlight.delete(p.id);
-        p.resolve({ ok: false, error: { kind: "not_connected", message: "not connected to the bridge" } });
+        p.resolve({ ok: false, error: { kind: "not_connected", message: "not connected to Studio" } });
         continue;
       }
       p.sent = true;

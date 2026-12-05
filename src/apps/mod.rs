@@ -1,4 +1,4 @@
-//! Apps: small web apps in folders, hosted by the gateway on the Web UI's own port. Each page runs in a
+//! Apps: small web apps in folders, hosted by the bridge on the Web UI's own port. Each page runs in a
 //! sandboxed iframe with an opaque origin, reaches Shellboy only through the API forwarded by its parent
 //! frame, and never sees the Web UI's token or cookie. See `docs/design/apps.md`.
 //!
@@ -70,7 +70,7 @@ type Fail = (&'static str, String);
 fn owner_fail(error: Value) -> Fail {
     let message = error["message"]
         .as_str()
-        .unwrap_or("The owner refused")
+        .unwrap_or("Core refused the request")
         .to_owned();
     match error["code"].as_str() {
         Some("target_unavailable") => ("app_not_found", message),
@@ -141,7 +141,7 @@ impl<O: Owner> Apps<O> {
             .global
             .acquire()
             .await
-            .map_err(|_| json!({"code":"shutting_down","message":"The gateway is stopping"}))?;
+            .map_err(|_| json!({"code":"shutting_down","message":"Studio is stopping"}))?;
         match self.owner.call(command, None, None).await {
             Ok(response) => {
                 let value = serde_json::to_value(&response).unwrap_or(Value::Null);
@@ -402,7 +402,7 @@ impl<O: Owner> Apps<O> {
         Ok((file, permit))
     }
 
-    /// The guide a model reads, served beside `api.js`, so it always matches this gateway's API.
+    /// The guide a model reads, served beside `api.js`, so it always matches the bridge's app API.
     pub fn guide() -> Response {
         (
             [

@@ -76,14 +76,14 @@ fn owner_problem(data_dir: &std::path::Path, error: &shellboy::protocol::ApiErro
     let dir = data_dir.display();
     let next = match error.code {
         ErrorCode::AppNotRunning => format!(
-            "No owner is running for the data directory {dir}. Start one there with `shellboy serve --data-dir {dir}` (or the Shellboy TUI), or, if your owner uses another data directory, restart shellboy-studio with --data-dir pointing at it. This window keeps retrying."
+            "Core is not running for the data directory {dir}. Start Core there with `shellboy serve --data-dir {dir}` (or the Shellboy TUI), or, if Core uses another data directory, restart shellboy-studio with --data-dir pointing at it. This window keeps retrying."
         ),
         ErrorCode::ProtocolMismatch => format!(
-            "The owner for {dir} speaks a different Shellboy protocol than this shellboy-studio (built for protocol {}). Install the Shellboy release this Studio is paired with (see the README), restart the owner, then reload the page. If the data directory is wrong instead, pass --data-dir.",
+            "Core for {dir} speaks a different Shellboy protocol than this shellboy-studio (built for protocol {}). Install the Shellboy release this Studio is paired with (see the README), restart Core, then reload the page. If the data directory is wrong instead, pass --data-dir.",
             shellboy::protocol::PROTOCOL_VERSION
         ),
         _ => format!(
-            "The owner for {dir} could not be used. Check that it runs under the same OS user and that --data-dir is the one it uses. This window keeps retrying."
+            "Core for {dir} could not be used. Check that it runs under the same OS user and that --data-dir is the one it uses. This window keeps retrying."
         ),
     };
     let hint = error
@@ -406,7 +406,7 @@ async fn run(args: Args) -> Result<(), String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let data_dir =
         resolve_cli_data_dir(args.data_dir.as_deref(), &PathEnvironment::current(), &cwd)
-            .map_err(|e| format!("cannot resolve the owner data directory: {e}"))?;
+            .map_err(|e| format!("cannot resolve the Core data directory: {e}"))?;
     // Core may select the forwarded socket when its inherited data-dir matches.
     // An explicit CLI directory must use the endpoint published in that directory.
     if args.data_dir.is_some()
@@ -450,7 +450,7 @@ async fn run(args: Args) -> Result<(), String> {
     }
     let auth = if args.no_auth {
         eprintln!(
-            "shellboy-studio: WARNING: authentication disabled (--no-auth). Anyone who can reach this bridge, including other devices on your VPN and local processes, can read conversations and send messages, start or stop runs, or delete threads without signing in. Use only local or explicitly trusted private access; NEVER expose it to the public internet (for example via Tailscale Funnel). A VPN is not user authentication. Proxy/VPN exposure is NOT detected or guaranteed."
+            "shellboy-studio: WARNING: authentication disabled (--no-auth). Anyone who can reach Studio, including other devices on your VPN and local processes, can read conversations and send messages, start or stop runs, or delete threads without signing in. Use only local or explicitly trusted private access; NEVER expose it to the public internet (for example via Tailscale Funnel). A VPN is not user authentication. Proxy/VPN exposure is NOT detected or guaranteed."
         );
         Auth::disabled()
     } else {

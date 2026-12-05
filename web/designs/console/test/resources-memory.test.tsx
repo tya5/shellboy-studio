@@ -151,7 +151,7 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
   f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   render(<MemoryPane model={f.model} />, host);
   const card = host.querySelector("[data-memory-cache-cards] .meter")!;
-  expect(card.textContent).toContain(lang === "en" ? "The owner is busy." : "owner が処理中です。");
+  expect(card.textContent).toContain(lang === "en" ? "Core is busy." : "Core が処理中です。");
   expect(card.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
   expect(f.model.data.owner.peek()).toBe(ownerBefore);
   const before = calls().length;

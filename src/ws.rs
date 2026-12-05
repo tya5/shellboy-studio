@@ -47,7 +47,7 @@ pub fn build_command(command: &str, args: Option<Value>) -> Result<Command, Brid
         Access::Denied => {
             return Err(BridgeError::new(
                 "not_allowed",
-                format!("{command} is not available through the bridge"),
+                format!("{command} is not available through Studio"),
             ));
         }
         Access::Read | Access::Mutation => {}
@@ -521,7 +521,7 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new(
                         "not_allowed",
-                        "This call requires an eligible command and exact selected Core owner",
+                        "This call requires an eligible command and exact selected Core instance",
                     ),
                 ));
             }
@@ -618,7 +618,7 @@ fn handle_frame<O: Owner>(
                 handles.insert(id, handle);
                 return None;
             }
-            // The gateway's own calls: they never reach the owner.
+            // The bridge's own calls: they never reach the owner.
             if command == "bridge.path_browse" {
                 if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return Some(result_error(
@@ -642,7 +642,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "Path browsing needs the current local Core owner",
+                            "Path browsing needs the current local Core",
                         ),
                     ));
                 }
@@ -697,7 +697,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft attachment transfer requires the selected desktop owner",
+                            "draft attachment transfer requires the selected desktop Core",
                         ),
                     ));
                 }
@@ -713,7 +713,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "draft submission requires managed attachments on the selected desktop owner",
+                            "draft submission requires managed attachments on the selected desktop Core",
                         ),
                     ));
                 }

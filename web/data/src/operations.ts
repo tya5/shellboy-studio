@@ -542,8 +542,8 @@ export class Cancel {
 export type UuidFn = () => string;
 
 function unwrap<T>(response: OwnerResponse, decode: (raw: unknown) => Outcome<T>): Outcome<T> {
-  if (!response.ok) return response.error ? { ok:false,error:fromApiError(response.error) } : { ok:false,error:{kind:'invalid_response',message:'owner error without error body'} };
-  if (response.result === undefined) return { ok:false,error:{kind:'invalid_response',message:'owner reply without result'} };
+  if (!response.ok) return response.error ? { ok:false,error:fromApiError(response.error) } : { ok:false,error:{kind:'invalid_response',message:'Core reported an error without details'} };
+  if (response.result === undefined) return { ok:false,error:{kind:'invalid_response',message:'Core returned no result'} };
   return decode(response.result);
 }
 
@@ -662,7 +662,7 @@ export class Operations {
       outcomeDecoder(decode), undefined, { selectedInstance: instance, cancel });
   }
   historyWindow(args: HistoryWindowArgs, read?: ReadOptions): Promise<Outcome<HistoryWindowInput>> {
-    if (!this.historyWindowSupported()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "owner does not advertise history.window" } });
+    if (!this.historyWindowSupported()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });
     return this.run<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), undefined, read);
   }
   historyGet(args: HistoryReadArgs, read?: ReadOptions): Promise<Outcome<HistoryBody>> {
@@ -734,7 +734,7 @@ export class Operations {
   ownerShutdown(instance: string, operationId?: string): Promise<Outcome<true>> {
     return this.run("owner.shutdown", { instance_id: instance }, outcomeDecoder(raw =>
       isObject(raw) && raw.instance_id === instance && raw.state === "accepted" && raw.shutdown_complete === false
-        ? { ok: true, value: true as const } : { ok: false, reason: "invalid owner.shutdown receipt" }), { operationId });
+        ? { ok: true, value: true as const } : { ok: false, reason: "Invalid shutdown receipt from Core" }), { operationId });
   }
   statusSummary(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
     return this.run("status", { limit: 1 }, outcomeDecoder(decodeRecord), undefined, read);
@@ -772,11 +772,11 @@ export class Operations {
   threadRewindPreview(args: ThreadRewindArgs, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
     return this.run("thread.rewind", { ...args, dry_run: true }, outcomeDecoder(decodeRecord), undefined, read);
   }
-  /** The gateway's own process memory, as the OS reports it. */
+  /** The bridge's own process memory, as the OS reports it. */
   bridgeMemory(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
     return this.run("bridge.memory", {}, outcomeDecoder(decodeRecord), undefined, read);
   }
-  /** The gateway's own: one Core page of a Thread's `shellboy-app:` artifacts, read through the owner. */
+  /** The bridge's own: one Core page of a Thread's `shellboy-app:` artifacts, read through the owner. */
   appsList(thread: string | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<AppPage>> {
     return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), undefined, read);
   }

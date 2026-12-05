@@ -191,7 +191,7 @@ export class AppsModel {
     }
     const url = str(out.value.url);
     if (!url) {
-      this.openError.value = { name, message: "the gateway gave no address" };
+      this.openError.value = { name, message: "Studio returned no address" };
       return undefined;
     }
     const thread = str(out.value.thread);
@@ -208,7 +208,7 @@ export class AppsModel {
 
   /**
    * One API call from an app's page. The caller matched the message to this tab by its frame, so the page
-   * can't speak for another app. The reply is the gateway's `{ok, result}` or `{ok, error}`.
+   * can't speak for another app. The bridge's app API replies with `{ok, result}` or `{ok, error}`.
    */
   async call(name: string, op: string, args: unknown, instance?: string): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
     const key = appTabKey(name, instance);

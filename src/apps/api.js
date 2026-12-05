@@ -1,4 +1,4 @@
-// The Shellboy app API, added to every HTML page by the gateway. The page runs sandboxed with an opaque
+// The Shellboy app API, added to every HTML page by the bridge. The page runs sandboxed with an opaque
 // origin, so calls and errors go to the frame that hosts it, by postMessage.
 (function () {
   "use strict";

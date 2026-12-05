@@ -3,7 +3,7 @@
 This mode requires Unix; ordinary personal startup and the desktop launchers keep
 using their existing listener and authentication. OIDC is not included.
 
-Run the frontend behind an HTTPS identity-aware gateway:
+Run the frontend behind an HTTPS identity-aware proxy:
 
 ```sh
 shellboy-studio --team-config /etc/studio/team.json
@@ -19,16 +19,16 @@ shellboy-studio --team-config /etc/studio/team.json
 }
 ```
 
-The gateway preserves the configured public Host, strips incoming copies of the
+The proxy preserves the configured public Host, strips incoming copies of the
 identity header, and sets its own verified stable principal on every request and
 upgrade. It must not cache owner responses or rewrite the status pages. Give the
-gateway exclusive connect access via the front socket's group and the parent
+proxy exclusive connect access via the front socket's group and the parent
 directory. Studio also checks the configured peer UID at accept. No TCP origin
 listener or shared loopback trust is available in this mode.
 
 The admin writes `owners.json` and changes it by atomic replacement, in a
 protected directory. Give each principal its own backend socket; declare the
-backend's actual UID, not the gateway or front UID:
+backend's actual UID, not the proxy or front UID:
 
 ```json
 [
@@ -76,7 +76,7 @@ To use a local authorizer instead of the file, replace `owner_routes` with:
 
 Configure exactly one routing source. Give the authorizer its own protected Unix
 socket directory and let only the intended front connect. `uid` is the authorizer's
-OS UID, not the gateway, front, or backend UID. The front checks the connected
+OS UID, not the proxy, front, or backend UID. The front checks the connected
 peer before sending the verified principal. Configure the authorizer to check
 its caller's front UID as well. The front separately checks the backend UID from
 the resolution before forwarding any owner traffic.
@@ -102,7 +102,7 @@ read owner data and do not need an authorizer lookup.
 
 ## Studio-managed OIDC sign-in
 
-Use this mode when Studio, rather than the HTTPS gateway, signs the browser in.
+Use this mode when Studio, rather than the HTTPS proxy, signs the browser in.
 Keep the front on the protected Unix socket: `peer_uid` is the reverse proxy's
 actual UID and does not identify a user. Do not set `gateway_url` or
 `trusted_proxy` when `oidc` is present. Keep the origin inaccessible on TCP.

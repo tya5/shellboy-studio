@@ -30,11 +30,11 @@ it.each([
     return [...document.querySelectorAll(`${native}, [role="${role}"]`)]
       .filter(control => (control.getAttribute('aria-label') ?? control.textContent?.trim()) === name);
   };
-  const expectedLink = gateway ? 'Open team gateway' : 'Manage gateway session';
+  const expectedLink = gateway ? 'Open team sign-in page' : 'Manage team session';
   const links = named('link', expectedLink);
   expect(links).toHaveLength(1);
   expect(links[0]?.getAttribute('href')).toBe(document.body.dataset.gateway);
-  expect(named('link', gateway ? 'Manage gateway session' : 'Open team gateway')).toHaveLength(0);
+  expect(named('link', gateway ? 'Manage team session' : 'Open team sign-in page')).toHaveLength(0);
   expect(named('button', 'Retry connection')).toHaveLength(retry ? 1 : 0);
 });
 

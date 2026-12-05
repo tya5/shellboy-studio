@@ -923,7 +923,7 @@ describe("Frame", () => {
       t.drop();
       t.handlers!.onClose();
     });
-    expect(text(el)).toContain("Connect to the bridge");
+    expect(text(el)).toContain("Connect to Studio");
     expect(el.querySelector('input[type="password"]')).toBeTruthy();
   });
 });
@@ -1499,7 +1499,7 @@ describe("Analytics", () => {
       await settle(t, db);
     });
     const body = text(el);
-    for (const phrase of ["no preview", "needs the owner stopped", "no bounded read of storage by Thread", "3.7 GiB"]) expect(body, phrase).toContain(phrase);
+    for (const phrase of ["no preview", "needs Core stopped", "no bounded read of storage by Thread", "3.7 GiB"]) expect(body, phrase).toContain(phrase);
     const buttons = [...el.querySelectorAll("button")].map((b) => text(b).toLowerCase());
     for (const word of ["collect", "vacuum", "prune", "delete"]) expect(buttons.some((b) => b.includes(word)), word).toBe(false);
   });
@@ -1518,7 +1518,7 @@ describe("Analytics", () => {
     });
     const facts = [...el.querySelectorAll(".subview-main section .fact-list-root")];
     expect(facts).toHaveLength(2);
-    expect(text(facts[1]!)).toContain("Bridge resident memory");
+    expect(text(facts[1]!)).toContain("Studio resident memory");
     expect(text(facts[1]!)).toContain("40 MiB");
   });
   it.each(["ranking", "usage table"] as const)("Show compaction from the %s opens the selected Thread", async view => {
@@ -1710,7 +1710,7 @@ describe("Settings controls previously colocated with Threads", () => {
     try {
       const el = draw(model);
       expect(el.querySelector(".status")?.textContent).not.toContain("/temp/owner-a");
-      expect(el.querySelector('[data-setting-id="studio.info"]')?.textContent).toContain("Owner data folder");
+      expect(el.querySelector('[data-setting-id="studio.info"]')?.textContent).toContain("Core data folder");
       expect(el.querySelector('[data-setting-id="studio.info"]')?.textContent).toContain("/temp/owner-a");
     } finally { model.dispose(); data.stop(); }
   });
@@ -1837,7 +1837,7 @@ describe("Settings controls previously colocated with Threads", () => {
     expect(high.getAttribute("aria-pressed")).toBe("true");
     expect(effort.querySelector("input")).toBeNull();
     expect(made.model.config.read.value.value?.file.contentHash).toBe("effort-saved");
-    expect(text(el)).toContain("Applies after the owner restarts");
+    expect(text(el)).toContain("Applies after Core restarts");
   });
 
   it("offers the instance-bound serve command only for an attached owner", async () => {
@@ -2429,10 +2429,11 @@ describe("Phone tabs", () => {
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(el.querySelector(".more-panel")).toBeNull();
   });
-  it("Awaiting you and Conversation have tabs of their own, in that order", async () => {
-    const { model } = await fixtureModel();
+  it.each([["en", "Inbox", "Conversation"], ["ja", "受信箱", "会話"]] as const)("uses the Inbox label in the %s nav and page title", async (lang, inbox, conversation) => {
+    const { model } = await fixtureModel({ lang, route: "inbox" });
     const el = draw(model);
-    expect([...el.querySelectorAll(".tabbar > .nav-item")].map(text)).toEqual(["Requests by recipient", "Conversation"]);
+    expect([...el.querySelectorAll(".tabbar > .nav-item")].map(text)).toEqual([inbox, conversation]);
+    expect([...el.querySelectorAll("h1")].map(text)).toContain(inbox);
   });
 });
 

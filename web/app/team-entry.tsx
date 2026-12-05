@@ -14,18 +14,18 @@ const oidc = authMode === 'oidc';
 const ja = navigator.language.startsWith('ja');
 const copy = ja ? ({
   oidc: ['Studio にサインイン', 'チームのアカウントでサインインしてください。'], signIn: 'サインイン', signOut: 'サインアウト', retrySignOut: 'サインアウトを再試行', signingOut: 'サインアウトしています。',
-  signed_out: ['チームゲートウェイでサインイン', 'チームゲートウェイでサインインしてから、このページに戻ってください。'],
-  not_ready: ['オーナーの準備ができていません', 'サインイン済みです。オーナーの設定をチーム管理者に依頼してください。'],
-  unreachable: ['オーナーに接続できません', 'サインインは維持されています。再接続しても解決しない場合は、チーム管理者にお問い合わせください。'],
-  gateway: 'チームゲートウェイを開く', retry: '再接続', account: 'サインイン中:',
-  gatewayAccount: (name: string) => `チームゲートウェイ経由でサインイン中: ${name}`, manageGateway: 'ゲートウェイのセッションを管理',
+  signed_out: ['チームのサインインページでサインイン', 'チームのサインインページでサインインしてから、このページに戻ってください。'],
+  not_ready: ['Core の準備ができていません', 'サインイン済みです。Core の設定をチーム管理者に依頼してください。'],
+  unreachable: ['Core に接続できません', 'サインインは維持されています。再接続しても解決しない場合は、チーム管理者にお問い合わせください。'],
+  gateway: 'チームのサインインページを開く', retry: '再接続', account: 'サインイン中:',
+  gatewayAccount: (name: string) => `チームのアカウントでサインイン中: ${name}`, manageGateway: 'チームのセッションを管理',
 } as const) : ({
   oidc: ['Sign in to Studio', 'Use your team account to sign in.'], signIn: 'Sign in', signOut: 'Sign out', retrySignOut: 'Retry sign-out', signingOut: 'Waiting for sign-out to finish.',
-  signed_out: ['Sign in at your team gateway', 'Studio uses the account from your team gateway. Sign in there, then return to this page.'],
-  not_ready: ['Your owner is not ready', 'You are signed in, but your Shellboy owner is not set up yet. Ask your team admin to finish setting it up.'],
-  unreachable: ['Your owner is unreachable', 'You are still signed in. Retry the connection. If it still fails, contact your team admin.'],
-  gateway: 'Open team gateway', retry: 'Retry connection', account: 'Signed in as',
-  gatewayAccount: (name: string) => `Signed in as ${name} via the team gateway`, manageGateway: 'Manage gateway session',
+  signed_out: ['Sign in with your team account', 'Sign in on your team’s sign-in page, then return to Studio.'],
+  not_ready: ['Your Core is not ready', 'You are signed in, but your Core is not set up yet. Ask your team admin to finish setting it up.'],
+  unreachable: ['Your Core is unreachable', 'You are still signed in. Retry the connection. If it still fails, contact your team admin.'],
+  gateway: 'Open team sign-in page', retry: 'Retry connection', account: 'Signed in as',
+  gatewayAccount: (name: string) => `Signed in as ${name} with your team account`, manageGateway: 'Manage team session',
 } as const);
 const state = entryState === 'not_ready' || entryState === 'unreachable' ? entryState : 'signed_out';
 const [heading, description] = oidc && state === 'signed_out' ? copy.oidc : copy[state];
