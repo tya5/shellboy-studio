@@ -3,7 +3,7 @@ import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import type { LauncherState, Outcome, WorkItem } from "../../../data/src";
+import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
 import { translator, type AppModel } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
@@ -31,14 +31,17 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
 }
 
 const current = { connection: "first", model: "saved" };
+const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);
+const catalogOwner = connected("core");
 it("renders the configured pair and accepts only the current catalog, preserving connection order", () => mount((host, draw) => {
-  const first = transitionModelCatalog({ sequence: 0 }, { type: "load", connections: ["first"] });
-  const second = transitionModelCatalog(first, { type: "load", connections: ["second", "third"] });
-  const old = transitionModelCatalog(second, { type: "result", id: first.request!.id, results: [{ models: ["stale"] }] });
-  expect(modelCatalogView(old, current)).toEqual({ choices: [current], loading: true, errors: [] });
-  const done = transitionModelCatalog(old, { type: "result", id: second.request!.id, results: [{ models: ["z", "a", "a"] }, { models: [], error: "Third unavailable" }] });
+  const demand = { owner: catalogOwner, connections: ["second", "third"] };
+  const first = transitionModelCatalog({}, { ...demand, connections: ["first"] }, { type: "load" });
+  const second = transitionModelCatalog(first, demand, { type: "load" });
+  const old = transitionModelCatalog(second, demand, { type: "result", request: first.request!, results: [{ models: ["stale"] }] });
+  expect(modelCatalogView(old, demand, current)).toEqual({ choices: [current], loading: true, errors: [] });
+  const done = transitionModelCatalog(old, demand, { type: "result", request: second.request!, results: [{ models: ["z", "a", "a"] }, { models: [], error: "Third unavailable" }] });
   const select = vi.fn();
-  draw(<ModelCatalogView state={done} current={current} t={t} onSelect={select} />);
+  draw(<ModelCatalogView state={done} demand={demand} current={current} t={t} onSelect={select} />);
   expect(button(host, "first / saved").getAttribute("aria-pressed")).toBe("true");
   expect(host.textContent).toContain("Third unavailable");
   const search = host.querySelector("input")!;
@@ -51,7 +54,7 @@ it("renders the configured pair and accepts only the current catalog, preserving
 it("loads the configured connection on open, restores focus on Escape, and stages only an explicit pair selection", () => mount((host, draw) => {
   const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => new Promise(() => {}));
   const onSave = vi.fn();
-  draw(<ConnectionModelBinding connections={["first"]} ops={{ modelList }} choice={current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={signal(catalogOwner)} ops={{ modelList }} choice={current} t={t} label="Default model" saving={false} onSave={onSave} />);
   const trigger = button(host, "first / saved");
   expect(modelList).not.toHaveBeenCalled();
   click(trigger);
@@ -67,8 +70,33 @@ it("loads the configured connection on open, restores focus on Escape, and stage
   expect(onSave).toHaveBeenCalledExactlyOnceWith(current);
 }));
 
+it("retires held and published catalog rows on replacement even with the same configured connection", () => mount(async (host, draw) => {
+  type Reply = Awaited<ReturnType<AppModel["ops"]["modelList"]>>;
+  const owner = signal<OwnerView>(connected("core-a"));
+  let complete!: (result: Reply) => void;
+  let receipt!: Promise<Reply>;
+  const modelList = vi.fn<AppModel["ops"]["modelList"]>(() => receipt = new Promise(resolve => { complete = resolve; }));
+  const onSave = vi.fn();
+  draw(<ConnectionModelBinding readConnections={() => ["first"]} owner={owner} ops={{ modelList }} choice={current} t={t} label="Default model" saving={false} onSave={onSave} />);
+  click(button(host, "first / saved"));
+  const a = { complete, receipt };
+  act(() => { owner.value = connected("core-b"); });
+  expect(modelList.mock.calls).toEqual([[{ connection: "first" }], [{ connection: "first" }]]);
+  const b = { complete, receipt };
+  await act(async () => { a.complete({ ok: true, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
+  expect(button(host, "first / retired-model")).toBeUndefined();
+  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
+  await act(async () => { b.complete({ ok: true, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
+  const live = button(host, "first / live-model");
+  expect(live).toBeDefined();
+  act(() => { owner.value = connected("core-b"); });
+  expect(button(host, "first / live-model")).toBeUndefined();
+  expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
+  expect(onSave).not.toHaveBeenCalled();
+}));
+
 const work: WorkItem[] = [{ kind: "run", id: "run-1", thread_id: "a", thread_title: "Live work", state: "live" }];
-const coreFacts: CoreSettingsFacts = { instance: "core", managed: true, starting: false, desktop: true, canStart: false, canStop: true,
+const coreFacts: CoreSettingsFacts = { owner: catalogOwner, instance: "core", managed: true, starting: false, desktop: true, canStart: false, canStop: true,
   current: { instance: "core", rows: work, complete: true } };
 const stopped: LauncherState = { phase: "stopped", instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null };
 const tuiRefusal: Outcome<true> = { ok: false, error: { kind: "owner", code: "invalid_state", message: "shutdown is only available for serve owners" } };
@@ -82,7 +110,7 @@ it("qualifies Restart against instance and work coverage and ignores a shutdown 
   const empty = { ...coreFacts, current: { ...coreFacts.current!, rows: [] } };
   expect(transitionCoreSettings({ sequence: 0 }, empty, { type: "restart" }).request?.command).toEqual({ action: "restart", instance: "core" });
   const shutdown = transitionCoreSettings({ sequence: 0 }, { ...coreFacts, managed: false }, { type: "stop" });
-  const result = transitionCoreSettings(shutdown, { ...coreFacts, instance: "replacement" }, { type: "shutdownResult", request: shutdown.shutdown!, result: tuiRefusal });
+  const result = transitionCoreSettings(shutdown, { ...coreFacts, owner: connected("replacement"), instance: "replacement" }, { type: "shutdownResult", request: shutdown.shutdown!, result: tuiRefusal });
   expect(result.shutdown).toBeUndefined();
   expect(result.feedback).toBeUndefined();
   expect(result.refusal).toBeUndefined();
@@ -94,13 +122,15 @@ function coreInput(launcher: LauncherState | null) {
   const launcherAction = vi.fn<Input["data"]["link"]["launcherAction"]>(() => true);
   const close = vi.fn();
   const watchCoreStatus = vi.fn(() => ({ close }));
+  const owner = signal<OwnerView>(connected("core"));
+  const lifecycle = signal<LauncherState | null>(launcher);
+  const stage = signal<Input["data"]["startupStage"]["value"]>(null);
   const model: Input = { t: signal(t), lang: signal("en"), coreActivityThread: signal(undefined), navigate: vi.fn(), coreShutdownRefusal: signal(undefined),
     config: { pendingRestart: signal<readonly string[]>(["ui.language"]) }, ops: { ownerShutdown: shutdown }, data: {
-      owner: signal({ state: "connected", info: { instance_id: "core", protocol_version: 92, capabilities: [] } }),
-      launcher: signal(launcher), startupStage: signal(null), coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, error: undefined }),
+      owner, launcher: lifecycle, startupStage: stage, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, error: undefined }),
       coreManagement: signal(true), desktop: signal(true), dataDir: signal("/synthetic path"), link: { launcherAction }, watchCoreStatus,
     } };
-  return { model, launcherAction, shutdown, watchCoreStatus, close };
+  return { model, owner, lifecycle, stage, launcherAction, shutdown, watchCoreStatus, close };
 }
 
 it("uses the Core status watch and restarts the exact managed instance after confirmation", () => mount((host, draw) => {
@@ -133,6 +163,49 @@ it("stops the exact external owner and displays its typed refusal", () => mount(
   await act(async () => { answer(tuiRefusal); });
   expect(host.textContent).toContain("shutdown is only available for serve owners");
   expect(button(host, t("core.stop"))).toBeUndefined();
+  draw(null);
+  draw(<CoreSettings model={model} />);
+  expect(host.textContent).toContain("shutdown is only available for serve owners");
+  expect(button(host, t("core.stop"))).toBeUndefined();
+}));
+
+it("starts, stops startup, and exits only after confirming using the exact launcher commands", () => mount((host, draw) => {
+  const { model, owner, lifecycle, stage, launcherAction, shutdown } = coreInput(stopped);
+  owner.value = { state: "unreachable" };
+  draw(<CoreSettings model={model} />);
+  click(button(host, t("core.start")));
+  expect(launcherAction.mock.calls).toEqual([["start"]]);
+  act(() => { lifecycle.value = { ...stopped, phase: "starting" }; stage.value = "database_migration"; });
+  expect(host.textContent).toContain("database_migration");
+  click(button(host, t("core.stop")));
+  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  click(button(host, t("launcher.exit")));
+  click(button(sheet(host), t("core.cancel")));
+  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  click(button(host, t("launcher.exit")));
+  expect(sheet(host)).not.toBeNull();
+  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  click(button(sheet(host), t("launcher.exit")));
+  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined], ["exit"]]);
+  expect(shutdown).not.toHaveBeenCalled();
+}));
+
+it("allows replacement B to Stop while A's shutdown is held and ignores A's late refusal", () => mount(async (host, draw) => {
+  const { model, owner, shutdown } = coreInput(null);
+  let answerA!: (result: Outcome<true>) => void;
+  const held = new Promise<Outcome<true>>(resolve => { answerA = resolve; });
+  shutdown.mockImplementationOnce(() => held).mockImplementationOnce(() => new Promise(() => {}));
+  draw(<CoreSettings model={model} />);
+  click(button(host, t("core.stop")));
+  expect(shutdown).toHaveBeenCalledExactlyOnceWith("core");
+  expect(button(host, t("core.stop")).getAttribute("aria-disabled")).toBe("true");
+  act(() => { owner.value = connected("core-b"); });
+  expect(button(host, t("core.stop")).getAttribute("aria-disabled")).not.toBe("true");
+  await act(async () => { answerA(tuiRefusal); await held; });
+  expect(host.textContent).not.toContain(tuiRefusal.error.message);
+  expect(button(host, t("core.stop")).getAttribute("aria-disabled")).not.toBe("true");
+  click(button(host, t("core.stop")));
+  expect(shutdown.mock.calls).toEqual([["core"], ["core-b"]]);
 }));
 
 const profile = { default_connection: "proxy", default_model: "chat", connections: { proxy: { api: "responses", base_url: "https://fixture.test/v1" } } };
@@ -169,10 +242,11 @@ it("requires fresh routing consent and owner readback, not a successful apply re
 it("applies the exact preview and sends the credential only from the confirmed key form", () => mount(async (host, draw) => {
   const currentFacts = signal(shareFacts("fresh"));
   const applyChanges = vi.fn<AppModel["config"]["applyChanges"]>();
-  const credentialsSet = vi.fn<AppModel["ops"]["credentialsSet"]>(() => new Promise(() => {}));
+  let stored!: (result: Awaited<ReturnType<AppModel["ops"]["credentialsSet"]>>) => void;
+  const credentialsSet = vi.fn<AppModel["ops"]["credentialsSet"]>(() => new Promise(resolve => { stored = resolve; }));
   let admit!: (result: Awaited<ReturnType<typeof applyChanges>>) => void;
   applyChanges.mockImplementation(() => new Promise(resolve => { admit = resolve; }));
-  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onCredentialStored={nothing} onStart={nothing} />);
+  draw(<SettingsShareBinding facts={() => currentFacts.value} applyChanges={applyChanges} ops={{ credentialsSet }} t={t} firstRun onStart={nothing} />);
   const picker = host.querySelector<HTMLInputElement>('input[type="file"]')!;
   const text = 'default_connection = "proxy"\ndefault_model = "chat"\n[connections.proxy]\napi = "responses"\nbase_url = "https://fixture.test/v1"';
   const file = new File([text], "team.toml");
@@ -195,6 +269,12 @@ it("applies the exact preview and sends the credential only from the confirmed k
   click(button(host, t("share.saveKey")));
   expect(credentialsSet).toHaveBeenCalledExactlyOnceWith("proxy", "synthetic-test-value");
   expect(input.value).toBe("");
+  await act(async () => { stored({ ok: true, value: { stored: true, connection: "proxy", replaced: false, key_source: "stored", credentials_path: "/fixture/credentials.toml", permissions_tightened: false, changed_by: null } }); });
+  expect(host.querySelector('input[type="password"]')).toBe(input);
+  expect(host.querySelector('a[href="#/conversation"]')).toBeNull();
+  act(() => { currentFacts.value = { ...shareFacts("saved", profile, { proxy: "stored" }), saved: currentFacts.peek().saved }; });
+  expect(host.querySelector('input[type="password"]')).toBeNull();
+  expect(host.querySelector('a[href="#/conversation"]')?.textContent).toBe(t("share.start"));
 }));
 
 it("applies refusals to the submitted scope, even when a new config regroups the preview", () => mount((host, draw) => {

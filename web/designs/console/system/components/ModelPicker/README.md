@@ -18,8 +18,10 @@ mark follow the existing changed/resync Thread detail readback. The link opens T
 
 Settings also uses the shared model list and effort control. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
-trigger on Escape. Settings supplies the catalog values for the open picker;
-the shared list does not load models. Do not infer
+trigger on Escape. Settings supplies catalog choices only for the current owner
+publication and configured connection demand. The selected pair comes from the
+configuration even while the catalog is unavailable. The shared list does not
+load models. Do not infer
 supported effort values, or include effort for embedding models.
 
 Styles: style.css in this directory

@@ -1,4 +1,4 @@
-import { useSignal } from "@preact/signals";
+import { batch, useSignal } from "@preact/signals";
 import type { Ref } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { coreWorkKey } from "../../../data/src/store";
@@ -33,7 +33,7 @@ export function coreState(model: Pick<CoreSettingsInput, "t" | "data">) {
     : lifecycle?.phase === "failed" ? "failed" : stage && !lifecycle ? "starting" : "stopped";
   const label = t(`core.${phase}`);
   const stageLabel = phase === "starting" && stage ? `${t(stage === "database_migration" ? "core.migrating" : knownStages.has(stage) ? "core.checking" : "core.stage")} (${stage})` : undefined;
-  return { phase, instance, managed, lifecycle, label, stageLabel };
+  return { owner, phase, instance, managed, lifecycle, label, stageLabel };
 }
 
 export function CoreStatusLink({ model }: { model: AppModel }) {
@@ -54,21 +54,19 @@ type CoreSettingsInput = Pick<AppModel, "t" | "lang" | "coreShutdownRefusal" | "
       & { link: Pick<AppModel["data"]["link"], "launcherAction"> }; ops: Pick<AppModel["ops"], "ownerShutdown"> };
 
 function coreSettingsFacts(model: CoreSettingsInput) {
-  const { instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
+  const { owner, instance, managed, lifecycle, phase, label, stageLabel } = coreState(model);
   const allowed = model.data.coreManagement.value;
   const desktop = model.data.desktop.value;
-  const refusal = model.coreShutdownRefusal.value;
-  const refused = instance && instance === refusal?.instance ? refusal : undefined;
   const { snapshot, error } = model.data.coreWork.value;
   const current = snapshot?.instance === instance ? snapshot : undefined;
   const ownerState = model.data.owner.value.state;
   const canStart = allowed && (ownerState === "unreachable" || ownerState === "protocol_refused") && !!lifecycle && ["stopped", "exited", "failed", "external"].includes(lifecycle.phase);
-  const canStop = allowed && !refused && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
-  return { instance, managed, lifecycle, label, stageLabel, allowed, desktop, refused, current, error, canStart, canStop, starting: phase === "starting" };
+  const canStop = allowed && (phase === "starting" ? lifecycle?.phase === "starting" && !instance : phase === "running" && !!instance && (!lifecycle || managed || ["external", "exited", "stopped", "failed"].includes(lifecycle.phase)));
+  return { owner, instance, managed, lifecycle, label, stageLabel, allowed, desktop, current, error, canStart, canStop, starting: phase === "starting" };
 }
 
 export function CoreSettings({ model }: { model: CoreSettingsInput }) {
-  const state = useSignal<CoreSettingsState>({ sequence: 0 });
+  const state = useSignal<Omit<CoreSettingsState, "refusal">>({ sequence: 0 });
   const heading = useRef<HTMLHeadingElement>(null);
   const exitOpener = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -78,9 +76,11 @@ export function CoreSettings({ model }: { model: CoreSettingsInput }) {
   }, [model]);
   function advance(event: CoreSettingsEvent) {
     const previous = state.peek();
-    const next = transitionCoreSettings(previous, coreSettingsFacts(model), event);
-    if (next.refusal && next.refusal !== previous.refusal) model.coreShutdownRefusal.value = next.refusal;
-    state.value = next;
+    const { refusal, ...next } = transitionCoreSettings({ ...previous, refusal: model.coreShutdownRefusal.peek() }, coreSettingsFacts(model), event);
+    batch(() => {
+      model.coreShutdownRefusal.value = refusal;
+      state.value = next;
+    });
     const request = next.request?.id !== previous.request?.id && next.request
       || next.shutdown?.id !== previous.shutdown?.id && next.shutdown;
     if (!request) return;
@@ -92,7 +92,7 @@ export function CoreSettings({ model }: { model: CoreSettingsInput }) {
       advance({ type: "sent", request, sent });
     }
   }
-  return <CoreSettingsView view={{ state: state.value, facts: coreSettingsFacts(model), t: model.t.value, lang: model.lang.value,
+  return <CoreSettingsView view={{ state: { ...state.value, refusal: model.coreShutdownRefusal.value }, facts: coreSettingsFacts(model), t: model.t.value, lang: model.lang.value,
     pending: model.config.pendingRestart.value, dataDir: model.data.dataDir.value }}
     heading={heading} exitOpener={exitOpener} opener={opener} returnExitFocus={() => exitOpener.current}
     returnRestartFocus={() => visibleFocusTarget(opener.current) ?? heading.current} onIntent={advance} onWork={row => {
@@ -108,18 +108,18 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
   onIntent(intent: CoreSettingsIntent): void; onWork(row: WorkItem): void;
 }) {
   const { state, facts, t, lang, pending, dataDir } = view;
-  const { instance, managed, lifecycle, label, stageLabel, allowed, desktop, refused, current, error, canStart, canStop } = facts;
+  const { instance, managed, lifecycle, label, stageLabel, allowed, desktop, current, error, canStart, canStop } = facts;
   const { confirmExit, restartStamp } = state;
-  const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.message);
+  const feedback = state.feedback && ("key" in state.feedback ? t(state.feedback.key) : state.feedback.owner === facts.owner ? state.feedback.message : undefined);
   const rows = current?.rows ?? [];
   const workState = coreWorkState(facts, state);
-  const { busy, available } = workState;
+  const { busy, available, refused } = workState;
   const pageBlock = workState.pageBlock && t(workState.pageBlock);
   const confirmationBlock = workState.confirmationBlock && t(workState.confirmationBlock);
   const showWorkStatus = !managed || busy || available;
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => onIntent({ type: "start" })}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
     {managed ? <Button variant="primary" disabled={!!pageBlock} disabledReason={pageBlock ?? ""} buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
-    {canStop ? <Button variant="warn" disabled={busy} disabledReason={t("core.actionPending")} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
+    {canStop && !refused ? <Button variant="warn" disabled={busy} disabledReason={t("core.actionPending")} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
     {desktop ? <Button buttonRef={exitOpener} onClick={() => onIntent({ type: "askExit" })}>{t("launcher.exit")}</Button> : null}</>;
   const work = (items: readonly WorkItem[], links: boolean) => <ul class="steps-list">{items.map(row => {
     const href = formatRoute({ view: "conversation", threadId: row.thread_id });
