@@ -1173,7 +1173,9 @@ async fn no_auth_hello_advertises_browsing_with_local_ipc() {
     );
     let cancel = tokio_util::sync::CancellationToken::new();
     let task = tokio::spawn(serve(listener, state, fast_poll(), cancel.clone()));
-    let mut socket = connect(addr, None, Some(&format!("http://{addr}"))).await.unwrap();
+    let mut socket = connect(addr, None, Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
     let message = socket.next().await.unwrap().unwrap();
     let hello: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
     assert_eq!(hello["t"], "hello");
