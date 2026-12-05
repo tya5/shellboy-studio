@@ -888,7 +888,7 @@ export function ActivityWorkSection({ t, kind, work, resource, disconnected, act
   action?: ComponentChildren; children?: ComponentChildren;
 }) {
   const readError = resource?.error ? t("common.readError", { message: resource.error.message }) : kind === "pending" ? t("activity.listReadFailed") : undefined;
-  const section = activitySections.find(section => section.key === kind)!;
+  const section = activitySections.find((section): section is Extract<typeof section, { key: "running" | "pending" }> => section.key === kind)!;
   return <PanelSection label={t(section.label)} count={work[kind].length}
     resource={resource} disconnected={disconnected} partial={work.partial} action={action}
     loadingLabel={t("common.loading")} emptyLabel={t("schedule.none")} unavailableLabel={readError}
