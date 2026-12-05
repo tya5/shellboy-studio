@@ -4,9 +4,10 @@ import { computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
 import { PageRun } from "../../data/src/page-run";
-import { parseLaunchQuery, type LaunchValues } from "./app-launch-route";
+import { AppLinkResolutions } from "./app-link-resolutions";
+import { formatLaunchQuery, parseLaunchQuery, type LaunchValues } from "./app-launch-route";
 
-import type { AppInfo, AppPage } from "../../data/src/app-catalogue";
+import type { AppInfo, AppLaunchSpec, AppPage } from "../../data/src/app-catalogue";
 
 export interface AppListState {
   loading: boolean;
@@ -29,6 +30,14 @@ export interface AppErrorReport {
 }
 
 export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "failed"; message: string };
+
+export interface AppLaunchState {
+  name: string;
+  draft: LaunchValues;
+  spec?: AppLaunchSpec;
+  busy: boolean;
+  error?: string;
+}
 
 export interface OpenApp {
   name: string;
@@ -98,11 +107,14 @@ export class AppsModel {
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
   readonly openError: Signal<{ name: string; query?: string; message: string } | undefined> = signal(undefined);
-  private opening = new Set<string>();
+  private opening = new Map<string, { cancel?: Cancel }>();
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
+  readonly links: AppLinkResolutions;
+
   constructor(private readonly ops: Operations, private readonly data: ShellboyData) {
+    this.links = new AppLinkResolutions(ops, data);
     this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance");
   }
 
@@ -134,20 +146,90 @@ export class AppsModel {
 
   more(): Promise<void> { return this.list.peek().canShowMore ? this.catalogue.more() : Promise.resolve(); }
 
+  readonly launch = signal<AppLaunchState>();
+  private launchScope?: { cancel: Cancel; name: string; query: string | undefined; malformed: boolean; owner: ReturnType<ShellboyData["owner"]["peek"]>; activate(tab: OpenApp): void };
+
+  leaveLaunch(): void {
+    this.launchScope?.cancel.cancel();
+    this.launchScope = undefined;
+    this.launch.value = undefined;
+  }
+
+  showLaunch(name: string, query: string | undefined, malformed: boolean, activate: (tab: OpenApp) => void): void {
+    const owner = this.data.owner.peek();
+    const previous = this.launchScope;
+    if (previous?.name === name && previous.query === query && previous.malformed === malformed && previous.owner === owner) return;
+    this.leaveLaunch();
+    const scope = { cancel: new Cancel(), name, query, malformed, owner, activate };
+    this.launchScope = scope;
+    const parsed = parseLaunchQuery(query ?? "");
+    this.launch.value = { name, draft: parsed.ok ? parsed.values : {}, busy: true };
+    if (query !== undefined && parsed.ok) void this.runLaunch(scope, query);
+    else void this.readLaunchSpec(scope, malformed ? "This bookmark could not be read. Choose launch values below." : undefined, !malformed);
+  }
+
+  editLaunch(key: string, value: string): void {
+    const state = this.launch.peek();
+    if (state?.spec && !state.busy) this.launch.value = { ...state, draft: { ...state.draft, [key]: value }, error: undefined };
+  }
+
+  submitLaunch(): Promise<void> | undefined {
+    const scope = this.launchScope;
+    const state = this.launch.peek();
+    if (!scope || !state?.spec || state.busy) return;
+    const keys = state.spec.params.map(param => param.name).filter(key => Object.hasOwn(state.draft, key) && state.draft[key] !== "").sort();
+    let query: string;
+    try { query = formatLaunchQuery(keys, state.draft); }
+    catch { this.launch.value = { ...state, error: "Invalid launch values" }; return; }
+    if (!parseLaunchQuery(query).ok) { this.launch.value = { ...state, error: "Launch values are too large for a bookmark" }; return; }
+    this.launch.value = { ...state, busy: true, error: undefined };
+    return this.runLaunch(scope, query);
+  }
+
+  private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, error?: string, allowDirect = false): Promise<void> {
+    const out = await this.ops.appsLaunchSpec(scope.name, { cancel: scope.cancel });
+    if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
+    const state = this.launch.peek()!;
+    if (!out.ok || out.value.name !== scope.name) {
+      this.launch.value = { ...state, busy: false, error: out.ok ? "Invalid app declaration" : out.error.message };
+    } else if (allowDirect && !out.value.params.length) {
+      this.launch.value = { ...state, spec: out.value };
+      await this.runLaunch(scope, "");
+    } else this.launch.value = { ...state, busy: false, spec: out.value, error };
+  }
+
+  private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, query: string): Promise<void> {
+    const tab = await this.open(scope.name, query, scope.cancel);
+    if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
+    if (tab) {
+      this.launch.value = undefined;
+      scope.activate(tab);
+      return;
+    }
+    const failed = this.openError.peek();
+    const error = failed?.name === scope.name && failed.query === query ? failed.message : "Launch not accepted";
+    const state = this.launch.peek()!;
+    if (state.spec) this.launch.value = { ...state, busy: false, error };
+    else await this.readLaunchSpec(scope, error);
+  }
+
   /** Opening what's already open only shows it: its page isn't reloaded. */
-  async open(name: string, query?: string): Promise<void> {
+  async open(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
     const key = appTabKey(name, query);
-    if (this.tabs.peek().some((t) => t.name === name && t.query === query) || this.opening.has(key)) return;
-    this.opening.add(key);
+    const tab = this.tabs.peek().find(t => t.name === name && t.query === query);
+    const pending = this.opening.get(key);
+    if (tab || (pending && !pending.cancel?.cancelled)) return tab;
+    const admission = { cancel };
+    this.opening.set(key, admission);
     try {
-      const made = await this.mint(name, query);
+      const made = await this.mint(name, query, cancel);
       if (made) {
-        if (query !== undefined) made.query = query;
-        this.tabs.value = [...this.tabs.peek(), made];
+        if (!this.tabs.peek().some(tab => tab.name === name && tab.query === made.query)) this.tabs.value = [...this.tabs.peek(), made];
         this.openError.value = undefined;
+        return this.tabs.peek().find(tab => tab.name === name && tab.query === made.query);
       }
     } finally {
-      this.opening.delete(key);
+      if (this.opening.get(key) === admission) this.opening.delete(key);
     }
   }
 
@@ -155,12 +237,11 @@ export class AppsModel {
   async reload(name: string, query?: string): Promise<void> {
     const key = appTabKey(name, query);
     if (this.opening.has(key) || !this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) return;
-    this.opening.add(key);
+    this.opening.set(key, {});
     try {
       this.cancelCalls(key);
       const made = await this.mint(name, query);
       if (made && this.tabs.peek().some((tab) => tab.name === name && tab.query === query)) {
-        if (query !== undefined) made.query = query;
         this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === query ? made : t));
         this.openError.value = undefined;
       }
@@ -169,12 +250,12 @@ export class AppsModel {
     }
   }
 
-  private async mint(name: string, query?: string): Promise<OpenApp | undefined> {
+  private async mint(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
     const parsed = parseLaunchQuery(query ?? "");
     if (!parsed.ok) return undefined;
     const owner = this.data.owner.peek();
-    const out = await this.ops.appsOpen(name, parsed.values);
-    if (owner !== this.data.owner.peek()) return undefined;
+    const out = await this.ops.appsOpen(name, parsed.values, { cancel });
+    if (cancel?.cancelled || owner !== this.data.owner.peek()) return undefined;
     if (!out.ok) {
       this.openError.value = { name, query, message: out.error.message };
       return undefined;
@@ -184,8 +265,15 @@ export class AppsModel {
       this.openError.value = { name, query, message: "Studio returned no address" };
       return undefined;
     }
+    const raw = out.value.params;
+    if (out.value.name !== name || !raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) || typeof value !== "string")) {
+      this.openError.value = { name, query, message: "Studio returned invalid launch values" };
+      return undefined;
+    }
+    const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
+    const canonical = formatLaunchQuery(Object.keys(accepted).sort(), accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { name, title: str(out.value.title) ?? name, params: parsed.values, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { name, title: str(out.value.title) ?? name, query: canonical || (query !== undefined ? canonical : undefined), params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
@@ -193,7 +281,7 @@ export class AppsModel {
         if (got.value.archived_at) made.threadState = "archived";
       } else if (got.error.kind === "owner") made.threadState = "missing";
     }
-    return owner === this.data.owner.peek() ? made : undefined;
+    return !cancel?.cancelled && owner === this.data.owner.peek() ? made : undefined;
   }
 
   /**

@@ -41,7 +41,7 @@ export function parseRoute(hash: string): Route {
       const appName = decodeURIComponent(match[1]);
       if (match[2] === undefined) return { view: "apps", appName };
       const parsed = parseLaunchQuery(match[2]);
-      if (!parsed.ok) return { view: "apps", appRouteInvalid: true };
+      if (!parsed.ok) return { view: "apps", appName, appRouteInvalid: true };
       return { view: "apps", appName, appQuery: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
     } catch { return { view: "apps", appRouteInvalid: true }; }
   }
