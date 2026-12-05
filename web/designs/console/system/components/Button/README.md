@@ -38,3 +38,7 @@ Use [Icon alignment](../Icon/README.md) for a visible label in an icon-and-label
 `--bad` / `--on-bad` pair. Use it for the final named action, not its trigger.
 
 Guide source Settings (#318): use ghost Browse for the optional path helper, and ghost Remove for the row action that opens confirmation. Only the action that commits removal inside the confirmation sheet uses destructive styling.
+
+Do not use equal-strength adjacent buttons for ordinary and destructive commands.
+See the proposed [mixed-risk action group rule](../../patterns/row-actions.md#mixed-risk-action-groups-proposed-370)
+for overflow, confirmation, and the visible urgent Stop exception.

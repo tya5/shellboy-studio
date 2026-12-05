@@ -74,3 +74,6 @@ same-pane detail, including when the list has remounted. Use the existing row
 button, not a second focus target around it.
 
 Pass `disabledReason` on a retained panel menu action to let Menu place the reason with that entry and keep it reachable by arrow keys. Do not put row status or navigation explanations on menu actions.
+
+For mixed-risk actions, keep row selection and frequent actions separate from
+infrequent destructive commands. See the proposed [mixed-risk rule](../../patterns/row-actions.md#mixed-risk-action-groups-proposed-370).

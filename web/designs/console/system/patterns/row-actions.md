@@ -38,3 +38,27 @@ On touch, the visible trigger is the primary path. Long press opens the menu onl
 where the browser emits `contextmenu`; no custom long-press handler is used.
 
 The shared `threadMenuEntries` definition takes the Thread's row and gates Stop and Retry on its owner activity, never on the merged attention mark: Stop for any live Run (running, waiting or recovery), Retry for recovery only. Both read `thread.get` for the `run_id` when pressed; when there is none, or the read fails, the error names that reason. It assigns the semantic `action.editTags` tag icon, so every Thread row menu presents Edit tags with the same icon and dimensions. Consumers do not provide per-item icon overrides.
+
+## Mixed-risk action groups (proposed, #370)
+
+Do not present a frequent safe action and a destructive action as equal adjacent
+buttons. Keep the named ordinary action visible. Put infrequent destructive
+commands in the existing item-scoped overflow, last, with destructive menu
+styling; separate them from ordinary entries if both share a menu. Keep facts
+and result feedback outside the command group. For an isolated consequential
+operation in its own section, use that section rather than adding a menu just to
+hide the only action. A visible emergency Stop retains its existing treatment.
+
+Menu selection opens the existing confirmation; it does not commit. Keep the
+existing target, effects, guards, Cancel behavior, and confirmation type. Use the
+named overflow as the focus return target, or its surviving row/list fallback
+if the target was removed. Use the existing Menu/OverlayHost keyboard contract;
+make a standalone trigger visible and at least `size-touch` on phones. Do not
+color the entire neutral overflow red. Unavailable actions are omitted or
+explained using the existing eligibility rules, not made executable by the menu.
+
+References: [shadcn/ui Dropdown Menu](https://ui.shadcn.com/docs/components/dropdown-menu)
+(destructive item and separator), [WAI-ARIA APG Menu Button](https://www.w3.org/WAI/ARIA/apg/patterns/menu-button/)
+(trigger and keyboard), and [Apple HIG Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons)
+(destructive role). [GitHub repository deletion](https://docs.github.com/en/repositories/creating-and-managing-repositories/deleting-a-repository)
+is the separate-section alternative, not the proposed Connections layout.
