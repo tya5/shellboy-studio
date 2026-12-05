@@ -1,0 +1,45 @@
+import { answerErrorPointer } from "../../../data/src/typed-answer";
+import type { PendingAdapter } from "../../../ui-core/src/pending";
+
+type Answer = Awaited<ReturnType<PendingAdapter["answer"]>>;
+export type InboxAction =
+  | { type: "answer"; id: string; input: Parameters<PendingAdapter["answer"]>[1] }
+  | { type: "cancel"; id: string }
+  | { type: "recover"; id: string; withdraw: boolean };
+export type InboxIntent = InboxAction | { type: "pick" | "discard"; id: string }
+  | { type: "moreHuman" | "moreRecipients" } | { type: "moreGroup"; name: string };
+type Request = { action: InboxAction };
+export type InboxState = {
+  picked?: string | undefined;
+  current?: string | undefined;
+  request?: Request | undefined;
+  failure?: { id: string; kind: "work.cancelFailed" | "inbox.answerFailed"; error: Extract<Answer, { ok: false }>["error"]; field: string | undefined } | undefined;
+};
+type Event = { type: "visible"; ids: readonly string[] } | { type: "pick"; id: string }
+  | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result?: Answer }
+  | { type: "discard" | "retire" };
+
+export function transitionInbox(state: InboxState, event: Event): InboxState {
+  switch (event.type) {
+    case "visible": {
+      const { ids } = event;
+      const current = state.picked !== undefined && ids.includes(state.picked) ? state.picked
+        : state.current !== undefined && ids.includes(state.current) ? state.current : ids[0];
+      return current === state.current ? state : { ...state, current };
+    }
+    case "pick": return { ...state, picked: event.id };
+    case "start": return state.request ? state : { ...state, request: { action: event.action }, failure: undefined };
+    case "discard": return { ...state, failure: undefined };
+    case "retire": return { ...state, request: undefined, failure: undefined };
+    case "result": {
+      if (state.request !== event.request) return state;
+      const { action } = event.request;
+      const failure = event.result && !event.result.ok ? {
+        id: action.id,
+        kind: action.type === "cancel" || action.type === "recover" && action.withdraw ? "work.cancelFailed" as const : "inbox.answerFailed" as const,
+        error: event.result.error, field: answerErrorPointer(event.result.error),
+      } : undefined;
+      return { ...state, request: undefined, failure };
+    }
+  }
+}
