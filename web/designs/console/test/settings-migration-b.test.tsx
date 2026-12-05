@@ -3,8 +3,11 @@ import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { ShellboyData, WebSocketTransport } from "../../../data/src";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
-import { translator, type AppModel } from "../../../ui-core/src";
+import { AppModel, noPending, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
 import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
@@ -30,6 +33,13 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   cleanup();
 }
 
+function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void) {
+  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Connection detail must not connect"); } });
+  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+  const model = new AppModel({ data, lang, pending: noPending, scheduler: idleScheduler });
+  try { test(model); } finally { model.dispose(); data.stop(); }
+}
+
 it.each([
   ["en", "stored", "API key: saved", "Remove saved key", "Test connection"],
   ["en", "env", "API key: from environment variable", "Remove saved key", "Test connection"],
@@ -37,16 +47,40 @@ it.each([
   ["ja", "stored", "APIキー: 保存済み", "保存したキーを削除", "接続確認"],
   ["ja", "env", "APIキー: 環境変数から", "保存したキーを削除", "接続確認"],
   ["ja", "none", "APIキー: 未設定", "保存したキーを削除", "接続確認"],
-] as const)("renders %s credential presence for %s", (language, source, label, remove, test) => mount((host, draw) => {
+] as const)("renders %s credential presence for %s", (language, source, label, remove, test) => mount((host, draw) => withDisconnectedModel(language, model => {
   const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } } });
-  const testConnection = vi.fn();
-  const model = { t: signal(translator(language)), config: { connectionAction: signal(undefined), testConnection } } as unknown as AppModel;
+  const testConnection = vi.spyOn(model.config, "testConnection").mockResolvedValue(undefined);
   draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
   expect(host.textContent).toContain(label);
   expect(Boolean(button(host, remove))).toBe(source === "stored");
   click(button(host, test));
   expect(testConnection).toHaveBeenCalledWith("proxy");
-}));
+})));
+
+it("retires saved-key confirmation without replacing the surviving connection controls", () => mount((host, draw) => withDisconnectedModel("en", model => {
+  const show = (source: "stored" | "env") => draw(<ConnectionDetail model={model}
+    facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })}
+    name="proxy" settings={[]} onRemove={nothing} />);
+  const control = (key: "config.testConnection" | "config.removeConnection" | "config.clearKey" | "config.confirmClear") => button(host, t(key));
+  show("stored");
+  const test = control("config.testConnection");
+  const remove = control("config.removeConnection");
+  expect(test).toBeTruthy();
+  click(control("config.clearKey"));
+  expect(control("config.confirmClear")).toBeTruthy();
+  expect(host.textContent).toContain(t("config.clearKeyWarning"));
+  remove.focus();
+  show("env");
+  expect(host.textContent).toContain("API key: from environment variable");
+  expect(host.textContent).not.toContain(t("config.clearKeyWarning"));
+  expect(control("config.confirmClear")).toBeUndefined();
+  expect(control("config.testConnection")).toBe(test);
+  expect(control("config.removeConnection")).toBe(remove);
+  expect(document.activeElement).toBe(remove);
+  show("stored");
+  expect(control("config.clearKey")).toBeTruthy();
+  expect(control("config.confirmClear")).toBeUndefined();
+})));
 
 const current = { connection: "first", model: "saved" };
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);

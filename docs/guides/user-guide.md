@@ -211,7 +211,7 @@ In **Settings > Studio > Application information**, **Retained data budget (MiB)
 
 In **Settings > Connections**, each row shows the configured model and credential source (not a connection health check). Select a row to open its settings, and expand **Advanced settings** for headers, request body overrides, and provider options. **Back to Connections** returns to the selected row. Use **Add connection** or **Share settings** from the list header.
 
-To remove a connection, open its row, choose **Remove connection**, review its name, and confirm with **Remove connection**. This removes the connection from settings; **Remove stored key** is a separate action. If the running Core still uses it as the default, select a different default first. If it still uses it for embedding, change the embedding connection and restart Core before trying again. If Studio reports **Connection removal not confirmed**, check the Connections list before retrying; the write may have taken effect.
+To remove a connection, open its row, choose **Remove connection**, review its name, and confirm with **Remove connection**. This removes the connection from settings; **Remove saved key** is a separate action that appears only when Core reports a saved key for the connection. If the running Core still uses it as the default, select a different default first. If it still uses it for embedding, change the embedding connection and restart Core before trying again. If Studio reports **Connection removal not confirmed**, check the Connections list before retrying; the write may have taken effect.
 
 ## Share settings with a colleague
 
