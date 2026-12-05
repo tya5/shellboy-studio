@@ -1,3 +1,6 @@
+import { SchedulePanel } from "../screens/SchedulePanel";
+import { OverlayHost } from "../system/components/OverlayHost";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { activityTab, ConversationUsageSection, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
 import { SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
@@ -353,16 +356,6 @@ describe('right panel purpose',()=>{
    const log=f.host.querySelector<HTMLPreElement>('[data-panel-detail] pre.log.boxed');
    expect(log?.textContent).toBe('sample output');
    expect(log?.tabIndex).toBe(0);
-   const detail = f.host.querySelector('[data-panel-detail]')!;
-   expect(detail.querySelector('[role="switch"]')).not.toBeNull();
-   const detailMenu = detail.querySelector<HTMLButtonElement>('[data-detail-action-menu] button')!;
-   await pump(() => detailMenu.click());
-   const detailRemove = [...f.host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(node => node.getAttribute('aria-label') === 'スケジュールを削除')!;
-   await pump(() => detailRemove.click());
-   expect(f.t.calls('schedule.remove')).toHaveLength(0);
-   const cancel = f.host.querySelector<HTMLDialogElement>('[role="alertdialog"]')!.querySelector<HTMLButtonElement>('.work-sheet-head button')!;
-   await pump(() => cancel.click());
-   expect(document.activeElement).toBe(detailMenu);
    await pump(()=>click('[data-panel-back]'));
    expect(document.activeElement).toBe(opener);
    expect(opener.textContent).toContain('オン');
@@ -1626,4 +1619,35 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   await focused;
   expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true);
  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+
+it("hands Schedule detail removal to its confirmation and returns focus on Cancel", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = translator("en");
+  const row = { id: "nightly", name: "Nightly build", enabled: true, cwd: "/fixture", command: "echo fixture" };
+  const runDefinitionAction = vi.fn();
+  const menuName = t("schedule.actions", { name: row.name });
+  const named = (root: ParentNode, name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(button => buttonAccessibleName(button) === name)!;
+  try {
+    act(() => render(<OverlayHost><SchedulePanel kind="schedule" detailId={row.id} model={{
+      connection: signal("connected"), lang: signal("en"), t: signal(t), definitionActionReason: () => undefined, runDefinitionAction,
+      handle: signal({ threadId: "fixture", definitions: {
+        schedule: signal({ value: new Map([[row.id, row]]), loading: false, stale: false, error: undefined }),
+        service: signal({ value: undefined, loading: false, stale: false, error: undefined }),
+      } }),
+    }} /></OverlayHost>, host));
+    const opener = named(host, menuName);
+    expect(named(host, t("schedule.enabledNamed", { name: row.name })).getAttribute("role")).toBe("switch");
+    act(() => opener.click());
+    const menu = host.querySelector('[role="menu"]')!;
+    act(() => named(menu, t("schedule.remove")).click());
+    const dialog = host.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain(t("schedule.removeCopy", { name: row.name }));
+    expect(runDefinitionAction).not.toHaveBeenCalled();
+    act(() => named(dialog, t("threadSettings.cancel")).click());
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(runDefinitionAction).not.toHaveBeenCalled();
+  } finally { act(() => render(null, host)); host.remove(); }
 });
