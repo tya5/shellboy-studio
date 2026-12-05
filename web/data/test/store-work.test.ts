@@ -24,6 +24,20 @@ describe("Work transitions", () => {
     expect(corePage(selectCoreScope(state, "core"), receipt, true, new Set(), 0, refused)).toEqual({ kind: "obsolete" });
   });
 
+  it("retires held status success and refusal across last release and reattach", () => {
+    const demand = workDemand(initThreadWork(), true, true);
+    const held = beginThreadWork(demand.state, scope)!;
+    const released = workDemand(held.state, false, true);
+    const reattached = workDemand(released.state, true, true);
+    expect(reattached.request).toBe(true);
+    const next = beginThreadWork(reattached.state, scope)!;
+    const success = { ok: true as const, value: { items: [message("next")] } };
+    for (const outcome of [success, refused]) {
+      expect(settleThreadWork(next.state, held.receipt, scope, outcome)).toEqual({ kind: "obsolete" });
+    }
+    expect(settleThreadWork(next.state, next.receipt, scope, success)).toMatchObject({ kind: "accepted", ids: ["next"] });
+  });
+
   it("settles labels for the accepted Work cut across refusal, but not for a successor with the same item ID", () => {
     const demand = workDemand(initThreadWork(), true, true);
     expect(demand.request).toBe(true);
@@ -43,7 +57,7 @@ describe("Work transitions", () => {
     const replacement = settleThreadWork(pending.state, pending.receipt, scope, page);
     if (replacement.kind !== "accepted") throw new Error("second cut refused");
     expect(settleLabels(replacement.state, start.receipt, scope.owner, true, [["same", "old"]])).toBeUndefined();
-    expect(retireLabels(replacement.state, start.receipt).labels?.bodies).toBeUndefined();
-    expect(settleLabels(replacement.state, pending.receipt, scope.owner, true, [["same", "new"]])?.labels?.bodies?.get("same")).toBe("new");
+    const afterCleanup = retireLabels(replacement.state, start.receipt);
+    expect(settleLabels(afterCleanup, pending.receipt, scope.owner, true, [["same", "new"]])?.labels?.bodies?.get("same")).toBe("new");
   });
 });

@@ -43,7 +43,10 @@ export const initThreadWork = (): ThreadWorkState => ({ refs: 0, generation: 0, 
 
 export function workDemand(state: ThreadWorkState, active: boolean, readable: boolean) {
   const refs = state.refs + (active ? 1 : -1);
-  return { state: { ...state, refs }, request: active && refs === 1 && readable && (!state.status.value || state.status.stale) };
+  const retire = !active && refs === 0;
+  const status = retire && state.status.loading ? { ...state.status, loading: false, stale: state.status.value !== undefined } : state.status;
+  return { state: { ...state, refs, status, generation: state.generation + Number(retire) }, retire,
+    request: active && refs === 1 && readable && (!status.value || status.stale) };
 }
 
 export function markThreadWork(state: ThreadWorkState, event: "pause" | "hint" | "disconnected" | "close"): ThreadWorkState {
