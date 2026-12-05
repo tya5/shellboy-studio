@@ -56,11 +56,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
     if (!(next instanceof Node) || (!address.current?.contains(next) && !completionList.current?.contains(next))) setEditing(false);
   };
   const browse = (path: string | undefined) => { setEditing(false); onIntent({ type: "browse", path }); };
-  const navigate = (path: string) => {
-    browse(path);
-    // The selected ancestor or suggestion can leave the DOM on the next publication.
-    queueMicrotask(() => address.current?.querySelector("input")?.focus({ preventScroll: true }));
-  };
+  const focusAddress = () => address.current?.querySelector("input")?.focus({ preventScroll: true });
   const results = (listing?.entries ?? []).filter(row => (hidden || !row.name.startsWith(".")) && (row.folder || kind === "file" && matchesPathFilter(row.name, filter))).sort((a, b) =>
     Number(b.folder) - Number(a.folder) || (sort.descending ? -1 : 1) * (sort.key === "name" ? a.name.localeCompare(b.name, locale)
       : sort.key === "modified" ? (a.modified ?? 0) - (b.modified ?? 0) : (a.bytes ?? 0) - (b.bytes ?? 0)));
@@ -84,7 +80,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
           onIntent({ type: "stage", selected: { path: listing.directory, folder: true } });
         }}>{t("picker.selectCurrent")}</Button> : null}</>}
     navigation={listing && <PathBreadcrumb label={t("picker.path")} overflowLabel={t("picker.ancestors")} ancestors={listing.ancestors}
-      current={{ path: listing.directory, name: directoryName(listing.directory, parent?.path) }} onNavigate={navigate} />}
+      current={{ path: listing.directory, name: directoryName(listing.directory, parent?.path) }} onNavigate={browse} focusAddress={focusAddress} />}
     input={<div ref={address}><Field ariaLabel={t("picker.typePath")} value={typed ?? listing?.directory ?? initial ?? ""}
       onInput={event => { setEditing(true); onIntent({ type: "type", value: event.currentTarget.value }); }} onBlur={endEdit} onKeyDown={event => {
         if (isImeKeydown(event)) return;
@@ -104,7 +100,7 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
       {suggestions.length ? <section data-picker-suggestions aria-labelledby={suggestionLabelId}>
         <div class="muted caption" id={suggestionLabelId}>{t("picker.suggestions")}</div>
         <div data-picker-completions ref={completionList} onFocusOut={endEdit}>{suggestions.map(row => <Button key={row.path} variant="ghost"
-          onMouseDown={event => event.preventDefault()} onClick={() => navigate(row.path)}>{row.path}</Button>)}</div>
+          onMouseDown={event => event.preventDefault()} onClick={() => { focusAddress(); browse(row.path); }}>{row.path}</Button>)}</div>
       </section> : null}
       <div data-picker-controls>
         {kind === "file" && <Field as="select" label={t("picker.filter")} value={filter} onSelectChange={value => onIntent({ type: "filter", value })}
