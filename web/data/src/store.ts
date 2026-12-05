@@ -653,9 +653,11 @@ export class ShellboyData {
     const demand = { filter, epoch: this.readQualificationEpoch, hint: this.listHint.peek() };
     const prior = this.bandDemand[key];
     if (prior?.epoch === demand.epoch && prior.hint === demand.hint && sameListFilter(prior.filter, filter)) return true;
-    if (!this.refresher.hint(key, startIdle)) return false;
     this.bandDemand[key] = demand;
-    return true;
+    if (this.refresher.hint(key, startIdle)) return true;
+    if (prior) this.bandDemand[key] = prior;
+    else delete this.bandDemand[key];
+    return false;
   }
 
   private refreshBands(): void {
