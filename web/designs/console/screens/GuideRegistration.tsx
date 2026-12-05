@@ -1,9 +1,9 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
-import type { DesignContext } from "../../../ui-core/src";
+import type { AppModel, DesignContext } from "../../../ui-core/src";
 import { errorMessage } from "../../../ui-core/src/model";
-import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
+import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
 import { settingSearch } from "./setting-search";
 import { GuideRegistrationContent, GuideServeContent, GuideSourcesView } from "./GuideRegistrationContent";
 import { initGuideSources, transitionGuideServe, transitionGuideSources, type GuideSourceEvent, type GuideServeEvent, type GuideServeState } from "./guide-registration-state";
@@ -59,11 +59,15 @@ function Sources({ context }: { context: DesignContext }) {
   const { model } = context;
   const instance = model.guideSources.owner();
   const { rows, error } = model.guideSources.value;
-  return instance ? <SourceEditor key={instance} context={context} instance={instance} rows={rows} readError={error && errorMessage(error)} /> : null;
+  return instance ? <GuideSourceEditor key={instance} model={model} instance={instance} rows={rows} readError={error && errorMessage(error)} /> : null;
 }
 
-function SourceEditor({ context, instance, rows, readError }: { context: DesignContext; instance: string; rows?: readonly GuideSource[]; readError?: string }) {
-  const { model } = context;
+type GuideSourceInput = PathPickerModel & {
+  guideSources: Pick<AppModel["guideSources"], "owner">;
+  ops: Pick<AppModel["ops"], "addGuideSource" | "removeGuideSource">;
+};
+
+export function GuideSourceEditor({ model, instance, rows, readError }: { model: GuideSourceInput; instance: string; rows?: readonly GuideSource[]; readError?: string }) {
   const state = useSignal(initGuideSources(instance));
   const add = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
