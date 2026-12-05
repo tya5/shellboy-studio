@@ -4,7 +4,7 @@
 
 ## English
 
-Studio v0.10.0 requires at least Core v0.24.0 and uses Core IPC protocol 95. The desktop bundle pins Core v0.24.0 and Shellboy Services v0.6.0. See the [readiness record](development/release-v0.10.0-readiness.md) for the current verification status.
+Studio v0.10.0 requires native Core IPC protocol 95 and pairs with Core v0.24.0. A newer Core using a different IPC protocol will not connect. The desktop bundle pins Core v0.24.0 and Shellboy Services v0.6.0. See the [readiness record](development/release-v0.10.0-readiness.md) for the current verification status.
 
 ### Changes since v0.9.1
 
@@ -24,7 +24,7 @@ Release qualification is pending. CLI archives and desktop bundles are intended 
 
 ## 日本語
 
-Studio v0.10.0 には Core v0.24.0 以上が必要で、Core IPC プロトコル 95 を使用します。デスクトップ版は Core v0.24.0 と Shellboy Services v0.6.0 を固定して同梱します。検証の状況は[リリース準備記録](development/release-v0.10.0-readiness.md)を参照してください。
+Studio v0.10.0 にはネイティブの Core IPC プロトコル 95 が必要です。組み合わせる Core リリースは v0.24.0 です。より新しい Core でも、IPC プロトコルが異なる場合は接続できません。デスクトップ版は Core v0.24.0 と Shellboy Services v0.6.0 を固定して同梱します。検証の状況は[リリース準備記録](development/release-v0.10.0-readiness.md)を参照してください。
 
 ### v0.9.1 からの変更
 
