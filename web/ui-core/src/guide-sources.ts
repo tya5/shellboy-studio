@@ -14,29 +14,31 @@ export class GuideSources {
   private readonly pickers = signal(0);
   private instance?: string;
   private hint?: number;
-  private read?: Cancel;
+  private readonly read = signal<Cancel>();
   readonly dispose: () => void;
 
-  constructor(private readonly data: ShellboyData, private readonly route: ReadonlySignal<Route>) {
+  constructor(private readonly data: ShellboyData, route: ReadonlySignal<Route>) {
     this.cut = new RetainedMap(data.retainedBudget, () => {
-      if (!this.read) this.hint = undefined;
+      if (!this.read.peek()) this.hint = undefined;
     }, true);
     const stop = effect(() => {
       const instance = this.owner();
       const hint = data.configChanged.value;
-      const active = this.active();
+      const current = route.value;
+      const active = this.pickers.value > 0 || current.view === "settings" && current.section === "agent";
+      this.read.value;
       untracked(() => batch(() => {
         if (this.instance !== instance) {
-          this.read?.cancel(); this.read = undefined;
+          this.read.peek()?.cancel(); this.read.value = undefined;
           this.instance = instance; this.hint = undefined;
           this.cut.delete(registry);
           this.error.value = undefined;
         }
         this.cut.select(active && instance ? visible : hidden);
-        if (active && instance && !this.read && this.hint !== hint) void this.load(instance, hint);
+        if (active && instance && !this.read.peek() && this.hint !== hint) void this.load(instance, hint);
       }));
     });
-    this.dispose = () => { stop(); this.read?.cancel(); this.cut.clear(); };
+    this.dispose = () => { stop(); this.read.peek()?.cancel(); this.cut.clear(); };
   }
 
   get value() {
@@ -53,27 +55,21 @@ export class GuideSources {
     return () => { this.pickers.value--; };
   }
 
-  private active() {
-    const current = this.route.value;
-    return this.pickers.value > 0 || current.view === "settings" && current.section === "agent";
-  }
-
   private async load(instance: string, hint: number) {
-    const cancel = this.read = new Cancel();
     this.hint = hint;
+    const cancel = this.read.value = new Cancel();
     const result = await this.data.operations.guideSources({ cancel, selectedInstance: instance });
-    if (cancel.cancelled || this.owner() !== instance) return;
-    this.read = undefined;
+    if (cancel.cancelled || this.read.peek() !== cancel) return;
     batch(() => {
-      if (!result.ok) {
-        if (result.error.kind !== "cancelled") this.error.value = result.error;
-        return;
+      if (result.ok) {
+        const bytes = result.value.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
+        this.cut.set(registry, result.value, bytes);
+        this.error.value = undefined;
+      } else if (result.error.kind !== "cancelled") {
+        this.error.value = result.error;
       }
-      const bytes = result.value.reduce((size, row) => size + 64 + retainedStringBytes(row.name) + retainedStringBytes(row.path), 32);
-      if (!this.cut.set(registry, result.value, bytes)) this.hint = undefined;
-      this.error.value = undefined;
+      // Settlement wakes the same admission effect as a config hint or a demand change.
+      this.read.value = undefined;
     });
-    const latest = this.data.configChanged.peek();
-    if (!this.read && this.owner() === instance && latest !== hint && this.active()) void this.load(instance, latest);
   }
 }
