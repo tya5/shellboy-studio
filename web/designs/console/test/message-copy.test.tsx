@@ -5,7 +5,7 @@ import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { fixtureConversation, settle } from "../../../ui-core/test/fixture";
+import { fixtureConversation } from "../../../ui-core/test/fixture";
 import type { DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -24,14 +24,14 @@ const buttonsNamed = (surface: HTMLElement, name: string) => [...surface.querySe
   .filter(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === name);
 
 it("copies exact saved Markdown and fence contents, and uses the full read for multipart replies", async () => {
-  const { model, t, db } = await fixtureConversation({ nodes: [...copyNodes, multiNode], lang: "ja" });
+  const { model, db } = await fixtureConversation({ nodes: [...copyNodes, multiNode], lang: "ja", ownerResponds: () => true });
   db.bodies.multipart = full;
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "ja", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => true };
   const host = document.body.appendChild(document.createElement("div"));
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(t, db); });
+    act(() => render(<App context={context} />, host));
     const message = (contents: string) => [...host.querySelectorAll<HTMLElement>(".msg")].find(row => row.textContent?.includes(contents))!;
     const translate = model.t.value;
     const messageCopy = translate("convo.copyMessage");
@@ -56,9 +56,11 @@ it("copies exact saved Markdown and fence contents, and uses the full read for m
     expect(buttonsNamed(second, messageCopy)).toHaveLength(0);
     const [show] = buttonsNamed(first, translate("convo.fullMessage"));
     expect(show).toBeDefined();
-    await act(async () => { show!.click(); await settle(t, db); });
-    const combined = message("First saved part.");
-    expect(combined.textContent).toContain("Second saved part.");
+    act(() => show!.click());
+    const combined = await waitForCondition("full multipart reply committed", () => {
+      const row = message("First saved part.");
+      return row?.textContent?.includes("Second saved part.") ? row : undefined;
+    });
     const copies = buttonsNamed(combined, messageCopy);
     expect(copies).toHaveLength(1);
     await copy(copies[0], full);

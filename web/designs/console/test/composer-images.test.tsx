@@ -9,6 +9,7 @@ import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { Conversation } from "../screens/Conversation";
 import { ConversationComposer, UnconfirmedSendNotice } from "../screens/ConversationComposer";
+import { respondAsOwner } from "../../../data/test/harness";
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
 
 const encodedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
@@ -47,9 +48,16 @@ function transfers({ t, db }: Fixture, options?: { failure: "refused" | "lost" }
     }
     expect(action.type).toBe("commit");
     commits.push(action.upload_id!);
-    if (options && action.upload_id === "transfer-2") { held = call.id; return { ok: false, code: "held" }; }
     return { ok: true, result: { type: "committed", attachment: { id: `managed-${serial}`, path: `/core/managed/clipboard/managed-${serial}.png` } } };
   };
+  respondAsOwner(t, db, call => {
+    if (call.command !== "draft.image") return call.command !== "draft.submit";
+    const { instance_id, action } = call.args as { instance_id: string; action: { type: string; upload_id?: string } };
+    if (!options || instance_id !== "i1" || action.type !== "commit" || action.upload_id !== "transfer-2") return true;
+    commits.push(action.upload_id);
+    held = call.id;
+    return false;
+  });
   return { commits, heldCommit: () => held, release() {
     if (held === undefined) throw new Error("Commit was not held");
     db.answered.add(held);
@@ -59,20 +67,10 @@ function transfers({ t, db }: Fixture, options?: { failure: "refused" | "lost" }
 
 it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held Commit that is %s", async failure => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
-  const { model, data, t, db } = f;
+  const { model, data, t } = f;
   const core = transfers(f, { failure });
   const host = document.createElement("div");
   document.body.append(host);
-  const drain = () => act(async () => {
-    for (const call of t.calls("draft.image")) {
-      if (db.answered.has(call.id)) continue;
-      db.answered.add(call.id);
-      const result = db.answer(call);
-      if (result.ok) t.ok(call.id, result.result);
-      else if (result.code !== "held") t.ownerError(call.id, result.code, result.message ?? result.code);
-    }
-    if (!t.calls("draft.image").some(call => !db.answered.has(call.id))) await Promise.resolve();
-  });
   try {
     act(() => render(<ConversationComposer model={model} allowImages />, host));
     act(() => { pick(host, [png("first.png"), png("second.png"), png("third.png"), png("remove.png")]); enter(host, "画像を見て"); });
@@ -81,10 +79,10 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(document.activeElement).toBe(button(host, "Remove third.png"));
     expect(host.textContent).not.toContain("first.png");
     act(() => button(host, "Send").click());
-    await waitForCondition("second transfer Commit held by Core fixture", async () => { await drain(); return core.heldCommit(); });
+    await waitForCondition("second transfer Commit held by Core fixture", () => core.heldCommit());
     expect([...host.querySelectorAll('[role="status"]')].some(el => el.textContent === "Uploading…")).toBe(true);
     act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "child" }); });
-    await act(async () => { await settle(t, db); render(<ConversationComposer model={model} allowImages />, host); });
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="third.png"]')).toBeNull();
     act(() => enter(host, "Child draft"));
@@ -93,7 +91,7 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
     expect(host.querySelector("textarea")!.value).toBe("Child draft");
     expect(t.calls("draft.submit")).toHaveLength(0);
     act(() => { render(null, host); model.applyRoute({ view: "conversation", threadId: "lead" }); });
-    await act(async () => { await settle(t, db); render(<ConversationComposer model={model} allowImages />, host); });
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
     expect(host.querySelector("textarea")!.value).toBe("画像を見て");
     expect(host.textContent).toContain("Attached");
     expect(host.textContent).toContain("Not processed");
@@ -104,8 +102,13 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
       expect(button(host, "Remove second.png")).toBeNull();
       expect(core.commits).toEqual(["transfer-1", "transfer-2"]);
     } else {
-      act(() => button(host, "Send").click());
-      const submit = await waitForCondition("selected owner receives image draft submit", async () => { await drain(); return t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"); });
+      const send = await waitForCondition("Send available on the original draft", () => {
+        const control = button(host, "Send");
+        return control && !control.disabled && control.getAttribute("aria-disabled") !== "true" ? control : undefined;
+      });
+      act(() => send.click());
+
+      const submit = await waitForCondition("selected owner receives image draft submit", () => t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"));
       expect(core.commits).toEqual(["transfer-1", "transfer-2", "transfer-3", "transfer-4"]);
       expect(submit).toMatchObject({ selected_instance: "i1", args: { thread_id: "lead", deliver: "next", draft: {
         text: "画像を見て\ufffc\ufffc\ufffc", attachments: [{ id: "managed-1", position: 15 }, { id: "managed-3", position: 18 }, { id: "managed-4", position: 21 }],
@@ -123,14 +126,14 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
   document.body.append(host);
   const node = "new-image-message", receipt = "owner-draft-receipt";
   const answer = db.answer.bind(db);
-  t.onCall = call => { if (call.command === "draft.submit") db.answered.add(call.id); };
-  const drain = () => act(async () => { await settle(t, db); });
   const accept = { thread_id: "lead", message_id: node };
   try {
-    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
+    act(() => render(<Conversation model={model} panelCollapsed />, host));
+    await waitForCondition("writable composer", () => host.querySelector<HTMLTextAreaElement>("textarea:not([readonly])"));
     act(() => { pick(host, [png("image.png")]); enter(host, "Sent with image"); });
     act(() => button(host, "Send").click());
-    const submit = await waitForCondition("selected owner receives image draft submit", async () => { await drain(); return t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"); });
+
+    const submit = await waitForCondition("selected owner receives image draft submit", () => t.calls("draft.submit").find(call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead"));
     db.answered.add(submit.id);
     await act(async () => {
       t.announce(submit.id, receipt);
@@ -145,7 +148,7 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
     const check = await waitForCondition("receipt check is available", () => [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === model.t.value("composer.checkReceipt")));
     expect(check.disabled).toBe(false);
     act(() => check.click());
-    await waitForCondition("receipt clears the draft", async () => { await drain(); return host.querySelector("textarea")?.value === ""; });
+    await waitForCondition("receipt clears the draft", () => host.querySelector("textarea")?.value === "");
     expect(t.calls("operation.get")).toMatchObject([{ args: { operation_id: receipt } }]);
     expect(host.querySelector("textarea")!.value).toBe("");
     expect(host.querySelector('img[alt="image.png"]')).toBeNull();
@@ -153,9 +156,8 @@ it("settles a lost submit from its receipt and leaves the opaque saved row unsca
       db.history.lead!.push({ kind: "user", node_id: node, items: [{ kind: "text", item_identity: "new-text", text: "Sent with image", text_complete: true }, { kind: "unavailable", item_identity: "opaque-ref", reason: "opaque" }] });
       db.historyRevisions.lead = 2;
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
-      await settle(t, db);
     });
-    await waitForCondition("owner history publishes the saved message", async () => { await drain(); return host.querySelector(`[data-node="${node}"]`); });
+    await waitForCondition("owner history publishes the saved message", () => host.querySelector(`[data-node="${node}"]`));
     await act(async () => {
       for (const group of host.querySelectorAll<HTMLDetailsElement>("[data-work-group]")) {
         group.open = true;
@@ -435,7 +437,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
 
 it("renders the saved History attachment at its item without reading Activity", async () => {
   const id = "11111111-2222-3333-4444-555555555555";
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true,
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
     capabilities: ["history.window", "attachment.list.page"], configure(db) {
       db.history.lead = [{ node_id: "saved-image", kind: "user", selection: { ordinal: 0 }, items: [
         { kind: "text", item_identity: "text", text: "Saved with image", text_complete: true },
@@ -444,7 +446,7 @@ it("renders the saved History attachment at its item without reading Activity", 
     } });
   const host = document.body.appendChild(document.createElement("div"));
   try {
-    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await settle(t, db); });
+    act(() => render(<Conversation model={model} panelCollapsed />, host));
     const url = `/composer-image-preview/i1/lead/${id}`;
     const image = await waitForCondition("exact saved History thumbnail", () =>
       host.querySelector<HTMLImageElement>(`img[src="${url}"][alt="${model.t.value("composer.images.saved")}"]`));
@@ -459,7 +461,7 @@ it("renders the saved History attachment at its item without reading Activity", 
 it("settles a held mixed device and Core-machine draft after switching Threads", async () => {
   const leadMessage = "Original Thread history";
   const childMessage = "Child Thread history";
-  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, configure(db) {
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: call => !["bridge.path_browse", "attachment.add", "draft.image", "draft.submit", "message.send"].includes(call.command), configure(db) {
     const first = db.history.lead?.[0];
     if (!first) throw new Error("Missing lead History fixture");
     db.history.lead = [{ ...first, excerpt: leadMessage }];
@@ -470,7 +472,6 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const file = new File(["notes"], "notes.txt", { type: "text/plain" });
   try {
     t.push({ t:"hello", desktop:true, path_browse:true, bridge_version:"test", owner:{ state:"connected", info:{ protocol_version:85, instance_id:"i1", operation_epoch:"test.0", capabilities:["history.window"] } } });
-    await settle(t, db);
     await act(async () => render(<Conversation model={model} panelCollapsed />, host));
     act(() => model.pageDrafts.text({ instance: "i1", thread: "child" }, childSeed));
     const tr = model.t.value;
@@ -501,6 +502,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
       });
       await act(async () => choose.click());
     };
+    await waitForCondition("original Thread and Attach action ready", () => host.textContent?.includes(leadMessage) && action(tr("composer.images.attach"))?.getAttribute("aria-disabled") !== "true" && action(tr("composer.images.attach")));
     await chooseExact("unlisted.txt", "file", 73);
     const chip = host.querySelector(".draft-file-chip")!;
     expect(chip.querySelector("bdi")?.textContent).toBe("unlisted.txt");
