@@ -1,4 +1,9 @@
 import { activityTab, UsageSummarySection, RecentCompactions, PendingDetail } from "../screens/Conversation";
+import { useRef } from "preact/hooks";
+import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
+import { SidePanelWorkRow, SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
+import { SectionRow } from "../system/components/Section";
+import type { RightPanelDetail, RightPanelTab } from "../../../ui-core/src/model";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
@@ -11,7 +16,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { details, summary, settle, flush } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
@@ -39,20 +44,8 @@ const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('
 let host: HTMLElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
 
-/** Answers every call except `status`, so the first work read stays in flight. */
-async function settleHoldingStatus(t: Parameters<typeof settle>[0], db: Parameters<typeof settle>[1]) {
- for (let i=0;i<10;i++) {
-  await flush(32);
-  for (const call of t.calls().filter(call=>call.command!=='status'&&!db.answered.has(call.id))) {
-   db.answered.add(call.id);
-   const response=db.answer(call);
-   if (response.ok) t.ok(call.id,response.result); else t.ownerError(call.id,response.code);
-  }
- }
-}
-
-async function setup(capabilities?: string[], holdStatus=false, configure?: Parameters<typeof fixtureModel>[0]) {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,settle:!holdStatus,configure(db){
+async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0]) {
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
@@ -72,7 +65,7 @@ async function setup(capabilities?: string[], holdStatus=false, configure?: Para
  const context:DesignContext={model:f.model,prefs,setPrefs:change=>{prefs.value={...prefs.value,...change};savePrefs(store,prefs.value);f.model.lang.value=prefs.value.lang;},designs:DESIGNS,submitToken:async()=>false};
  host=document.createElement('div');document.body.append(host);
  Object.defineProperty(host,'clientWidth',{configurable:true,value:1280});
- await act(async()=>{render(<App context={context}/>,host!);await (holdStatus?settleHoldingStatus(f.t,f.db):settle(f.t,f.db));});
+ await act(async()=>{render(<App context={context}/>,host!);await settle(f.t,f.db);});
  Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
  return {...f,host,context,prefs,store,stored};
 }
@@ -85,7 +78,7 @@ async function setupExposedPanel(configure?: Parameters<typeof fixtureModel>[0])
     if (node.matches('[data-panel-root]')) this.callback([], this);
    }
   });
-  return setup(undefined, false, configure).finally(() => vi.unstubAllGlobals());
+  return setup(undefined, configure).finally(() => vi.unstubAllGlobals());
 }
 
 
@@ -366,7 +359,7 @@ describe('right panel purpose',()=>{
    {name:'Workspace summary',command:'./scripts/workspace-summary',timeout_ms:250},
    {name:'Project notes',command:'./scripts/project-notes',timeout_ms:500},
   ];
-  const f=await setup(undefined,false,{configure(db){
+  const f=await setup(undefined,{configure(db){
    const answer=db.answer.bind(db);
    db.answer=call=>{
     if (call.command!=='context.list') return answer(call);
@@ -438,7 +431,7 @@ describe('right panel purpose',()=>{
    constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
    override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
   });
-  const f = await setup(undefined, false, {configure(db) {
+  const f = await setup(undefined, {configure(db) {
    const answer = db.answer.bind(db);
    db.work.lead = populated ? [...(db.work.lead ?? []), {kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'accepted',excerpt:'Review this'}] : [];
    const definitions = { enabled: false, cwd: '/fixture', command: 'echo fixture', latest: null };
@@ -523,7 +516,7 @@ describe('right panel purpose',()=>{
    override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
   });
   let hold = false;
-  const f = await setup(undefined, false, {configure(db) {
+  const f = await setup(undefined, {configure(db) {
    const answer = db.answer.bind(db);
    db.answer = call => call.command === 'context.list'
     ? {ok:true,result:{thread_id:'lead',items:mode === 'refresh' ? [{name:'Saved notes',command:'echo notes',timeout_ms:500}] : [],next_cursor: mode === 'refresh' ? null : 'next'}}
@@ -618,7 +611,7 @@ describe('right panel purpose',()=>{
    override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
   });
   const commands=['service.list','schedule.list'];
-  const f=await setup(undefined,false,{configure(db){
+  const f=await setup(undefined,{configure(db){
    const answer=db.answer.bind(db);
    db.answer=call=>commands.includes(call.command)?{ok:false,code:'internal'}:answer(call);
   }});
@@ -749,7 +742,7 @@ describe('right panel purpose',()=>{
   const replacementPage = { items: [row('replacement', 'Replacement request')] };
   const matchesDirection = (call: { command: string; args?: unknown }) =>
    call.command === 'message.list' && (call.args as Record<string, unknown>)[filter] === 'lead';
-  const f = await setup(undefined, false, { configure(db) {
+  const f = await setup(undefined, { configure(db) {
    db.details.lead!.pending_replies = { owed_by: { count: 41, exact: true }, asked_by: { count: 42, exact: true } };
    const answer = db.answer;
    db.answer = call => matchesDirection(call) ? { ok: true, result: partialPage } : answer(call);
@@ -1221,41 +1214,70 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
- it('opens an action detail from its row and returns with list scroll and selection intact; Escape also returns',async()=>{
-  const f=await setup();
-  try{
-   const list=f.host.querySelector<HTMLElement>('[data-panel-list="work"]')!;expect(list).not.toBeNull();
-   list.scrollTop=84;
-   const row=f.host.querySelector<HTMLElement>('[data-panel-row-id="shell-running"]')!;expect(row).not.toBeNull();
-   const opener = row.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!;
-   const observation = new AbortController();
-   onTestFinished(() => observation.abort());
-   const nextFocus = () => new Promise<void>(resolve => {
-     opener.addEventListener('focusin', () => resolve(), { once: true, signal: observation.signal });
-   });
+ it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', async close => {
+  const t = translator('ja');
+  const row = { id: 'shell-running', label: 'npm test', state: 'running' };
+  const tab = signal<RightPanelTab>('work');
+  const detail = signal<RightPanelDetail | undefined>(undefined);
+  const selected = signal<string | undefined>(undefined);
+  const closeDetail = vi.fn(() => { detail.value = undefined; });
+  const acceptedWork = { running: [row], pending: [], partial: false };
+  const section = workListSections[0];
+  function Panel() {
+   const root = useRef<HTMLElement>(null);
+   return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={tab.value} tab={tab} detailInput={detail}
+    panelCollapsed={false} onSelect={id => { tab.value = id; }} onCloseDetail={closeDetail} onToggle={() => {}} renderSettings={() => null}
+    renderList={() => <div class="panel-list" data-panel-list="work">
+     <SidePanelWorkSection section={section} rows={acceptedWork.running} resource={{ value: acceptedWork, loading: false }} partial={false} disconnected={false} t={t}>
+      <SectionRow><SidePanelWorkRow row={row} section={section} t={t} selected={selected.value === row.id} onSelect={opener => {
+       selected.value = row.id;
+       detail.value = { kind: 'step', id: row.id, opener: panelFocusReturn(opener), activityRowOnPhone: true };
+      }} /></SectionRow>
+     </SidePanelWorkSection>
+    </div>}
+    renderDetail={(item, target, onBack) => <section key={target.id} data-panel-detail>
+     <SidePanelBack t={t} tabLabel={item.label} onBack={onBack} />
+     {target.id === row.id ? row.label : null}
+    </section>} />;
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  const observation = new AbortController();
+  try {
+   act(() => render(<Panel />, host));
+   const list = host.querySelector<HTMLElement>('[data-panel-list="work"]')!;
+   const rowElement = list.querySelector<HTMLElement>('[data-panel-row-id="shell-running"]')!;
+   const opener = rowElement.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!;
+   list.scrollTop = 84;
    act(() => opener.click());
-   expect(f.model.selectedStepId.peek()).toBe('shell-running');
-   expect(f.host.querySelector('#panel-page-work:not([hidden]) [data-panel-detail]')?.textContent).toContain('npm test');
-   const back=f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
+   expect(detail.peek()?.id).toBe(row.id);
+   expect(host.querySelector('#panel-page-work:not([hidden]) [data-panel-detail]')?.textContent).toContain(row.label);
+   expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(true);
+   expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
+   const back = host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
    expect(back.textContent).toBe('動作');
    expect(back.getAttribute('aria-label')).toBe('動作に戻る');
-   const backFocus = nextFocus();
    back.focus();
-   act(() => back.click());
-   await backFocus;
-   expect(document.activeElement).toBe(opener);
-   expect(f.host.querySelector('[data-panel-list="work"]')).toBe(list);
+   const focused = new Promise<void>(resolve => {
+    opener.addEventListener('focusin', () => resolve(), { once: true, signal: observation.signal });
+   });
+   act(() => {
+    if (close === 'Back') back.click();
+    else back.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+   });
+   expect(closeDetail).toHaveBeenCalledTimes(1);
+   await focused;
+   expect(host.querySelector('[data-panel-detail]')).toBeNull();
+   expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
+   expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(false);
    expect(list.scrollTop).toBe(84);
-   expect(f.host.querySelector('section[role=tabpanel]:not([hidden]) [data-panel-row-id="shell-running"]')?.getAttribute('aria-current')).toBe('true');
-   act(() => opener.click());
-   const escapeFocus = nextFocus();
-   const escape = f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
-   escape.focus();
-   act(() => { escape.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
-   await escapeFocus;
+   expect(list.querySelector('[data-panel-row-id="shell-running"][aria-current="true"]')).toBe(rowElement);
    expect(document.activeElement).toBe(opener);
-   expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
-  }finally{f.model.dispose();f.data.stop();}
+  } finally {
+   observation.abort();
+   act(() => render(null, host));
+   host.remove();
+  }
  });
 
  it('renders the saved typed Ask and puts the owner refusal on its field in Conversation', async () => {

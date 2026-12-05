@@ -1,5 +1,5 @@
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
-import { canRestorePanelFocus, panelPage, transitionSidePanel, type PanelFocusTarget, type SidePanelIntent } from "./side-panel-state";
+import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
@@ -9,7 +9,6 @@ import { PanelSection, panelReadStatus } from "./PanelSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
-import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
 import { excludedUsageLabel, tokenTotal } from "./usage-label";
 import { ArtifactDetail, ArtifactList, useArtifactReveal } from "./ArtifactPanel";
@@ -55,7 +54,6 @@ import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { Message } from "../system/components/Message";
 import { Notice } from "../system/components/Notice";
-import { PanelTabs } from "../system/components/PanelTabs";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties, type RequestParty } from "../system/components/RequestParties";
@@ -840,15 +838,6 @@ function panelSubtitle(model: AppModel, before: readonly (string | undefined)[],
   return parts.length ? parts.flatMap((part, index) => index ? [" · ", part] : [part]) : undefined;
 }
 
-function panelFocusReturn(opener?: HTMLElement): (() => boolean) | undefined {
-  if (!opener) return;
-  return () => {
-    if (!opener.isConnected || opener.closest("[hidden]")) return false;
-    opener.focus();
-    return opener.ownerDocument.activeElement === opener;
-  };
-}
-
 function panelCancel(model: AppModel, id: string, target: "pending" | "reply" = "pending") {
   const action = { kind: "cancel", target } as const;
   const decision = model.panelAction(id, action);
@@ -1054,9 +1043,7 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   const bodyId = detail?.kind === "message" || detail?.kind === "reply" ? detail.id : undefined;
   const detailBody = useExactBody(model, bodyId);
   const elapsed = useStepDuration(model, step, visible && detail?.kind === "step");
-  const backRef = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { if (backRef.current?.offsetParent) backRef.current.focus(); }, []);
-  const back = <Button buttonRef={backRef} variant="ghost" aria-label={t("panel.backToTab", { tab: tabLabel })} data-panel-back onClick={onBack}><Icon role="panel.back" size="small" /><span data-icon-label="">{tabLabel}</span></Button>;
+  const back = <SidePanelBack t={t} tabLabel={tabLabel} onBack={onBack} />;
   if (!detail) return null;
   if (detail.kind === "context-command") {
     const state = model.contextCommands.state.value;
@@ -1180,16 +1167,6 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" as const },
   ];
   const detail = model.panelDetail.value;
-  useEffect(() => {
-    if (panelCollapsed || !detail) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && event.target instanceof Node && root.current?.contains(event.target)) {
-        event.preventDefault(); closeDetail();
-      }
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [model, detail, panelCollapsed]);
   const root = useRef<HTMLElement>(null);
   const [panelVisible, setPanelVisible] = useState(false);
   useEffect(() => {
@@ -1214,44 +1191,16 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     ? model.artifacts.observeHistory(threadId, artifactId) : undefined, [model, artifactsShown, owner, threadId, artifactId]);
   const usageThread = panelVisible && !panelCollapsed && selectedTab === "info" && !detail && owner.state === "connected" ? threadId : undefined;
   const usageKey = usageThread && owner.state === "connected" ? JSON.stringify([owner.info.instance_id, usageThread]) : undefined;
-  const focusAfterBack = useRef<PanelFocusTarget & { restore?: () => boolean }>();
-  useLayoutEffect(() => {
-    const focus = focusAfterBack.current;
-    focusAfterBack.current = undefined;
-    if (focus && canRestorePanelFocus(focus, model.panelTab.peek(), model.panelDetail.peek() ?? undefined, panelCollapsed) ) {
-      const row = focus.rowId && [...root.current?.querySelectorAll<HTMLElement>('[data-panel-row-id]') ?? []]
-        .find(candidate => candidate.dataset.panelRowId === focus.rowId);
-      if (row && panelFocusReturn(row.querySelector<HTMLElement>('[data-panel-row-trigger]') ?? undefined)?.()) return;
-      if (focus.restore?.()) return;
-      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    }
-  }, [detail, panelCollapsed, model]);
-  const dispatchPanel = (intent: SidePanelIntent) => {
-    const target = model.panelDetail.peek();
-    const effect = transitionSidePanel(intent, model.panelTab.peek(), target ?? undefined, !!phone);
-    if (effect.kind === "select") {
-      clearDestination();
-      model.setPanelTab(effect.tab);
-    } else {
-      focusAfterBack.current = { ...effect.focus, restore: effect.focus.rowId ? undefined : target?.opener };
-      model.closePanelDetail();
-    }
-  };
-  const closeDetail = () => dispatchPanel({ type: "back" });
-  const select = (id: string) => dispatchPanel({ type: "select", tab: id as import("../../../ui-core/src/model").RightPanelTab });
-  return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
-    <PanelTabs label={t("panel.title")} items={tabs} selected={selectedTab} rail={panelCollapsed} placement={phone ? "sheet" : "dock"} onSheetActiveLabel={onSheetActiveLabel} onSelect={select} />
-    <div class="panel-pages">
-      {tabs.map(tab => {
-        const { active, drilledIn, hidden } = panelPage(tab.id, selectedTab, detail ?? undefined, panelCollapsed);
-        return <PanelPage key={tab.id} id={tab.id} hidden={hidden}>
-          {tab.id === "settings" ? (active && !panelCollapsed && model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} destination={destination} onChangeOwner={onChangeOwner} /> : null) : <div class="panel-list-frame" hidden={!!drilledIn}>{tab.id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} /> : tab.id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null) : tab.id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} /> : <PanelReplies model={model} visible={(phone || panelVisible) && active && !panelCollapsed && !drilledIn} side={tab.id === "reply-needed" ? "owed_by" : "asked_by"} />}</div>}
-          {drilledIn && detail ? <PanelDetail visible={!!(phone || panelVisible)} key={`${detail.kind}:${detail.id}`} model={model} tabLabel={tab.label} onBack={closeDetail} artifactPlatform={artifactPlatform} /> : null}
-        </PanelPage>;
-      })}
-    </div>
-    {!phone ? <ShellFooter side="right"><ShellToggle panel expanded={!panelCollapsed} label={t(panelCollapsed ? "panel.expand" : "panel.collapse")} onClick={() => model.togglePanel()} /></ShellFooter> : null}
-  </aside>;
+  return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selectedTab} tab={model.panelTab} detailInput={model.panelDetail}
+    panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
+    onSelect={tab => { clearDestination(); model.setPanelTab(tab); }} onCloseDetail={() => model.closePanelDetail()}
+    onToggle={() => model.togglePanel()}
+    renderList={(id, visible) => id === "work" ? <PanelActivity model={model} visible={(phone || panelVisible) && visible} />
+      : id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null)
+      : id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} />
+      : <PanelReplies model={model} visible={(phone || panelVisible) && visible} side={id === "reply-needed" ? "owed_by" : "asked_by"} />}
+    renderSettings={() => model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} destination={destination} onChangeOwner={onChangeOwner} /> : null}
+    renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={!!(phone || panelVisible)} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings }) {
