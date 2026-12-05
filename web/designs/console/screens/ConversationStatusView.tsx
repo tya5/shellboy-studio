@@ -48,4 +48,3 @@ export function ConversationStatusView({ t, lang, activity, interruptedByShutdow
     </span>
   </>;
 }
-
