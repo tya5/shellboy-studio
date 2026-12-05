@@ -1,6 +1,5 @@
 import { useState } from "preact/hooks";
 import type { LauncherState, ProtocolRefusal, StartupStage } from "../../../data/src/protocol";
-import type { AppModel } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
@@ -40,7 +39,7 @@ export function protocolRefusalText(refusal: ProtocolRefusal, t: Translate): str
   ].filter(Boolean).join(" · ");
 }
 
-export function StartupTroubleshooting({ model, state, t }: { model: AppModel; state: LauncherState; t: Translate }) {
+export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: LauncherState; t: Translate; dataDir?: string; onRetry(): boolean }) {
   const [feedback, setFeedback] = useState("");
   const cause = state.failure?.kind ?? "owner_failure";
   const title = t(`desktop.failure.${cause}`);
@@ -52,13 +51,13 @@ export function StartupTroubleshooting({ model, state, t }: { model: AppModel; s
   const rows = [
     ...(state.failure ? [{ key: t(cause === "exited_before_ready" ? "desktop.failure.status" : "desktop.failure.happened"), value: message }] : []),
     ...(state.startup_diagnostic && state.startup_diagnostic !== (failure?.kind === "protocol_mismatch" ? failure.message.message : failure?.message) ? [{ key: t("desktop.failure.diagnostic"), value: state.startup_diagnostic }] : []),
-    ...startupLocationFacts(state, model.data.dataDir.value, t),
+    ...startupLocationFacts(state, dataDir, t),
   ];
   return <main class="startup-troubleshooting">
     <PageHeader title={t("desktop.failure.title")} />
     <EmptyState role="status.error" title={title} body={guidance ? t(`desktop.failure.${guidance}`) : undefined}>
       <Button variant="primary" onClick={() => {
-        if (!model.data.link.launcherAction("start")) setFeedback(t("core.notSent"));
+        if (!onRetry()) setFeedback(t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>
     </EmptyState>
     <Section title={t("desktop.failure.details")}>

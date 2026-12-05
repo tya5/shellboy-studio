@@ -362,9 +362,9 @@ function AppSurface({ context }: { context: DesignContext }) {
       main={model} session={rescue.session} thread={rescue.thread} />}
   </AppRescue> : null;
   const startup = <AppStartupChrome view={chrome} t={t}
-    stage={chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
-    record={chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
-    trouble={chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} model={model} state={chrome.startup.launcher} t={t} /> : undefined}
+    stage={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
+    record={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
+    trouble={!chrome.detached && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
     onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection)} />;
   if (chrome.detached) return <div class="app" ref={appRef}>{startup}</div>;
 
