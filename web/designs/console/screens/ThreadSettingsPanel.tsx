@@ -1,5 +1,5 @@
 import { tokenAmount } from "./usage-label";
-import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
+import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ThreadDetails } from "../../../data/src";
 import { isImeKeydown, readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
@@ -156,7 +156,7 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
       {row.field === "spill" ? <Field ariaLabel={label} as="select" value={edit} disabled={busy} options={[{ value: "on", label: t("config.on") }, { value: "off", label: t("config.off") }]} onSelectChange={setEdit} />
         : <Field ariaLabel={label} value={edit} disabled={busy} onInput={event => setEdit(event.currentTarget.value)} />}
       {pathField && (local ? <Button buttonRef={picker} variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
-        : <span class="muted caption">{t("picker.remote")}</span>)}
+        : <span class="muted caption">{t(pathPickerUnavailable(model))}</span>)}
       {picking && editing && <CorePathPicker model={model} kind={row.field === "cwd" ? "folder" : "file"} initial={edit}
         onChoose={selected => setEdit(selected.path)} onClose={() => setPicking(false)} returnFocus={() => picker.current} />}
       <div class="band end"><Button disabled={busy} disabledReason={disabledReason} onClick={close}>{t("threadSettings.cancel")}</Button>

@@ -1,4 +1,4 @@
-import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
+import { CorePathPicker, pathPickerOwner, pathPickerUnavailable } from "./CorePathPicker";
 import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -17,12 +17,12 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const enabled = allowImages && model.data.desktop.value;
   const target = enabled ? model.composerTarget() : undefined;
   const owner = model.data.owner.value;
-  const local = owner.state === "connected" && owner.info.operation_epoch ? pathPickerOwner(model) : undefined;
+  const local = owner.state === "connected" && owner.info.operation_epoch && model.data.coreManagement.value ? pathPickerOwner(model) : undefined;
   const turn = model.details.value?.turn_id;
   return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={model.canStop.value}
     stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}
-    enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local}
+    enabled={enabled} hasTarget={!!target} draft={model.pageDrafts.get(target)} local={!!local} coreBrowseReason={pathPickerUnavailable(model)}
     scope={enabled ? undefined : model.handle.value?.threadId}
     corePicker={(close, returnFocus) => <CorePathPicker model={model} kind="file" {...(model.details.value?.cwd ? { initial: model.details.value.cwd } : {})}
       onChoose={selected => { if (target && !selected.folder) model.pageDrafts.selectPath(target, selected, model.ops.localMutationKey()); }} onClose={close} returnFocus={returnFocus} />}
@@ -33,12 +33,12 @@ export function ConversationComposer({ model, start, context, allowStop = false,
     start={start} context={context} recovery={recovery} configurationRecovery={configurationRecovery} />;
 }
 
-export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local,
+export function ConversationComposerView({ t, turn, allowStop, canStop, stopModel, send, pending, enabled, hasTarget, draft, local, coreBrowseReason,
   connected, ownSendBlocked, scope, corePicker, pick, remove: removeImage, removePath, read, update, admission, onSend,
   start, context, recovery, configurationRecovery }: {
   t: AppModel["t"]["value"]; turn: string | null | undefined; allowStop: boolean; canStop: boolean; stopModel(turn: string): void;
   send: AppModel["sendState"]["value"]; pending?: AppModel["pendingOwnMessage"]["value"];
-  enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean;
+  enabled?: boolean; hasTarget?: boolean; draft: ReturnType<AppModel["pageDrafts"]["get"]>; local?: boolean; coreBrowseReason?: ReturnType<typeof pathPickerUnavailable>;
   connected: boolean; ownSendBlocked: boolean; scope?: string | undefined;
   corePicker(close: () => void, returnFocus: () => HTMLButtonElement | null): ComponentChildren;
   pick(files: readonly File[]): void; remove(id: number): void; removePath(): void; read(): string; update(text: string): void;
@@ -71,7 +71,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
     : lost ? "composer.images.lost" : enabled && !hasTarget ? "composer.chooseThread" : enabled && !controls.canSend ? "activity.actionPending" : undefined;
   const pickerBlock = disconnected ? "activity.actionDisconnected" : !hasTarget ? "composer.chooseThread"
     : !controls.editable ? "activity.actionPending" : lost ? "composer.images.lost" : undefined;
-  const corePickerBlock = pickerBlock ?? (!local ? "picker.remoteAttach" : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
+  const corePickerBlock = pickerBlock ?? (!local ? (coreBrowseReason ?? "picker.unavailable") : draft.pathAttachment ? "picker.pathAlreadyStaged" : undefined);
   const toggleSources = (method: "pointer" | "keyboard") => {
     if (pickerBlock) return;
     setSources(method === "pointer" && sources ? undefined : method);

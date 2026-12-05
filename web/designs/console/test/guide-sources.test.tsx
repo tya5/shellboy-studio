@@ -49,7 +49,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
   try {
     const initial = f.list('i1');
     await act(async () => {
-      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, path_browse: true,
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, path_browse: "available",
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={context} />, host);
       f.model.navigate({ view: 'settings', section: 'agent' });

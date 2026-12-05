@@ -1,5 +1,5 @@
 import type { LinkEvent } from "./link";
-import type { OwnerState, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
+import type { OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
 import type { StartupProgressRecord } from "./startup-progress";
 
 export type OwnerView = { state: "unknown" } | OwnerState;
@@ -26,7 +26,7 @@ export type SessionState = {
   launcher: LauncherState | null;
   startupProgress: StartupProgressRecord | null;
   startupStage: StartupStage | null;
-  pathBrowse: boolean;
+  pathBrowse: PathBrowse | undefined;
   coreManagement: boolean;
   bundledServicesVersion?: string;
   bridgeVersion?: string;
@@ -43,7 +43,7 @@ export function initSession(): SessionState {
   return {
     owner: { state: "unknown" }, desktop: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
-    pathBrowse: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
+    pathBrowse: undefined, coreManagement: false, invalidFrames: { count: 0, last: undefined },
     readEpoch: 0, watchQueued: false,
   };
 }
@@ -120,7 +120,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const restarted = frame.t === "owner" && frame.event === "restarted";
       const identity = ownerIdentityChange(state, owner);
       const startup = frame.t === "hello" ? {
-        desktop: frame.desktop === true, pathBrowse: frame.path_browse === true,
+        desktop: frame.desktop === true, pathBrowse: frame.path_browse,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir: frame.data_dir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,

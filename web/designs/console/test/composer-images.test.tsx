@@ -306,7 +306,7 @@ it("transfers all four device image formats and a named file through one draft",
 });
 
 it.each(["attachment refusal and replay", "off-Thread acceptance", "message refusal", "not-applied receipt", "message replay"] as const)("stages a visible Picker choice and handles %s", async (scenario) => {
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: true, operationEpoch: "test.0", ownerResponds: () => true, configure(db) { db.details.child = details("child"); } });
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) { db.details.child = details("child"); } });
   const host = document.createElement("div"); document.body.append(host);
   const path = "/fixture/readme.md";
   const label = model.t.value;
@@ -503,7 +503,7 @@ it("settles a held mixed device and Core-machine draft after switching Threads",
   const leadMessage = "Original Thread history";
   const childMessage = "Child Thread history";
   let leadNode!: string;
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: true, operationEpoch: "test.0", ownerResponds: () => true, configure(db) {
+  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, pathBrowse: "available", operationEpoch: "test.0", ownerResponds: () => true, configure(db) {
     const first = db.history.lead?.[0];
     if (!first) throw new Error("Missing lead History fixture");
     if (typeof first.node_id !== "string") throw new Error("Missing lead History node ID");

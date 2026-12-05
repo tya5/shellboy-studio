@@ -85,6 +85,14 @@ impl BridgeError {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PathBrowse {
+    Available,
+    RemoteOwner,
+    RescueSession,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerFrame {
@@ -101,7 +109,7 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         bundled_services_version: Option<&'static str>,
         core_management: bool,
-        path_browse: bool,
+        path_browse: PathBrowse,
     },
     LauncherState {
         state: crate::launcher::State,

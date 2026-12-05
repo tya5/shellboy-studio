@@ -92,7 +92,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
     t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => ({ threadId: target.thread }) },
     data: {
       owner: signal({ state: 'connected', info: { instance_id: target.instance, protocol_version: 94, capabilities: ['thread.settings'] } }),
-      capabilities: signal(['thread.settings']), pathBrowse: signal(false), connection: signal('open'),
+      capabilities: signal(['thread.settings']), pathBrowse: signal(undefined), connection: signal('open'),
     },
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
     ops: { browsePath: unexpected, setThreadSetting: unexpected, instructionPage: (...args) => {
