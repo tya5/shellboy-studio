@@ -876,6 +876,45 @@ it("reads watched shell output past pressure and the old eight-page cap", async 
   } finally { unobserve?.(); stop(); model.dispose(); }
 });
 
+it("restarts watched shell output on the same handle's live epoch change before the held reply", async () => {
+  const { model, data, t } = await fixtureModel();
+  const handle = model.handle.peek()!;
+  const epoch = handle.liveEpoch();
+  const tick = handle.historyTick.peek();
+  const budget = data.retainedBudget;
+  budget.setLimit(budget.usage.peek().pinned);
+  const dispatch = () => new Promise<ReturnType<typeof t.calls>[number]>(resolve => {
+    t.onCall = call => {
+      if (call.command === "shell.read" && (call.args as { execution_id?: string }).execution_id === "exec-1") resolve(call);
+    };
+  });
+  const first = dispatch();
+  const stop = model.watchOutput("exec-1");
+  let unobserve: (() => void) | undefined;
+  try {
+    const held = await first;
+    const successor = dispatch();
+    // Terminal dedup pressure advances the live epoch without a History or placement hint.
+    t.push({ t: "attempt_end", thread_id: handle.threadId, attempt_id: canonicalAttemptId(99), outcome: "not_adopted", seq: 1 });
+    expect(model.handle.peek()).toBe(handle);
+    expect(handle.liveEpoch()).toBe(epoch + 1);
+    expect(handle.historyTick.peek()).toBe(tick);
+    const next = await successor;
+    expect(next.id).not.toBe(held.id);
+    expect(next.args).toEqual({ execution_id: "exec-1", segments: true });
+    t.ok(held.id, { execution_id: "exec-1", text: "retired", output_complete: true });
+    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "", loading: true });
+    const accepted = new Promise<void>(resolve => {
+      unobserve = effect(() => {
+        if (model.outputs.value.get("exec-1")?.text === "current output") resolve();
+      });
+    });
+    t.ok(next.id, { execution_id: "exec-1", text: "current output", output_complete: true });
+    await accepted;
+    expect(model.outputs.peek().get("exec-1")).toMatchObject({ text: "current output", loading: false, error: undefined });
+  } finally { unobserve?.(); stop(); model.dispose(); data.stop(); }
+});
+
 it('reservation notification is synchronous, owns text/op before dispatch and isolates observer throws',async()=>{
  const f=await fixtureModel();
  try{

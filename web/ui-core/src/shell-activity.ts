@@ -78,6 +78,9 @@ function ownsOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, curren
   return walk?.receipt === receipt && receipt.watch === watch && sameOutputScope(receipt, current);
 }
 
+const outputBytes = (id: string, text: string, stderr: readonly StderrRange[], cursor?: string) =>
+  96 + retainedStringBytes(id) + retainedStringBytes(text) + stderr.length * 48 + (cursor === undefined ? 0 : retainedStringBytes(cursor));
+
 export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceipt, current: OutputScope,
   watch: object | undefined, out: Outcome<ShellOutput>, previous?: OutputState) {
   if (!walk || !ownsOutput(walk, receipt, current, watch))
@@ -94,7 +97,8 @@ export function settleOutput(walk: OutputWalk | undefined, receipt: OutputReceip
   const cursor = complete ? undefined : page.cursor ?? undefined;
   if (page.text && cursor !== undefined && cursor === receipt.cursor) return refuse("Shell output continuation did not advance");
   // The effect reserves the accepted page before materializing the combined output.
-  return { kind: "stage", cursor, materialize: () => {
+  const bytes = outputBytes(receipt.execution, walk.text, walk.stderr, cursor) + retainedStringBytes(page.text) + (page.stderr?.length ?? 0) * 48;
+  return { kind: "stage", bytes, materialize: () => {
     const text = walk.text + page.text;
     const stderr = [...walk.stderr, ...(page.stderr ?? []).map(({ start, end }) => ({ start: walk.text.length + start, end: walk.text.length + end }))];
     if (page.text && cursor !== undefined) return { kind: "continue", walk: { receipt: { ...receipt, cursor }, text, stderr } } as const;
@@ -365,9 +369,7 @@ export class ShellActivity {
     const cur = this.outputs.peek().get(id);
     read.walk = beginOutput(read.scope, watch, id);
     const stamp = this.outputStamp();
-    const bytes = (payload: string, ranges: readonly StderrRange[], next?: string) =>
-      96 + retainedStringBytes(id) + retainedStringBytes(payload) + ranges.length * 48 + (next === undefined ? 0 : retainedStringBytes(next));
-    const reservation = this.data.retainedBudget.reserve(bytes("", []), () => {}, true)!;
+    const reservation = this.data.retainedBudget.reserve(outputBytes(id, "", []), () => {}, true)!;
     const clearLoading = () => {
       if (this.outputReads.get(id) === read && this.outputs.peek().get(id)?.loading) this.writeOutput(id);
     };
@@ -384,10 +386,8 @@ export class ShellActivity {
         const liveWalk = () => cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
         const admitted = settleOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);
         if (admitted.kind === "obsolete") { clearLoading(); return; }
-        if (admitted.kind === "stage" && out.ok) {
-          const page = out.value;
-          reservation.resize(bytes(read.walk.text, read.walk.stderr, admitted.cursor) +
-            retainedStringBytes(page.text) + (page.stderr?.length ?? 0) * 48);
+        if (admitted.kind === "stage") {
+          reservation.resize(admitted.bytes);
           if (!ownsOutput(liveWalk(), receipt, this.outputScope(), this.watchedOutputs.get(id))) return;
         }
         const step = admitted.kind === "stage" ? admitted.materialize() : admitted;
@@ -405,7 +405,7 @@ export class ShellActivity {
           if (retained) retained.completeAt = completeAt;
           return;
         }
-        const finalBytes = bytes(text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
+        const finalBytes = outputBytes(id, text, ranges ?? []) + (error ? retainedStringBytes(error) : 0);
         batch(() => {
           // The staged bytes become the published result, without charging both.
           reservation.release();
