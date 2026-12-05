@@ -1,18 +1,12 @@
 import { useSignal } from "@preact/signals";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import type { GuideSource } from "../../../data/src";
+import type { DesignContext } from "../../../ui-core/src";
 import { errorMessage } from "../../../ui-core/src/model";
 import { CorePathPicker, pathPickerOwner } from "./CorePathPicker";
-import { Field } from "../system/components/Field";
-import { WorkSheet } from "../system/components/WorkSheet";
 import { settingSearch } from "./setting-search";
-import type { DesignContext } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
-import { GuideCopy } from "../system/components/GuideCopy";
-import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
-import { FactList } from "../system/components/FactList";
-import { SettingRow } from "../system/components/SettingRow";
+import { GuideRegistrationContent, GuideServeContent, GuideSourcesView } from "./GuideRegistrationContent";
+import { initGuideSources, transitionGuideServe, transitionGuideSources, type GuideSourceEvent, type GuideServeEvent, type GuideServeState } from "./guide-registration-state";
 
 export function guideSearchRows(context: DesignContext) {
   const t = context.model.t.value;
@@ -32,115 +26,65 @@ function configuredInstructions(context: DesignContext): string[] {
 
 function AttachedServeLine({ context, instance }: { context: DesignContext; instance: string }) {
   const { model, readGuideServeLine } = context;
-  const [line, setLine] = useState<string>();
+  const state = useSignal<GuideServeState>({ sequence: 0 });
+  function advance(event: GuideServeEvent) {
+    const next = transitionGuideServe(state.peek(), event);
+    state.value = next;
+    return next;
+  }
   useEffect(() => {
-    if (!instance || !readGuideServeLine) return;
-    const request = new AbortController();
-    void readGuideServeLine(request.signal).then(value => {
-      if (!request.signal.aborted && value?.instance === instance) setLine(value.line);
-    }).catch(() => { /* The optional copy line is unavailable. */ });
-    return () => request.abort();
+    if (!readGuideServeLine) return;
+    const { request } = advance({ type: "read", instance });
+    const controller = new AbortController();
+    void readGuideServeLine(controller.signal).then(value => advance({ type: "result", request: request!, value }),
+      () => advance({ type: "result", request: request! }));
+    return () => { advance({ type: "retire" }); controller.abort(); };
   }, [instance, readGuideServeLine]);
-  if (!line) return null;
-  const t = model.t.value;
-  return <GuideCopy title={t("guide.serveTitle")} line={line} note={t("guide.serveNote")} copy={t("guide.serveCopy")} copied={t("code.copied")} failed={t("guide.copyFailed")} />;
+  return <GuideServeContent view={{ t: model.t.value, line: state.value.line }} />;
 }
 
 export function GuideRegistrationView({ context, collapsed = false }: { context: DesignContext; collapsed?: boolean }) {
   const { model, setGuideEnabled } = context;
-  const t = model.t.value;
-  const preference = model.guidePreference.value;
-  const paths = collapsed ? [] : configuredInstructions(context);
   const owner = model.data.owner.value;
   const launcher = model.data.launcher.value;
   const instance = model.data.connection.value === "open" && owner.state === "connected" ? owner.info.instance_id : undefined;
-  return <>
-    {preference && !collapsed ? <Section settingId="guide.registration" title={t("guide.registration")}>
-      <Button variant="ghost" aria-pressed={preference.enabled} disabled={preference.busy || !setGuideEnabled} disabledReason={t(preference.busy ? "guide.saving" : "guide.unavailable")} onClick={() => setGuideEnabled?.(!preference.enabled)}>{t(preference.enabled ? "guide.disable" : "guide.enable")}</Button>
-      <p class="muted caption">{t("guide.restart")}</p>
-      {preference.error ? <Notice tone="bad">{preference.error}</Notice> : null}
-    </Section> : null}
-    {paths.length ? <Section settingId="guide.configured" title={t("guide.configured")} sub={t("guide.configuredSource")}>
-      <ul class="steps-list">{paths.map((path, index) => <li key={index}><code style={{ overflowWrap: "anywhere" }}>{path}</code></li>)}</ul>
-      <p class="muted caption">{t("guide.configuredRemove")}</p>
-    </Section> : null}
-    {!collapsed && <Sources context={context} />}
-    <div data-setting-id="guide.manual"><GuideCopy collapsed={collapsed} title={t("guide.title")} line={t("guide.line")} note={t("guide.note")} copy={t("code.copy")} copied={t("code.copied")} failed={t("guide.copyFailed")} /></div>
-    {!collapsed && !context.teamSession?.confirmed && instance ? <AttachedServeLine key={`${instance}/${launcher?.phase}/${launcher?.instance_id}`} context={context} instance={instance} /> : null}
-  </>;
+  return <GuideRegistrationContent view={{ t: model.t.value, collapsed, preference: model.guidePreference.value,
+    paths: collapsed ? [] : configuredInstructions(context), canSetGuideEnabled: !!setGuideEnabled }} onToggle={enabled => setGuideEnabled?.(enabled)}
+    sources={collapsed ? undefined : <Sources context={context} />}
+    serve={!collapsed && !context.teamSession?.confirmed && instance
+      ? <AttachedServeLine key={`${instance}/${launcher?.phase}/${launcher?.instance_id}`} context={context} instance={instance} /> : undefined} />;
 }
 
 function Sources({ context }: { context: DesignContext }) {
   const { model } = context;
-  const t = model.t.value;
   const instance = model.guideSources.owner();
-  const { rows, error: readError } = model.guideSources.value;
-  if (!instance) return null;
-  return <SourceEditor key={instance} context={context} instance={instance} rows={rows} readError={readError && errorMessage(readError)} />;
+  const { rows, error } = model.guideSources.value;
+  return instance ? <SourceEditor key={instance} context={context} instance={instance} rows={rows} readError={error && errorMessage(error)} /> : null;
 }
 
 function SourceEditor({ context, instance, rows, readError }: { context: DesignContext; instance: string; rows?: readonly GuideSource[]; readError?: string }) {
   const { model } = context;
-  const t = model.t.value;
-  const [editor, setEditor] = useState<{ kind: "add" } | { kind: "remove"; source: GuideSource }>();
-  const [name, setName] = useState("");
-  const [nameEdited, setNameEdited] = useState(false);
-  const [path, setPath] = useState("");
-  const [browse, showBrowse] = useState(false);
-  const attempt = useSignal<{ kind: "add"; name: string; path: string } | { kind: "remove"; source: GuideSource }>();
-  const pending = attempt.value !== undefined;
-  const [error, setError] = useState<string>();
+  const state = useSignal(initGuideSources(instance));
   const add = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
-  const browseOwner = pathPickerOwner(model);
-  function updatePath(value: string) {
-    setPath(value);
-    if (!nameEdited) setName(value.trim().split(/[/\\]/).filter(Boolean).at(-1) ?? "");
+  function advance(event: GuideSourceEvent) {
+    const previous = state.peek();
+    const next = transitionGuideSources(previous, model.guideSources.owner(), event);
+    state.value = next;
+    const request = next.request;
+    if (event.type !== "save" || !request || request.id === previous.request?.id) return;
+    const { submission } = request;
+    const dispatch = { selectedInstance: request.instance,
+      canSend: () => model.guideSources.owner() === request.instance && state.peek().request?.id === request.id, onSent() {} };
+    const result = submission.kind === "add" ? model.ops.addGuideSource(submission.name, submission.path, dispatch)
+      : model.ops.removeGuideSource(submission.source, dispatch);
+    void result.then(result => advance({ type: "result", request, result }));
   }
-  function close() {
-    if (attempt.peek()) return;
-    setEditor(undefined); showBrowse(false); setError(undefined);
-  }
-  async function save() {
-    if (!editor || attempt.peek() || model.guideSources.owner() !== instance) return;
-    const submitted = editor.kind === "add" ? { kind: "add" as const, name: name.trim(), path } : editor;
-    attempt.value = submitted;
-    setError(undefined);
-    const dispatch = { selectedInstance: instance, canSend: () => model.guideSources.owner() === instance && attempt.peek() === submitted, onSent() {} };
-    const result = submitted.kind === "add" ? await model.ops.addGuideSource(submitted.name, submitted.path, dispatch)
-      : await model.ops.removeGuideSource(submitted.source, dispatch);
-    if (model.guideSources.owner() !== instance || attempt.peek() !== submitted) return;
-    attempt.value = undefined;
-    if (!result.ok) setError(errorMessage(result.error));
-    else if (result.value.kind === "changed") setError(t("guide.sourceChanged"));
-    else close();
-  }
-  return <Section settingId="guide.sources" title={t("guide.sources")} source={t("guide.registryOwner")} actions={<Button buttonRef={add} disabled={!rows} onClick={() => {
-    opener.current = add.current; setName(""); setNameEdited(false); setPath(""); setEditor({ kind: "add" });
-  }}>{t("guide.addSource")}</Button>}>
-    {readError && <Notice tone="bad">{readError}</Notice>}
-    {!rows && !readError && <p role="status" class="muted caption">{t("common.loadingRows")}</p>}
-    {rows?.map(source => <SettingRow key={source.name} label={source.name} read={<>
-      <code>{source.path}</code>
-      {source.readOnly && <div class="muted caption">{t("guide.configOwned")}</div>}
-    </>} control={source.readOnly ? null : <Button variant="ghost" onClick={event => {
-      opener.current = event.currentTarget; setEditor({ kind: "remove", source });
-    }}>{t("guide.removeSource")}</Button>} />)}
-    {rows?.length === 0 && <p class="muted caption">{t("guide.noSources")}</p>}
-    {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
-      close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={close} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
-      getReturnFocusTarget={() => opener.current?.isConnected ? opener.current : add.current} committedReturn
-      footerActions={<Button variant={editor.kind === "remove" ? "stop-confirm" : "primary"}
-        disabled={pending || editor.kind === "add" && (!name.trim() || !path.trim())} onClick={() => void save()}>{t(editor.kind === "add" ? "threadSettings.save" : "guide.removeSource")}</Button>}>
-      {editor.kind === "add" ? <>
-        <Field label={t("guide.sourcePath")} value={path} disabled={pending} onInput={event => updatePath(event.currentTarget.value)} />
-        {browseOwner ? <Button variant="ghost" buttonRef={browseButton} disabled={pending} onClick={() => showBrowse(true)}>{t("picker.browse")}</Button>
-          : <p class="muted caption">{t("guide.manualPath")}</p>}
-        <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => { setNameEdited(true); setName(event.currentTarget.value); }} />
-      </> : <FactList missing={t("config.cardUnavailable")} facts={[{ label: editor.source.name, value: editor.source.path, mono: true }]} />}
-      {error && <Notice tone="bad">{error}</Notice>}
-    </WorkSheet>}
-    {browse && <CorePathPicker model={model} kind="folder" initial={path} returnFocus={() => browseButton.current} onClose={() => showBrowse(false)} onChoose={selected => updatePath(selected.path)} />}
-  </Section>;
+  const current = state.value;
+  return <GuideSourcesView view={{ state: current, t: model.t.value, rows, readError, canBrowse: !!pathPickerOwner(model) }}
+    add={add} browseButton={browseButton} returnFocus={() => opener.current?.isConnected ? opener.current : add.current}
+    onIntent={(intent, target) => { if (target) opener.current = target; advance(intent); }}
+    picker={current.browse && <CorePathPicker model={model} kind="folder" initial={current.path} returnFocus={() => browseButton.current}
+      onClose={() => advance({ type: "browse", open: false })} onChoose={selected => advance({ type: "path", value: selected.path })} />} />;
 }
