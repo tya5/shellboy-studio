@@ -1,5 +1,5 @@
 import { ThreadActionScope } from "./thread-action-scope";
-import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type LifecycleStep, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
+import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
@@ -11,7 +11,7 @@ import { Handoff, type HandoffRecord } from "./handoff";
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
-import { microtaskSchedule, type Preview, type Schedule } from "./live";
+import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
 import { Cancel, ownerReadKey, Operations } from "./operations";
 import { isActiveThreadActivity } from "./activity";
 
@@ -1014,64 +1014,108 @@ export class ShellboyData {
   }
 
   private runLifecycle(event: Lifecycle): void {
-    this.runLifecycleSteps(sessionLifecycle(this.session.peek(), event));
+    if (event.kind === "hello" || event.kind === "owner") {
+      this.invalidateDeletePreviews();
+      if (event.kind === "hello") this.sessionEvent({ kind: "frame", frame: event.frame });
+    }
+    if (event.kind === "resync") {
+      this.markChildListsStale();
+      this.listCacheWatch?.();
+      this.refreshCoreWork();
+      this.invalidateDeletePreviews();
+      this.configChanged.value++;
+      this.retentionChanged.value++;
+    }
+    const next = sessionLifecycle(this.session.peek(), event);
+    switch (next.kind) {
+      case "open":
+        this.session.value = next.state;
+        this.reads.clear();
+        this.sessionEvent({ kind: "open", demand: this.watchDemand() });
+        return;
+      case "stop":
+        this.session.value = next.state;
+        this.clearSessionReads();
+        this.link.stop();
+        return;
+      case "resync":
+        batch(() => {
+          this.session.value = next.state;
+          this.discardSessionPreviews("resync");
+        });
+        this.listHint.value++;
+        break;
+      case "closed":
+        this.session.value = { ...this.session.peek(), readEpoch: next.socketEpoch };
+        this.reads.clear();
+        batch(() => {
+          this.session.value = { ...this.session.peek(), ...next.facts };
+          this.markSessionStale();
+          this.markChildListsStale();
+          this.discardSessionPreviews("connection_closed", next.state.readEpoch);
+        });
+        return;
+      case "announcement":
+        batch(() => {
+          this.session.value = { ...this.session.peek(), readEpoch: next.announcementEpoch };
+          this.clearSessionReads();
+          const { owner, sidebarOwner } = next.facts;
+          if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
+            this.coreWorkCache.clear();
+            this.lastCoreWorkOwner = owner.info.instance_id;
+          }
+          if (next.identity) {
+            this.threadActionScopeSig.peek().retire();
+            this.threadActionScopeSig.value = new ThreadActionScope();
+            this.session.value = { ...this.session.peek(), sidebarOwner };
+            this.activePartialSig.value = false;
+          }
+          if (next.replacementEpoch !== undefined) {
+            this.discardSessionPreviews("owner_restarted", next.replacementEpoch);
+            this.retireOwnerIndex();
+          }
+          this.session.value = { ...this.session.peek(), owner };
+          if (next.unavailableEpoch !== undefined) {
+            this.markSessionStale();
+            this.discardSessionPreviews("owner_unreachable", next.unavailableEpoch);
+          }
+          if (next.restartEpoch !== undefined) this.discardSessionPreviews("owner_restarted", next.restartEpoch);
+        });
+        if (!next.refreshTracked) return;
+        break;
+    }
+    this.notifyHints();
+    void this.resyncAll();
   }
 
-  private runLifecycleSteps(steps: readonly LifecycleStep[]): void {
-    for (const step of steps) switch (step.kind) {
-      case "batch": batch(() => this.runLifecycleSteps(step.steps)); break;
-      case "publish": this.sessionEvent(step.event); break;
-      case "retireReads":
-        this.sessionEvent({ kind: "revokeReads" });
-        this.reads.clear();
-        if (step.retireActive) this.retireActiveWalk();
-        break;
-      case "stopLink": this.link.stop(); break;
-      case "replayWatch": this.sessionEvent({ kind: "open", demand: this.watchDemand() }); break;
-      case "invalidateDeletePreviews": this.invalidateDeletePreviews(); break;
-      case "prepareCoreWork":
-        if (step.instance !== this.lastCoreWorkOwner) {
-          this.coreWorkCache.clear();
-          this.lastCoreWorkOwner = step.instance;
-        }
-        break;
-      case "newActionScope":
-        this.threadActionScopeSig.peek().retire();
-        this.threadActionScopeSig.value = new ThreadActionScope();
-        break;
-      case "resetActiveCoverage": this.activePartialSig.value = false; break;
-      case "retireOwnerFacts":
-        for (const entry of this.entries.values()) this.retireWorkLabels(entry);
-        this.retainedRows.clear();
-        this.nextListRead = undefined;
-        this.retireList(this.listPages);
-        this.retireBands();
-        this.retireChildLists();
-        this.inboxIdHold?.release(); this.inboxIdHold = undefined;
-        this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
-        break;
-      case "stale":
-        for (const entry of this.entries.values()) this.retireWorkLabels(entry);
-        this.markAllStale();
-        if (step.children) this.markChildListsStale();
-        break;
-      case "discard":
-        for (const entry of this.entries.values()) {
-          if (step.reason !== "resync") entry.live.advanceEpoch();
-          entry.live.discard(step.reason);
-        }
-        break;
-      case "prepareResync":
-        this.markChildListsStale();
-        this.listCacheWatch?.();
-        this.refreshCoreWork();
-        this.invalidateDeletePreviews();
-        this.configChanged.value++;
-        this.retentionChanged.value++;
-        break;
-      case "publishListHint": this.listHint.value++; break;
-      case "refreshTracked": this.notifyHints(); void this.resyncAll(); break;
+  private clearSessionReads(): void {
+    this.reads.clear();
+    this.retireActiveWalk();
+  }
+
+  private discardSessionPreviews(reason: PreviewDiscardReason, readEpoch = this.readQualificationEpoch): void {
+    this.session.value = { ...this.session.peek(), readEpoch };
+    this.clearSessionReads();
+    for (const entry of this.entries.values()) {
+      if (reason !== "resync") entry.live.advanceEpoch();
+      entry.live.discard(reason);
     }
+  }
+
+  private markSessionStale(): void {
+    for (const entry of this.entries.values()) this.retireWorkLabels(entry);
+    this.markAllStale();
+  }
+
+  private retireOwnerIndex(): void {
+    for (const entry of this.entries.values()) this.retireWorkLabels(entry);
+    this.retainedRows.clear();
+    this.nextListRead = undefined;
+    this.retireList(this.listPages);
+    this.retireBands();
+    this.retireChildLists();
+    this.inboxIdHold?.release(); this.inboxIdHold = undefined;
+    this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
   }
 
   private admitRows(rows: readonly ThreadSummary[], generation: number): void {

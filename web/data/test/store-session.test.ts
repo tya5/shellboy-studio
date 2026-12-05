@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, sessionLifecycle, shouldRequalifyRead,
-  transitionSession, type Lifecycle, type LifecycleStep, type SessionEvent, type SessionState, type WatchDemand } from "../src/store-session";
+  transitionSession, type Lifecycle, type SessionEvent, type SessionState, type WatchDemand } from "../src/store-session";
 import type { OwnerState } from "../src/protocol";
 
 function owner(instance_id: string | null): Extract<OwnerState, { state: "connected" }> {
@@ -20,13 +20,13 @@ describe("store session transitions", () => {
     const prior = after(
       { kind: "frame", frame: { t: "hello", bridge_version: "test", listen: "fixture", data_dir: "/fixture",
         desktop: true, core_management: true, path_browse: true, owner: owner("i1") } },
-      { kind: "sidebarOwner", instance: "i1" }, { kind: "owner", owner: owner("i1") },
       { kind: "frame", frame: { t: "launcher_diagnostic", message: "setup failed" } },
       { kind: "frame", frame: { t: "error", error: { code: "invalid_watch", message: "too many" } } },
       { kind: "invalidFrame", reason: "unknown frame" },
     );
-    expect(prior).toMatchObject({ owner: owner("i1"), desktop: true, desktopDiagnostic: "setup failed" });
-    const closed = transitionSession(prior, { kind: "close" }).state;
+    const admitted = sessionLifecycle(prior, { kind: "owner", frame: { t: "owner", event: "connected", owner: owner("i1") } }).state;
+    expect(admitted).toMatchObject({ owner: owner("i1"), desktop: true, desktopDiagnostic: "setup failed" });
+    const closed = sessionLifecycle(admitted, { kind: "closed" }).state;
     expect(closed).toMatchObject({ owner: { state: "unknown" }, sidebarOwner: "i1", desktop: false,
       coreManagement: false, desktopDiagnostic: null, bridgeVersion: "test", listen: "fixture", dataDir: "/fixture",
       pathBrowse: true, bridgeError: { code: "invalid_watch", message: "too many" },
@@ -37,18 +37,7 @@ describe("store session transitions", () => {
   });
 
   it("retires prior qualification on actual lifecycle events", () => {
-    function apply(state: SessionState, event: Lifecycle) {
-      const steps = sessionLifecycle(state, event);
-      function run(plan: readonly LifecycleStep[]) {
-        for (const step of plan) {
-          if (step.kind === "batch") run(step.steps);
-          if (step.kind === "retireReads") state = transitionSession(state, { kind: "revokeReads" }).state;
-          if (step.kind === "publish") state = transitionSession(state, step.event).state;
-        }
-      }
-      run(steps);
-      return state;
-    }
+    const apply = (state: SessionState, event: Lifecycle) => sessionLifecycle(state, event).state;
     const first = apply(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: owner("a") } });
     expect(first.sidebarOwner).toBe("a");
     const restarted = apply(first, { kind: "owner", frame: { t: "owner", event: "restarted", owner: owner("b") } });
