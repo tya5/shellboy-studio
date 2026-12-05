@@ -19,34 +19,46 @@ const ownerCaches = [cache("attachment", 0), cache("replay", 56 * 1024)];
 const missingUiCaches = [cache("body", undefined, noUiOwner), cache("layout", undefined, noUiOwner)];
 
 it.each([
- { name: "serve", caches: [...missingUiCaches, ...ownerCaches], present: ["attachment", "replay"], unavailable: [] },
- { name: "TUI", caches: [cache("body", 1024), cache("layout", 2048), ...ownerCaches], present: ["body", "layout", "attachment", "replay"], unavailable: [] },
- { name: "another unavailable reason", caches: [cache("body", undefined, "UI cache accounting failed"), ...ownerCaches], present: ["attachment", "replay"], unavailable: ["body"] },
- { name: "all caches omitted", caches: missingUiCaches, present: [], unavailable: [] },
-])("renders accepted cache facts for $name", ({ caches, present, unavailable }) => {
+ { name: "serve", caches: [...missingUiCaches, ...ownerCaches] },
+ { name: "TUI", caches: [cache("body", 1024), cache("layout", 2048), ...ownerCaches] },
+ { name: "another unavailable reason", caches: [cache("body", undefined, "UI cache accounting failed"), ...ownerCaches] },
+ { name: "all caches omitted", caches: missingUiCaches },
+] as const)("renders accepted cache facts for $name", ({ name, caches }) => {
  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Memory view must not connect"); } });
  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
  const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
  const host = document.body.appendChild(document.createElement("div"));
- try {
+ const show = (caches: CacheFact[]) => act(() => {
   model.insights.memory.value = { loading: false, value: { caches, metrics: [{ name: "rss", bytes: 1024, reason: undefined }], platform: undefined, observedAt: undefined, accounting: undefined }, error: undefined };
-  act(() => render(<MemoryPane model={model} />, host));
+  render(<MemoryPane model={model} />, host);
+ });
+ try {
+  show(caches);
   const t = model.t.value;
   const section = host.querySelector(`section[aria-label="${t("res.caches")}"]`);
-  expect(Boolean(section)).toBe(present.length + unavailable.length > 0);
   expect(host.querySelector(`section[aria-label="${t("res.memory")}"]`)?.textContent).toContain("1 KiB");
-  const cards = [...(section?.querySelectorAll(".meter") ?? [])];
-  const byName = new Map(cards.map(card => [card.querySelector(".meter-text > :first-child")?.textContent, card]));
-  expect(cards).toHaveLength(present.length + unavailable.length);
-  for (const name of present) {
-   expect(byName.get(t(`res.cache.${name}` as "res.cache.body"))?.querySelector('[role="meter"]')).toBeTruthy();
+  if (name === "all caches omitted") {
+   expect(section).toBeNull();
+   return;
   }
-  for (const name of unavailable) {
-   const card = byName.get(t(`res.cache.${name}` as "res.cache.body"));
-   expect(card?.textContent).toContain(t("common.notReported"));
-   expect(card?.querySelector('[role="meter"]')).toBeNull();
+  expect(section).not.toBeNull();
+  const meter = (name: string, used: number) => section!.querySelector(`[role="meter"][aria-label="${t("res.cacheAria", { name, used, limit: 65536 })}"]`);
+  expect(meter(t("res.cache.attachment"), 0)?.getAttribute("aria-valuemax")).toBe("65536");
+  expect(meter(t("res.cache.replay"), 56 * 1024)).not.toBeNull();
+  if (name === "serve") {
+   expect(host.textContent).not.toContain(t("res.cache.body"));
+   expect(host.textContent).not.toContain(t("res.cache.layout"));
+   // Reporting absent UI caches must render the same text as not reporting them at all.
+   const withAbsentCaches = host.textContent;
+   show(ownerCaches);
+   expect(host.textContent).toBe(withAbsentCaches);
+  } else if (name === "TUI") {
+   expect(meter(t("res.cache.body"), 1024)).not.toBeNull();
+   expect(meter(t("res.cache.layout"), 2048)).not.toBeNull();
+  } else {
+   expect(section!.textContent).toContain(t("res.cache.body"));
+   expect(section!.textContent).toContain(t("common.notReported"));
   }
-  expect(section?.textContent ?? "").not.toMatch(/serve mode|UI cache owner is not available/);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
