@@ -1,8 +1,9 @@
+import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { SectionRow } from "../system/components/Section";
 import { artifactContent, artifactRevealPlatform, revealArtifact, Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { Disclosure } from "../system/components/Disclosure";
@@ -58,13 +59,14 @@ function fileArtifact(uri: string, platform: ArtifactRevealPlatform): boolean {
 type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
 
 function useRevealAction(owner: AppModel["data"]["owner"]["value"], target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
+  const scheduler = useContext(SchedulerContext);
   const scope = useMemo(() => ({}), [owner, target?.thread_id, target?.artifact_id, target?.version, platform]);
   const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const timer = useRef<() => void>();
   const abortRef = useRef<AbortController>();
   useLayoutEffect(() => () => {
     abortRef.current?.abort();
-    clearTimeout(timer.current);
+    timer.current?.();
   }, [scope]);
   const active = artifactReadIn(read.value, scope);
   const reveal = async () => {
@@ -74,14 +76,14 @@ function useRevealAction(owner: AppModel["data"]["owner"]["value"], target: Arti
     const request = { scope };
     const abort = new AbortController();
     abortRef.current = abort;
-    clearTimeout(timer.current);
+    timer.current?.();
     read.value = transitionArtifactRead(read.peek(), { type: "request", request });
     let error: ArtifactRevealError | undefined;
     try { error = await revealArtifact(target, abort.signal); }
     catch { error = "reveal_failed"; }
     if (abort.signal.aborted) return;
     read.value = transitionArtifactRead(read.peek(), { type: "result", request, value: error ?? "revealed" });
-    if (!error) timer.current = setTimeout(() => { read.value = transitionArtifactRead(read.peek(), { type: "clear", request }); }, 1500);
+    if (!error) timer.current = scheduler.timeout(() => { read.value = transitionArtifactRead(read.peek(), { type: "clear", request }); }, 1500);
   };
   const status: RevealStatus | undefined = active && (active.result ?? "busy_request");
   return { status, reveal };
