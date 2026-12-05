@@ -40,46 +40,41 @@ function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => voi
   try { test(model); } finally { model.dispose(); data.stop(); }
 }
 
-it.each([
-  ["en", "stored", "API key: saved", "Remove saved key", "Test connection"],
-  ["en", "env", "API key: from environment variable", "Remove saved key", "Test connection"],
-  ["en", "none", "API key: not set", "Remove saved key", "Test connection"],
-  ["ja", "stored", "APIキー: 保存済み", "保存したキーを削除", "接続確認"],
-  ["ja", "env", "APIキー: 環境変数から", "保存したキーを削除", "接続確認"],
-  ["ja", "none", "APIキー: 未設定", "保存したキーを削除", "接続確認"],
-] as const)("renders %s credential presence for %s", (language, source, label, remove, test) => mount((host, draw) => withDisconnectedModel(language, model => {
-  const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } } });
+it.each(["en", "ja"] as const)("shows loaded API-key source and keeps Check visible (%s)", language => mount((host, draw) => withDisconnectedModel(language, model => {
+  const tr = model.t.value;
   const testConnection = vi.spyOn(model.config, "testConnection").mockResolvedValue(undefined);
-  draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
-  expect(host.textContent).toContain(label);
-  expect(Boolean(button(host, remove))).toBe(source === "stored");
-  click(button(host, test));
-  expect(testConnection).toHaveBeenCalledWith("proxy");
+  for (const source of ["stored", "env", "none"] as const) {
+    const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } });
+    draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
+    expect(host.textContent).toContain(tr(`config.keyValue.${source}`));
+    const opener = button(host, tr("config.connectionActions", { name: "proxy" }));
+    click(opener);
+    expect(Boolean(button(host, tr("config.clearKey")))).toBe(source === "stored");
+    click(opener);
+    click(button(host, tr("config.check")));
+    expect(testConnection).toHaveBeenLastCalledWith("proxy");
+  }
 })));
 
-it("retires saved-key confirmation without replacing the surviving connection controls", () => mount((host, draw) => withDisconnectedModel("en", model => {
+it("retires saved-key confirmation and returns focus to the surviving menu", () => mount((host, draw) => withDisconnectedModel("en", model => {
   const show = (source: "stored" | "env") => draw(<ConnectionDetail model={model}
     facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })}
     name="proxy" settings={[]} onRemove={nothing} />);
-  const control = (key: "config.testConnection" | "config.removeConnection" | "config.clearKey" | "config.confirmClear") => button(host, t(key));
+  const trigger = () => button(host, t("config.connectionActions", { name: "proxy" }));
   show("stored");
-  const test = control("config.testConnection");
-  const remove = control("config.removeConnection");
-  expect(test).toBeTruthy();
-  click(control("config.clearKey"));
-  expect(control("config.confirmClear")).toBeTruthy();
-  expect(host.textContent).toContain(t("config.clearKeyWarning"));
-  remove.focus();
+  const check = button(host, t("config.check"));
+  const opener = trigger();
+  click(opener);
+  click(button(host, t("config.clearKey")));
+  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
   show("env");
-  expect(host.textContent).toContain("API key: from environment variable");
-  expect(host.textContent).not.toContain(t("config.clearKeyWarning"));
-  expect(control("config.confirmClear")).toBeUndefined();
-  expect(control("config.testConnection")).toBe(test);
-  expect(control("config.removeConnection")).toBe(remove);
-  expect(document.activeElement).toBe(remove);
+  expect(host.textContent).toContain(t("config.keyValue.env"));
+  expect(button(host, t("config.confirmClear"))).toBeUndefined();
+  expect(button(host, t("config.check"))).toBe(check);
+  expect(trigger()).toBe(opener);
+  expect(document.activeElement).toBe(opener);
   show("stored");
-  expect(control("config.clearKey")).toBeTruthy();
-  expect(control("config.confirmClear")).toBeUndefined();
+  expect(button(host, t("config.confirmClear"))).toBeUndefined();
 })));
 
 const current = { connection: "first", model: "saved" };
