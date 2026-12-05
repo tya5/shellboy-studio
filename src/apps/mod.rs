@@ -57,7 +57,7 @@ struct Opened {
 
 type Fail = (&'static str, String);
 
-pub(crate) struct LaunchFail(pub &'static str, pub String, pub Option<String>);
+pub(crate) struct LaunchFail(pub &'static str, pub String, pub Option<Value>);
 
 impl From<Fail> for LaunchFail {
     fn from((code, message): Fail) -> Self {
@@ -223,10 +223,21 @@ impl<O: Owner> Apps<O> {
         Ok(json!({ "name": name, "title": latest.title, "params": params }))
     }
 
-    pub(crate) async fn resolve_link(&self, folder: &str) -> Result<Value, Fail> {
-        let latest = catalog::resolve_folder(&|command| self.owner_value(command), folder).await?;
-        let params = self.launch_declarations(&latest).await?;
-        Ok(json!({ "name": latest.artifact, "title": latest.title, "params": params }))
+    pub(crate) async fn resolve_link(&self, folder: &str) -> Result<Value, LaunchFail> {
+        let found = catalog::resolve_folder(&|command| self.owner_value(command), folder).await?;
+        if found.len() != 1 {
+            let candidates: Vec<_> = found
+                .iter()
+                .map(|app| json!({"name": app.artifact, "title": app.title, "thread": app.thread}))
+                .collect();
+            return Err(LaunchFail(
+                "duplicate_app",
+                "Several registered apps have that folder name".into(),
+                Some(json!({"candidates": candidates})),
+            ));
+        }
+        let latest = &found[0];
+        Ok(json!({ "name": latest.artifact, "title": latest.title }))
     }
 
     async fn launch_declarations(
@@ -283,8 +294,13 @@ impl<O: Owner> Apps<O> {
             })?
             .unwrap_or_default();
         let declarations = self.launch_declarations(&latest).await?;
-        launch_params::validate(&declarations, &params)
-            .map_err(|(message, field)| LaunchFail("invalid_params", message.into(), field))?;
+        launch_params::validate(&declarations, &params).map_err(|(message, field)| {
+            LaunchFail(
+                "invalid_params",
+                message.into(),
+                field.map(|parameter| json!({"parameter": parameter})),
+            )
+        })?;
         let page = match latest.kind() {
             Some(Kind::App(_)) => {
                 self.host_at(name, &latest).await?;

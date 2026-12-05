@@ -4,7 +4,6 @@ import { computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type Operations, type OpError, type ShellboyData } from "../../data/src";
 import { LIST_READ_SCOPE } from "../../data/src/read-cache";
 import { PageRun } from "../../data/src/page-run";
-import { AppLinkResolutions } from "./app-link-resolutions";
 import { formatLaunchQuery, parseLaunchQuery, type LaunchValues } from "./app-launch-route";
 
 import type { AppInfo, AppLaunchSpec, AppPage } from "../../data/src/app-catalogue";
@@ -33,6 +32,10 @@ export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sen
 
 type OwnerFact = ReturnType<ShellboyData["owner"]["peek"]>;
 type LaunchRefusal = { message: string; field?: string };
+export type LaunchSettlement = { kind: "accepted"; tab: OpenApp } | { kind: "refused"; refusal: LaunchRefusal } | { kind: "retired" };
+const retired: LaunchSettlement = { kind: "retired" };
+const refused = (message: string, field?: string): LaunchSettlement => ({ kind: "refused", refusal: { message, field } });
+const canonicalQuery = (values: LaunchValues) => formatLaunchQuery(Object.keys(values).sort(), values);
 
 export interface AppLaunchState {
   name: string;
@@ -44,6 +47,7 @@ export interface AppLaunchState {
 }
 
 export interface OpenApp {
+  launchRefusal?: LaunchRefusal;
   owner: OwnerFact;
   name: string;
   query?: string;
@@ -111,15 +115,12 @@ export class AppsModel {
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  readonly openError: Signal<{ name: string; query?: string; message: string; field?: string } | undefined> = signal(undefined);
-  private opening = new Map<string, { owner: OwnerFact; cancel?: Cancel; result: Promise<OpenApp | undefined> }>();
+  private opening = new Map<string, { owner: OwnerFact; cancel?: Cancel; result: Promise<LaunchSettlement> }>();
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
-  readonly links: AppLinkResolutions;
 
   constructor(private readonly ops: Operations, private readonly data: ShellboyData) {
-    this.links = new AppLinkResolutions(ops, data);
     this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance");
   }
 
@@ -169,7 +170,7 @@ export class AppsModel {
     this.launchScope = scope;
     const parsed = parseLaunchQuery(query ?? "");
     this.launch.value = { name, draft: parsed.ok ? parsed.values : {}, busy: true };
-    if (query !== undefined && parsed.ok) void this.runLaunch(scope, query);
+    if (query !== undefined && parsed.ok) void this.runLaunch(scope, parsed.values);
     else void this.readLaunchSpec(scope, malformed ? { message: "This bookmark could not be read. Choose launch values below." } : undefined, !malformed);
   }
 
@@ -183,12 +184,9 @@ export class AppsModel {
     const state = this.launch.peek();
     if (!scope || !state?.spec || state.busy) return;
     const keys = state.spec.params.map(param => param.name).filter(key => Object.hasOwn(state.draft, key) && state.draft[key] !== "").sort();
-    let query: string;
-    try { query = formatLaunchQuery(keys, state.draft); }
-    catch { this.launch.value = { ...state, error: "Invalid launch values" }; return; }
-    if (!parseLaunchQuery(query).ok) { this.launch.value = { ...state, error: "Launch values are too large for a bookmark" }; return; }
+    const values = Object.fromEntries(keys.map(key => [key, state.draft[key]!]));
     this.launch.value = { ...state, busy: true, error: undefined, field: undefined };
-    return this.runLaunch(scope, query);
+    return this.runLaunch(scope, values);
   }
 
   private async readLaunchSpec(scope: NonNullable<AppsModel["launchScope"]>, refusal?: LaunchRefusal, allowDirect = false): Promise<void> {
@@ -199,51 +197,84 @@ export class AppsModel {
       this.launch.value = { ...state, busy: false, error: out.ok ? "Invalid app declaration" : out.error.message };
     } else if (allowDirect && !out.value.params.length) {
       this.launch.value = { ...state, spec: out.value };
-      await this.runLaunch(scope, "");
+      await this.runLaunch(scope, {});
     } else this.launch.value = { ...state, busy: false, spec: out.value, error: refusal?.message, field: refusal?.field };
   }
 
-  private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, query: string): Promise<void> {
-    const tab = await this.open(scope.name, query, scope.cancel);
+  private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, values: LaunchValues): Promise<void> {
+    const result = await this.admitOpen(scope.name, values, false, scope.cancel);
     if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
-    if (tab) {
+    if (result.kind === "accepted") {
       this.launch.value = undefined;
-      scope.activate(tab);
-      return;
-    }
-    const failed = this.openError.peek();
-    const refusal: LaunchRefusal = failed?.name === scope.name && failed.query === query ? failed : { message: "Launch not accepted" };
-    const state = this.launch.peek()!;
-    if (state.spec) this.launch.value = { ...state, busy: false, error: refusal.message, field: refusal.field };
-    else await this.readLaunchSpec(scope, refusal);
+      scope.activate(result.tab);
+    } else if (result.kind === "refused") {
+      const state = this.launch.peek()!;
+      if (state.spec) this.launch.value = { ...state, busy: false, error: result.refusal.message, field: result.refusal.field };
+      else await this.readLaunchSpec(scope, result.refusal);
+    } else if (this.launch.peek()) this.launch.value = { ...this.launch.peek()!, busy: false };
   }
 
-  /** An exact admitted launch (including reload) owns its settlement. */
-  open(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
-    return this.admitOpen(name, query, false, cancel);
-  }
-
-  async reload(name: string, query?: string): Promise<void> {
-    await this.admitOpen(name, query, true);
-  }
-
-  private admitOpen(name: string, query: string | undefined, reload: boolean, cancel?: Cancel): Promise<OpenApp | undefined> {
+  async resolveLink(folder: string, cancel: Cancel) {
     const owner = this.data.owner.peek();
+    if (owner.state !== "connected") return { kind: "disconnected" } as const;
+    const out = await this.ops.appsResolveLink(folder, { cancel });
+    if (cancel.cancelled || owner !== this.data.owner.peek()) return { kind: "retired" } as const;
+    if (out.ok) {
+      const name = str(out.value.name);
+      return name ? { kind: "unique", owner, name } as const : { kind: "failed", message: "Invalid app resolution" } as const;
+    }
+    if (out.error.kind === "owner" && out.error.code === "unknown_app") return { kind: "missing" } as const;
+    if (out.error.kind === "owner" && out.error.code === "duplicate_app") {
+      const details = out.error.details;
+      const rows = details && typeof details === "object" && "candidates" in details ? details.candidates : undefined;
+      if (Array.isArray(rows)) {
+        const candidates = rows.flatMap(row => row && typeof row.name === "string" && typeof row.title === "string" && typeof row.thread === "string"
+          ? [{ name: row.name as string, title: row.title as string, thread: row.thread as string }] : []);
+        if (candidates.length > 1 && candidates.length === rows.length) return { kind: "duplicate", owner, candidates } as const;
+      }
+    }
+    return { kind: "failed", message: out.error.message } as const;
+  }
+
+  linkQuery(values: LaunchValues): string { return canonicalQuery(values); }
+
+  open(name: string, query?: string): Promise<LaunchSettlement> {
+    const parsed = parseLaunchQuery(query ?? "");
+    return parsed.ok ? this.admitOpen(name, parsed.values, false) : Promise.resolve(refused("Invalid launch values"));
+  }
+
+  reload(name: string, query?: string): Promise<LaunchSettlement> {
+    const parsed = parseLaunchQuery(query ?? "");
+    return parsed.ok ? this.admitOpen(name, parsed.values, true) : Promise.resolve(refused("Invalid launch values"));
+  }
+
+  private admitOpen(name: string, values: LaunchValues, reload: boolean, cancel?: Cancel): Promise<LaunchSettlement> {
+    const owner = this.data.owner.peek();
+    let query: string;
+    try { query = canonicalQuery(values); }
+    catch { return Promise.resolve(refused("Invalid launch values")); }
+    if (query.length > 4096) return Promise.resolve(refused("Launch values are too large for a bookmark"));
     const key = appTabKey(name, query);
     const pending = this.opening.get(key);
     if (pending?.owner === owner && !pending.cancel?.cancelled) return pending.result;
     const tab = this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
-    if (reload ? !tab : !!tab) return Promise.resolve(tab);
+    if (!reload && tab) return Promise.resolve({ kind: "accepted", tab });
+    if (reload && !tab) return Promise.resolve(retired);
     if (reload) this.cancelCalls(key);
-    const result = this.mint(name, query, cancel).then(made => {
-      if (!made || owner !== this.data.owner.peek() || cancel?.cancelled) return;
+    const current = () => owner === this.data.owner.peek() && !cancel?.cancelled;
+    const result = this.mint(owner, name, values, cancel).then((settled): LaunchSettlement => {
+      if (!current()) return retired;
       const tabs = this.tabs.peek();
-      if (reload && !tabs.includes(tab!)) return;
+      if (reload && !tabs.includes(tab!)) return retired;
+      if (settled.kind !== "accepted") {
+        if (reload && settled.kind === "refused") this.tabs.value = tabs.map(candidate => candidate === tab ? { ...candidate, launchRefusal: settled.refusal } : candidate);
+        return settled;
+      }
+      const made = settled.tab;
       const existing = tabs.find(candidate => candidate.owner === owner && candidate.name === name && candidate.query === made.query);
-      if (reload) this.tabs.value = tabs.map(candidate => candidate === tab ? made : candidate);
+      if (reload) this.tabs.value = tabs.flatMap(candidate => candidate === tab ? (existing && existing !== tab ? [] : [made]) : [candidate]);
       else if (!existing) this.tabs.value = [...tabs.filter(candidate => candidate.owner === owner), made];
-      this.openError.value = undefined;
-      return reload ? made : existing ?? made;
+      return { kind: "accepted", tab: (reload && existing === tab ? undefined : existing) ?? made };
     }).finally(() => {
       if (this.opening.get(key)?.result === result) this.opening.delete(key);
     });
@@ -251,32 +282,22 @@ export class AppsModel {
     return result;
   }
 
-  private async mint(name: string, query?: string, cancel?: Cancel): Promise<OpenApp | undefined> {
-    const parsed = parseLaunchQuery(query ?? "");
-    if (!parsed.ok) return undefined;
-    const owner = this.data.owner.peek();
-    const out = await this.ops.appsOpen(name, parsed.values, { cancel });
-    if (cancel?.cancelled || owner !== this.data.owner.peek()) return undefined;
+  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel?: Cancel): Promise<LaunchSettlement> {
+    const out = await this.ops.appsOpen(name, values, { cancel });
+    if (cancel?.cancelled || owner !== this.data.owner.peek()) return retired;
     if (!out.ok) {
       const details = out.error.kind === "owner" && out.error.code === "invalid_params" ? out.error.details : undefined;
       const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
-      this.openError.value = { name, query, message: out.error.message, field };
-      return undefined;
+      return refused(out.error.message, field);
     }
     const url = str(out.value.url);
-    if (!url) {
-      this.openError.value = { name, query, message: "Studio returned no address" };
-      return undefined;
-    }
+    if (!url) return refused("Studio returned no address");
     const raw = out.value.params;
-    if (out.value.name !== name || !raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) || typeof value !== "string")) {
-      this.openError.value = { name, query, message: "Studio returned invalid launch values" };
-      return undefined;
-    }
+    if (out.value.name !== name || !raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([key, value]) => !/^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) || typeof value !== "string")) return refused("Studio returned invalid launch values");
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
-    const canonical = formatLaunchQuery(Object.keys(accepted).sort(), accepted);
+    const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { owner, name, title: str(out.value.title) ?? name, query: canonical || (query !== undefined ? canonical : undefined), params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
@@ -284,7 +305,7 @@ export class AppsModel {
         if (got.value.archived_at) made.threadState = "archived";
       } else if (got.error.kind === "owner") made.threadState = "missing";
     }
-    return !cancel?.cancelled && owner === this.data.owner.peek() ? made : undefined;
+    return !cancel?.cancelled && owner === this.data.owner.peek() ? { kind: "accepted", tab: made } : retired;
   }
 
   /**
@@ -313,11 +334,11 @@ export class AppsModel {
 
   close(name: string, query?: string): void {
     this.cancelCalls(appTabKey(name, query));
-    this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.query !== query);
+    this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.query !== (query ?? ""));
   }
 
   private patch(name: string, change: (t: OpenApp) => OpenApp, query?: string): void {
-    this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === query ? change(t) : t));
+    this.tabs.value = this.tabs.peek().map((t) => (t.name === name && t.query === (query ?? "") ? change(t) : t));
   }
 
   report(name: string, error: AppErrorReport, query?: string): void {
@@ -330,7 +351,7 @@ export class AppsModel {
 
   /** On a person's press, so it's recorded as from them. */
   async sendErrors(name: string, query?: string): Promise<void> {
-    const tab = this.tabs.peek().find((t) => t.name === name && t.query === query);
+    const tab = this.tabs.peek().find((t) => t.name === name && t.query === (query ?? ""));
     if (!tab?.thread || tab.errors.length === 0) return;
     this.patch(name, (t) => ({ ...t, send: { kind: "sending" } }), query);
     const out = await this.ops.messageSend({ thread_id: tab.thread, text: errorReportText(tab, tab.errors) });

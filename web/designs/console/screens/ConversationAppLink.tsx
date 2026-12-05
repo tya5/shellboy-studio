@@ -1,31 +1,40 @@
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import type { AppLaunchSpec } from "../../../data/src/app-catalogue";
+import { Cancel } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
-import { formatRoute } from "../../../ui-core/src/route";
 import { parsePortableAppLink } from "../../../ui-core/src/app-launch-route";
-import { launchQuery } from "./AppLaunch";
+import { Button } from "../system/components/Button";
+
+type Resolution = Awaited<ReturnType<AppModel["apps"]["resolveLink"]>>;
 
 export function ConversationAppLink({ model, href, children }: { model: AppModel; href: string; children: ComponentChildren }) {
   const owner = model.data.owner.value;
   const t = model.t.value;
   const link = parsePortableAppLink(href);
-  const folder = link?.folder;
-  const demand = useMemo(() => folder ? model.apps.links.read(folder) : undefined, [model, folder]);
-  useEffect(() => folder ? model.apps.links.retain(folder) : undefined, [model, folder]);
-  const result = demand?.value;
+  const pending = useRef<Cancel>();
+  const [publication, publish] = useState<{ href: string; owner: typeof owner; result: Resolution | "pending" }>();
+  useEffect(() => () => { pending.current?.cancel(); pending.current = undefined; }, [model, href, owner]);
   if (!link) return <span>{children} ({t("apps.linkInvalid")})</span>;
-  if (!result) return <span>{children} ({t(owner.state === "connected" ? "apps.linkResolving" : "activity.actionDisconnected")})</span>;
-  if (!result.ok) return <span>{children} ({result.error.message})</span>;
-  const spec = result.value;
-  const ignored = Object.keys(link.values).filter(key => !spec.params.some(param => param.name === key));
-  const present = spec.params.filter(param => Object.hasOwn(link.values, param.name));
-  const invalid = spec.params.some(param => (param.required && !Object.hasOwn(link.values, param.name)) ||
-    (Object.hasOwn(link.values, param.name) && (!link.values[param.name] || (param.kind === "choice" && !param.choices.some(choice => choice.value === link.values[param.name])))));
-  const route = { view: "apps" as const, appName: spec.name, appQuery: launchQuery(spec, link.values) };
-  return <span>{invalid ? <>{children} ({t("apps.linkInvalid")})</> : <a href={formatRoute(route)} onClick={event => {
-    event.preventDefault();
-    if (model.apps.links.qualifies(link.folder, result)) model.navigate(route);
-  }}>{children}{present.length ? ` (${present.map(param => `${param.label}: ${param.kind === "choice" ? param.choices.find(choice => choice.value === link.values[param.name])?.label : link.values[param.name]}`).join(" · ")})` : ""}</a>}
-    {ignored.length ? <span class="muted"> ({t("apps.linkIgnored", { keys: ignored.join(", ") })})</span> : null}</span>;
+  const result = publication?.href === href && publication.owner === owner ? publication.result : undefined;
+  const launch = (name: string) => {
+    if (model.data.owner.peek() === owner) model.navigate({ view: "apps", appName: name, appQuery: model.apps.linkQuery(link.values) });
+  };
+  const resolve = async () => {
+    if (pending.current) return;
+    const cancel = new Cancel();
+    pending.current = cancel;
+    publish({ href, owner, result: "pending" });
+    const reply = await model.apps.resolveLink(link.folder, cancel);
+    if (pending.current !== cancel) return;
+    pending.current = undefined;
+    if (reply.kind === "unique") launch(reply.name);
+    publish({ href, owner, result: reply });
+  };
+  const values = Object.entries(link.values).map(([key, value]) => `${key}=${value}`);
+  return <span><a href={href} onClick={event => { event.preventDefault(); void resolve(); }}>
+    {children} ({[link.folder, ...values].join(" · ")})</a>
+    {result === "pending" ? <span role="status"> {t("apps.linkResolving")}</span> : null}
+    {result && result !== "pending" && result.kind !== "unique" && result.kind !== "retired" ? <span role="status"> {result.kind === "missing" ? t("apps.linkMissing") : result.kind === "duplicate" ? t("apps.linkDuplicate") : result.kind === "disconnected" ? t("activity.actionDisconnected") : result.message}</span> : null}
+    {result && result !== "pending" && result.kind === "duplicate" ? result.candidates.map(candidate =>
+      <Button key={candidate.name} variant="ghost" onClick={() => launch(candidate.name)}>{candidate.title} ({candidate.thread} / {candidate.name})</Button>) : null}</span>;
 }

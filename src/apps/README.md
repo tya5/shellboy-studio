@@ -16,7 +16,7 @@ After making or updating an app, or when the person asks to see something the ap
 - Folder: `[Open the repository](#/apps/board?repo=%2Fwork%2Fstudio)`
 - Choice: `[Show the checks](#/apps/board?view=checks)`
 
-Use the app's declared keys and its stable choice values, not their labels. Studio uses only declared fields and shows which undeclared keys it ignored. Any Thread can offer the link. Studio shows the declared labels and values before activation and opens or focuses the corresponding tab in Studio, not a new window. It does not guess if the folder name is unknown, duplicated, or could not be resolved uniquely. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
+Use the app's declared keys and its stable choice values, not their labels. Any Thread can offer the link. Studio shows the folder name and parameter values as written, and looks up the folder only when the person activates the link. It reports missing apps and offers a choice when multiple registrations match. The selected app opens or gets focus in Studio, not a new window. Invalid parameter values open the launch form for correction instead of launching. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
 
 ## The whole app in one picture
 
