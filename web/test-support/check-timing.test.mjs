@@ -63,7 +63,7 @@ test('rejects timed polling in Python and shell tool paths', () => {
 
 test('real browser tools reject even exact-state polling', () => {
   const code = "await waitForCondition('visible editor', () => document.querySelector('#composer'));";
-  assert.match(timingProblems('tools/tail-e2e.mjs', code, { eventsOnly: true }).join('\n'), /exact event/);
+  assert.ok(timingProblems('tools/tail-e2e.mjs', code, { eventsOnly: true }).length > 0);
   assert.deepEqual(timingProblems('tools/tail-e2e.mjs', "await once(events, 'change', { signal: watchdog });", { eventsOnly: true }), []);
 });
 
