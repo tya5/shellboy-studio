@@ -1,7 +1,11 @@
-.composition-bar-track, .composition-bar-bracket { display: block; }
 .composition-bar-track { height: var(--size-control); outline: solid thin var(--line); }
-.composition-bar-bracket { height: var(--space-8); stroke: var(--muted); stroke-width: var(--composition-line); overflow: visible; }
-.composition-bar { --composition-line: 1; }
+.composition-bar-bracket {
+  box-sizing: border-box;
+  block-size: var(--space-8);
+  margin-block-start: var(--space-4);
+  border-inline: solid thin var(--muted);
+  border-block-end: solid thin var(--muted);
+}
 .composition-key { display: inline-flex; align-items: center; gap: var(--space-8); }
 .composition-key-swatch { inline-size: var(--size-chart-swatch); block-size: var(--size-chart-swatch); flex: none; }
 .composition-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
