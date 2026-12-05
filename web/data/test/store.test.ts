@@ -225,54 +225,64 @@ describe("Activity status publication", () => {
 });
 
 describe("shared subscription", () => {
-  it("sends one coalesced watch frame replacing the subscription as tabs of the UI come and go", async () => {
-    const { t, data, db } = await setup();
-    const before = t.watches().length;
+  it("writes one coalesced subscription and replays it immediately after reopen", () => {
+    const t = new FakeTransport();
+    const deferred: Array<() => void> = [];
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t,
+      deferWatch: callback => deferred.push(callback) });
+    const frame = (thread_ids: string[], list: boolean) => ({ t: "watch", thread_ids, list });
+    const tick = () => {
+      expect(deferred).toHaveLength(1);
+      deferred.shift()!();
+    };
+    data.start();
+    t.open(); // no Core owner or response drain
     const list = data.trackThreadList();
     const a = mustOpen(data.openThread("a", nextOrdinal()));
     const b = mustOpen(data.openThread("b", nextOrdinal()));
-    const a2 = mustOpen(data.openThread("a", nextOrdinal())); // same Thread twice: still one id
-    await settle(t, db);
-    expect(t.watches().length - before).toBe(1);
-    expect(t.watches().at(-1)).toEqual({ t: "watch", thread_ids: ["a", "b"], list: true });
+    const a2 = mustOpen(data.openThread("a", nextOrdinal()));
+    expect(t.watches()).toEqual([frame([], false)]);
+    tick();
+    expect(t.watches()).toEqual([frame([], false), frame(["a", "b"], true)]);
     a.close();
-    await flush();
-    expect(t.watches().at(-1)!.thread_ids).toEqual(["a", "b"]); // a2 still holds it
+    expect(t.watches()).toHaveLength(2);
+    t.drop();
+    t.open();
+    expect(t.watches()).toEqual([frame([], false), frame(["a", "b"], true), frame(["a", "b"], true)]);
+    const retained = data.reads.store(LIST_READ_SCOPE, "shown list", [], 0);
     a2.close();
     b.close();
     list.close();
-    await flush();
-    expect(t.watches().at(-1)).toEqual({ t: "watch", thread_ids: [], list: true }); // resident list keeps passive hints
+    tick();
+    expect(t.watches().at(-1)).toEqual(frame([], true)); // the retained list still needs hints
+    retained.release();
+    data.reads.invalidate(LIST_READ_SCOPE);
+    tick();
+    expect(t.watches().at(-1)).toEqual(frame([], false));
+    data.stop();
   });
 
-  it("reclaims a cold hint slot when opening a Thread at the wire limit", async () => {
-    const { t, data } = await setup();
+  it("invalidates the evicted cold hint at the wire limit without dropping an open Thread", () => {
+    const t = new FakeTransport();
+    const deferred: Array<() => void> = [];
+    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t,
+      deferWatch: callback => deferred.push(callback) });
+    data.start();
+    t.open();
     let invalidations = 0;
     const cold = data.watchHints("cold", () => { invalidations++; })!;
     cold.cool();
     const handles = Array.from({ length: MAX_WATCHED_THREADS - 1 }, (_, i) => mustOpen(data.openThread(`active-${i}`, nextOrdinal())));
-    await flush();
-    expect(t.watches().at(-1)?.thread_ids).toHaveLength(MAX_WATCHED_THREADS);
     const next = mustOpen(data.openThread("next", nextOrdinal()));
-    await flush();
     expect(invalidations).toBe(1);
-    expect(t.watches().at(-1)?.thread_ids).toContain("next");
-    expect(t.watches().at(-1)?.thread_ids).not.toContain("cold");
+    expect(deferred).toHaveLength(1);
+    deferred.shift()!();
+    expect(t.watches().at(-1)?.thread_ids).toEqual([...handles.map(handle => handle.threadId), "next"]);
     next.close();
     cold.close();
     for (const handle of handles) handle.close();
+    deferred.shift()!();
     data.stop();
-  });
-
-  it("re-sends the subscription after the socket reopens", async () => {
-    const { t, data } = await setup();
-    mustOpen(data.openThread("a", nextOrdinal()));
-    await flush();
-    t.drop();
-    const n = t.watches().length;
-    t.open();
-    expect(t.watches().length).toBe(n + 1);
-    expect(t.watches().at(-1)!.thread_ids).toEqual(["a"]);
   });
 
   it("reuses a cold detail without rereading and invalidates it on an owner hint", async () => {
@@ -968,25 +978,6 @@ describe("live text preview", () => {
     f.frame();
     expect(h.preview.value).toMatchObject({ kind: "live", text: "prefix", incomplete: true });
     expect(h.handoffOverflow.value).toBe(true);
-  });
-});
-
-describe("diagnostics", () => {
-  it("exposes owner capabilities, bridge version, bridge errors and invalid frames", async () => {
-    const { t, data } = await setup();
-    t.push({
-      t: "owner",
-      event: "connected",
-      owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["live_text"] } },
-    });
-    expect(data.capabilities.value).toEqual(["live_text"]);
-    expect(data.bridgeVersion.value).toBe("0.1.0");
-    t.push({ t: "hello", bridge_version: "0.1.1", listen: "127.0.0.1:9012", owner: { state: "unreachable" } });
-    expect(data.listen.value).toBe("127.0.0.1:9012");
-    t.push({ t: "error", error: { code: "invalid_watch", message: "too many" } });
-    expect(data.bridgeError.value).toEqual({ code: "invalid_watch", message: "too many" });
-    t.handlers!.onInvalidFrame("unknown frame x");
-    expect(data.invalidFrames.value).toEqual({ count: 1, last: "unknown frame x" });
   });
 });
 

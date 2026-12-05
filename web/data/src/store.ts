@@ -1,5 +1,6 @@
 import { ThreadActionScope } from "./thread-action-scope";
-import { type StartupProgressRecord } from "./startup-progress";
+import { admitSessionWatch, initSession, MAX_WATCHED_THREADS, ownerIdentityChange, shouldRequalifyRead, transitionSession, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
+export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
 import { LIST_READ_SCOPE, ReadCache, ReadLease } from "./read-cache";
 import { RetainedBudget, RetainedMap, retainedStringBytes, type RetainedReservation } from "./retained-budget";
 import type { DefinitionKind, ShellDefinition } from "./schedules";
@@ -19,10 +20,6 @@ import type {
   HistoryWindowArgs,
   HistoryWindowResult,
   OwnerState,
-  LauncherState,
-  RescueState,
-  ReleaseNoticeState,
-  StartupStage,
   ThreadDetails,
   ThreadListArgs,
   ThreadSummary,
@@ -32,8 +29,6 @@ import type {
 import { Refresher } from "./refresher";
 import type { Transport } from "./transport";
 
-/** Bridge wire bound for simultaneously watched IDs; not a retained snapshot limit. */
-export const MAX_WATCHED_THREADS = 64;
 /** Default page size for list reads (the owner's own maximum applies). */
 export const PAGE_LIMIT = 50;
 /** Thread list rows held, however many exist; past this, a search finds the rest. */
@@ -90,8 +85,6 @@ interface ListPages {
   readonly parentId?: string;
 }
 
-export type OwnerView = { state: "unknown" } | OwnerState;
-
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -145,6 +138,8 @@ export interface DataOptions {
   newId?: () => string;
   /** When live text is shown: called once per burst of frames. The app passes an animation frame. */
   schedule?: Schedule;
+  /** End-of-task watch coalescing, separate from live preview frames. */
+  deferWatch?: Schedule;
 }
 
 const emptyPaged = <T>(): PagedState<T> => ({
@@ -263,16 +258,20 @@ export class ShellboyData {
   readonly link: Link;
   readonly operations: Operations;
 
-  private readonly desktopSig = signal(false);
-  readonly desktop: ReadonlySignal<boolean> = this.desktopSig;
-  readonly rescue = signal<RescueState | null>(null);
-  readonly releaseNotice = signal<ReleaseNoticeState | null>(null);
-  readonly launcher = signal<LauncherState | null>(null);
+  private readonly session = signal(initSession());
+  private readonly deferWatch: Schedule;
+  private get readQualificationEpoch() { return this.session.peek().readEpoch; }
+  readonly desktop = computed(() => this.session.value.desktop);
+  readonly desktopDiagnostic = computed(() => this.session.value.desktopDiagnostic);
+  readonly rescue = computed(() => this.session.value.rescue);
+  readonly releaseNotice = computed(() => this.session.value.releaseNotice);
+  readonly launcher = computed(() => this.session.value.launcher);
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
-  readonly startupProgress = signal<StartupProgressRecord | null>(null);
-  readonly startupStage = signal<StartupStage | null>(null);
-  readonly pathBrowse = signal(false);
-  readonly coreManagement = signal(false);
+  readonly startupProgress = computed(() => this.session.value.startupProgress);
+  readonly startupStage = computed(() => this.session.value.startupStage);
+  readonly pathBrowse = computed(() => this.session.value.pathBrowse);
+  readonly coreManagement = computed(() => this.session.value.coreManagement);
+  readonly bundledServicesVersion = computed(() => this.session.value.bundledServicesVersion);
   private coreStatusRefs = 0;
   private coreWorkScope?: { instance: string; cancel: Cancel };
   private readonly coreWorkCache: RetainedMap<string, CoreWorkCut>;
@@ -297,7 +296,7 @@ export class ShellboyData {
   watchCoreStatus(): Handle {
     if (++this.coreStatusRefs === 1) {
       const instance = computed(() => {
-        const owner = this.ownerSig.value;
+        const owner = this.owner.value;
         return this.coreManagement.value && owner.state === "connected" ? owner.info.instance_id : undefined;
       });
       this.stopCoreWorkWatch = effect(() => {
@@ -343,7 +342,7 @@ export class ShellboyData {
 
   private async readCoreWork(onSent: () => void): Promise<void> {
     const scope = this.coreWorkScope;
-    const owner = this.ownerSig.peek();
+    const owner = this.owner.peek();
     if (!scope || owner.state !== "connected" || owner.info.instance_id !== scope.instance || !this.canRead()) return;
     const valid = () => this.coreWorkScope === scope && !scope.cancel.cancelled && this.canRead();
     const lease = new ReadLease();
@@ -379,15 +378,6 @@ export class ShellboyData {
       lease.close();
     }
   }
-  private readonly desktopDiagnosticSig = signal<string | null>(null);
-  readonly desktopDiagnostic: ReadonlySignal<string | null> = this.desktopDiagnosticSig;
-
-  private readonly ownerSig = signal<OwnerView>({ state: "unknown" });
-  private readonly bridgeVersionSig = signal<string | undefined>(undefined);
-  private readonly listenSig = signal<string | undefined>(undefined);
-  private readonly dataDirSig = signal<string | undefined>(undefined);
-  private readonly invalidSig = signal<{ count: number; last: string | undefined }>({ count: 0, last: undefined });
-  private readonly bridgeErrorSig = signal<{ code: string; message: string } | undefined>(undefined);
   private readonly listSig = signal<ThreadListState>(emptyPaged());
   private readonly childPages = new Map<string, ListPages>();
   private readonly childListsSig = signal<ReadonlyMap<string, ChildPageState>>(new Map());
@@ -419,9 +409,8 @@ export class ShellboyData {
   private inboxIdHold?: RetainedReservation;
   private readonly activePartialSig = signal(false);
   readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
-  private readonly activeOwner = signal<string | null | undefined>(undefined);
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
-  readonly sidebarOwner: ReadonlySignal<string | null | undefined> = this.activeOwner;
+  readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
   readonly threadActionScope: ReadonlySignal<ThreadActionScope> = this.threadActionScopeSig;
   private activeIdsMemo: readonly string[] = [];
@@ -436,8 +425,6 @@ export class ShellboyData {
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
   private entries = new Map<string, ThreadEntry>();
-  private watchQueued = false;
-  private watchKey?: string;
   private readonly deletionHint = signal<{ ids?: readonly string[] }>({});
   /** A hint without IDs invalidates every open deletion preview. */
   readonly deletePreviewHint: ReadonlySignal<{ ids?: readonly string[] }> = this.deletionHint;
@@ -453,7 +440,6 @@ export class ShellboyData {
   readonly owner: ReadonlySignal<OwnerView>;
   /** Features the owner advertises (empty until protocol 3). Enable features from this. */
   readonly capabilities: ReadonlySignal<string[]>;
-  readonly bundledServicesVersion = signal<string | undefined>(undefined);
   readonly bridgeVersion: ReadonlySignal<string | undefined>;
   /** Which owner this bridge talks to. Only after sign-in. */
   readonly dataDir: ReadonlySignal<string | undefined>;
@@ -503,21 +489,22 @@ export class ShellboyData {
     }, true);
     this.link = new Link(options.transport);
     this.schedule = options.schedule ?? microtaskSchedule;
+    this.deferWatch = options.deferWatch ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
     this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads);
     this.refresher = new Refresher((key, onSent) => this.read(key, onSent));
     this.connection = this.link.connection;
     this.failedAttempts = this.link.failedAttempts;
-    this.owner = this.ownerSig;
+    this.owner = computed(() => this.session.value.owner);
     this.capabilities = computed(() => {
-      const o = this.ownerSig.value;
+      const o = this.owner.value;
       return o.state === "connected" ? o.info.capabilities : [];
     });
-    this.bridgeVersion = this.bridgeVersionSig;
-    this.dataDir = this.dataDirSig;
-    this.listen = this.listenSig;
-    this.invalidFrames = this.invalidSig;
-    this.bridgeError = this.bridgeErrorSig;
+    this.bridgeVersion = computed(() => this.session.value.bridgeVersion);
+    this.dataDir = computed(() => this.session.value.dataDir);
+    this.listen = computed(() => this.session.value.listen);
+    this.invalidFrames = computed(() => this.session.value.invalidFrames);
+    this.bridgeError = computed(() => this.session.value.bridgeError);
     const rowsOf = (state: ThreadListState) => {
       const accepted = new Map((state.acceptedRows ?? []).map(row => [row.thread_id, row]));
       return { ...state, items: state.items.flatMap(id => {
@@ -549,23 +536,22 @@ export class ShellboyData {
     this.link.start();
   }
   stop(): void {
-    ++this.readQualificationEpoch;
+    this.sessionEvent({ kind: "revokeReads" });
     this.reads.clear();
     this.retireActiveWalk();
     this.link.stop();
   }
 
   private admitWatch(id: string): boolean {
-    const ids = new Set([...this.entries.keys(), ...this.hintWatchers.keys()]);
-    if (ids.has(id) || ids.size < MAX_WATCHED_THREADS) return true;
-    for (const [thread, watchers] of this.hintWatchers) {
-      if (this.entries.has(thread) || [...watchers.values()].some(active => active)) continue;
-      this.hintWatchers.delete(thread);
+    const admission = admitSessionWatch(this.watchDemand(), id);
+    if (admission === "refuse") return false;
+    if (admission !== "admit") {
+      const watchers = this.hintWatchers.get(admission.evict)!;
+      this.hintWatchers.delete(admission.evict);
       for (const notify of watchers.keys()) notify();
       this.scheduleWatch();
-      return true;
     }
-    return false;
+    return true;
   }
 
   /** Cold subscriptions invalidate retained facts but can never block an active read. */
@@ -924,29 +910,18 @@ export class ShellboyData {
 
   // ---- frames ----
 
-  private readQualificationEpoch = 0;
-
   private onEvent(e: LinkEvent): void {
     switch (e.kind) {
       case "open":
-        ++this.readQualificationEpoch;
+        this.sessionEvent({ kind: "revokeReads" });
         this.reads.clear();
-        this.watchKey = undefined;
-        this.flushWatch(); // the bridge session starts with an empty subscription
+        this.sessionEvent({ kind: "open", demand: this.watchDemand() });
         break;
       case "closed":
-        ++this.readQualificationEpoch;
+        this.sessionEvent({ kind: "revokeReads" });
         this.reads.clear();
         batch(() => {
-          this.desktopSig.value = false;
-          this.desktopDiagnosticSig.value = null;
-          this.launcher.value = null;
-          this.rescue.value = null;
-          this.releaseNotice.value = null;
-          this.startupStage.value = null;
-          this.startupProgress.value = null;
-          this.coreManagement.value = false;
-          this.ownerSig.value = { state: "unknown" };
+          this.sessionEvent({ kind: "close" });
           for (const entry of this.entries.values()) this.retireWorkLabels(entry);
           this.markAllStale();
           this.markChildListsStale();
@@ -954,7 +929,7 @@ export class ShellboyData {
         });
         break;
       case "invalid_frame":
-        this.invalidSig.value = { count: this.invalidSig.value.count + 1, last: e.reason };
+        this.sessionEvent({ kind: "invalidFrame", reason: e.reason });
         break;
       case "frame":
         this.onFrame(e.frame);
@@ -970,33 +945,17 @@ export class ShellboyData {
     switch (f.t) {
       case "hello":
         this.invalidateDeletePreviews();
-        this.desktopSig.value = f.desktop === true;
-        this.coreManagement.value = f.core_management === true;
-        this.pathBrowse.value = f.path_browse === true;
-        this.bridgeVersionSig.value = f.bridge_version;
-        this.bundledServicesVersion.value = f.bundled_services_version;
-        this.dataDirSig.value = f.data_dir;
-        this.listenSig.value = typeof f.listen === "string" ? f.listen : undefined;
+        this.sessionEvent({ kind: "frame", frame: f });
         batch(() => this.setOwner(f.owner));
         if (f.owner.state === "connected") { this.notifyHints(); void this.resyncAll(); }
         break;
       case "startup_stage":
-        batch(() => {
-          this.startupStage.value = f.stage;
-          this.startupProgress.value = f.progress ?? null;
-        });
-        return;
       case "rescue_state":
-        this.rescue.value = f.state;
-        return;
       case "release_notice":
-        this.releaseNotice.value = f.state;
-        break;
       case "launcher_state":
-        this.launcher.value = f.state;
-        return;
       case "launcher_diagnostic":
-        this.desktopDiagnosticSig.value = f.message;
+      case "error":
+        this.sessionEvent({ kind: "frame", frame: f });
         break;
       case "owner":
         this.invalidateDeletePreviews();
@@ -1086,27 +1045,24 @@ export class ShellboyData {
         void this.requestThread(f.thread_id, false); // history ownership is reconciled separately
         break;
       }
-      case "error":
-        this.bridgeErrorSig.value = { code: f.error.code, message: f.error.message };
-        break;
     }
   }
 
   private setOwner(owner: OwnerState): void {
-    ++this.readQualificationEpoch;
+    this.sessionEvent({ kind: "revokeReads" });
     this.reads.clear();
     this.retireActiveWalk();
     if (owner.state === "connected" && owner.info.instance_id !== this.lastCoreWorkOwner) {
       this.coreWorkCache.clear();
       this.lastCoreWorkOwner = owner.info.instance_id;
     }
-    if (owner.state === "connected" && this.activeOwner.peek() !== owner.info.instance_id) {
-      const replacing = this.activeOwner.peek() !== undefined;
+    const identityChange = ownerIdentityChange(this.session.peek(), owner);
+    if (identityChange && owner.state === "connected") {
       this.threadActionScopeSig.peek().retire();
       this.threadActionScopeSig.value = new ThreadActionScope();
-      this.activeOwner.value = owner.info.instance_id;
+      this.sessionEvent({ kind: "sidebarOwner", instance: owner.info.instance_id });
       this.activePartialSig.value = false;
-      if (replacing) {
+      if (identityChange === "replaced") {
         this.discardAllPreviews("owner_restarted");
         for (const entry of this.entries.values()) this.retireWorkLabels(entry);
         this.retainedRows.clear();
@@ -1118,7 +1074,7 @@ export class ShellboyData {
         this.threadRowsSig.value = new Map(); this.inboxThreadIdsSig.value = [];
       }
     }
-    this.ownerSig.value = owner;
+    this.sessionEvent({ kind: "owner", owner });
     if (owner.state !== "connected") {
       for (const entry of this.entries.values()) this.retireWorkLabels(entry);
       this.markAllStale();
@@ -1178,7 +1134,7 @@ export class ShellboyData {
   private discardAllPreviews(reason: PreviewDiscardReason): void {
     // Revoke every old read before any synchronous clear/discard observer can run.
     batch(() => {
-      ++this.readQualificationEpoch;
+      this.sessionEvent({ kind: "revokeReads" });
       this.reads.clear();
       this.retireActiveWalk();
       for (const e of this.entries.values()) {
@@ -1190,28 +1146,33 @@ export class ShellboyData {
 
   // ---- subscription ----
 
-  private scheduleWatch(): void {
-    if (this.watchQueued) return;
-    this.watchQueued = true;
-    void Promise.resolve().then(() => {
-      this.watchQueued = false;
-      this.flushWatch();
-    });
+  private watchDemand(): WatchDemand {
+    return {
+      open: [...this.entries.keys()],
+      unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
+      hints: [...this.hintWatchers].map(([id, watchers]) => ({ id, active: [...watchers.values()].some(Boolean) })),
+      list: this.listRefs > 0 || this.coreWorkScope !== undefined || this.listCacheWatch !== undefined,
+    };
   }
 
-  private flushWatch(): void {
-    const watched = [...new Set([...this.entries.values()].filter((e) => !e.paused).map((e) => e.id).concat([...this.hintWatchers.keys()]))];
-    const list = this.listRefs > 0 || this.coreWorkScope !== undefined || this.listCacheWatch !== undefined;
-    const key = JSON.stringify([watched, list]);
-    if (key === this.watchKey) return;
-    this.watchKey = key;
-    this.link.watch(watched, list);
+  private scheduleWatch(): void {
+    this.sessionEvent({ kind: "queueWatch" });
+  }
+
+  private sessionEvent(event: SessionEvent): void {
+    const { state, command } = transitionSession(this.session.peek(), event);
+    this.session.value = state;
+    if (command?.kind === "deferWatch") {
+      this.deferWatch(() => this.sessionEvent({ kind: "flushWatch", demand: this.watchDemand() }));
+    } else if (command?.kind === "watch") {
+      this.link.watch(command.threadIds, command.list);
+    }
   }
 
   // ---- reads ----
 
   private canRead(): boolean {
-    return this.link.connection.value === "open" && this.ownerSig.value.state === "connected";
+    return this.link.connection.value === "open" && this.owner.value.state === "connected";
   }
 
   private requestDefinitions(id: string): Promise<void>[] {
@@ -1230,7 +1191,7 @@ export class ShellboyData {
     const epoch = this.readQualificationEpoch;
     await this.readKey(key, onSent);
     // A queued read revoked by an owner change or resync runs once more.
-    if (epoch !== this.readQualificationEpoch && this.canRead()) void this.refresher.requestFresh(key);
+    if (shouldRequalifyRead(this.session.peek(), epoch, this.link.connection.peek() === "open")) void this.refresher.requestFresh(key);
   }
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
@@ -1641,8 +1602,8 @@ export class ShellboyData {
   private async readWork(entry: ThreadEntry, onSent: () => void): Promise<void> {
     if (entry.workRefs === 0 || entry.paused) return;
     const cancel = entry.cancel; const epoch = entry.live.epoch;
-    const generation = ++entry.workGen; const owner = this.ownerSig.peek();
-    const valid = () => generation === entry.workGen && owner === this.ownerSig.peek() && !entry.closed && !entry.paused && entry.workRefs > 0 && entry.cancel === cancel && !cancel.cancelled && epoch === entry.live.epoch && this.canRead();
+    const generation = ++entry.workGen; const owner = this.owner.peek();
+    const valid = () => generation === entry.workGen && owner === this.owner.peek() && !entry.closed && !entry.paused && entry.workRefs > 0 && entry.cancel === cancel && !cancel.cancelled && epoch === entry.live.epoch && this.canRead();
     entry.work.value = { ...entry.work.value, loading: true };
     if (!valid()) return;
     const lease = new ReadLease();
@@ -1689,7 +1650,7 @@ export class ShellboyData {
       && entry.work.peek().value === observation.cut
       && this.entries.get(entry.id) === entry
       && !entry.closed && !entry.paused
-      && owner === this.ownerSig.peek()
+      && owner === this.owner.peek()
       && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
       if (!current()) return [id, undefined] as const;
