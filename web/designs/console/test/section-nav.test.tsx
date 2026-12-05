@@ -107,7 +107,7 @@ it.each([
   const m = mount(lang);
   try {
     m.show("analytics", narrow);
-    act(() => m.toggle(false).click());
+    if (narrow) act(() => m.toggle(false).click());
     const root = narrow ? m.host.querySelector("dialog[open]") : m.host;
     const nav = root?.querySelector(`nav[aria-label="${m.t("view.analytics")}"]`);
     expect(nav).toBeTruthy();
