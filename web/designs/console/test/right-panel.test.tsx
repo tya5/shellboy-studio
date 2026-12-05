@@ -10,6 +10,8 @@ import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts } from "../../../ui-core/src/usage";
 import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
+
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
@@ -1219,7 +1221,7 @@ describe('right panel purpose',()=>{
  it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', close => {
   const transport = new WebSocketTransport({ url: 'ws://unused.invalid', createSocket() { throw new Error('Panel navigation must not connect'); } });
   const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
-  const model = new AppModel({ data, lang: 'ja', pending: noPending });
+  const model = new AppModel({ data, lang: 'ja', pending: noPending, scheduler: idleScheduler });
   const row = { id: 'shell-running', label: 'npm test', state: 'running' };
   const acceptedWork = { running: [row], pending: [], partial: false };
   function Panel() {
