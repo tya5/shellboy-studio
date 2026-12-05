@@ -378,7 +378,7 @@ describe("App request and guide", () => {
         typed.value = path;
         typed.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      act(() => typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      act(() => { typed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       await publish((await changed).id, path);
       expect(cwd().value).toBe(initialCwd);
       act(() => button(dialog(), tr("picker.use")).click());
