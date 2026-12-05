@@ -1,0 +1,3 @@
+[data-mock-params] .app-card:has(a[href*="stage=form"]) .app-names,[data-mock-params] .app-card:has(a[href*="stage=form"]) details{display:none}
+.mock-params-field{display:grid;gap:var(--space-4);margin-block-end:var(--space-12)}
+.mock-params-field .field{min-inline-size:0}

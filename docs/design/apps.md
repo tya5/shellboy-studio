@@ -161,3 +161,24 @@ The request cache retains ordinary scope/cursor pages under the shared tab
 budget and list or Thread hints invalidate them, including in-flight reads.
 Displayed pages stay pinned until replaced or the scope closes. There is no
 separate catalogue cap, cross-Thread registry, or list merge.
+
+### Proposed launch parameters (#375)
+
+Design only; the released named-instance contract above remains current until implementation is approved and landed. In `app.json`, declare parameters in display order:
+
+```json
+"params": [
+  { "name": "repo", "kind": "folder", "label": "Repository", "required": true },
+  { "name": "view", "kind": "choice", "label": "View", "choices": [
+    { "value": "overview", "label": "Overview" },
+    { "value": "checks", "label": "Checks" }
+  ] },
+  { "name": "label", "kind": "text", "label": "Label" }
+]
+```
+
+Proposed authoring rules: use unique ASCII identifiers and stable choice IDs, not the labels. Omitted `required` is false. Values are strings; an empty optional field is omitted. For folders, pass an absolute path as text, selected with CorePathPicker or typed. Treat it as input, not permission to read outside the app sandbox. The app receives the validated launch snapshot as a read-only `shellboy.params` map; an empty launch yields an empty map. An app with required parameters cannot launch an empty set. Use an all-optional set if you want an entry page for choosing app-owned recents.
+
+Tab identity is the app ID plus validated values, independent of URL query order; serialize in declaration order. Use exact strings, without alias resolution or case-folding. Reject unknown or repeated keys and invalid choices; surface removed/renamed parameters as a stale bookmark rather than guessing. Bound manifest fields, value sizes and the encoded route in implementation; no silent truncation. Parameters are visible in URLs and bookmarks, so never use them for credentials or secrets.
+
+Studio does not store opened parameter sets, offer Recent, or restore tabs across restarts. Apps decide how to separate their data and can manage their own recents in their `data/` folder. Parameters are not an isolation boundary. Named instances and their registry/watcher scopes are retired, without deleting app-owned data. See the [layout and cleanup plan](../../web/mocks/studio-375/README.md).

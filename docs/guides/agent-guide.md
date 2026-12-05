@@ -14,6 +14,14 @@ to this installed agent guide for the layout, sandbox, APIs and limits. An app i
 backend, a named Core service owned by the same Thread; the guide shows how pages call it. Services may be shared by several pages, or combined by one page. An app is a folder you write anywhere you like and register with
 `shellboy artifact add --uri shellboy-app:./FOLDER`; there is no apps directory.
 
+**Proposed, not available yet (#375):** In `app.json`, declare launch `params`
+with a unique `name`, display `label`, and `kind` (`text`, `folder`, or `choice`).
+Read the launch values from `shellboy.params`, not `shellboy.instance` after the
+transition. The values appear in bookmark URLs: do not put secrets in them.
+Studio does not store opened sets or restore tabs. If the app offers Recent,
+keep it in the app's own `data/` and display it in the app, for example on an
+empty launch when all fields are optional. See the [proposed Apps reference](../design/apps.md#proposed-launch-parameters-375).
+
 Test app logic and the backend service locally. Ask the person to open Apps in Studio, open
 the app, and report any displayed errors. Do not claim that browser or device
 checks were performed unless they were actually performed.
