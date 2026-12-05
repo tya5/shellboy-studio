@@ -1,8 +1,9 @@
+import { SchedulerContext } from "../system/scheduler-context";
 import type { StartupStage } from "../../../data/src/protocol";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { projectStartup, startupSteps, type StartupProgressRecord } from "../../../data/src/startup-progress";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { StatusMark } from "../system/components/StatusMark";
@@ -72,12 +73,17 @@ function interruptionLabel(record: StartupProgressRecord, t: Translate) {
 
 function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translate }) {
   const { current, check, label, counter, hasActivity, work, prior, progressMeter, fractionLabel, eta, noEstimate } = operationFacts(record, t);
+  const scheduler = useContext(SchedulerContext);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [record.instance_id]);
+    let cancel: () => void;
+    const tick = () => {
+      setNow(Date.now());
+      cancel = scheduler.timeout(tick, 1000);
+    };
+    tick();
+    return () => cancel();
+  }, [record.instance_id, scheduler]);
   const ages = now >= record.last_progress_at_ms
     ? { elapsed: seconds(now - record.stage_started_at_ms), last: seconds(now - record.last_progress_at_ms) } : null;
   const cost = interruptionLabel(record, t);
