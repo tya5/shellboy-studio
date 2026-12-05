@@ -56,6 +56,9 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     for (let i = 1; i < path.length; i++) revealParents.add(JSON.stringify([band, ...path.slice(0, i)]));
   };
   const liveRows = listed.filter(row => !row.archived_at);
+  const pinsById = new Map(pins.filter(row => !row.archived_at).map(row => [row.thread_id, row]));
+  const pinnedRows = pinIds.flatMap(id => pinsById.get(id) ?? []);
+  const pinnedIds = new Set(pinnedRows.map(row => row.thread_id));
   const demand = new Map<string, ChildQuery>();
   function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
     const enabled = visible && !closed.includes(key);
@@ -71,7 +74,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
       const pageKey = childPageKey(query.parent, query.archiveMode);
       const page = expanded ? pages.get(pageKey) : undefined;
       if (expanded) demand.set(pageKey, query);
-      const direct = page?.rows.filter(child => !path.includes(child.thread_id)) ?? [];
+      const direct = page?.rows.filter(child => !path.includes(child.thread_id) && (key === "archive" || !pinnedIds.has(child.thread_id))) ?? [];
       const setsize = page?.nextCursor === undefined ? direct.length : -1;
       const directIds = new Set<string>();
       const descendants = { count: 0, partial: !!row.has_children && !flat && (!page?.loaded || page.nextCursor !== undefined) };
@@ -105,7 +108,7 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     const roots = base.map((row, i) => visit(row, [], { posinset: i + 1, setsize: partial ? -1 : base.length }));
     // Listed ancestry is a reveal hint only. Neither it nor selection supplies child membership.
     if (!flat && selected) {
-      const knownRows = new Map([...urgencyRows, ...rows].map(row => [row.thread_id, row]));
+      const knownRows = new Map([...urgencyRows, ...rows].filter(row => key === "archive" || !pinnedIds.has(row.thread_id) || known.has(row.thread_id)).map(row => [row.thread_id, row]));
       const rootIds = new Set(roots.map(root => root.row.thread_id));
       const seen = new Set<string>();
       const path: string[] = [];
@@ -122,9 +125,8 @@ export function sidebarTree({ owner, pins, pinIds, listed, archived, flat, visib
     }
     return { key, roots, count: known.size, partial, open: !closed.includes(key) };
   }
-  const pinsById = new Map(pins.filter(row => !row.archived_at).map(row => [row.thread_id, row]));
-  const pinned = band("pins", pinIds.flatMap(id => pinsById.get(id) ?? []), false, liveRows);
-  const all = band("all", liveRows, allMore);
+  const pinned = band("pins", pinnedRows, false, liveRows);
+  const all = band("all", liveRows.filter(row => !pinnedIds.has(row.thread_id)), allMore);
   const archive = band("archive", archived, archiveMore);
   return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };
 }

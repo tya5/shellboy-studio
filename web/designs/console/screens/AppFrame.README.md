@@ -12,3 +12,5 @@ occurrence and its live row onto ThreadItem. These views do not load children,
 select Threads, mark them read, or persist folds. The binding passes the existing
 reveals, commands, and selection/menu slots. `AppSidebarListStatus` uses the
 existing LoadingRows pattern only for the first list load.
+
+The header opens application Settings; it has no theme shortcut. Theme selection lives in Settings > Appearance.
