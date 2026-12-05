@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { acceptList, admitsRow, exactFacts, failList, nextActivePage, nextListPage, startList, type ThreadListState } from "../src/store-index";
+import { acceptList, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
 const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
 const filter = { query: "selected" };
-const shown: ThreadListState = { filter, items: ["a", "b"], acceptedRows: [row("a"), row("b")], nextCursor: "old-tail", loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], nextCursor: "old-tail", loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
 const receipt = { request: 1, epoch: 2, filter };
 const scope = { ...receipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
@@ -22,13 +22,26 @@ describe("Index value transitions", () => {
       .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });
   });
 
+  it("settles an obsolete receipt only for a still-attached child cut", () => {
+    const child = { key: "parent", attached: true, cancelled: false, readable: true, state: { ...shown, loading: true }, previousLoaded: true };
+    const cut = { ...scope, epoch: 9, child };
+    const out = { ok: false as const, error: refusal };
+    expect(nextListPage(receipt, cut, new Set(), out)).toMatchObject({ kind: "requalifyChild", requestFresh: "children:parent",
+      state: { items: ["a", "b"], stale: true, loading: false, loadingMore: false, error: undefined } });
+    expect(nextListPage(receipt, { ...cut, child: { ...child, readable: false } }, new Set(), out)).toMatchObject({ kind: "requalifyChild", requestFresh: undefined });
+    expect(nextListPage(receipt, { ...cut, request: 8 }, new Set(), out)).toEqual({ kind: "obsolete" });
+    for (const gone of [{ ...child, attached: false }, { ...child, cancelled: true }]) {
+      expect(nextListPage(receipt, { ...cut, child: gone }, new Set(), out)).toEqual({ kind: "obsolete" });
+    }
+  });
+
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
     const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
     expect(startList(shown, filter, 3, undefined, true)).toMatchObject({ limit: 1, shape: true });
     expect(startList(shown, filter, 3, filter, true)).toMatchObject({ limit: 4, shape: false });
     expect(startList(shown, filter, 3, filter, false, "old-tail").pending).toMatchObject({ loading: false, loadingMore: true });
     expect(acceptList(shown, filter, fresh, "append", "new-tail")).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
-    expect(acceptList(shown, filter, fresh, "shape", "new-tail")).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", acceptedRows: [row("c"), row("a", "updated"), row("b")] });
+    expect(acceptList(shown, filter, fresh, "shape", "new-tail")).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
     expect(acceptList(shown, filter, fresh, "replace", undefined)).toMatchObject({ items: ["c", "a"], nextCursor: undefined });
     expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], nextCursor: "old-tail", stale: true, error: refusal });
   });

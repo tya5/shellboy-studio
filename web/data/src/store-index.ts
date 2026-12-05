@@ -19,8 +19,20 @@ export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" 
 
 
 
-export interface ThreadListState extends PagedState<string> {
-  /** Filter and owner rows that produced the published IDs and cursor. */
+export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "parent_thread_id" | "archived_at">;
+export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
+
+export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>): ThreadSummary[] {
+  const occurrences = new Map(shape?.map(row => [row.thread_id, row]));
+  return ids.flatMap(id => {
+    const row = canonical.get(id);
+    return row ? [{ ...row, has_children: false, ...occurrences.get(id) }] : [];
+  });
+}
+
+export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows"> {
+  /** Only membership and query-specific shape are retained by a cut. */
+  shape?: readonly RowShape[];
   filter?: Readonly<ListFilter>;
 }
 
@@ -30,7 +42,8 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
 }
 
 export type CutReceipt = { request: number; epoch: number; filter: Readonly<ListFilter> };
-type CutScope = { request: number | undefined; epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
+type CutScope = { request: number | undefined; epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean;
+  child?: { key: string; attached: boolean; cancelled: boolean; readable: boolean; state: ThreadListState; previousLoaded: boolean } };
 
 function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
   return scope.leased && receipt.request === scope.request && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
@@ -47,7 +60,14 @@ export function startList(previous: ThreadListState, filter: Readonly<ListFilter
 }
 
 export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
-  if (!currentCut(receipt, scope)) return { kind: "obsolete" } as const;
+  if (!currentCut(receipt, scope)) {
+    const { child } = scope;
+    if (child?.attached && !child.cancelled && scope.request === receipt.request) {
+      return { kind: "requalifyChild", state: { ...child.state, loading: false, loadingMore: false, stale: child.previousLoaded },
+        requestFresh: child.readable ? `children:${child.key}` : undefined } as const;
+    }
+    return { kind: "obsolete" } as const;
+  }
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;
   if (cursor !== undefined && seen.has(cursor)) return {
@@ -64,13 +84,14 @@ export function acceptList(previous: ThreadListState, filter: Readonly<ListFilte
   mode: "append" | "shape" | "replace", cursor: string | undefined): ThreadListState {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
-  const prior = new Map(mode === "replace" ? [] : (previous.acceptedRows ?? []).map(row => [row.thread_id, row]));
-  const acceptedRows = items.flatMap(id => {
-    const row = freshRows.get(id) ?? prior.get(id);
+  const prior = new Map(mode === "replace" ? [] : (previous.shape ?? []).map(row => [row.thread_id, row]));
+  const shape = items.flatMap(id => {
+    const fresh = freshRows.get(id);
+    const row = fresh ? rowShape(fresh) : prior.get(id);
     return row ? [row] : [];
   });
   return { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
-    loading: false, loadingMore: false, stale: false, error: undefined, acceptedRows };
+    loading: false, loadingMore: false, stale: false, error: undefined, shape };
 }
 
 export function bandsChanged(previous: Readonly<ListFilter> | undefined, filter: Readonly<ListFilter>) {

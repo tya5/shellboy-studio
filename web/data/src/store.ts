@@ -1,4 +1,4 @@
-import { ACTIVE_SOURCES, acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, sameListFilter, startList, type ActivePosition, type ChildPageState, type ListFilter, type PagedState, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, acceptList, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, projectRows, rowShape, sameListFilter, startList, type ActivePosition, type ChildPageState, type ListFilter, type PagedState, type RowShape, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -355,8 +355,12 @@ export class ShellboyData {
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
   private readonly childPages = new Map<string, ListPages>();
-  private readonly childListsSig = signal<ReadonlyMap<string, ChildPageState>>(new Map());
-  readonly childLists: ReadonlySignal<ReadonlyMap<string, ChildPageState>> = this.childListsSig;
+  private readonly childCuts = signal<ReadonlyMap<string, ThreadListState>>(new Map());
+  readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
+    const cuts = this.childCuts.value;
+    const canonical = this.threadRowsSig.value;
+    return new Map([...cuts].map(([key, { shape, ...state }]) => [key, { ...state, rows: projectRows(state.items, shape, canonical) }]));
+  });
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = { state: signal<ThreadListState>(emptyPaged()), depth: 1, displayed: [], cancel: undefined, args: filter => listArgs({ ...filter, archived: "only" }) };
@@ -367,7 +371,7 @@ export class ShellboyData {
   private pinnedDisplay?: ReadLease;
   private pinnedCancel?: Cancel;
   private readonly pinnedThreadIdsSig = signal<readonly string[]>([]);
-  private readonly pinnedAcceptedRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
+  private readonly pinnedShape = signal<readonly RowShape[]>([]);
   private readonly pinnedErrorSig = signal<OpError | undefined>(undefined);
   private activeWalk?: {
     epoch: number;
@@ -423,7 +427,7 @@ export class ShellboyData {
   readonly invalidFrames: ReadonlySignal<{ count: number; last: string | undefined }>;
   /** Last `error` frame from the bridge (e.g. an invalid watch). */
   readonly bridgeError: ReadonlySignal<{ code: string; message: string } | undefined>;
-  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "acceptedRows">>;
+  readonly threadList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
   readonly threadRows: ReadonlySignal<ReadonlyMap<string, ThreadSummary>>;
   readonly pinnedThreads: ReadonlySignal<readonly ThreadSummary[]>;
   readonly listThreadIds: ReadonlySignal<readonly string[]>;
@@ -431,7 +435,7 @@ export class ShellboyData {
   readonly pinnedThreadIds: ReadonlySignal<readonly string[]>;
   readonly pinnedError: ReadonlySignal<OpError | undefined>;
   /** Archived Threads for the sidebar's Archive band (`thread.list` with `archived: "only"`). */
-  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter" | "acceptedRows">>;
+  readonly archivedList: ReadonlySignal<PagedState<ThreadSummary> & Pick<ThreadListState, "filter">>;
   readonly archivedThreadIds: ReadonlySignal<readonly string[]>;
   readonly activeThreadIds: ReadonlySignal<readonly string[]>;
   readonly inboxThreadIds: ReadonlySignal<readonly string[]>;
@@ -458,7 +462,7 @@ export class ShellboyData {
       for (const pages of [this.listPages, this.archivePages]) {
         const current = pages.state.peek();
         if (current.items.includes(id)) {
-          pages.state.value = { ...current, items: current.items.filter(item => item !== id), acceptedRows: current.acceptedRows?.filter(row => row.thread_id !== id), stale: true };
+          pages.state.value = { ...current, items: current.items.filter(item => item !== id), shape: current.shape?.filter(row => row.thread_id !== id), stale: true };
         }
       }
     }, true);
@@ -480,26 +484,18 @@ export class ShellboyData {
     this.listen = computed(() => this.session.value.listen);
     this.invalidFrames = computed(() => this.session.value.invalidFrames);
     this.bridgeError = computed(() => this.session.value.bridgeError);
-    const rowsOf = (state: ThreadListState) => {
-      const accepted = new Map((state.acceptedRows ?? []).map(row => [row.thread_id, row]));
-      return { ...state, items: state.items.flatMap(id => {
-        const row = this.threadRowsSig.value.get(id);
-        if (!row) return [];
-        const scoped = accepted.get(id);
-        return [{ ...row, has_children: !!scoped?.has_children }];
-      }) };
+    const rowsOf = ({ shape, ...state }: ThreadListState) => {
+      const items = projectRows(state.items, shape, this.threadRowsSig.value);
+      return { ...state, items, acceptedRows: shape === undefined ? undefined : items };
     };
     this.threadList = computed(() => rowsOf(this.listSig.value));
     this.archivedList = computed(() => rowsOf(this.archivePages.state.value));
     this.archivedThreadIds = computed(() => this.archivePages.state.value.items);
     this.threadRows = this.threadRowsSig;
-    this.pinnedThreads = computed(() => {
-      const accepted = this.pinnedAcceptedRowsSig.value;
-      return this.pinnedThreadIdsSig.value.flatMap(id => accepted.get(id) ?? []);
-    });
+    this.pinnedThreads = computed(() => projectRows(this.pinnedThreadIdsSig.value, this.pinnedShape.value, this.threadRowsSig.value));
     this.listThreadIds = computed(() => this.listSig.value.items);
     this.threadListMeta = computed(() => { const { items: _ids, ...meta } = this.listSig.value; return meta; });
-    this.pinnedThreadIds = this.pinnedThreadIdsSig;
+    this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
     this.pinnedError = this.pinnedErrorSig;
     this.activeThreadIds = this.activeThreadIdsSig;
     this.inboxThreadIds = this.inboxThreadIdsSig;
@@ -623,12 +619,7 @@ export class ShellboyData {
   }
 
   private publishChildLists(): void {
-    const lists = new Map<string, ChildPageState>();
-    for (const [key, pages] of this.childPages) {
-      const state = pages.state.peek();
-      lists.set(key, { ...state, rows: state.acceptedRows ?? [] });
-    }
-    this.childListsSig.value = lists;
+    this.childCuts.value = new Map([...this.childPages].map(([key, pages]) => [key, pages.state.peek()]));
   }
 
   private markChildListsStale(): void {
@@ -656,7 +647,7 @@ export class ShellboyData {
     this.retireList(this.archivePages);
     this.pinnedCancel?.cancel();
     this.pinnedThreadIdsSig.value = [];
-    this.pinnedAcceptedRowsSig.value = new Map();
+    this.pinnedShape.value = [];
     this.pinnedErrorSig.value = undefined;
     this.pinnedDisplay?.close();
     this.pinnedDisplay = undefined;
@@ -1409,7 +1400,7 @@ export class ShellboyData {
         this.pinnedDisplay = lease;
         const ids = [...accepted.keys()];
         if (!sameIds(ids, this.pinnedThreadIdsSig.peek())) this.pinnedThreadIdsSig.value = ids;
-        this.pinnedAcceptedRowsSig.value = accepted;
+        this.pinnedShape.value = [...accepted.values()].map(rowShape);
         this.pinnedErrorSig.value = undefined;
         this.pinRows();
         this.admitRows([...accepted.values()], generation);
@@ -1446,14 +1437,14 @@ export class ShellboyData {
 
         const attached = !target.parentId || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { request: target.request, epoch: this.readQualificationEpoch,
-          filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
-        if (page.kind === "obsolete") {
-          // Only the still-leased child request may clear its pending indicator and requalify.
-          if (target.request === receipt.request && !cancel.cancelled && target.parentId && attached) {
-            target.state.value = { ...target.state.peek(), loading: false, loadingMore: false, stale: previous.loaded };
-            this.publishChildLists();
-            if (this.canRead()) void this.refresher.requestFresh(`children:${target.key}`);
-          }
+          filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
+          child: target.parentId ? { key: target.key!, attached, cancelled: cancel.cancelled, readable: this.canRead(),
+            state: target.state.peek(), previousLoaded: previous.loaded } : undefined }, seen, out);
+        if (page.kind === "obsolete") return;
+        if (page.kind === "requalifyChild") {
+          target.state.value = page.state;
+          this.publishChildLists();
+          if (page.requestFresh) void this.refresher.requestFresh(page.requestFresh);
           return;
         }
         if (page.kind !== "page") {
@@ -1538,7 +1529,7 @@ export class ShellboyData {
         const items = list.items.filter(id => this.retainedRows.peek(id)?.exact === undefined || this.retainedRows.peek(id)?.row);
         if (items.length !== list.items.length) {
           const remaining = new Set(items);
-          state.value = { ...list, items, acceptedRows: list.acceptedRows?.filter(row => remaining.has(row.thread_id)) };
+          state.value = { ...list, items, shape: list.shape?.filter(row => remaining.has(row.thread_id)) };
         }
       }
       this.pinRows();
