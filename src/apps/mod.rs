@@ -289,6 +289,12 @@ impl<O: Owner> Apps<O> {
         Ok(json!({ "name": name, "title": latest.title, "params": params }))
     }
 
+    pub(crate) async fn resolve_link(&self, folder: &str) -> Result<Value, Fail> {
+        let latest = catalog::resolve_folder(&|command| self.owner_value(command), folder).await?;
+        let params = self.launch_declarations(&latest).await?;
+        Ok(json!({ "name": latest.artifact, "title": latest.title, "params": params }))
+    }
+
     async fn launch_declarations(
         &self,
         latest: &Latest,
