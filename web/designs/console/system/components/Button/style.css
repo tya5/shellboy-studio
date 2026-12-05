@@ -31,3 +31,7 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+.btn-picker-value{min-block-size:var(--size-touch);max-inline-size:100%;min-inline-size:var(--size-touch)}
+.btn-picker-value-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis}
+.btn-picker-value>.i{flex:none}
