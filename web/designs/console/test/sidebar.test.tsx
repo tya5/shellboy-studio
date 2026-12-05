@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { waitForCondition } from "../../../test-support/wait-for-condition.mjs";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
 import { DELETE_SET_LIMIT } from "../../../data/src";
@@ -21,7 +22,7 @@ const treeItem = (link: Element | null | undefined) => link?.closest<HTMLElement
 const press = (target: HTMLElement, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
 
 it("resets legacy band preferences once and keeps visible folds on reload", async () => {
-  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], configure(db) {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], ownerResponds: () => true, configure(db) {
     db.threads = {
       pin: summary("pin", { tags: ["pin"] }),
       live: summary("live"),
@@ -46,7 +47,7 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
   const reload = () => { act(() => render(null, host)); mount(); };
   try {
     mount();
-    await act(async () => settle(f.t, f.db));
+    await waitForCondition("pinned and active Thread links on first mount", () => links("Pinned", "pin") && links("All", "live"));
     expect(links("Pinned", "pin")).not.toBeNull();
     expect(links("All", "live")).not.toBeNull();
     expect(links("Archived", "archived")).toBeNull();

@@ -47,10 +47,10 @@ test('allows visible state, exact receipt, causal assertions, and controlled fra
   assert.deepEqual(timingProblems('example.test.ts', code), []);
 });
 
-test('returns an observable value and fails rather than treating the deadline as readiness', async () => {
+test('returns an observable value and propagates an explicit caller cancellation', async () => {
   const receipt = { id: 42 };
   assert.equal(await waitForCondition('owner receipt', () => receipt), receipt);
-  await assert.rejects(waitForCondition('missing receipt', () => false, { timeout: 0 }), /missing receipt/);
+  await assert.rejects(waitForCondition('missing receipt', () => false, { signal: AbortSignal.abort() }), /missing receipt/);
 });
 
 
