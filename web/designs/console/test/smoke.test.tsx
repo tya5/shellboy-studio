@@ -9,7 +9,6 @@ import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { ANALYTICS_NOW, analyticsPeriodFixture } from "../../../ui-core/test/analytics-period-fixture";
 import { namedInput, selectProvider } from "./setup-controls";
 import { pendingReply } from "../../../data/test/harness";
-import type { Signal } from "@preact/signals-core";
 // @vitest-environment happy-dom
 // One smoke test per view on the shared fixture, through the real components.
 import "@preact/signals";
@@ -822,36 +821,6 @@ describe("Conversation", () => {
     const ring = el.querySelector('.composer-row .context-ring')?.closest('button');
     expect(ring?.getAttribute("aria-label")).toContain(model.t.value("context.state.unknown"));
     expect(ring?.getAttribute("aria-label")).not.toMatch(/\d/);
-  });
-});
-
-describe("Awaiting you", () => {
-  it("renders synthetic legacy 17+ without fabricating an oldest age", async () => {
-    const pending = fixturePendingAdapter([{ id: "legacy", threadId: "lead", question: "Synthetic legacy question", askedAt: undefined }]);
-    const { model, t, db } = await fixtureModel({ route: "inbox", pending, configure(db) {
-      db.threads.lead = summary("lead", { awaiting_named_count: 17, awaiting_named_count_exact: false });
-    } });
-    const el = draw(model);
-    await act(async () => { await settle(t, db); });
-    expect(text(el)).toContain("t-lead (17+)");
-    expect(text(el)).toContain("Synthetic legacy question");
-    expect(el.querySelector(".qitem")?.textContent).not.toMatch(/ago|minute|hour/);
-  });
-  it("renders questions from the fixture adapter and sends the answer through it", async () => {
-    const pending = fixturePendingAdapter();
-    const { model, t, db } = await fixtureModel({ route: "inbox", pending });
-    const el = draw(model);
-    await act(async () => { await settle(t, db); });
-    expect(el.querySelectorAll(".qitem").length).toBe(2);
-    expect(el.querySelector(".nav .count")?.textContent).toBe("2");
-    expect(el.querySelector(".q .question-card-text")?.textContent).toBe("Should this go to company A or B?");
-    const box = el.querySelector("textarea")!;
-    act(() => {
-      box.value = "Company A";
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => el.querySelector<HTMLButtonElement>(".q .btn-primary")!.click());
-    expect(pending.answers).toEqual([["q1", "Company A"]]);
   });
 });
 
@@ -2945,21 +2914,6 @@ describe("limited Branches comparison UI", () => {
       expect(model.branchCompare.state.value.selected).toEqual([]);
     } finally { model.dispose(); }
   });
-});
-
-it("keeps same-message Inbox DOM and draft across updates/reorder, but resets a different message", async () => {
-  const pending = fixturePendingAdapter(); const { model, t, db } = await fixtureModel({ route: "inbox", pending });
-  try {
-    const el = draw(model); await act(async () => { await settle(t, db); }); const box = el.querySelector("textarea")!;
-    act(() => { box.value = "synthetic draft"; box.dispatchEvent(new Event("input", { bubbles:true })); });
-    const original = pending.items.value;
-    act(() => { (pending.items as Signal<typeof pending.items.value>).value = [original[1]!, { ...original[0]!, question:"Updated same message" }]; });
-    // Keep the original picked message selected, rather than silently switching with order.
-    expect(el.querySelector("textarea")).toBe(box); expect(box.value).toBe("synthetic draft");
-    expect(el.querySelector(".q .question-card-text")?.textContent).toBe("Updated same message");
-    act(() => { (pending.items as Signal<typeof pending.items.value>).value = [original[1]!]; });
-    expect(el.querySelector("textarea")).not.toBe(box); expect(el.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("");
-  } finally { model.dispose(); }
 });
 
 it("real HumanInbox reread does not transiently unmount or lose the message draft", async () => {

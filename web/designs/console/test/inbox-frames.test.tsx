@@ -2,6 +2,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
+import { summary } from "../../../data/test/harness";
+import { formatAge } from "../../../ui-core/src/format";
 import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
 import { transitionInbox as transition, type InboxState } from "../screens/inbox-state";
@@ -131,4 +133,54 @@ it("dispatches the selected Cancel from the real view to the pending command sin
   expect(sink.cancel.mock.calls).toEqual([[question.id]]);
   expect(sink.answer).not.toHaveBeenCalled();
   expect(sink.recover).not.toHaveBeenCalled();
+});
+
+
+it("shows the legacy Thread's lower-bound count without inventing an age", () => {
+  const legacy = { ...question, id: "legacy", question: "Synthetic legacy question" };
+  const published = summary("lead", { awaiting_named_count: 17, awaiting_named_count_exact: false });
+  const age = formatAge(legacy.askedAt, 0);
+  expect(age).toBeUndefined();
+  const root = draw({ ...empty, human: { ...empty.human, items: [legacy] }, local: visible({}, legacy.id),
+    titles: new Map([["lead", { summary: published, status: undefined, depth: 0, childCount: 0, parentTitle: undefined, pending: 17, pendingExact: false }]]),
+    ages: new Map([[legacy.id, age ?? ""]]) });
+  const row = root.querySelector(".qitem")!;
+  expect(row.textContent).toContain(`${published.title} (17+)`);
+  expect(row.textContent).toContain(legacy.question);
+  expect(row.textContent).not.toMatch(/ago|minute|hour/);
+});
+
+it("dispatches a text answer for the selected question from the real view", () => {
+  const sink = { answer: vi.fn(), cancel: vi.fn(), recover: vi.fn() };
+  const other = { ...question, id: "other", question: "Other question" };
+  let local = visible({}, question.id, other.id);
+  const root = draw({ ...empty, human: { ...empty.human, items: [question, other] }, local }, vi.fn(intent => {
+    if (intent.type === "answer") void runInboxAction(intent, sink, () => local, next => { local = next; }, () => owner);
+  }));
+  expect(root.querySelectorAll(".qitem")).toHaveLength(2);
+  expect(root.querySelector(".question-card-text")?.textContent).toBe(question.question);
+  const box = root.querySelector("textarea")!;
+  act(() => { box.value = "Company A"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(sink.answer).not.toHaveBeenCalled();
+  act(() => button(root, t("inbox.answerResume"))!.click());
+  expect(sink.answer.mock.calls).toEqual([[question.id, "Company A"]]);
+});
+
+it("keeps the same question and draft through reordered facts and resets the editor for a different question", () => {
+  const other = { ...question, id: "other", question: "Other question" };
+  const first = visible({}, question.id, other.id);
+  const facts = { ...empty.human, items: [question, other] };
+  const root = draw({ ...empty, human: facts, local: first });
+  const box = root.querySelector("textarea")!;
+  act(() => { box.value = "synthetic draft"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  const items = [other, { ...question, question: "Updated same message" }];
+  const reordered = visible(first, other.id, question.id);
+  draw({ ...empty, human: { ...facts, items }, local: reordered });
+  expect(root.querySelector("textarea")).toBe(box);
+  expect(box.value).toBe("synthetic draft");
+  expect(root.querySelector(".question-card-text")?.textContent).toBe("Updated same message");
+  draw({ ...empty, human: { ...facts, items: [other] }, local: visible(reordered, other.id) });
+  expect(root.querySelector("textarea")).not.toBe(box);
+  expect(root.querySelector("textarea")?.value).toBe("");
+  expect(root.querySelector(".question-card-text")?.textContent).toBe(other.question);
 });
