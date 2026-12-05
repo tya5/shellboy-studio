@@ -184,3 +184,5 @@ Received and Outgoing requests count the same accepted directional `ReplyPages` 
 ### Phone Conversation actions (#354)
 
 The phone Conversation header opens the same right-panel sheet and regains focus when it closes. Compact desktop retains the footer, and wide desktop retains the dock. A saved message opens the same Branch or Rewind destination through the shared row menu on phones and the inline link on desktop. Copy and branch marks keep their existing placement and eligibility.
+
+`useConversationPanelSheet` binds the two existing opener slots and sheet close to the CSS-backed frame fact. It does not own the open Thread, panel data, or the desktop panel preference.

@@ -1,5 +1,5 @@
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
-import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView } from "./ConversationSurfaceView";
+import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanelSheet } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
@@ -28,7 +28,7 @@ import { Markdown } from "../system/components/Message";
 import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
-import { createContext, type ComponentChildren, type Ref } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
@@ -1146,9 +1146,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-const noPanelFocus = () => null;
-
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, onTogglePhonePanel, footerPanelToggleRef, returnPhoneFocus, onClosePhonePanel, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; onTogglePhonePanel?: () => void; footerPanelToggleRef?: Ref<HTMLButtonElement>; returnPhoneFocus?: () => HTMLElement | null; onClosePhonePanel?: () => void; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, panelSheet, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; panelSheet?: ConversationPanelSheet; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1209,7 +1207,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
   };
   const changeSettingOwner = (field: RoutedThreadSetting) => {
     // The composer is outside the modal phone panel. Release the modal before its search takes focus.
-    if (phonePanel) flushSync(() => onClosePhonePanel?.());
+    if (phonePanel) flushSync(() => panelSheet?.close());
     if (field === "title") onRenameThread?.();
     else model.openModelPicker();
   };
@@ -1235,8 +1233,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
         onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
       panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
       phonePanel={!!phonePanel} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
-      togglePhonePanel={onTogglePhonePanel} closePhonePanel={onClosePhonePanel}
-      footerPanelToggleRef={footerPanelToggleRef} returnPhoneFocus={returnPhoneFocus ?? noPanelFocus}
+      panelSheet={panelSheet}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
   </RequestShellStop.Provider>;

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { activityLabel, statusLabel, translator } from "../../../ui-core/src";
@@ -9,9 +10,11 @@ import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
-import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
+import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, useConversationPanelSheet, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
+import { ConversationHeader } from "../system/components/ConversationHeader";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 const t = translator("en");
@@ -21,7 +24,33 @@ afterEach(() => { render(null, host); host.remove(); });
 const noop = () => {};
 const noFocus = () => null;
 const baseSurface = { t, createThread: noop, panelCollapsed: false, phonePanel: false, focusSheetClose: false,
-  returnPhoneFocus: noFocus, closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
+  closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
+
+it.each(["drawer", "inline"] as const)("opens the panel and restores the %s opener from frame facts", mode => {
+  function AdmittedConversation() {
+    const [open, setOpen] = useState(false);
+    const panel = useConversationPanelSheet({ t, narrow: mode === "drawer", admitted: true, open,
+      headerExpanded: open, toggle: () => setOpen(value => !value), close: () => setOpen(false) });
+    return <>
+      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[]} phonePanelToggle={panel.headerToggle} />
+      <ConversationSurfaceView {...baseSurface} admitted status={null} phonePanel={open}
+        panel={<div>Accepted panel content</div>} panelSheet={panel.surface} />
+    </>;
+  }
+  act(() => render(<OverlayHost><AdmittedConversation /></OverlayHost>, host));
+  const opener = host.querySelector<HTMLButtonElement>(mode === "drawer"
+    ? "[data-conversation-header] .shell-toggle-panel" : ".compact-panel-footer .shell-toggle-panel")!;
+  expect(opener.getAttribute("aria-expanded")).toBe("false");
+  act(() => opener.click());
+  const sheet = host.querySelector<HTMLDialogElement>("dialog[open]")!;
+  expect(sheet.textContent).toContain("Accepted panel content");
+  expect(opener.getAttribute("aria-expanded")).toBe("true");
+  const close = [...sheet.querySelectorAll("button")].find(button => buttonAccessibleName(button) === t("common.close"))!;
+  act(() => close.click());
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(opener.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(opener);
+});
 
 it("updates one visible status and polite announcement as accepted activity completes", () => {
   const clock = signal(0);

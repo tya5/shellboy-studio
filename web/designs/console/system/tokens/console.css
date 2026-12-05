@@ -142,7 +142,7 @@
   --size-header: 48px;
   /* Button and field height on desktop. */
   --size-control: 32px;
-  /* Minimum control height at phone width, including the right-panel footer and its toggle. */
+  /* Minimum control height at phone width, including the right-panel toggle in the Conversation header. */
   --size-touch: 44px;
   /* Icon footprint for actions inside row menus. */
   --size-icon-menu: 16px;
@@ -162,7 +162,7 @@
   --size-row-action-touch: 28px;
   /* 50px fixed icon column; the icon center is 25px from its corresponding window edge in expanded and rail states. */
   --size-shell-column: 50px;
-  /* Desktop shell panel toggle footer height; the phone right-panel footer uses size-touch. */
+  /* Desktop shell panel toggle footer height; the phone Conversation header toggle uses size-touch. */
   --size-shell-footer: 36px;
   /* VS Code-style shell panel visibility icon footprint. */
   --size-shell-toggle-icon: 24px;
