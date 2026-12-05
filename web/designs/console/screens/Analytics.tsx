@@ -1,9 +1,9 @@
-import { compactionInputLabel, compactionKindLabel } from "./compaction-cells";
+import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, exactTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
   splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -246,8 +246,8 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
 
 const REASON: Record<string, Parameters<Translate>[0]> = { proactive_threshold: "compact.proactive", failure: "compact.failure" };
 
-function Effect({ t, e, max, shared }: { t: Translate; e: CompactionEvent; max: number; shared: boolean }) {
-  const input = compactionInputLabel(t, e);
+function Effect({ t, e, max, shared, language }: { t: Translate; language: string; e: CompactionEvent; max: number; shared: boolean }) {
+  const input = <CompactionInputCell t={t} event={e} language={language} />;
   if (!e.triggerApplies && !e.afterApplies) return <span class="muted">{input}</span>;
   return (
     <>
@@ -304,10 +304,10 @@ export function CompactionEffectTable({ t, events, weights, dateKey, language }:
               {reason ? <div class="muted caption">{t(reason)}</div> : null}
               {e.state ? <div class="muted caption mono">{e.state}</div> : null}
             </>,
-            <Effect t={t} e={e} max={max} shared={!!e.afterAttempt && (attempts.get(e.afterAttempt) ?? 0) > 1} />,
+            <Effect t={t} e={e} language={language} max={max} shared={!!e.afterAttempt && (attempts.get(e.afterAttempt) ?? 0) > 1} />,
             split && effective !== undefined ? (
               <>
-                {formatTokens(Math.round(effective))}
+                {tokenAmount(t, effective, language)}
                 <div class="muted caption">{t("compact.costNote", { requests: formatNumber(e.summaryRequests ?? 0, language) })}</div>
               </>
             ) : (
@@ -407,7 +407,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     note: [partialHours.has(d.key) ? t("analytics.partialHour") : undefined, !complete && d.recorded ? t("usage.unfinished") : undefined, note].filter(Boolean).join(" · ") || undefined,
   });
   const tokens = (n: number) => formatTokens(n);
-  const exact = (n: number) => exactTokens(n, language);
+  const exact = (n: number) => formatNumber(n, language, { maximumSignificantDigits: 21 });
   const common = { tableLabel: t("analytics.table"), categoryLabel: t(hourly ? "analytics.hour" : "analytics.day"), noData: notReported };
   const dailyParts = days.map(d => [d.cached, d.uncached, d.output]);
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);

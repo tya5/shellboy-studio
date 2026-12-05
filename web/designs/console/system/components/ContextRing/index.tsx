@@ -1,6 +1,6 @@
 import { Tooltip } from "../Tooltip";
 import { Button } from "../Button";
-import { exactTokens, formatTokens, type ContextFacts } from "../../../../../ui-core/src";
+import { formatNumber, formatTokens, type ContextFacts } from "../../../../../ui-core/src";
 
 export function ContextRing({ facts, lang, label, stateLabel, offLabel, onOpen }: {
   facts: ContextFacts; lang: string; label: string; stateLabel: string; offLabel: string; onOpen: () => void;
@@ -11,7 +11,7 @@ export function ContextRing({ facts, lang, label, stateLabel, offLabel, onOpen }
       ? `${format(inputTokens)} / ${threshold === 0 ? offLabel : format(threshold)}` : undefined;
     return `${label}: ${amounts ? `${amounts} - ` : ""}${stateLabel}`;
   };
-  return <Tooltip label={describe(formatTokens)}><Button variant="ghost" icon label={describe(n => exactTokens(n, lang))} onClick={onOpen}>
+  return <Tooltip label={describe(formatTokens)}><Button variant="ghost" icon label={describe(n => formatNumber(n, lang))} onClick={onOpen}>
       <span class="context-ring-motion" data-running={state === "summarizing" ? "" : undefined}>
         <svg class="context-ring" viewBox="0 0 24 24" aria-hidden="true" data-context-state={state}>
           <circle class="context-ring-track" cx="12" cy="12" r="9" />

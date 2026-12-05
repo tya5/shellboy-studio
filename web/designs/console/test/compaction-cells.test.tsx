@@ -42,7 +42,14 @@ describe.each(["en", "ja"] as const)("compaction input cells (%s)", language => 
     const check = (inputColumn: string) => {
       expect(host.querySelector(`tbody td[data-label="${t("compact.kind")}"]`)?.textContent).toContain(kind);
       const cell = host.querySelector(`tbody td[data-label="${inputColumn}"]`);
-      expect(cell?.textContent).toBe(input);
+      const visuallyCompact = cell?.querySelector('[aria-hidden="true"][title]');
+      expect((visuallyCompact ?? cell)?.textContent).toBe(input);
+      if (visuallyCompact) {
+        const exactText = [...cell!.querySelectorAll('span:not([aria-hidden])')].map(node => node.textContent).join('');
+        expect(exactText).toBe(range('60,000', measured ? '3,300' : t('compact.notYet')));
+        expect(visuallyCompact.getAttribute('title')).toBe(exactText);
+      }
+      expect(Boolean(visuallyCompact)).toBe(input.startsWith('60k'));
       return cell;
     };
     try {
