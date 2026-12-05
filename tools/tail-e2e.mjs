@@ -23,7 +23,8 @@ async function eventValue(read) {
 const historyCalls = new Set();
 let savedReceipt;
 let documentLoader;
-const loaded = new Set();
+let documentFrame;
+let reload;
 const documentStatuses = new Map();
 
 let admission;
@@ -37,9 +38,21 @@ const browser = launchChrome(chromeBin, profile, response => {
     if (response.method === 'Network.responseReceived' && response.params.type === 'Document') {
       documentStatuses.set(response.params.loaderId, response.params.response.status);
     }
-    if (response.method === 'Page.lifecycleEvent' && response.params.name === 'load') loaded.add(response.params.loaderId);
+    if (reload && response.method === 'Page.lifecycleEvent' && response.params.name === 'load') {
+      const { frameId, loaderId } = response.params;
+      if (frameId === reload.frame && loaderId !== reload.leaving) reload.loaded.add(loaderId);
+    }
     if (response.method === 'Page.frameNavigated' && !response.params.frame.parentId) {
-      documentLoader = response.params.frame.loaderId;
+      const { id, loaderId } = response.params.frame;
+      if (reload) {
+        assert.equal(id, reload.frame, 'main frame changed during reload');
+        if (loaderId !== reload.leaving) {
+          assert(!reload.loader || reload.loader === loaderId, 'reload document was replaced before observation');
+          reload.loader = loaderId;
+        }
+      }
+      documentFrame = id;
+      documentLoader = loaderId;
       ownerReady = false;
       savedReceipt = undefined;
       historyCalls.clear();
@@ -192,9 +205,17 @@ try {
   };
   const history = () => owner('history', 'window', '--thread', thread, '--before', '64', '--after', '0');
   const reloadPage = async () => {
-    const leaving = documentLoader;
-    await call('Page.reload');
-    await eventValue(() => documentLoader !== leaving && loaded.has(documentLoader));
+    assert(documentFrame && documentLoader, 'reload must start from an observed main document');
+    const ticket = { frame: documentFrame, leaving: documentLoader, loaded: new Set(), loader: undefined };
+    reload = ticket;
+    try {
+      // CDP checks the old loader at dispatch. The ticket latches the new
+      // main-frame commit and load even if either precedes the command reply.
+      await call('Page.reload', { loaderId: ticket.leaving });
+      await eventValue(() => ticket.loader && ticket.loaded.has(ticket.loader));
+    } finally {
+      reload = undefined;
+    }
   };
   // Observe the product's existing selected-Thread reads. The send receipt
   // identifies the exact user node; the fixture answer is unique per scenario.
@@ -258,10 +279,14 @@ try {
       const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
       phase = 'scroll: receive saved seed History';
-      await savedPath(seed.receipt);
-      phase = 'scroll: load the saved seed and render it';
+      const saved = await savedPath(seed.receipt);
+      phase = 'scroll: reload the document for the saved seed';
       await reloadPage();
-      await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text.startsWith('e2e scroll seed\\n')))`, true);
+      phase = 'scroll: render the exact saved seed in the reloaded document';
+      await browserValue(`(${observeDom})(() => {
+        const answer = ${JSON.stringify(saved.answer)};
+        return (${readState})().some(row => row.node === answer && row.text.includes('Scroll fixture paragraph'));
+      })`, true);
     }
     if (busy) {
       const start = await send(`e2e ${scenario} start`);
