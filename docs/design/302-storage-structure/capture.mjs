@@ -36,19 +36,20 @@ try {
     socket.send(JSON.stringify({ id, method, params }));
   });
   const evaluate = async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
-  const base = 'http://127.0.0.1:49302/docs/design/302-storage-structure/';
+  const base = process.env.PREVIEW_URL ?? 'http://127.0.0.1:49302/docs/design/302-storage-structure/';
   for (const [width, height] of [[1440, 1190], [390, 1840]]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width === 390 });
     if (width === 390) await send('Emulation.setTouchEmulationEnabled', { enabled: true });
     for (const lang of ['en', 'ja']) for (const view of ['before', 'after']) {
+      if (process.env.CAPTURE_VIEW && process.env.CAPTURE_VIEW !== view) continue;
       await send('Page.navigate', { url: `${base}?lang=${lang}&view=${view}` });
       await waitForCondition('ready Storage view', () => evaluate(`location.search === '?lang=${lang}&view=${view}' && document.documentElement.dataset.mockReady === 'true'`), { timeout: 15000, interval: 100 });
       await evaluate('document.fonts.ready.then(() => true)');
       const layout = await evaluate(`(() => {
         const pane = document.querySelector('.subview-main');
         const scroller = ${width} === 390 ? pane.closest('.subview') : pane;
-        const chart = pane.querySelector('.mock-302-chart');
-        const disk = pane.querySelector('#mock-302-disk-headroom');
+        const chart = pane.querySelector('.mock-302-chart, .composition-bar-track');
+        const disk = pane.querySelector('#mock-302-disk-headroom, #storage-disk-headroom');
         const last = disk ? disk.parentElement : pane.querySelector('.sect');
         const rect = scroller.getBoundingClientRect();
         const contents = disk ? [disk, ...last.querySelectorAll('dt, dd')] : [last];
@@ -62,7 +63,7 @@ try {
       if (!layout || layout.width !== width || layout.lang !== lang || layout.chart !== (view === 'after') || layout.overflow > 1 || !layout.visible) throw new Error(JSON.stringify({ width, lang, view, layout }));
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       const file = `${view}-${lang}-${width}.png`;
-      await writeFile(new URL(`./shots/${file}`, import.meta.url), Buffer.from(data, 'base64'));
+      await writeFile(process.env.SHOTS_DIR ? join(process.env.SHOTS_DIR, file) : new URL(`./shots/${file}`, import.meta.url), Buffer.from(data, 'base64'));
       console.log(`${file}: ready, no horizontal overflow, full storage breakdown visible`);
     }
   }

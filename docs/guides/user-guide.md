@@ -179,7 +179,7 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 
 - **Tokens**: Check recorded input, output, and cached input for the period. Use the table for exact values.
 - **Compaction**: Inspect when summaries were made, their reported cost in tokens, and the before/after input where available.
-- **Storage**: Check Core’s storage usage and limit, and review recent cleanup receipts.
+- **Storage**: See how logical usage and container overhead make up the database file. Warning and limit thresholds apply only to logical usage. WAL, logs and managed files are outside the database, and the free-space minimum is shown separately. Recent cleanup receipts remain below the breakdown.
 - **Memory**: Check the reported Core and Studio bridge memory and cache information. Unavailable readings are not zero.
 - **Index**: Check indexing spaces and job counts, including held or failed jobs. Use **Settings > Indexing** to change indexing settings.
 

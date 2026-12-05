@@ -1,0 +1,12 @@
+.composition-bar-track, .composition-bar-bracket { display: block; }
+.composition-bar-track { height: var(--size-control); outline: solid thin var(--line); }
+.composition-bar-bracket { height: var(--space-8); stroke: var(--muted); stroke-width: var(--composition-line); overflow: visible; }
+.composition-bar { --composition-line: 1; }
+.composition-key { display: inline-flex; align-items: center; gap: var(--space-8); }
+.composition-key::before { content: ""; inline-size: var(--size-chart-swatch); block-size: var(--size-chart-swatch); background: var(--composition-fill); flex: none; }
+.composition-key[data-part="history"] { --composition-fill: var(--chart-1); }
+.composition-key[data-part="raw"] { --composition-fill: var(--chart-2); }
+.composition-key[data-part="index"] { --composition-fill: var(--chart-3); }
+.composition-key[data-part="managed"] { --composition-fill: var(--fg); }
+.composition-key[data-part="overhead"] { --composition-fill: repeating-linear-gradient(135deg, var(--inset) 0 var(--space-4), var(--muted) var(--space-4) var(--space-8)); }
+.composition-thresholds { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-12); }
