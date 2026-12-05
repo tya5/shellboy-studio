@@ -14,3 +14,5 @@ Styles are colocated in `system/components/AppRequest/style.css`.
 Styles: style.css in this directory
 
 Place the blocked reason under the app request or review action, not by the form title. A blocked Button remains focusable. Explain the current missing prerequisite or pending request, not general form instructions.
+
+Show the outcome inline below the review action, only in the form that submitted it. Acceptance clears the submitted revision if it is still current; subsequent folder or text edits (even back to the same text) and their review stay intact. A refused or uncertain outcome keeps the draft. If a Thread was created but Send was definitively refused, name that Thread, direct the user to it, and block resubmitting the same reviewed revision. An uncertain receipt keeps the shared submission block. Reopening the form does not replay inline outcomes.
