@@ -2,7 +2,8 @@
 import { formatBytes } from "../../../ui-core/src";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import "@preact/signals";
-import { render as drawFixture , type ComponentChildren } from "preact";
+import { type ComponentChildren } from "preact";
+import { render as drawFixture } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
 const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
 import { act } from "preact/test-utils";

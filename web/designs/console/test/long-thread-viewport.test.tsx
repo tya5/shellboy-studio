@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { animationClock } from "../../../test-support/animation-clock";
 import '@preact/signals';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedWindowContent } from '../screens/Conversation';

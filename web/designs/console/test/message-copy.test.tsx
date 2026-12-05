@@ -2,7 +2,7 @@
 import { signalArrival } from "../../../test-support/signal-arrival";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { fixtureConversation } from "../../../ui-core/test/fixture";

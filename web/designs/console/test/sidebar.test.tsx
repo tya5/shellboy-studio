@@ -1,3 +1,4 @@
+import { installMountedClock } from "../../../test/mounted-clock";
 // @vitest-environment happy-dom
 
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -6,7 +7,7 @@ import "@preact/signals";
 import { DELETE_SET_LIMIT } from "../../../data/src";
 import type { ThreadListArgs, ThreadSummary } from "../../../data/src/protocol";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
@@ -544,7 +545,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     expect(option, name).toBeDefined();
     await act(async () => { option!.click(); });
   };
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  installMountedClock();
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search threads"]')!;
@@ -552,7 +553,7 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     await choose("Tag: project");
     await choose("Directory: /project");
     await choose("Awaiting you");
-    await act(async () => { await vi.runOnlyPendingTimersAsync(); await settle(f.t, f.db); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); await settle(f.t, f.db); });
     expect(links("All")).toEqual(["lead"]);
     expect(links("Pinned")).toEqual(["lead"]);
     expect(links("Archived")).toEqual(["archived"]);

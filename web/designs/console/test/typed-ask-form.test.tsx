@@ -1,6 +1,7 @@
+import { installMountedClock } from "../../../test/mounted-clock";
 // @vitest-environment happy-dom
 import '@preact/signals';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
@@ -110,6 +111,7 @@ it('reports a malformed owner form without falling back to a text reply', async 
 
 it.each([['UTC-04:00', '2026-11-01T05:30:00.000Z'], ['UTC-05:00', '2026-11-01T06:30:00.000Z']])('requires a DST overlap choice and sends the instant for %s', async (offset, instant) => {
   vi.stubEnv('TZ', 'America/New_York');
+  installMountedClock();
   vi.setSystemTime(new Date('2026-01-15T17:00:00Z'));
   const host = document.createElement('div'); document.body.append(host);
   const question = pendingReply('dates', 'lead', { kind: 'name', name: 'human' }, 'Set times');

@@ -3,12 +3,18 @@ import { backToConnections, openConnection } from "./connection-navigation";
 import "@preact/signals";
 import { afterEach, expect, it } from 'vitest';
 import { act } from 'preact/test-utils';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { signal } from '@preact/signals-core';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { fieldOf } from "../../../ui-core/src/config";
 
-import { mount } from '..';
+import { mount as mountDesign } from '..';
+import { installMountedClock } from '../../../test/mounted-clock';
+
+const mount: typeof mountDesign = (...args) => {
+ installMountedClock();
+ return mountDesign(...args);
+};
 import { App } from '../screens/App';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';

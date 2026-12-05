@@ -4,7 +4,7 @@
 // that leave earlier rows in place, and the New branch and Rewind flows with the exact owner calls.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settle } from "../../../data/test/harness";

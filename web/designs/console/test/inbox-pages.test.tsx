@@ -3,7 +3,7 @@
 // losing a draft, shows a lower-bound count, and names Threads outside the list.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";

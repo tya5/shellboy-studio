@@ -5,7 +5,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import type { DesignContext } from '../../../ui-core/src';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { expect,it } from 'vitest';
 import { App } from '../screens/App';

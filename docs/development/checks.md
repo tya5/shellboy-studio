@@ -78,12 +78,11 @@ savings or warm-cache performance on the new cache keys.
 
 ## Web test readiness (#322)
 
-`npm run check` rejects sleeps, `waitForTimeout`, raw animation-frame waits, and
-traffic inventories or call counts used inside readiness predicates. It covers
-web test files and fixtures and the production browser witness in `tools/tail-e2e.mjs`.
-The syntax check catches common forms; review still checks what each test uses
-as proof. Exact counts after a causal boundary remain valid when the count is
-itself the contract (for example, a bounded read or no duplicate send).
+Vitest setup rejects real timers in unit and component tests, including calls
+from shared test helpers. Install a fake clock explicitly to exercise a product
+timer. `npm run check` also checks Python and shell sources in the owned tool and
+capture directories. Exact counts after a causal boundary remain valid when
+the count is the contract (for example, a bounded read or no duplicate send).
 
 Reserve the exact fixture request before triggering it, answer it explicitly,
 and let incidental owner calls receive their fixture replies independently.

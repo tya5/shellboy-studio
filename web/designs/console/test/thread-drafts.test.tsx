@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { details, flush, settle, summary } from "../../../data/test/harness";

@@ -5,7 +5,7 @@ import {selectedCoverageWindow} from '../../../ui-core/test/selected-history-fix
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { expect, it } from 'vitest';
 import { actual } from './projection24-actual-input.mjs';
 import { App } from '../screens/App';

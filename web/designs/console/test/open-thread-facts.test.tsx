@@ -3,7 +3,7 @@
 // Thread's own facts (thread.get and its row in the row cache), not from the loaded list.
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
-import { render } from "preact";
+import { render } from "../../../test/mounted-render";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";

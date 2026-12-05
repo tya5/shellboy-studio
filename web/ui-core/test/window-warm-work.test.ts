@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { fixtureModel, settle } from './fixture';
+import { fixtureModel } from "./window-fixture";
+import { settle } from "./fixture";
 
 it('keeps a held end when a parked conversation reopens before Work arrives', async () => {
   const f = await fixtureModel({ route: 'conversation', threadId: 'lead', configure(db) {

@@ -1,3 +1,4 @@
+import { render } from "../../../test/mounted-render";
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import type { ComponentChildren } from "preact";
@@ -44,7 +45,7 @@ it("does not join unknown, deleted, or differently owned facts", () => {
 });
 
 it("keeps the rendered conversation container when the qualified row becomes saved", async () => {
-  const { render, h } = await import("preact");
+  const { h } = await import("preact");
   const { ConversationItems } = await import("../screens/ConversationItems");
   const { Message } = await import("../system/components/Message");
   const host = document.createElement("div");
@@ -71,7 +72,7 @@ it("keeps duplicate canonical identities rejected while preserving node item mul
 });
 
 it("keeps one answer container while preserving ordered canonical children", async () => {
-  const { render, h } = await import("preact");
+  const { h } = await import("preact");
   const { ConversationItems } = await import("../screens/ConversationItems");
   const second: NormalizedSavedItem = { ...saved, itemIdentity: "node-1:/output/0/content/1", text: "second" };
   const base = projectSavedItems([saved, second]);
@@ -86,7 +87,7 @@ it("keeps one answer container while preserving ordered canonical children", asy
 });
 
 it("renders one stable host for nonadjacent children while preserving intervening work order", async () => {
-  const { render, h } = await import("preact");
+  const { h } = await import("preact");
   const { ConversationItems } = await import("../screens/ConversationItems");
   const host = document.createElement("div"); document.body.append(host);
   const second: NormalizedSavedItem = { ...saved, nodeId: "node-2", itemIdentity: "node-2:/output/0/content/0", text: "second" };
@@ -106,7 +107,7 @@ it("renders one stable host for nonadjacent children while preserving intervenin
 });
 
 it("does not host an unowned conversation inside an association span", async () => {
-  const { render, h } = await import("preact");
+  const { h } = await import("preact");
   const { ConversationItems } = await import("../screens/ConversationItems");
   const host = document.createElement("div");
   const human: NormalizedSavedItem = { ...saved, nodeId: "node-human", itemIdentity: "node-human:/output/0/content/0", text: "human" };
@@ -121,7 +122,7 @@ it("does not host an unowned conversation inside an association span", async () 
 });
 
 it("keeps crossing associations unqualified without reordering canonical data", async () => {
-  const { render, h } = await import("preact");
+  const { h } = await import("preact");
   const { ConversationItems } = await import("../screens/ConversationItems");
   const host = document.createElement("div"); document.body.append(host);
   const second: NormalizedSavedItem = { ...saved, nodeId: "node-2", itemIdentity: "node-2:/output/0/content/0", text: "second" };
