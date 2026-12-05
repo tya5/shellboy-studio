@@ -1,13 +1,13 @@
+import { domPublication } from '../../../test-support/dom-publication';
 // @vitest-environment happy-dom
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
-import { render } from 'preact';
+import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { expect, it } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
-import { fixtureModel, settle } from '../../../ui-core/test/fixture';
-import { waitForCondition } from '../../../test-support/wait-for-condition.mjs';
+import { fixtureModel } from '../../../ui-core/test/fixture';
 import { App } from '../screens/App';
 
 const config = { name: 'company', path: '/guides/company', launch_provided: true, read_only: true };
@@ -18,21 +18,21 @@ async function mountRegistry(options?: Parameters<typeof fixtureModel>[0]) {
   const f = await fixtureModel(options);
   const host = document.body.appendChild(document.createElement('div'));
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
-  const exact = async (command: string, owner: string, before: ReadonlySet<number>, match: (args: Record<string, unknown>) => boolean = () => true) => waitForCondition(`${command} for ${owner}`, () => f.t.calls(command).find(call => {
-    const args = call.args as Record<string, unknown>;
-    return !before.has(call.id) && (call.selected_instance ?? args.instance_id) === owner && match(args);
-  }));
+  const list = (owner: string) => f.t.request('docs.source.list', call =>
+    call.selected_instance === owner && Object.keys(call.args as object).length === 0);
   const ids = (command = 'docs.source.list') => new Set(f.t.calls(command).map(call => call.id));
   const listIds = (owner: string) => f.t.calls('docs.source.list').filter(call => call.selected_instance === owner).map(call => call.id);
   const reply = (call: { id: number }, value: unknown) => act(async () => {
     f.db.answered.add(call.id);
     f.t.ok(call.id, value);
   });
-  return { ...f, host, context, exact, ids, listIds, reply, close: () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
+  let pendingPublication: ReturnType<typeof domPublication> | undefined;
+  const observe = (published: () => boolean) => { pendingPublication = domPublication(host, published); return pendingPublication.promise; };
+  return { ...f, observe, host, context, list, ids, listIds, reply, close: () => { pendingPublication?.dispose(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
 it('shares the registry read between Settings and open Places; only an owner hint refreshes it', async () => {
-  const f = await mountRegistry();
+  const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const { host, context } = f;
   const t = f.model.t.value;
   const sources = () => host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
@@ -41,32 +41,41 @@ it('shares the registry read between Settings and open Places; only an owner hin
   const button = (root: HTMLElement, label: string) => [...root.querySelectorAll('button')].find(node => node.textContent?.trim() === label)!;
   const click = (root: HTMLElement, label: string) => act(async () => { const b = button(root, label); expect(b.disabled).toBe(false); b.focus(); b.click(); });
   const changed = async () => {
-    const before = f.ids();
+    const request = f.list('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
-    return f.exact('docs.source.list', 'i1', before);
+    return request;
   };
   try {
+    const initial = f.list('i1');
     await act(async () => {
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, path_browse: true,
         owner: { state: 'connected', info: { protocol_version: 85, instance_id: 'i1', capabilities: [] } } });
       render(<App context={context} />, host);
-      await settle(f.t, f.db);
       f.model.navigate({ view: 'settings', section: 'agent' });
     });
-    await f.reply(await f.exact('docs.source.list', 'i1', new Set()), { items: [config] });
-    await waitForCondition('visible Guide registry state', () => sources().textContent?.includes(t('guide.configOwned')));
+    const committed = f.observe(() => sources().textContent?.includes(t('guide.configOwned')) === true);
+    await f.reply(await initial, { items: [config] });
+    await committed;
+    expect(sources().textContent).toContain(t('guide.configOwned'));
     expect(button(sources(), t('guide.removeSource'))).toBeUndefined();
     await click(sources(), t('guide.addSource'));
     const beforePicker = f.listIds('i1');
-    const beforeBrowse = f.ids('bridge.path_browse');
+    const browse = f.t.request('bridge.path_browse', call => {
+      const args = call.args as { instance_id?: string; path?: string; hidden?: boolean };
+      return args.instance_id === 'i1' && args.path === undefined && args.hidden === false;
+    });
     await click(editor(), t('picker.browse'));
     const listing = { directory: '/guides/team', home: '/home', ancestors: [{ name: '/', path: '/' }], file: null, entries: [], listing_status: 'complete' };
-    const first = await f.exact('bridge.path_browse', 'i1', beforeBrowse);
-    await act(async () => f.t.ok(first.id, listing));
+    const first = await browse;
+    const pickerReady = f.observe(() => !!picker() && !!button(picker(), 'company'));
+    await f.reply(first, listing);
+    await pickerReady;
     expect(button(picker(), 'company')).toBeDefined();
     expect(f.listIds('i1')).toEqual(beforePicker);
+    const refreshed = f.observe(() => !!picker() && !button(picker(), 'company') && !!button(picker(), 'new'));
     await f.reply(await changed(), { items: [{ ...config, name: 'new' }] });
-    await waitForCondition('Guide control closed', () => button(picker(), 'company') === undefined);
+    await refreshed;
+    expect(button(picker(), 'company')).toBeUndefined();
     expect(button(picker(), 'new')).toBeDefined();
   } finally {
     f.close();
@@ -74,36 +83,40 @@ it('shares the registry read between Settings and open Places; only an owner hin
 });
 
 it('reopens after an offscreen hint and never renders a retired owner list', async () => {
-  const f = await mountRegistry();
+  const f = await mountRegistry({ ownerResponds: call => call.command !== 'docs.source.list' });
   const visible = () => f.host.querySelector('[data-setting-id="guide.sources"]')?.textContent ?? '';
   function owner(instanceId: string) {
     return { state: 'connected' as const, info: { protocol_version: 87, instance_id: instanceId, capabilities: [] } };
   }
   try {
+    const initial = f.list('i1');
     await act(async () => {
       f.t.push({ t: 'hello', bridge_version: 'test', core_management: true, owner: owner('i1') });
       render(<App context={f.context} />, f.host);
-      await settle(f.t, f.db);
       f.model.navigate({ view: 'settings', section: 'agent' });
     });
-    await f.reply(await f.exact('docs.source.list', 'i1', new Set()), { items: [team] });
-    await waitForCondition('visible Guide registry state', () => visible()?.includes(team.path));
+    const committed = f.observe(() => visible().includes(team.path));
+    await f.reply(await initial, { items: [team] });
+    await committed;
+    expect(visible()).toContain(team.path);
 
     await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
     const beforeHiddenHint = f.listIds('i1');
     await act(async () => f.t.push({ ...hint, thread_ids: [] }));
     expect(f.listIds('i1')).toEqual(beforeHiddenHint);
-    const beforeReopen = f.ids();
+    const reopening = f.list('i1');
     await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
-    const retired = await f.exact('docs.source.list', 'i1', beforeReopen);
+    const retired = await reopening;
     expect(visible()).toContain(team.path);
 
-    const beforeReplacement = f.ids();
+    const replacing = f.list('i2');
     await act(async () => f.t.push({ t: 'owner', event: 'restarted', owner: owner('i2') }));
-    const replacement = await f.exact('docs.source.list', 'i2', beforeReplacement);
+    const replacement = await replacing;
     expect(visible()).not.toContain(team.path);
+    const replaced = f.observe(() => visible().includes(config.path));
     await f.reply(replacement, { items: [config] });
-    await waitForCondition('visible Guide registry state', () => visible()?.includes(config.path));
+    await replaced;
+    expect(visible()).toContain(config.path);
     const beforeRetired = f.listIds('i2');
     await f.reply(retired, { items: [team] });
     expect(visible()).toContain(config.path);
@@ -113,9 +126,9 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await act(async () => f.data.retainedBudget.setLimit(0));
     expect(visible()).toContain(config.path); // The active Guides consumer pins the shared cut.
     await act(async () => f.model.navigate({ view: 'settings', section: 'general' }));
-    const beforeColdOpen = f.ids();
+    const cold = f.list('i2');
     await act(async () => f.model.navigate({ view: 'settings', section: 'agent' }));
-    await f.exact('docs.source.list', 'i2', beforeColdOpen);
+    await cold;
     expect(visible()).not.toContain(config.path); // The cold cut was evicted under pressure.
   } finally { f.close(); }
 });
