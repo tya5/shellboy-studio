@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { acceptList, admitsRow, exactFacts, failList, nextActivePage, nextListPage, startList, type ThreadListState } from "../src/store-index";
+import type { OpError } from "../src/errors";
+import type { ThreadSummary } from "../src/protocol";
+
+const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
+const filter = { query: "selected" };
+const shown: ThreadListState = { filter, items: ["a", "b"], acceptedRows: [row("a"), row("b")], nextCursor: "old-tail", loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+const receipt = { request: 1, epoch: 2, filter };
+const scope = { ...receipt, leased: true };
+const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
+
+describe("Index value transitions", () => {
+  it("rejects late success and refusal when request, owner epoch, filter or child lease changed", () => {
+    const success = { ok: true as const, value: { items: [row("new")] } };
+    for (const changed of [{ ...scope, request: 3 }, { ...scope, epoch: 3 }, { ...scope, filter: { query: "elsewhere" } }, { ...scope, leased: false }]) {
+      expect(nextListPage(receipt, changed, new Set(), success)).toEqual({ kind: "obsolete" });
+      expect(nextListPage(receipt, changed, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
+    }
+    expect(nextListPage(receipt, scope, new Set(), success)).toMatchObject({ kind: "page", rows: [row("new")] });
+    expect(nextListPage(receipt, scope, new Set(["repeat"]), { ok: true, value: { items: [], next_cursor: "repeat" } }))
+      .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });
+  });
+
+  it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
+    const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
+    expect(startList(shown, filter, 3, undefined, true)).toMatchObject({ limit: 1, shape: true });
+    expect(startList(shown, filter, 3, filter, true)).toMatchObject({ limit: 4, shape: false });
+    expect(startList(shown, filter, 3, filter, false, "old-tail").pending).toMatchObject({ loading: false, loadingMore: true });
+    expect(acceptList(shown, filter, fresh, "append", "new-tail")).toMatchObject({ items: ["a", "b", "c"], nextCursor: "new-tail" });
+    expect(acceptList(shown, filter, fresh, "shape", "new-tail")).toMatchObject({ items: ["c", "a", "b"], nextCursor: "old-tail", acceptedRows: [row("c"), row("a", "updated"), row("b")] });
+    expect(acceptList(shown, filter, fresh, "replace", undefined)).toMatchObject({ items: ["c", "a"], nextCursor: undefined });
+    expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], nextCursor: "old-tail", stale: true, error: refusal });
+  });
+
+  it("keeps newer exact rows and tombstones from being revived by older cuts", () => {
+    const old = { generation: 3, sequence: 4 }, recent = { generation: 3, sequence: 5 };
+    expect(admitsRow(3, recent, undefined)).toBe(false);
+    expect(admitsRow(4, recent, undefined)).toBe(true);
+    const observations = new Map([["a", recent]]);
+    const items = [row("a", "late"), row("b"), row("unsolicited")];
+    expect(exactFacts(["a", "b", "c"], { items, next_cursor: "more" }, old, observations).facts).toEqual([["b", row("b")]]);
+    expect(exactFacts(["a", "b", "c"], { items }, old, observations).facts).toEqual([["b", row("b")], ["c", undefined]]);
+  });
+
+  it("distinguishes resumable Active failures from expired and repeated cursors", () => {
+    expect(nextActivePage(new Set(), { ok: false, error: refusal })).toEqual({ kind: "partial", retryable: true });
+    expect(nextActivePage(new Set(), { ok: false, error: { ...refusal, code: "cursor_expired" } })).toEqual({ kind: "partial", retryable: false });
+    expect(nextActivePage(new Set(["repeat"]), { ok: true, value: { items: [], next_cursor: "repeat" } })).toEqual({ kind: "partial", retryable: false });
+    expect(nextActivePage(new Set(), { ok: true, value: { items: [row("active")], next_cursor: "next" } })).toEqual({ kind: "page", cursor: "next", ids: ["active"] });
+  });
+});

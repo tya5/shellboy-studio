@@ -706,16 +706,17 @@ describe("operation IDs", () => {
 });
 
 describe("paging", () => {
-  it("requests creation ordering for constrained membership reads", async () => {
+  it("requests creation ordering for constrained membership reads", () => {
     for (const filter of [{ query: "x" }, { tags: ["pin"] }, { cwd: "/tmp" }, { awaiting: "human" }] satisfies ListFilter[]) {
-      const { t, data, db } = await setup();
-      data.trackThreadList();
-      await settle(t, db);
+      const t = new FakeTransport();
+      const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t });
       data.setListFilter(filter);
-      await settle(t, db);
-      const call = t.calls("thread.list").find(c => Object.keys(filter).every(key => JSON.stringify((c.args as Record<string, unknown>)[key]) === JSON.stringify((filter as Record<string, unknown>)[key])))!;
-      expect(call.args).toMatchObject(filter);
-      expect(call.args).toHaveProperty("order", "created");
+      data.start();
+      t.open();
+      t.push({ t: "hello", bridge_version: "test", owner: connected });
+      const list = data.trackThreadList();
+      expect(t.calls("thread.list")[0]?.args).toMatchObject({ ...filter, order: "created" });
+      list.close();
       data.stop();
     }
   });

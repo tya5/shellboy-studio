@@ -1,0 +1,103 @@
+import type { OpError, Outcome } from "./errors";
+import type { Page, ThreadListArgs, ThreadSummary, WorkItem } from "./protocol";
+
+export interface PagedState<T> {
+  items: T[];
+  acceptedRows?: readonly ThreadSummary[];
+  nextCursor: string | undefined;
+  /** At least one successful read happened. */
+  loaded: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  stale: boolean;
+  error: OpError | undefined;
+}
+
+export interface ChildPageState extends PagedState<string> { rows: readonly ThreadSummary[] }
+
+export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
+
+
+
+export interface ThreadListState extends PagedState<string> {
+  /** Filter and owner rows that produced the published IDs and cursor. */
+  filter?: Readonly<ListFilter>;
+}
+
+export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<ListFilter> | undefined): boolean {
+  return a === b || !!a && !!b && a.query === b.query && a.cwd === b.cwd && a.archived === b.archived
+    && a.awaiting === b.awaiting && (a.tags ?? []).length === (b.tags ?? []).length && (a.tags ?? []).every((tag, index) => tag === b.tags?.[index]);
+}
+
+export type CutReceipt = { request: number; epoch: number; filter: Readonly<ListFilter> };
+type CutScope = { request: number | undefined; epoch: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
+
+export function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
+  return scope.leased && receipt.request === scope.request && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
+}
+
+export function startList(previous: ThreadListState, filter: Readonly<ListFilter>, depth: number,
+  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, append?: string) {
+  const sameScope = sameListFilter(previous.filter, filter);
+  const more = sameListFilter(moreFor, filter);
+  const shape = shapeOnly && sameScope && previous.loaded && !more;
+  return { sameScope, moreFor: more ? moreFor : undefined, shape,
+    limit: append || shape || !sameScope ? 1 : depth + Number(more),
+    pending: { ...previous, loading: !append, loadingMore: !!append } };
+}
+
+export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
+  if (!currentCut(receipt, scope)) return { kind: "obsolete" } as const;
+  if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
+  const cursor = out.value.next_cursor;
+  if (cursor !== undefined && seen.has(cursor)) return {
+    kind: "refused", error: { kind: "owner", code: "invalid_cursor", message: "Thread continuation did not advance" } satisfies OpError,
+  } as const;
+  return { kind: "page", cursor, rows: out.value.items } as const;
+}
+
+export function failList(previous: ThreadListState, error?: OpError): ThreadListState {
+  return { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error };
+}
+
+export function acceptList(previous: ThreadListState, filter: Readonly<ListFilter>, freshRows: ReadonlyMap<string, ThreadSummary>,
+  mode: "append" | "shape" | "replace", cursor: string | undefined): ThreadListState {
+  const fresh = [...freshRows.keys()];
+  const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
+  const prior = new Map(mode === "replace" ? [] : (previous.acceptedRows ?? []).map(row => [row.thread_id, row]));
+  const acceptedRows = items.flatMap(id => {
+    const row = freshRows.get(id) ?? prior.get(id);
+    return row ? [row] : [];
+  });
+  return { filter, items, nextCursor: mode === "shape" ? previous.nextCursor : cursor, loaded: true,
+    loading: false, loadingMore: false, stale: false, error: undefined, acceptedRows };
+}
+
+export function bandsChanged(previous: Readonly<ListFilter> | undefined, filter: Readonly<ListFilter>) {
+  return previous?.query !== filter.query || previous?.awaiting !== filter.awaiting
+    || JSON.stringify(previous?.tags ?? []) !== JSON.stringify(filter.tags ?? []);
+}
+
+export type ExactReceipt = { generation: number; sequence: number };
+export function admitsRow(generation: number, prior: ExactReceipt | undefined, next: ExactReceipt | undefined): boolean {
+  return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
+}
+
+export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, exact: ExactReceipt,
+  observations: ReadonlyMap<string, ExactReceipt | undefined>) {
+  const eligible = ids.filter(id => admitsRow(exact.generation, observations.get(id), exact));
+  const requested = new Set(eligible);
+  const accepted = page.items.filter(row => requested.has(row.thread_id));
+  const returned = new Map(accepted.map(row => [row.thread_id, row]));
+  return { eligible, accepted, facts: eligible.filter(id => page.next_cursor === undefined || returned.has(id))
+    .map(id => [id, returned.get(id)] as const) };
+}
+
+export function nextActivePage(seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary | WorkItem>>) {
+  if (!out.ok) return { kind: "partial", retryable: !(out.error.kind === "owner" && out.error.code === "cursor_expired") } as const;
+  const cursor = out.value.next_cursor;
+  if (cursor !== undefined && seen.has(cursor)) return { kind: "partial", retryable: false } as const;
+  const ids = out.value.items.flatMap(item => "activity" in item ||
+    (item.kind === "run" && ["live", "stopping", "running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
+  return { kind: "page", cursor, ids } as const;
+}
