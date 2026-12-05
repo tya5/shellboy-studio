@@ -1324,46 +1324,81 @@ describe("pinned set", () => {
     sidebar.close(); data.stop();
   });
 
-  it.each(["newer title", "tombstone"])("does not let a held Pinned page override a %s", async observation => {
+  it.each([
+    { observation: "newer title", titles: ["newer title"] },
+    { observation: "tombstone", titles: [] },
+    { observation: "canonical retention pressure", titles: ["page title"] },
+  ])("settles Pinned after $observation without publishing a partial cut", async ({ observation, titles }) => {
     const { t, data } = await setup({ capabilities: ["thread.tags"] });
-    const sidebar = data.trackThreadList();
-    const main = t.calls("thread.list").find(call => (call.args as { order?: string }).order === "created")!;
-    const pinnedSent = new Promise<number>(resolve => {
-      t.onCall = call => {
-        const args = call.args as { tags?: string[] };
-        if (call.command === "thread.list" && args.tags?.includes("pin")) resolve(call.id);
+    const isPin = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+      call.command === "thread.list" && (call.args as { tags?: string[] }).tags?.includes("pin");
+    const replyOther = (call: ReturnType<FakeTransport["calls"]>[number]) => t.ok(call.id, { items: [] });
+    const readPinned = data["readPinned"].bind(data);
+    const settled = new Promise<void>((resolve, reject) => {
+      data["readPinned"] = onSent => {
+        const done = readPinned(onSent);
+        void done.then(resolve, reject);
+        return done;
       };
     });
-    t.ok(main.id, { items: [] });
-    const pinned = await pinnedSent;
-    const fresh = summary("p", { title: "newer title", tags: ["pin"] });
-    const refresh = data.readActiveRows(["p"]);
-    const exact = t.calls("thread.list").find(call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("p"))!;
-    t.ok(exact.id, { items: observation === "tombstone" ? [] : [fresh] });
-    await refresh;
-    const seen: ThreadSummary[][] = [];
-    const stop = effect(() => { seen.push([...data.pinnedThreads.value]); });
+    const sidebar = data.trackThreadList();
     try {
-      t.ok(pinned, { items: [summary("p", { title: "old title", tags: ["pin"] })], next_cursor: "tail" });
-      // Observing the exact continuation proves the first response was consumed; it must not publish a partial cut.
-      const tail = await new Promise<number>(resolve => {
-        t.onCall = call => { if (call.command === "thread.list" && (call.args as { cursor?: string }).cursor === "tail") resolve(call.id); };
+      const pinnedSent = new Promise<number>(resolve => {
+        t.onCall = call => { if (isPin(call)) resolve(call.id); else replyOther(call); };
       });
-      let publishedCleanup: (() => void) | undefined;
-      const published = new Promise<void>(resolve => {
-        let initial = true;
-        const off = effect(() => { data.pinnedThreads.value; if (!initial) { resolve(); } });
-        initial = false;
-        t.ok(tail, { items: [] });
-        seen.length = 0;
-        publishedCleanup = off;
+      for (const call of t.calls()) replyOther(call);
+      const pinned = await pinnedSent;
+      if (observation === "canonical retention pressure") {
+        data.retainedBudget.setLimit(0);
+      } else {
+        t.onCall = call => {
+          const ids = (call.args as { thread_ids?: string[] }).thread_ids;
+          t.ok(call.id, { items: ids?.includes("p") && observation === "newer title"
+            ? [summary("p", { title: "newer title", tags: ["pin"] })] : [] });
+        };
+        await data.readActiveRows(["p"]);
+      }
+      const tailSent = new Promise<number>(resolve => {
+        t.onCall = call => {
+          if (isPin(call) && (call.args as { cursor?: string }).cursor === "tail") resolve(call.id);
+          else replyOther(call);
+        };
       });
-      await published;
-      publishedCleanup?.();
-      expect(data.pinnedThreads.value.map(row => row.title)).toEqual(observation === "tombstone" ? [] : ["newer title"]);
-      expect(data.pinnedThreadIds.value).toEqual(observation === "tombstone" ? [] : ["p"]);
-      expect(seen.flat().some(row => row.title === "old title")).toBe(false);
-    } finally { stop(); sidebar.close(); data.stop(); }
+      t.ok(pinned, { items: [summary("p", { title: "page title", tags: ["pin"] })], next_cursor: "tail" });
+      const tail = await tailSent;
+      expect(data.pinnedThreads.value).toEqual([]);
+      expect(data.pinnedThreadIds.value).toEqual([]);
+      t.ok(tail, { items: [] });
+      await settled;
+      expect(data.pinnedThreads.value.map(row => row.title)).toEqual(titles);
+      expect(data.pinnedThreadIds.value).toEqual(titles.length ? ["p"] : []);
+      if (observation === "canonical retention pressure") {
+        expect(data.threadRows.value.has("p")).toBe(false);
+        expect(data.retainedBudget.usage.value.pinned).toBeGreaterThan(0);
+      }
+    } finally { sidebar.close(); data.stop(); }
+  });
+
+  it("displays leased child pages separately from canonical-cache admission", async () => {
+    const { t, data } = await setup();
+    data.retainedBudget.setLimit(0);
+    t.onCall = call => t.ok(call.id, { items: (call.args as { parent?: string }).parent === "parent"
+      ? [summary("child", { parent_thread_id: "parent" })] : [] });
+    const sidebar = data.trackThreadList();
+    const readList = data["readList"].bind(data);
+    const settled = new Promise<void>((resolve, reject) => {
+      data["readList"] = (target, ...args) => {
+        const done = readList(target, ...args);
+        if (target.parentId === "parent") void done.then(resolve, reject);
+        return done;
+      };
+    });
+    const children = data.trackParentChildren("parent", "exclude");
+    try {
+      await settled;
+      expect(data.threadRows.value.has("child")).toBe(false);
+      expect([...data.childLists.value.values()].flatMap(page => page.rows.map(row => row.thread_id))).toEqual(["child"]);
+    } finally { children.close(); sidebar.close(); data.stop(); }
   });
 
   it("replaces held Archive and Pinned reads on a list-only hint", async () => {

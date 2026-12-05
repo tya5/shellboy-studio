@@ -22,17 +22,29 @@ export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" 
 export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "parent_thread_id" | "archived_at">;
 export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
 
-export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>): ThreadSummary[] {
+type CanonicalFact = { row?: ThreadSummary; exact?: ExactReceipt };
+
+export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>,
+  leased?: ReadonlyMap<string, ThreadSummary>, exactFact?: (id: string) => CanonicalFact | undefined): ThreadSummary[] {
   const occurrences = new Map(shape?.map(row => [row.thread_id, row]));
   return ids.flatMap(id => {
-    const row = canonical.get(id);
+    const fact = exactFact?.(id);
+    if (fact?.exact && !fact.row) return []; // An exact absence is not a cache miss.
+    const row = canonical.get(id) ?? leased?.get(id);
     return row ? [{ ...row, has_children: false, ...occurrences.get(id) }] : [];
   });
+}
+
+/** A successful cut transfers existing page leases, never another reservation for its rows. */
+export function settleLeasedCut(fresh: ReadonlyMap<string, ThreadSummary>, appendTo?: ReadonlyMap<string, ThreadSummary>) {
+  const rows = new Map([...appendTo ?? [], ...fresh]);
+  return { rows, items: [...rows.keys()], shape: [...rows.values()].map(rowShape) };
 }
 
 export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows"> {
   /** Only membership and query-specific shape are retained by a cut. */
   shape?: readonly RowShape[];
+  leasedRows?: ReadonlyMap<string, ThreadSummary>;
   filter?: Readonly<ListFilter>;
 }
 
