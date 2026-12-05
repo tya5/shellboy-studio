@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { idleScheduler, manualScheduler } from "../../test-support/manual-scheduler";
 import { expect, it } from "vitest";
+import WebSocket from "ws";
 import { effect } from "@preact/signals-core";
 import { ShellboyData } from "../../data/src/store";
 import { WebSocketTransport } from "../../data/src/transport";
@@ -44,7 +45,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
       const socket = {
         get readyState() { return ws.readyState; },
         send(data) { ws.send(data); },
-        close() { ws.close(); },
+        close() { ws.terminate(); },
       };
       ws.onopen = () => socket.onopen?.();
       ws.onclose = () => socket.onclose?.();
@@ -55,7 +56,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
         if (drop && lostAnnouncement && frame.t === "result" && frame.id === lostAnnouncement.id) {
           appResult = frame.response;
           drop = false;
-          ws.close();
+          ws.terminate();
           return;
         }
         socket.onmessage?.(event);
