@@ -88,18 +88,7 @@ it('shares the registry read between Settings and open Places; only an owner hin
     await f.reply(remove, { removed: true, written: true, source: team });
     await waitForCondition('Guide control closed', () => editor() === null);
     expect(f.listIds('i1')).toEqual(beforeRemoveReceipt);
-    await act(async () => { f.data.pathBrowse.value = false; });
-    await click(sources(), t('guide.addSource'));
-    expect(button(editor(), t('picker.browse'))).toBeUndefined();
-    expect(editor().textContent).toContain(t('guide.manualPath'));
-    const field = editor().querySelector('input')!;
-    await act(async () => { field.value = '/remote/path'; field.dispatchEvent(new Event('input', { bubbles: true })); });
-    await click(editor(), t('threadSettings.save'));
-    const refused = await f.exact('docs.source.add', 'i1', new Set([add.id]), args => args.name === 'path' && args.path === '/remote/path');
-    const beforeRefusal = f.listIds('i1');
-    await act(async () => f.t.ownerError(refused.id, 'target_unavailable', 'Docs folder is unavailable'));
-    await waitForCondition('visible Guide registry state', () => editor().textContent?.includes('Docs folder is unavailable'));
-    expect(f.listIds('i1')).toEqual(beforeRefusal);
+
   } finally {
     f.close();
   }
@@ -169,6 +158,15 @@ it('ignores an unrelated hint for Add settlement and publishes later registry re
     await f.reply(await f.exact('docs.source.list', 'i1', new Set()), { items: [] });
     await waitForCondition('Add source enabled', () => button(section(), t('guide.addSource'))?.disabled === false);
     await act(async () => button(section(), t('guide.addSource')).click());
+    expect(button(dialog()!, t('picker.browse'))).toBeUndefined();
+    expect(dialog()!.textContent).toContain(t('guide.manualPath'));
+    await act(async () => { const input = dialog()!.querySelector('input')!; input.value = '/remote/path'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => button(dialog()!, t('threadSettings.save')).click());
+    const refused = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === 'path' && args.path === '/remote/path');
+    const beforeRefusal = f.listIds('i1');
+    await act(async () => f.t.ownerError(refused.id, 'target_unavailable', 'Docs folder is unavailable'));
+    await waitForCondition('visible Guide refusal', () => dialog()?.textContent?.includes('Docs folder is unavailable'));
+    expect(f.listIds('i1')).toEqual(beforeRefusal);
     await act(async () => { const input = dialog()!.querySelector('input')!; input.value = team.path; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => button(dialog()!, t('threadSettings.save')).click());
     const add = await f.exact('docs.source.add', 'i1', new Set(), args => args.name === team.name && args.path === team.path);
