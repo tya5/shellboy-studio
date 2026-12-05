@@ -4,13 +4,27 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { waitForCondition } from '../web/test-support/wait-for-condition.mjs';
+import { EventEmitter, once } from 'node:events';
 import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
-const [profile, control, chromeBin, core, scratch] = process.argv.slice(2);
+const [profile, control, chromeBin, core, scratch, budget] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
-const watchdog = { timeout: 15_000, interval: 50 };
+const watchdog = AbortSignal.timeout(Number(budget));
+const events = new EventEmitter();
+async function eventValue(read) {
+  for (;;) {
+    browser.check();
+    const result = read();
+    if (result) return result;
+    await once(events, 'change', { signal: watchdog });
+  }
+}
+const historyCalls = new Set();
+let latestHistory;
+let documentLoader;
+const loaded = new Set();
+const documentStatuses = new Map();
 
 let admission;
 let replacing;
@@ -19,43 +33,77 @@ let thread;
 let sessionId;
 const browser = launchChrome(chromeBin, profile, response => {
   if (response.sessionId !== sessionId || !sessionId) return;
-  if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
-    replacing.closed = true;
-  }
-  if (!['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
-  const { requestId, response: frame } = response.params;
-  if (frame.opcode !== 1) return;
-  const message = JSON.parse(frame.payloadData);
-  if (response.method === 'Network.webSocketFrameReceived') {
-    if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
-    if (replacing && requestId !== replacing.previous && message.t === 'hello') replacing.hello = requestId;
-  }
-  if (!admission) return;
-  if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
-      && message.command === admission.command && admission.matches(message.args)) {
-    assert(!admission.call, `Duplicate ${admission.command} dispatch`);
-    admission.call = { requestId, id: message.id, thread: message.args?.thread_id };
-  } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
-      && admission.call?.requestId === requestId && admission.call.id === message.id) {
-    admission.reply = message;
-  }
-});
+  try {
+    if (response.method === 'Network.responseReceived' && response.params.type === 'Document') {
+      documentStatuses.set(response.params.loaderId, response.params.response.status);
+    }
+    if (response.method === 'Page.lifecycleEvent' && response.params.name === 'load') loaded.add(response.params.loaderId);
+    if (response.method === 'Page.frameNavigated' && !response.params.frame.parentId) {
+      documentLoader = response.params.frame.loaderId;
+      ownerReady = false;
+      latestHistory = undefined;
+      historyCalls.clear();
+    }
+    if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
+      replacing.closed = true;
+    }
+    if (!['Network.webSocketFrameSent', 'Network.webSocketFrameReceived'].includes(response.method)) return;
+    const { requestId, response: frame } = response.params;
+    if (frame.opcode !== 1) return;
+    const message = JSON.parse(frame.payloadData);
+    if (response.method === 'Network.webSocketFrameReceived') {
+      if (message.t === 'hello' || message.t === 'owner') ownerReady = message.owner?.state === 'connected';
+      if (replacing && requestId !== replacing.previous && message.t === 'hello') replacing.hello = requestId;
+    }
+    const key = `${requestId}:${message.id}`;
+    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) historyCalls.add(key);
+    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result' && historyCalls.delete(key) && message.response?.ok) latestHistory = message.response.result.items;
+    if (!admission) return;
+    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call'
+        && message.command === admission.command && admission.matches(message.args)) {
+      assert(!admission.call, `Duplicate ${admission.command} dispatch`);
+      admission.call = { requestId, id: message.id, thread: message.args?.thread_id };
+    } else if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
+        && admission.call?.requestId === requestId && admission.call.id === message.id) {
+      admission.reply = message;
+    }
+  } finally { events.emit('change'); }
+}, watchdog);
 
 let atFailure;
+let phase = 'attach the exact page';
 try {
-  // The pipe owns creation and attachment under one startup watchdog.
+  // Use the creation receipt, never discovery of an arbitrary browser tab.
   ({ sessionId } = await browser.attachStartupPage());
   const call = (method, params = {}) => browser.call(method, params, sessionId);
-  async function evaluate(fn, ...args) {
+  async function browserValue(expression, awaitPromise = false) {
     const response = await call('Runtime.evaluate', {
-      expression: `(${fn})(...${JSON.stringify(args)})`, returnByValue: true,
+      expression, awaitPromise, returnByValue: true,
     });
     if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
     return response.result.value;
   }
+  const evaluate = (fn, ...args) => browserValue(`(${fn})(...${JSON.stringify(args)})`);
+  function observeDom(predicate) {
+    return new Promise(resolve => {
+      const names = ['focusin', 'input', 'scroll', 'resize', 'hashchange', 'transitionend'];
+      const observer = new MutationObserver(check);
+      function check() {
+        const result = predicate();
+        if (!result) return;
+        observer.disconnect();
+        for (const name of names) removeEventListener(name, check, true);
+        resolve(result);
+      }
+      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      for (const name of names) addEventListener(name, check, true);
+      check();
+    });
+  }
+  const dom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}))`, true);
   // The shared Message surface renders saved, pending, and streamed prose alike.
   // Use node identity only for publication, not to filter the rendered sequence.
-  const state = () => evaluate(() => {
+  const readState = () => {
     const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
     return Array.from(document.querySelectorAll('.convo .msg')).filter(visible).map(row => {
       const header = row.querySelector('.message-sender')?.innerText.trim();
@@ -63,9 +111,10 @@ try {
       const node = row.closest('.conversation-row')?.dataset.node;
       return { header, text, node };
     });
-  });
+  };
+  const state = () => evaluate(readState);
   // CDP sends a real pointer click at a point currently owned by the target.
-  const target = (kind, text) => evaluate((kind, text) => {
+  const hitTarget = (kind, text) => {
     const composer = document.querySelector('#composer');
     const scope = kind === 'Send' ? composer?.closest('.composer-root') : document;
     const element = kind === 'composer' ? composer : [...(scope?.querySelectorAll('button') ?? [])].find(button =>
@@ -78,7 +127,8 @@ try {
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     const hit = document.elementFromPoint(x, y);
     return hit && element.contains(hit) ? { x, y } : false;
-  }, kind, text);
+  };
+  const waitTarget = (kind, text) => dom(hitTarget, kind, text);
   const click = async point => {
     await call('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
     await call('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
@@ -88,33 +138,21 @@ try {
     admission = selected;
     try {
       await action();
-      const reply = await waitForCondition(`${command} exact owner reply`, () => {
-        browser.check();
-        return selected.reply;
-      }, watchdog);
+      const reply = await eventValue(() => selected.reply);
       return { call: selected.call, reply };
     } finally {
       admission = undefined;
     }
   };
   const send = async text => {
-    await click(await waitForCondition('empty hit-testable composer', () => {
-      browser.check();
-      return target('composer');
-    }, watchdog));
-    await waitForCondition('composer focused', () => {
-      browser.check();
-      return evaluate(() => document.activeElement?.id === 'composer');
-    }, watchdog);
+    await click(await waitTarget('composer'));
+    await dom(() => document.activeElement?.id === 'composer');
     await call('Input.insertText', { text });
-    const point = await waitForCondition('composer text and hit-testable Send', () => {
-      browser.check();
-      return target('Send', text);
-    }, watchdog);
+    const point = await waitTarget('Send', text);
     return observeAction('message.send', args => args?.text === text && args.thread_id === thread, () => click(point));
   };
   const fixture = async (path, method = 'GET') => {
-    const response = await fetch(`${control}${path}`, { method, signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`${control}${path}`, { method, signal: watchdog });
     if (!response.ok) throw new Error(`Fixture ${path}: ${response.status}`);
     return response.json();
   };
@@ -125,32 +163,39 @@ try {
   const owner = async (...args) => {
     const { stdout } = await runFile(core, [
       '--data-dir', join(scratch, 'data'), '--config', join(scratch, 'config.toml'), ...args,
-    ], { cwd: scratch, env: coreEnv, timeout: 5000 });
+    ], { cwd: scratch, env: coreEnv, signal: watchdog });
     const response = JSON.parse(stdout);
     assert.equal(response.ok, true, `Core rejected ${args.slice(0, 2).join(' ')}: ${JSON.stringify(response.error)}`);
     return response.result;
   };
   const history = () => owner('history', 'window', '--thread', thread, '--before', '64', '--after', '0');
   const reloadPage = async () => {
-    const leaving = await evaluate(() => performance.timeOrigin);
+    const leaving = documentLoader;
     await call('Page.reload');
-    await waitForCondition('new document', () => {
-      browser.check();
-      return evaluate(start => performance.timeOrigin !== start, leaving);
-    }, watchdog);
+    await eventValue(() => documentLoader !== leaving && loaded.has(documentLoader));
   };
-  // Require both exact History nodes in one Conversation publication. The
-  // sequence comparison below still includes messages without saved identity.
-  const waitPublished = (scenario, user, answer) => waitForCondition(`${scenario}: published saved send and answer in order`, async () => {
-    browser.check();
-    const view = await state();
+  // Observe the product's existing selected-Thread reads. The send receipt
+  // identifies the exact user node; the fixture answer is unique per scenario.
+  async function savedPath(userId, answer, seed = false) {
+    assert(userId, 'send receipt must name the saved user node');
+    const isAnswer = node => seed ? node.excerpt?.includes(answer) : node.excerpt === answer;
+    return eventValue(() => {
+      const first = latestHistory?.findIndex(node => node.node_id === userId) ?? -1;
+      const reply = first < 0 ? undefined : latestHistory.slice(first + 1).find(isAnswer);
+      return reply?.node_id && { user: userId, answer: reply.node_id, path: latestHistory };
+    });
+  }
+  const waitPublished = (user, answer) => browserValue(`(${observeDom})(() => {
+    const view = (${readState})();
+    const [user, answer] = ${JSON.stringify([user, answer])};
     const first = view.findIndex(row => row.node === user.node && row.text === user.text);
     const last = view.findIndex(row => row.node === answer.node && row.text === answer.text);
     return first >= 0 && first < last && view;
-  }, watchdog);
+  })`, true);
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
   await call('Network.enable');
+  await call('Page.setLifecycleEventsEnabled', { enabled: true });
   // Keep the native socket and protocol; only close it when the reconnect scenario asks.
   await call('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.WebSocket = class extends WebSocket {
@@ -160,54 +205,49 @@ try {
       }
     };
   ` });
-  await call('Page.navigate', { url: origin });
-  const newThread = await waitForCondition('hit-testable New Thread control', () => {
-    browser.check();
-    return ownerReady && target('New thread');
-  }, watchdog);
+  phase = 'load Studio and receive owner Hello';
+  const { errorText, loaderId } = await call('Page.navigate', { url: origin });
+  assert(!errorText, errorText);
+  const status = await eventValue(() => documentStatuses.get(loaderId));
+  assert.equal(status, 200, 'Studio must serve an embedded frontend');
+  await eventValue(() => ownerReady);
+  const newThread = await waitTarget('New thread');
+  phase = 'create a Thread and open its composer';
   const created = await observeAction('thread.create', () => true, () => click(newThread));
   assert.equal(created.reply.response?.ok, true, 'Core must acknowledge New Thread');
   thread = created.reply.response?.result?.thread_id;
   assert(thread, 'New Thread receipt must identify the Thread');
-  const failures = [];
   try {
-    await waitForCondition('created Thread composer opened', () => {
-      browser.check();
-      return evaluate(id =>
-        location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread);
-    }, watchdog);
-  } catch (e) { console.error(await evaluate(() => document.body.innerText.slice(0, 1600))); throw e; }
+    await dom(id => location.hash === `#/conversation/${encodeURIComponent(id)}` && !!document.querySelector('#composer'), thread);
+  } catch (error) {
+    if (!watchdog.aborted) console.error(await evaluate(() => document.body.innerText.slice(0, 1600)));
+    throw error;
+  }
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
+    phase = `${scenario}: prepare and send`;
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
+    let userId;
     if (scenario === 'scroll') {
       const seed = await send('e2e scroll seed');
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
-      await waitForCondition('scroll seed saved by Core', async () => {
-        browser.check();
-        return (await history()).items.some(item => item.excerpt?.includes('Scroll fixture paragraph'));
-      }, watchdog);
+      await savedPath(seed.reply.response.result.message_id, 'Scroll fixture paragraph', true);
       await reloadPage();
-      await waitForCondition('scroll seed visible', async () => {
-        browser.check();
-        return (await state()).some(row => row.text.startsWith('e2e scroll seed\n'));
-      }, watchdog);
+      await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text.startsWith('e2e scroll seed\\n')))`, true);
     }
     if (busy) {
       const start = await send(`e2e ${scenario} start`);
       assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
-      await waitForCondition(`${scenario} gate entered`, async () => {
-        browser.check();
-        return (await fixture(`/entered/${scenario}`)).entered;
-      }, watchdog);
+      await fixture(`/wait-entered/${scenario}`);
     }
     try {
       const { call: sent, reply } = await send(message);
       const accepted = reply.response?.result;
       assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
       assert.equal(accepted?.delivery_status, 'accepted');
+      userId = accepted.message_id;
       if (busy) {
         assert.equal(accepted?.assignment, 'existing_turn');
         assert.equal(accepted?.thread_id, sent.thread);
@@ -216,11 +256,8 @@ try {
           replacing = { previous: sent.requestId };
           const documentStart = await evaluate(() => performance.timeOrigin);
           await evaluate(() => window.closeTailWitnessSocket());
-          await waitForCondition('same tab reconnects to Studio on a new socket', async () => {
-            browser.check();
-            return replacing.closed && replacing.hello && evaluate(start =>
-              performance.timeOrigin === start, documentStart);
-          }, watchdog);
+          await eventValue(() => replacing.closed && replacing.hello);
+          assert.equal(await evaluate(() => performance.timeOrigin), documentStart);
           replacing = undefined;
         } else if (scenario === 'compact') {
           const old = (await history()).items.find(item => item.excerpt === 'e2e idle answer');
@@ -232,20 +269,16 @@ try {
           await evaluate(() => document.querySelector('.convo .scroll').focus());
           await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
           await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
-          await waitForCondition('reader scrolled away from the newest messages', async () => {
-            browser.check();
-            return await target('Jump to the newest') && evaluate(() => {
-              const view = document.querySelector('.convo .scroll');
-              return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
-            });
-          }, watchdog);
+          await waitTarget('Jump to the newest');
+          await dom(() => {
+            const view = document.querySelector('.convo .scroll');
+            return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
+          });
         }
         assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
       } else if (scenario === 'stream') {
-        await waitForCondition('partial answer visible before completion', async () => {
-          browser.check();
-          return (await state()).some(row => row.text === 'e2e stream' && !row.node);
-        }, watchdog);
+        await fixture('/wait-entered/stream');
+        await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && !row.node))`, true);
         assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
         assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
           'the visible preview must not be a saved answer');
@@ -254,40 +287,27 @@ try {
     } finally {
       if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
     }
-    const saved = await waitForCondition(`${scenario}: Core saved the send and answer`, async () => {
-      browser.check();
-      const path = (await history()).items;
-      const user = path.find(item => item.excerpt === message);
-      const response = path.find(item => item.excerpt === answer);
-      return user?.node_id && response?.node_id && { user: user.node_id, answer: response.node_id, path };
-    }, watchdog);
-    if (scenario === 'scroll') {
-      const jump = await waitForCondition('hit-testable Jump to the newest after the send is saved', () => {
-        browser.check();
-        return target('Jump to the newest');
-      }, watchdog);
-      await click(jump);
-    }
+    phase = `${scenario}: receive saved History`;
+    const saved = await savedPath(userId, answer);
+    if (scenario === 'scroll') await click(await waitTarget('Jump to the newest'));
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
-    const published = () => waitPublished(scenario, { node: saved.user, text: message }, { node: saved.answer, text: answer });
-    let live;
-    try { live = await published(); }
-    catch (error) { failures.push(`${scenario}: ${error.message}; live tail ${JSON.stringify(rendered(await state()).map(row => ({ ...row, text: row.text.slice(0, 100) })))}`); }
+    const published = () => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer });
+    phase = `${scenario}: render exact saved nodes live`;
+    const live = await published();
+    phase = `${scenario}: reload and render the same saved nodes`;
     await reloadPage();
     const reload = await published();
-    try {
-      if (live) assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
-      console.log(`${scenario}: fresh reload contains the saved send and answer${live ? '; live matches' : ''}`);
-    } catch (error) { failures.push(`${scenario}: ${error.message}`); }
+    assert.deepEqual(rendered(live), rendered(reload), 'visible live conversation sequence differs from fresh reload');
+    console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
-  assert.equal(failures.length, 0, failures.join('\n'));
 } catch (error) {
   atFailure = browser.status();
-  throw error;
+  throw new Error(`Tail witness failed while waiting to ${phase}: ${error.message}`, { cause: error });
 } finally {
   const { outcome, tail, stderrComplete } = await browser.close();
   if (atFailure !== undefined || !stderrComplete) {
     const fragment = origin.slice(origin.indexOf('#') + 1);
     console.error(`Chrome exit status: ${outcome}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
   }
+  if (atFailure === undefined && !stderrComplete) throw new Error('Chrome did not exit and drain before the run watchdog');
 }

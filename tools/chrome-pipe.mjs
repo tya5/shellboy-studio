@@ -1,12 +1,11 @@
 // Chrome's inherited DevTools pipe: fd 3 to Chrome, fd 4 from Chrome.
 import { spawn } from 'node:child_process';
 import { finished } from 'node:stream/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 
 // The witness carries fixture WebSocket JSON and rendered text, not binary CDP payloads.
 const MAX_FRAME_CODE_UNITS = 8 * 1024 * 1024;
 
-export function launchChrome(chromeBin, profile, onEvent = () => {}) {
+export function launchChrome(chromeBin, profile, onEvent, watchdog) {
   const browser = spawn(chromeBin, [
     '--headless', '--window-size=1440,960', '--lang=en-US', '--no-first-run', '--no-default-browser-check',
     '--use-mock-keychain', '--password-store=basic', '--disable-background-networking', '--disable-extensions', '--no-proxy-server',
@@ -66,7 +65,7 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     } catch (error) { fail(error); }
   });
 
-  async function request(method, params, sessionId, watchdog) {
+  async function request(method, params, sessionId) {
     if (failure) throw failure;
     const timedOut = new Error(`${method}: no DevTools response`);
     if (watchdog.aborted) throw timedOut;
@@ -88,14 +87,13 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
   }
 
   function call(method, params = {}, sessionId) {
-    return request(method, params, sessionId, AbortSignal.timeout(5000));
+    return request(method, params, sessionId);
   }
 
   async function attachStartupPage() {
-    const watchdog = AbortSignal.timeout(15_000);
     // Own the page by its creation receipt, not a discovery event or a transient URL.
-    const { targetId } = await request('Target.createTarget', { url: 'about:blank' }, undefined, watchdog);
-    return request('Target.attachToTarget', { targetId, flatten: true }, undefined, watchdog);
+    const { targetId } = await request('Target.createTarget', { url: 'about:blank' }, undefined);
+    return request('Target.attachToTarget', { targetId, flatten: true }, undefined);
   }
 
   return {
@@ -104,14 +102,16 @@ export function launchChrome(chromeBin, profile, onEvent = () => {}) {
     check() { if (failure) throw failure; },
     status,
     async close() {
-      const watchdog = new AbortController();
       if (status() === 'running') signal('SIGTERM');
-      // Exit and stderr EOF share one deadline: a descendant can hold stderr open.
-      const stderrComplete = await Promise.race([
-        exited.then(() => stderrDrained),
-        delay(3000, false, { signal: watchdog.signal }),
-      ]);
-      watchdog.abort();
+      const stderrComplete = await new Promise(resolve => {
+        const abort = () => resolve(false);
+        if (watchdog.aborted) return abort();
+        watchdog.addEventListener('abort', abort, { once: true });
+        exited.then(() => stderrDrained).then(complete => {
+          watchdog.removeEventListener('abort', abort);
+          resolve(complete);
+        });
+      });
       input.destroy();
       output.destroy();
       if (!stderrComplete) stderr.destroy();
