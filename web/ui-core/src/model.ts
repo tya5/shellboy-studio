@@ -430,7 +430,7 @@ export class AppModel {
     this.t = computed(() => translator(this.lang.value));
     this.pairingTool = new Pairing(this.nowMs);
     this.pairing = this.pairingTool.view;
-    this.appRequests = new AppRequests(this.ops, () => this.t.peek(), thread => this.openThread(thread));
+    this.appRequests = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.appRequestState = this.appRequests.view;
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
     this.marks = computed(() => {

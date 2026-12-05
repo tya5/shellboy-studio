@@ -116,7 +116,7 @@ observation does not capture or overwrite the Conversation Window's read token.
 Model-list reads and save completions use the same structural session. A write
 requires the current session and an idle `saving` state; `saving` prevents a second
 in-flight write. A late completion can update errors, clear `saving` or close only
-if `pickerCurrent` still holds. Choosing a catalog pair or committing a typed model
+if the owner, Thread handle, and picker session still match. Choosing a catalog pair or committing a typed model
 ID with Enter sends the pair without a draft; an effort choice sends effort alone.
 The picker links to Thread Settings for advanced values, which are edited there
 one field at a time. Quick-switch writes do not start a refresh. The chip and selection change only on authoritative Thread detail readback
