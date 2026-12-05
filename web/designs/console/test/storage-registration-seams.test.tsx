@@ -84,7 +84,7 @@ it("passes the selected Guide source and expected path through its Remove comman
   type Input = Parameters<typeof GuideSourceEditor>[0]["model"];
   const instance = signal("guide-core");
   const model: Input = { t: signal(t), lang: signal("en"), details: signal(undefined),
-    data: { owner: signal(owner(instance.value)), pathBrowse: signal(false), connection: signal("open") },
+    data: { owner: signal(owner(instance.value)), pathBrowse: signal(undefined), connection: signal("open") },
     guideSources: { owner: () => instance.value, value: { rows: [source], error: undefined }, watchPicker: () => () => {} },
     ops };
   const { host, close } = mount(<GuideSourceEditor model={model} instance={instance.value} rows={[source]} />);

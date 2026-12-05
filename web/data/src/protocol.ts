@@ -93,8 +93,10 @@ export type ClientFrame =
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
+export type PathBrowse = "available" | "remote_owner" | "rescue_session";
+
 export type ServerFrame =
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: boolean }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; retention_changed?: boolean }
@@ -165,6 +167,7 @@ export function parseServerFrame(text: string): ParsedFrame {
   switch (v.t) {
     case "hello":
       if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
+        || (v.path_browse !== undefined && v.path_browse !== "available" && v.path_browse !== "remote_owner" && v.path_browse !== "rescue_session")
         || (v.bundled_services_version !== undefined && typeof v.bundled_services_version !== "string")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "operation_id":

@@ -8,7 +8,7 @@
 //! fill: at most `SESSION_IN_FLIGHT + SESSION_QUEUE` calls can be outstanding.
 use crate::{
     allowlist::{Access, access},
-    envelope::{BridgeError, ClientFrame, OwnerState, ServerFrame},
+    envelope::{BridgeError, ClientFrame, OwnerState, PathBrowse, ServerFrame},
     hub::SessionGuard,
     owner::Owner,
     server::AppState,
@@ -73,8 +73,14 @@ async fn send(socket: &mut WebSocket, frame: &ServerFrame) -> bool {
     }
 }
 
-fn path_browse_allowed<O: Owner>(state: &AppState<O>) -> bool {
-    !state.auth.is_disabled() && state.rescue_thread.is_none() && state.owner.is_local_ipc()
+fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
+    if state.rescue_thread.is_some() {
+        PathBrowse::RescueSession
+    } else if state.owner.is_local_ipc() {
+        PathBrowse::Available
+    } else {
+        PathBrowse::RemoteOwner
+    }
 }
 
 pub async fn session<O: Owner>(
@@ -92,7 +98,7 @@ pub async fn session<O: Owner>(
         desktop: state.launcher.as_ref().map(|_| true),
         bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
         core_management: !state.auth.is_disabled(),
-        path_browse: path_browse_allowed(&state),
+        path_browse: path_browse(&state),
     };
     if !send(&mut socket, &hello).await {
         return;
@@ -515,7 +521,7 @@ fn handle_frame<O: Owner>(
                     || ((attachment_maintenance || instruction_read) && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
-                    || (picker_write && !path_browse_allowed(state)))
+                    || (picker_write && path_browse(state) != PathBrowse::Available))
             {
                 return Some(result_error(
                     id,
@@ -635,7 +641,7 @@ fn handle_frame<O: Owner>(
                     ));
                 };
                 if operation_id.is_some()
-                    || !path_browse_allowed(state)
+                    || path_browse(state) != PathBrowse::Available
                     || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(&*args.instance_id))
                 {
                     return Some(result_error(

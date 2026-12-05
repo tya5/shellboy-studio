@@ -1,4 +1,4 @@
-import { CorePathPicker, pathPickerOwner, type PathPickerModel } from "./CorePathPicker";
+import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { GuideRegistrationView } from "./GuideRegistration";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
@@ -70,7 +70,7 @@ function AppFolderField({ model, cwd, onChange }: { model: PathPickerModel; cwd:
   return <div class="stack">
     <Field ariaLabel={t("apps.cwd")} value={cwd} onInput={event => onChange(event.currentTarget.value)} />
     {owner ? <Button buttonRef={browse} variant="ghost" onClick={() => setPicking(true)}>{t("picker.browse")}</Button>
-      : <span class="muted caption">{t("picker.remote")}</span>}
+      : <span class="muted caption">{t(pathPickerUnavailable(model))}</span>}
     {picking && <CorePathPicker model={model} kind="folder" initial={cwd} onChoose={choice => onChange(choice.path)}
       onClose={() => setPicking(false)} returnFocus={() => browse.current} />}
   </div>;

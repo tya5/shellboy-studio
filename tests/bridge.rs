@@ -1148,6 +1148,42 @@ async fn no_auth_ws_accepts_loopback_and_proxy_but_never_bad_host_or_origin() {
     }
 }
 
+#[tokio::test]
+async fn no_auth_hello_advertises_browsing_with_local_ipc() {
+    use shellboy_studio::{
+        auth::Auth,
+        hub::Hub,
+        owner::IpcOwner,
+        server::{ServerConfig, Shared, serve},
+    };
+    let dir = SyntheticDir::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let state = Shared::new(
+        std::sync::Arc::new(IpcOwner::new(dir.path().into())),
+        Hub::new(),
+        Auth::disabled(),
+        ServerConfig {
+            listen: addr,
+            extra_hosts: vec![],
+            debug: false,
+            data_dir: dir.path().into(),
+            config_dir: dir.path().into(),
+        },
+    );
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let task = tokio::spawn(serve(listener, state, fast_poll(), cancel.clone()));
+    let mut socket = connect(addr, None, Some(&format!("http://{addr}"))).await.unwrap();
+    let message = socket.next().await.unwrap().unwrap();
+    let hello: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    assert_eq!(hello["t"], "hello");
+    assert_eq!(hello["path_browse"], "available");
+    assert_eq!(hello["core_management"], false);
+    socket.close(None).await.unwrap();
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+}
+
 struct SyntheticDir(std::path::PathBuf);
 impl SyntheticDir {
     fn new() -> Self {

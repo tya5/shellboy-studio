@@ -148,11 +148,12 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
   }));
   const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, agents_path: value } }));
   const handle = { threadId: details.thread_id };
+  const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
     t: signal(t), lang: signal<'en' | 'ja'>('en'), details: signal(details), handle: { peek: () => handle },
     data: {
       owner: signal({ state: 'connected', info: { instance_id: owner, protocol_version: 85, capabilities: ['thread.settings'] } }),
-      capabilities: signal(['thread.settings']), pathBrowse: signal(true), connection: signal('open'),
+      capabilities: signal(['thread.settings']), pathBrowse, connection: signal('open'),
     },
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: () => () => {} },
     ops: { browsePath, setThreadSetting, instructionPage: () => { throw new Error("unexpected instruction read"); } },
@@ -175,6 +176,17 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     click(dialog(), t('threadSettings.cancel'));
     expect(draft()).toBe(prior);
     expect(setThreadSetting).not.toHaveBeenCalled();
+
+    for (const [reason, message] of [
+      ['remote_owner', 'Core is on another computer. Enter the path manually.'],
+      ['rescue_session', 'Browsing is unavailable in a rescue session. Enter the path manually.'],
+    ] as const) {
+      act(() => { pathBrowse.value = reason; });
+      expect(button(row, t('picker.browse'))).toBeUndefined();
+      expect(row.textContent).toContain(message);
+      expect(draft()).toBe(prior);
+    }
+    act(() => { pathBrowse.value = 'available'; });
 
     click(row, t('picker.browse'));
     await deliver(prior, listing());

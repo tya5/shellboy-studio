@@ -341,7 +341,7 @@ describe("App request and guide", () => {
 
   it("opens the shared owner folder picker from the selected Thread cwd and adopts its choice", async () => {
     const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true,
-      pathBrowse: true, capabilities: ["history.window", "thread.cwds"], ownerResponds: call => call.command !== "bridge.path_browse" });
+      pathBrowse: "available", capabilities: ["history.window", "thread.cwds"], ownerResponds: call => call.command !== "bridge.path_browse" });
     const tr = model.t.peek();
     const selected = signalArrival(() => model.selectedId.value === "lead" ? model.selectedRow.value?.summary.cwd : undefined);
     const initialCwd = await selected.promise;

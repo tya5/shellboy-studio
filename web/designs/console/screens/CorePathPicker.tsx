@@ -15,8 +15,18 @@ export type PathPickerModel = Pick<AppModel, "t" | "lang" | "details"> & {
 
 export function pathPickerOwner(model: Pick<PathPickerModel, "data">) {
   const owner = model.data.owner.value;
-  return model.data.pathBrowse.value && model.data.connection.value === "open" && owner.state === "connected"
+  return model.data.pathBrowse.value === "available" && model.data.connection.value === "open" && owner.state === "connected"
     ? owner.info.instance_id ?? undefined : undefined;
+}
+
+export function pathPickerUnavailable(model: Pick<PathPickerModel, "data">) {
+  if (model.data.connection.value === "open") {
+    switch (model.data.pathBrowse.value) {
+      case "remote_owner": return "picker.remote";
+      case "rescue_session": return "picker.rescue";
+    }
+  }
+  return "picker.unavailable";
 }
 
 export function CorePathPicker({ model, kind, initial, onClose, onChoose, returnFocus, chooseLabel, choiceNote }: {

@@ -35,7 +35,7 @@ t.send = frame => {
   });
   return sent;
 };
-t.push({ t: 'hello', bridge_version: 'mock', path_browse: params.has('after') && !params.has('remote'), owner: {
+t.push({ t: 'hello', bridge_version: 'mock', path_browse: params.has('remote') ? 'remote_owner' : params.has('after') ? 'available' : undefined, owner: {
   state: 'connected', info: { protocol_version: 85, instance_id: 'mock', capabilities: ['history.window', 'thread.settings'] },
 } });
 model.setPanelTab('settings');

@@ -650,7 +650,10 @@ Only the explicit CLI `--no-auth` bypasses bridge token/session checks. It creat
 no token file. Host allowlisting applies to all routes; same-authority Origin checks protect
 authenticated HTTP endpoints and WebSocket requests, including the public one-bit `/auth-mode` bootstrap.
 Absent Origin retains the existing non-browser-client behaviour; local processes
-and permitted tailnet clients can therefore operate the bridge. No wildcard
+and permitted tailnet clients can therefore use the bridge without signing in,
+including path browsing when Core uses local IPC and the session is not a rescue
+session. The Hello `path_browse` value reports `available`, `remote_owner`, or
+`rescue_session`; authentication mode is not a browse permission. No wildcard
 Host/Origin, proxy-header trust, new owner RPC, queue or background task is added.
 Auth exchange returns 204 without issuing a cookie in this mode; pairing endpoints
 return 409 rather than creating unused credentials. Existing app capability URLs
