@@ -37,14 +37,14 @@ function visible(node: HTMLElement) {
     width > 0 && height > 0 && right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
 }
 
-function ParentMock({ title, close, opener }: { title: string; close: () => void; opener: HTMLElement }) {
+function ParentMock({ title, close, choose, opener }: { title: string; close: () => void; choose: (id: string) => void; opener: HTMLElement }) {
   const [filter, setFilter] = useState('');
   const [choice, setChoice] = useState<string>();
   const options = [{ id: '', label: t('org.noParent') }, ...[...f.model.data.threadRows.value.values()]
     .filter(row => row.thread_id !== 'lead').map(row => ({ id: row.thread_id, label: row.title }))];
   const selected = options.find(option => option.id === choice);
   return <Picker title={title} cancelLabel={t('thread.deleteCancel')} chooseLabel={t('org.move')}
-    onClose={close} onChoose={close} returnFocus={() => opener} chooseDisabled={!selected}
+    onClose={close} onChoose={() => { if (selected) choose(selected.id); }} returnFocus={() => opener} chooseDisabled={!selected}
     choice={selected?.label} input={<Field ariaLabel={t('org.moveFilter')} placeholder={t('org.moveFilter')}
       value={filter} onInput={event => setFilter(event.currentTarget.value)} />}
     results={options.filter(option => option.label.toLowerCase().includes(filter.trim().toLowerCase())).map(option =>
@@ -61,7 +61,6 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', a
       resolve();
     }, { once: true }));
   };
-  delete document.body.dataset.capture;
   const opener = await whenVisible(() => [...document.querySelectorAll<HTMLButtonElement>('.main > .top button')]
     .find(node => node.getAttribute('aria-label') === t('thread.rowMenu') && visible(node)));
   await activate(opener);
@@ -83,13 +82,15 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', a
     const section = await whenVisible(() => findEditor(false));
     if (action === 'parent') {
       const actions = f.model.threadActions.peek();
-      actions.cancelMove(actions.move.peek());
+      const picking = actions.move.peek();
+      if (picking.kind !== 'picking') throw Error('Expected the existing move picker state');
       const holder = document.createElement('div');
       document.body.append(holder);
       const dismiss = () => { render(null, holder); holder.remove(); };
-      render(<ParentMock title={title} opener={opener} close={dismiss} />, holder);
+      render(<ParentMock title={title} opener={opener}
+        close={() => { actions.cancelMove(picking); dismiss(); }}
+        choose={id => { actions.previewMove(picking, id); dismiss(); }} />, holder);
       await whenVisible(() => findEditor(true));
-      document.body.dataset.capture = 'parent-after';
       return;
     } else {
       const holder = document.createElement('div');
@@ -107,6 +108,13 @@ Object.assign(window, { async overlay299(action: 'rename' | 'tags' | 'parent', a
   }
   const editor = await whenVisible(() => findEditor(after || action === 'rename'));
   if (after && action !== 'rename') editor.querySelector('input')?.focus();
-  document.body.dataset.capture = `${action}-${after?'after':'before'}`;
 } });
-document.body.dataset.ready = 'true';
+Object.assign(window, { overlay299Text: {
+  rename: [t('header.rename'), t('header.rename')],
+  tags: [t('org.tag.title', { n: 1 }), t('org.tag.add')],
+  parent: [t('org.moveTitle', { title: f.model.selectedRow.peek()?.summary.title ?? '' }), t('org.moveFilter')],
+  chooseParent: t('org.move'),
+  parentPreviewNote: t('org.previewNote'),
+  parentConfirm: t('org.confirmMove'),
+  moveStillUncommitted: () => f.model.threadActions.peek().move.peek().kind === 'preview' && !f.t.calls('thread.set').length,
+} });

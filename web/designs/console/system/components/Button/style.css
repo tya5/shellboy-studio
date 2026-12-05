@@ -31,6 +31,3 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-
-/* Secondary text actions use color and hover, not a decorative frame. */
-.btn:not(.btn-icon,.btn-primary,.btn-stop-confirm){border-color:transparent}

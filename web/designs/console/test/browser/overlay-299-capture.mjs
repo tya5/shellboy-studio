@@ -1,46 +1,24 @@
 // Against the owned Vite fixture and a fresh Chrome CDP profile; see overlay-299.md.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
 import { waitForCondition } from '../../../../test-support/wait-for-condition.mjs';
 
-const [port, output, phaseOnly] = process.argv.slice(2);
-if (phaseOnly && !['before', 'after'].includes(phaseOnly)) throw Error('Expected before or after');
-const origin = 'http://127.0.0.1:4489';
-const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(tab => tab.type === 'page');
-const socket = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((resolve, reject) => {
-  socket.addEventListener('open', resolve, { once: true });
-  socket.addEventListener('error', reject, { once: true });
-});
-let id = 0;
-const pending = new Map();
-socket.onmessage = ({ data }) => {
-  const message = JSON.parse(data);
-  pending.get(message.id)?.(message);
-  pending.delete(message.id);
-};
-async function send(method, params = {}) {
-  const current = ++id;
-  const response = await new Promise((resolve, reject) => {
-    const watchdog = AbortSignal.timeout(7000);
-    const onTimeout = () => {
-      pending.delete(current);
-      reject(Error(`Chrome did not answer ${method}`));
-    };
-    watchdog.addEventListener('abort', onTimeout, { once: true });
-    pending.set(current, message => { watchdog.removeEventListener('abort', onTimeout); resolve(message); });
-    socket.send(JSON.stringify({ id: current, method, params }));
-  });
-  if (response.error) throw Error(JSON.stringify(response.error));
-  return response.result;
-}
+const [output, phaseOnly] = process.argv.slice(2);
+if (!output || (phaseOnly && !['before', 'after'].includes(phaseOnly))) throw Error('Expected output directory and optional before or after');
+const origin = process.env.PREVIEW_ORIGIN ?? 'http://127.0.0.1:4489';
+const profile = mkdtempSync(join(tmpdir(), 'studio299-chrome-'));
+const browser = launchChrome(process.env.CHROME ?? 'google-chrome', profile);
+let sessionId;
+const send = (method, params = {}) => browser.call(method, params, sessionId);
 async function evaluate(expression) {
   const response = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
   if (response.exceptionDetails) throw Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text);
   return response.result.value;
 }
-const observe = (label, expression) => waitForCondition(label, () => evaluate(expression), { timeout: 7000 });
+const observe = (label, expression) => waitForCondition(label, () => { browser.check(); return evaluate(expression); }, { timeout: 7000 });
 async function clickCaptureInput() {
   const point = await observe('hit-tested menu input', `(() => {
     const node = document.querySelector('[data-capture-input]');
@@ -53,6 +31,7 @@ async function clickCaptureInput() {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
 }
 try {
+  ({ sessionId } = await browser.attachStartupPage());
   for (const width of [1440, 390]) for (const action of ['tags', 'parent', 'rename']) for (const after of [false, true]) {
     const placement = after ? 'after' : 'before';
     if (phaseOnly && phaseOnly !== placement) continue;
@@ -60,11 +39,18 @@ try {
     const url = `${origin}/designs/console/test/browser/overlay-299-mock.html?lang=ja&width=${width}&phase=${phase}#/conversation/lead`;
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
     await send('Page.navigate', { url });
-    await observe('matched Japanese fixture', `location.href === ${JSON.stringify(url)} && document.documentElement.lang === 'ja' && document.body?.dataset.ready === 'true'`);
+    await observe('matched Japanese fixture', `location.href === ${JSON.stringify(url)} && document.documentElement.lang === 'ja' && typeof window.overlay299 === 'function'`);
     await evaluate(`void overlay299(${JSON.stringify(action)}, ${after}, true)`);
     await clickCaptureInput();
     await clickCaptureInput();
-    await observe(phase, `document.body.dataset.capture === ${JSON.stringify(phase)}`);
+    await observe(`${phase} named editor and field`, `(() => {
+      const [title, label] = window.overlay299Text[${JSON.stringify(action)}];
+      const modal = ${after || action === 'rename'};
+      const editor = [...document.querySelectorAll(modal ? 'dialog:modal' : '.main > .alerts section')].find(node =>
+        (modal ? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent : node.getAttribute('aria-label')) === title);
+      const field = [...editor?.querySelectorAll('input') ?? []].find(node => node.getAttribute('aria-label') === label);
+      return field?.getClientRects().length > 0 && (!modal || document.activeElement === field);
+    })()`);
     const state = await evaluate(`(() => {
       const modal = document.querySelector('dialog:modal');
       return { modal: !!modal, picker: !!modal?.matches('[data-picker-sheet]'), rows: !!modal?.querySelector('[data-picker-result]') };
@@ -98,7 +84,17 @@ try {
     const { data } = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(join(output, `ja-${width}-${phase}.png`), Buffer.from(data, 'base64'));
     console.log(`JA ${width} ${phase}`);
+    if (after && action === 'parent') {
+      await evaluate(`document.querySelector('dialog:modal [data-picker-result] button, dialog:modal button[data-picker-result]').click()`);
+      await evaluate(`[...document.querySelectorAll('dialog:modal button')].find(node => !node.disabled && node.textContent.trim() === window.overlay299Text.chooseParent).click()`);
+      await observe('existing parent preview without a move', `!document.querySelector('dialog:modal') &&
+        document.querySelector('.main > .alerts')?.innerText.includes(window.overlay299Text.parentPreviewNote) &&
+        [...document.querySelectorAll('.main > .alerts button')].some(node => node.textContent.trim() === window.overlay299Text.parentConfirm) &&
+        window.overlay299Text.moveStillUncommitted()`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(output, `ja-${width}-parent-preview.png`), Buffer.from(data, 'base64'));
+    }
   }
 } finally {
-  socket.close();
+  try { await browser.close(); } finally { rmSync(profile, { recursive: true, force: true, maxRetries: 3 }); }
 }
