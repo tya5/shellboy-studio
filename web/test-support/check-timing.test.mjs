@@ -26,21 +26,24 @@ for (const [name, code] of Object.entries({
   'named predicate': "const ready = () => t.sent.length > 0; await waitForCondition('ready', ready);",
   'named function alias': "function ready() { return t.sent.length > 0; } const check = ready; await waitForCondition('ready', check);",
   'call count': "await waitForCondition('ready', () => t.calls('status').length === 2);",
+  'plain poll': "await waitForCondition('ready', () => rendered());",
+  'testing-library waitFor alias': "import { waitFor as observe } from '@testing-library/dom'; await observe(check);",
+  'testing-library findBy': "await screen.findByRole('button');",
+  'testing-library findAllBy alias': "const { findAllByText: result } = screen; await result('a');",
+  'expect poll': 'await expect.poll(check).toBe(true);',
+  'timer loop': 'while (!ready) await new Promise(resolve => setTimeout(resolve, 10));',
   'mock count': 'await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));',
   'count in readiness loop': 'while (t.sent.length < 2) await flush();',
 })) test(`refuses ${name}`, () => assert.match(timingProblems('example.test.ts', code).join('\n'), /example\.test\.ts:1:/));
 
-test('allows visible state, exact receipt, causal assertions, and controlled frame delivery', () => {
+test('allows exact request reservations, causal assertions, and controlled frame delivery', () => {
   const code = `
-    await waitForCondition('ready', () => target.getClientRects().length > 0);
-    await waitForCondition('receipt', () => t.calls('status').find(call => call.id === id));
-    const trace = t.sent;
-    expect(trace).toHaveLength(1);
-    const afterReceipt = () => expect(trace).toHaveLength(1);
-    afterReceipt();
-    const a = b; const b = a;
-    await waitForCondition('cyclic syntax fixture', a);
-    { const trace = target.getClientRects(); await waitForCondition('layout', () => trace.length > 0); }
+    const receipt = fixture.request('status', call => call.id === id);
+    act(() => trigger.click());
+    const request = await receipt;
+    await act(async () => { fixture.ok(request.id, result); });
+    expect(target.textContent).toBe('Ready');
+    vi.advanceTimersByTime(100);
     clock.deliver();
     expect(clock.pending).toBe(0);
   `;

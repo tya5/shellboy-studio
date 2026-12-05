@@ -5,6 +5,7 @@ import ts from 'typescript';
 
 const timers = new Set(['setTimeout', 'setInterval', 'sleep', 'waitForTimeout', 'requestAnimationFrame']);
 const waiters = new Set(['waitForCondition', 'waitFor', 'waitUntil', 'poll']);
+const isPollingWait = name => waiters.has(name) || /^find(?:All)?By[A-Z]/.test(name);
 const traffic = /^(?:calls|sent|frames|traffic|callCount|[A-Za-z]+Calls)$/;
 const countMatchers = new Set(['toHaveBeenCalledTimes', 'toBeCalledTimes', 'toHaveBeenCalled', 'toBeCalled']);
 const inventoryMatchers = new Set(['toHaveLength', 'toEqual', 'toStrictEqual', 'toBe']);
@@ -79,20 +80,17 @@ export function timingProblems(file, text, { eventsOnly = false } = {}) {
   }
   function scan(node, waiting = false) {
     if (ts.isNewExpression(node) && nameOf(node.expression) === "Promise" && node.arguments?.some(isTimer)) {
-      report(node, "wait for an observable condition instead of a timer or frame");
+      report(node, "drive product timers with a fake clock or await an exact event");
     }
     if (ts.isCallExpression(node)) {
       const name = nameOf(node.expression);
-      if (isTimer(node.expression)) report(node, 'wait for an observable condition instead of a timer or frame');
-      if (ts.isPropertyAccessExpression(node.expression) && ['vi', 'expect'].includes(nameOf(node.expression.expression)) && waiters.has(name)) {
-        report(node, 'use waitForCondition for readiness');
-      }
+      if (isTimer(node.expression)) report(node, 'drive product timers with a fake clock or await an exact event');
       const value = inventoryMatchers.has(name) && expectedValue(node.expression);
       if (waiting && (countMatchers.has(name) || (value && isTraffic(value)))) {
         report(node, 'observe a specific state or receipt, not a traffic inventory');
       }
-      if (tracks(node.expression, candidate => waiters.has(candidate), false)) {
-        if (eventsOnly) report(node, 'wait for an exact event instead of polling readiness');
+      if (tracks(node.expression, isPollingWait, false)) {
+        report(node, 'polling waits are forbidden; await a causal event and assert once');
         for (const arg of node.arguments) {
           if (ts.isIdentifier(arg) || ts.isFunctionLike(arg) || ts.isParenthesizedExpression(arg) || ts.isAsExpression(arg)) scanPredicate(arg);
           else scan(arg, true);
@@ -185,7 +183,7 @@ export function witnessTimingProblems(web, readSource = file => readFileSync(fil
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const web = fileURLToPath(new URL('../', import.meta.url));
-  const targets = ['app', 'data', 'designs', 'ui-core'].flatMap(root => [...files(join(web, root))]);
+  const targets = ['app', 'data', 'designs', 'test', 'ui-core'].flatMap(root => [...files(join(web, root))]);
   const problems = targets.flatMap(file => timingProblems(relative(web, file), readFileSync(file, 'utf8')));
   problems.push(...witnessTimingProblems(web));
   if (problems.length) { console.error(problems.join('\n')); process.exitCode = 1; }
