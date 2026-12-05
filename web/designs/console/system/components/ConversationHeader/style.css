@@ -11,7 +11,4 @@
   }
 }
 
-.conversation-header-panel-toggle{display:none}
-@container app (width < 900px){
-  .conversation-header-panel-toggle{display:flex}
-}
+.conversation-header-panel-toggle{display:flex}

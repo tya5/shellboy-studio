@@ -10,7 +10,7 @@ import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
-import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, useConversationPanelSheet, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
+import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
 import { ConversationHeader } from "../system/components/ConversationHeader";
@@ -23,33 +23,41 @@ beforeEach(() => { host = document.body.appendChild(document.createElement("div"
 afterEach(() => { render(null, host); host.remove(); });
 const noop = () => {};
 const noFocus = () => null;
-const baseSurface = { t, createThread: noop, panelCollapsed: false, phonePanel: false, focusSheetClose: false,
+const baseSurface = { t, createThread: noop, panelCollapsed: false, panelView: { kind: "absent" } as const, focusSheetClose: false,
   closeShellStop: noop, returnShellFocus: noFocus, confirmShellStop: noop };
 
-it.each(["drawer", "inline"] as const)("opens the panel and restores the %s opener from frame facts", mode => {
+it.each(["header", "footer"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
   function AdmittedConversation() {
-    const [open, setOpen] = useState(false);
-    const panel = useConversationPanelSheet({ t, narrow: mode === "drawer", admitted: true, open,
-      headerExpanded: open, toggle: () => setOpen(value => !value), close: () => setOpen(false) });
+    const [requestedThread, setRequestedThread] = useState<string | undefined>("different-thread");
+    const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
+      open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
     return <>
-      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[]} phonePanelToggle={panel.headerToggle} />
-      <ConversationSurfaceView {...baseSurface} admitted status={null} phonePanel={open}
-        panel={<div>Accepted panel content</div>} panelSheet={panel.surface} />
+      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[]} phonePanelToggle={
+        "opener" in panel && panel.opener.slot === "header" ? panel.opener.control : undefined} />
+      <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel}
+        panel={<div>Accepted panel content</div>} />
     </>;
   }
   act(() => render(<OverlayHost><AdmittedConversation /></OverlayHost>, host));
-  const opener = host.querySelector<HTMLButtonElement>(mode === "drawer"
+  const opener = host.querySelector<HTMLButtonElement>(placement === "header"
     ? "[data-conversation-header] .shell-toggle-panel" : ".compact-panel-footer .shell-toggle-panel")!;
-  expect(opener.getAttribute("aria-expanded")).toBe("false");
-  act(() => opener.click());
-  const sheet = host.querySelector<HTMLDialogElement>("dialog[open]")!;
-  expect(sheet.textContent).toContain("Accepted panel content");
-  expect(opener.getAttribute("aria-expanded")).toBe("true");
-  const close = [...sheet.querySelectorAll("button")].find(button => buttonAccessibleName(button) === t("common.close"))!;
-  act(() => close.click());
+  expect(host.querySelectorAll(".shell-toggle-panel")).toHaveLength(1);
   expect(host.querySelector("dialog[open]")).toBeNull();
   expect(opener.getAttribute("aria-expanded")).toBe("false");
-  expect(document.activeElement).toBe(opener);
+  for (const dismissal of ["close", "cancel"]) {
+    act(() => opener.click());
+    const sheet = host.querySelector<HTMLDialogElement>("dialog[open]")!;
+    expect(sheet.textContent).toContain("Accepted panel content");
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    const close = [...sheet.querySelectorAll("button")].find(button => buttonAccessibleName(button) === t("common.close"))!;
+    act(() => {
+      if (dismissal === "close") close.click();
+      else sheet.dispatchEvent(new Event("cancel", { cancelable: true }));
+    });
+    expect(host.querySelector("dialog[open]")).toBeNull();
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(opener);
+  }
 });
 
 it("updates one visible status and polite announcement as accepted activity completes", () => {

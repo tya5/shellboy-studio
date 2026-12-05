@@ -1,5 +1,5 @@
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
-import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanelSheet } from "./ConversationSurfaceView";
+import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
@@ -1146,11 +1146,13 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, phonePanel, panelSheet, onOpenPhonePanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; phonePanel?: boolean; panelSheet?: ConversationPanelSheet; onOpenPhonePanel?: () => void; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread }: { model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
   const win = model.longReader.value;
+  const panelView: ConversationPanel = suppliedPanel ?? { kind: handle ? "docked" : "absent" };
+  const phonePanel = panelView.kind === "sheet-open";
 
   const details = model.details.value;
   const context = model.context.value;
@@ -1193,8 +1195,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
     if (destination !== requestedDestination) dispatch({ type: "scope", thread, tab });
   }, [destination, requestedDestination, thread, tab]);
   const openPhonePanelIfHidden = () => {
-    const pane = root.current?.parentElement?.querySelector<HTMLElement>("[data-panel-root]");
-    if (pane && getComputedStyle(pane).display === "none") onOpenPhonePanel?.();
+    if (panelView.kind === "sheet-closed") panelView.open();
   };
   const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
     if (tab === "settings" && handle) {
@@ -1207,7 +1208,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
   };
   const changeSettingOwner = (field: RoutedThreadSetting) => {
     // The composer is outside the modal phone panel. Release the modal before its search takes focus.
-    if (phonePanel) flushSync(() => panelSheet?.close());
+    if (panelView.kind === "sheet-open") flushSync(panelView.close);
     if (field === "title") onRenameThread?.();
     else model.openModelPicker();
   };
@@ -1232,8 +1233,7 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
       panel={handle && <RightPanel key={handle.threadId} model={model} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
       panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
-      phonePanel={!!phonePanel} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
-      panelSheet={panelSheet}
+      panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}
       shellStop={shellStop} closeShellStop={closeShellStop} returnShellFocus={() => shellStopReturnFocus.current}
       confirmShellStop={executionId => { closeShellStop(); void model.stopShell(executionId); }} />
   </RequestShellStop.Provider>;

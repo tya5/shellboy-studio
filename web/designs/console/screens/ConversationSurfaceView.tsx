@@ -12,47 +12,44 @@ import { Message } from "../system/components/Message";
 import { WorkSheet } from "../system/components/WorkSheet";
 import type { ShellStopTarget } from "./conversation-surface-state";
 
-export type ConversationPanelSheet = {
-  footer?: ComponentChildren;
-  close(): void;
-  returnFocus(): HTMLElement | null;
-};
+import type { PanelPlacement } from "./app-frame-state";
 
-export function useConversationPanelSheet({ t, narrow, admitted, open, headerExpanded, toggle, close }: {
-  t: AppModel["t"]["value"]; narrow: boolean; admitted: boolean; open: boolean; headerExpanded: boolean;
-  toggle(): void; close(): void;
-}) {
-  const header = useRef<HTMLButtonElement>(null);
-  const footer = useRef<HTMLButtonElement>(null);
-  const surface: ConversationPanelSheet = {
-    footer: admitted ? <div class="compact-panel-footer"><ShellFooter side="right"><ShellToggle panel buttonRef={footer} expanded={open}
-      label={t(open ? "panel.collapse" : "panel.expand")} onClick={toggle} /></ShellFooter></div> : undefined,
-    close,
-    returnFocus: () => visibleFocusTarget((narrow ? header : footer).current),
-  };
-  return {
-    surface,
-    headerToggle: admitted ? <ShellToggle panel dialog placement="phone-header" buttonRef={header} expanded={headerExpanded}
-      label={t(headerExpanded ? "panel.collapse" : "panel.expand")} onClick={toggle} /> : undefined,
-  };
+type PanelOpener = { slot: "header" | "footer"; control: ComponentChildren };
+export type ConversationPanel =
+  | { kind: "absent" }
+  | { kind: "docked" }
+  | { kind: "sheet-closed"; opener: PanelOpener; open(): void }
+  | { kind: "sheet-open"; opener: PanelOpener; close(): void; returnFocus(): HTMLElement | null };
+
+export function useConversationPanel({ t, placement, admittedThread, requestedThread, open, close }: {
+  t: AppModel["t"]["value"]; placement: PanelPlacement; admittedThread: string | undefined; requestedThread: string | undefined;
+  open(): void; close(): void;
+}): ConversationPanel {
+  const ref = useRef<HTMLButtonElement>(null);
+  if (!admittedThread) return { kind: "absent" };
+  if (placement === "dock") return { kind: "docked" };
+  const expanded = admittedThread === requestedThread;
+  const control = <ShellToggle panel dialog={placement === "header"} buttonRef={ref} expanded={expanded}
+    label={t(expanded ? "panel.collapse" : "panel.expand")} onClick={expanded ? close : open}
+    {...(placement === "header" ? { placement: "phone-header" as const } : {})} />;
+  const opener = { slot: placement, control };
+  return expanded ? { kind: "sheet-open", opener, close, returnFocus: () => visibleFocusTarget(ref.current) }
+    : { kind: "sheet-closed", opener, open };
 }
-
-const noPanelFocus = () => null;
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
 export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, status, unconfirmed, composer,
-  panel, panelCollapsed, panelWidth, resizePanel, phonePanel, sheetLabel, focusSheetClose, panelSheet,
+  panel, panelView, panelCollapsed, panelWidth, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
   createThread(): void; history?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
-  panel?: ComponentChildren; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
-  phonePanel: boolean; sheetLabel?: string | undefined; focusSheetClose: boolean;
-  panelSheet?: ConversationPanelSheet | undefined;
+  panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
+  sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
   return <>
-    <div ref={root} class="convo">
+    <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation}
         data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
@@ -61,15 +58,15 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
       </EmptyState>}
       {status}
       {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
-      {admitted ? panelSheet?.footer : null}
+      {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
     </div>
-    {admitted && !phonePanel && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
+    {panelView.kind === "docked" && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
-    {admitted && !phonePanel ? panel : null}
-    {admitted && phonePanel ? <WorkSheet open title={sheetLabel ? `${t("panel.title")} · ${sheetLabel}` : t("panel.title")}
-      close={{ label: t("common.close"), focus: focusSheetClose ? "initial" : undefined }} onClose={() => panelSheet?.close()}
-      getReturnFocusTarget={panelSheet?.returnFocus ?? noPanelFocus}>{panel}</WorkSheet> : null}
+    {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
+    {panelView.kind === "sheet-open" ? <WorkSheet open title={sheetLabel ? `${t("panel.title")} · ${sheetLabel}` : t("panel.title")}
+      close={{ label: t("common.close"), focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
+      getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
     {shellStop ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}
       close={{ label: t("thread.deleteCancel"), focus: "initial" }} describedBy="shell-stop-description" onClose={closeShellStop} getReturnFocusTarget={returnShellFocus}>
       <div class="shell-stop-confirmation"><p id="shell-stop-description">{t("action.shellStopConfirmCommand", { command: shellStop.command })}</p>

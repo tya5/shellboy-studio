@@ -88,9 +88,11 @@ it.each([false, true])("exposes the saved Branch/Rewind point and preserves Copy
   const host = document.body.appendChild(document.createElement("div"));
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   try {
-    act(() => render(<OverlayHost><SavedMessageView t={t} phone={phone} threadId="lead" nodeId="copy-user"
+    const show = (narrow: boolean) => act(() => render(<OverlayHost><SavedMessageView t={t} phone={narrow} threadId="lead" nodeId="copy-user"
       bot={false} who="Lead" text={instruction} copyMessage={t("convo.copyMessage")}
       copyLabel={t("code.copy")} copiedLabel={t("code.copied")} /></OverlayHost>, host));
+    show(phone);
+    const row = host.querySelector(".msg");
     const [copy] = buttonsNamed(host, t("convo.copyMessage"));
     expect(copy?.closest(".msg-acts")).not.toBeNull();
     await act(async () => { copy!.click(); });
@@ -111,6 +113,19 @@ it.each([false, true])("exposes the saved Branch/Rewind point and preserves Copy
     }
     expect(action?.textContent?.trim()).toBe(t("branches.fromHere"));
     expect(action?.getAttribute("href")).toBe("#/branches/lead/copy-user");
+    if (phone) {
+      const openMenuId = trigger!.getAttribute("aria-controls")!;
+      show(false);
+      expect(document.getElementById(openMenuId)).toBeNull();
+      expect(buttonsNamed(host, t("convo.messageMenu"))[0]).toBeUndefined();
+      expect(host.querySelector(".msg-acts a.quiet")?.getAttribute("href")).toBe("#/branches/lead/copy-user");
+      show(true);
+      const [newTrigger] = buttonsNamed(host, t("convo.messageMenu"));
+      expect(newTrigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(host.querySelector('[role="menu"]')).toBeNull();
+      expect(host.querySelector(".msg")).toBe(row);
+      expect(buttonsNamed(host, t("convo.copyMessage"))[0]).toBe(copy);
+    }
   } finally {
     write.mockRestore();
     act(() => render(null, host));

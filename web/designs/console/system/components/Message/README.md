@@ -17,3 +17,4 @@ receipt does not imply a state. Bind receipt demand to the visible viewport, not
 to offscreen overscan or unloaded messages. The caption does not change the message body.
 
 On phones, the sender line uses the [shared row menu](../../patterns/row-actions.md) for the saved message’s Branch or Rewind link. The desktop action remains inline, and Copy message keeps its existing placement and admission rules at both widths. Do not add the menu for a message without a Branch or Rewind target.
+The menu state belongs to the mounted phone action slot. Switching to desktop retires it without replacing the saved row or its Copy control.

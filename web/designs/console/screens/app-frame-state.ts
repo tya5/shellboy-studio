@@ -1,8 +1,10 @@
 import type { ListFilter } from "../../../data/src/store";
 
-export type FrameState = { mode?: "drawer" | "dock"; drawer: boolean; settings: boolean; query: string; filters: ListFilter };
+export type PanelPlacement = "header" | "footer" | "dock";
+
+export type FrameState = { mode?: "drawer" | "dock"; compactPanel?: boolean; drawer: boolean; settings: boolean; query: string; filters: ListFilter };
 export const initialFrame: FrameState = { drawer: false, settings: false, query: "", filters: {} };
-export type FrameIntent = { type: "measure"; narrow: boolean } | { type: "drawer"; open: boolean }
+export type FrameIntent = { type: "measure"; narrow: boolean; compactPanel?: boolean } | { type: "drawer"; open: boolean }
   | { type: "settings"; action: "toggle" | "close" } | { type: "query"; value: string }
   | { type: "filter"; change: ListFilter } | { type: "clear" };
 export function transitionFrame(state: FrameState, intent: FrameIntent): FrameState {
@@ -10,7 +12,8 @@ export function transitionFrame(state: FrameState, intent: FrameIntent): FrameSt
     case "measure": {
       const mode = intent.narrow ? "drawer" : "dock";
       const drawer = intent.narrow && state.drawer;
-      return mode === state.mode && drawer === state.drawer ? state : { ...state, mode, drawer };
+      return mode === state.mode && drawer === state.drawer && intent.compactPanel === state.compactPanel ? state
+        : { ...state, mode, drawer, ...(intent.compactPanel !== undefined ? { compactPanel: intent.compactPanel } : {}) };
     }
     case "drawer": return state.drawer === intent.open ? state : { ...state, drawer: intent.open };
     case "settings": return { ...state, settings: intent.action === "toggle" && !state.settings };
@@ -21,7 +24,8 @@ export function transitionFrame(state: FrameState, intent: FrameIntent): FrameSt
 }
 export function projectFrame(state: FrameState, collapsed: boolean, selecting: boolean) {
   const narrow = state.mode === "drawer";
-  return { narrow, drawerOpen: narrow && state.drawer, sidebarVisible: state.mode !== undefined && (narrow ? state.drawer : !collapsed), showDestinations: !(narrow && selecting) };
+  const panelPlacement: PanelPlacement = narrow ? "header" : state.compactPanel ? "footer" : "dock";
+  return { narrow, panelPlacement, drawerOpen: narrow && state.drawer, sidebarVisible: state.mode !== undefined && (narrow ? state.drawer : !collapsed), showDestinations: !(narrow && selecting) };
 }
 
 export type SidebarPosition = { id: string; index: number; next?: string; previous?: string };

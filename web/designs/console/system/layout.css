@@ -53,7 +53,7 @@
 .convo>.empty-state-root{padding:var(--space-16) var(--space-24)}
 .scroll{flex:1;min-height:0;overflow:auto;padding:var(--space-16) var(--space-24);display:flex;flex-direction:column;gap:var(--space-12)}
 .scroll>.steps,.scroll>.strip,.scroll>.scroll-mark{margin-left:0}
-.compact-panel-footer{display:none}
+.compact-panel-footer{flex:none}
 .dock{display:flex;flex-direction:column;gap:var(--space-8);padding:0 var(--space-24) var(--space-16)}
 .details{width:var(--size-details);flex:none;border-left:1px solid var(--line);background:var(--panel);overflow:hidden;padding:var(--space-16);padding-bottom:0;display:flex;flex-direction:column;gap:var(--space-12)}
 .details[data-panel-root]{box-sizing:border-box;width:var(--size-right-panel)}
@@ -207,12 +207,10 @@
 /* The right panel docks from 1180px; compact desktop uses the footer and phones use the header. */
 .details{min-height:0;overflow:hidden}
 .work-row{display:flex;flex-direction:column;gap:var(--space-4);overflow-wrap:anywhere;padding:var(--space-8);background:var(--inset);border-radius:var(--radius-s)}
-@container app (max-width:1179px){
-  .details{display:none}
+@container app (width < 1180px){
+  .shell{--conversation-panel-mode:compact}
 }
-@container app (900px <= width <= 1179px){
-  .compact-panel-footer{display:block;flex:none}
-}
+.convo[data-conversation-panel="sheet-closed"] ~ .details{display:none}
 .work-sheet{flex-direction:column;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel);color:var(--fg);width:min(100%,var(--size-work-sheet-width));max-height:80dvh;padding:var(--space-16)}
 .work-sheet[open]{display:flex}
 .work-sheet:not([open]){display:none}

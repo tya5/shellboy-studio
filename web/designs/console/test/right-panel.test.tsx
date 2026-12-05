@@ -45,9 +45,10 @@ const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('
 });
 
 let host: HTMLElement | undefined;
-afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; });
+let frameStyle: HTMLStyleElement | undefined;
+afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
-async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0]) {
+async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
@@ -67,6 +68,11 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
  const prefs=signal<Prefs>({...loadPrefs(store,DESIGNS),lang:'ja'});
  const context:DesignContext={model:f.model,prefs,setPrefs:change=>{prefs.value={...prefs.value,...change};savePrefs(store,prefs.value);f.model.lang.value=prefs.value.lang;},designs:DESIGNS,submitToken:async()=>false};
  host=document.createElement('div');document.body.append(host);
+ if (placement !== "dock") {
+  host.dataset.panelTestFrame = placement;
+  frameStyle = document.head.appendChild(document.createElement("style"));
+  frameStyle.textContent = `[data-panel-test-frame] .shell { --conversation-panel-mode: compact; ${placement === "header" ? "--thread-sidebar-mode: drawer;" : ""} }`;
+ }
  Object.defineProperty(host,'clientWidth',{configurable:true,value:1280});
  await act(async()=>{render(<App context={context}/>,host!);await settle(f.t,f.db);});
  Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
@@ -252,7 +258,7 @@ describe('right panel purpose',()=>{
     constructor(cb: ResizeObserverCallback) { super(cb); reveal = () => cb([], this); }
     override observe(node: Element) { if (node.matches('[data-panel-root]') && width === 1280) reveal?.(); }
   });
-  const f=await setup();
+  const f=await setup(undefined, undefined, width === 390 ? "header" : "dock");
   const at='2026-11-21T00:00:00Z';
   let schedules=[{schedule_id:'sched',enabled:true,cron:'0 9 * * *',next_at:at,cwd:'/fixture',command:'echo test',description:'Schedule fixture',latest:{state:'running',started_at:at,output_tail:'sample output'}}];
   let service={service_id:'svc',enabled:false,cwd:'/fixture',command:'echo service',description:'Service fixture',latest:null};
@@ -269,7 +275,6 @@ describe('right panel purpose',()=>{
   const schedule='[data-panel-row-id="sched"]';
   const serviceRow='[data-schedule-row="service"]';
   try {
-   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:width});
    if(width===390) await pump(()=>click('[data-conversation-header] .shell-toggle-panel'));
    else await pump(hint);
    const list=f.host.querySelector('[data-panel-list="work"]')!;
@@ -370,14 +375,13 @@ describe('right panel purpose',()=>{
     const offset=cursor==='later'?1:0;
     return {ok:true,result:{thread_id,items:definitions.slice(offset,offset+1),next_cursor:definitions.length>offset+1?'later':null}};
    };
-  }});
+  }}, width === 390 ? "header" : "dock");
   const t=f.model.t.value;
   const pump=async(change:()=>void)=>{await act(async()=>change());await act(async()=>{await settle(f.t,f.db);});};
   const panel=()=>width===390 ? f.host.querySelector<HTMLElement>('[data-phone-panel]')! : f.host;
   const group=()=>activityGroup(panel(),t('contextCommands.heading'));
   const detail=()=>panel().querySelector('[data-panel-detail]');
   try {
-   Object.defineProperty(f.host.querySelector('.app'),'clientWidth',{configurable:true,value:width});
    if(width===390) {
     await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
     await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
@@ -681,7 +685,7 @@ describe('right panel purpose',()=>{
 
 
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
-  const f=await setup();
+  const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const row=()=>f.host.querySelector('[data-panel-list="work"] [data-panel-row-id="pending"]');
   const count=()=>f.host.querySelector('[data-panel-tab="work"] .panel-tab-count')?.textContent;
@@ -719,7 +723,6 @@ describe('right panel purpose',()=>{
    expect(document.getElementById(cancel!.getAttribute('aria-describedby')!)?.textContent).toBe(text('activity.actionRefused'));
    await act(async()=>cancel!.click());
    expect(f.t.calls('message.cancel')).toHaveLength(0);
-   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:390});
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    expect(sheet.open).toBe(true);
@@ -802,7 +805,7 @@ describe('right panel purpose',()=>{
  });
 
  it('reads back a reply detail inside the right-panel sheet', async () => {
-  const f=await setup();
+  const f=await setup(undefined, undefined, "footer");
   try {
    await act(async()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
@@ -1345,14 +1348,14 @@ describe('right panel purpose',()=>{
  });
 
  it.each([390, 1179])('opens Activity details by Alt+9 below the dock threshold at %ipx', async width => {
-  const f=await setup();
+  const f=await setup(undefined, undefined, width === 390 ? "header" : "footer");
   const shortcut=()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));
   const sheet=()=>f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]');
-  const toggle=()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!;
+  const toggle=()=>f.host.querySelector<HTMLButtonElement>(width === 390
+   ? '[data-conversation-header] .shell-toggle-panel' : '.compact-panel-footer .shell-toggle-panel')!;
   try {
-   await act(async()=>f.model.togglePanel());
+   await act(async()=>f.context.setPrefs({panelCollapsed:true}));
    const stored=f.stored.value;
-   Object.defineProperty(f.host.querySelector('.app'), 'clientWidth', {configurable:true,value:width});
    f.db.bodies.queued='Queued fixture message';
    f.db.work.lead!.push({kind:'message',id:'queued',thread_id:'lead',message_id:'queued',state:'held'});
    await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
@@ -1379,24 +1382,37 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
- it('leaves the desktop preference untouched for step activation below 1180px', async () => {
+ it('leaves the desktop preference untouched for step activation in sheet layouts', async () => {
+  const Original = ResizeObserver;
+  let measure: (() => void) | undefined;
+  vi.stubGlobal('ResizeObserver', class extends Original {
+   constructor(private readonly notify: ResizeObserverCallback) { super(notify); }
+   override observe(node: Element) { if (node.matches('.app')) measure = () => this.notify([], this); }
+  });
   const f=await setup();
   try {
    await act(async()=>f.model.togglePanel());
    const saved=f.stored.value;
-   const app=f.host.querySelector('.app');
-   for (const width of [390,1179]) {
-    Object.defineProperty(app,'clientWidth',{configurable:true,value:width});
+   const shell=f.host.querySelector<HTMLElement>('.shell')!;
+   const frame=async (placement: 'header' | 'footer' | 'dock') => {
+    await act(async()=>{
+     shell.style.setProperty('--thread-sidebar-mode', placement === 'header' ? 'drawer' : 'dock');
+     shell.style.setProperty('--conversation-panel-mode', placement === 'footer' ? 'compact' : 'dock');
+     measure!();
+    });
+   };
+   for (const placement of ['header','footer'] as const) {
+    await frame(placement);
     await act(async()=>f.model.openInPanel({kind:'step',id:'shell-running'}));
     expect(f.model.panelDetail.peek()).toBeUndefined();
     expect(f.prefs.value.panelCollapsed).toBe(true);
     expect(f.stored.value).toBe(saved);
    }
-   Object.defineProperty(app,'clientWidth',{configurable:true,value:1180});
+   await frame('dock');
    await act(async()=>f.model.openInPanel({kind:'step',id:'shell-running'}));
    expect(f.model.panelDetail.peek()?.id).toBe('shell-running');
    expect(loadPrefs(f.store,DESIGNS).panelCollapsed).toBe(false);
-  } finally {f.model.dispose();f.data.stop();}
+  } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
  it.each([['pending','changed'],['pending','absent'],['reply','absent']] as const)('settles a successful %s cancellation on fresh %s evidence', async (source, evidence) => {
