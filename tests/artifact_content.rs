@@ -5,27 +5,47 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use serde_json::{Value, json};
-use shellboy::protocol::{ApiError, Command, ErrorCode};
+use shellboy::protocol::Command;
 use shellboy_studio::server::router;
 use tower::ServiceExt;
 
+struct FixtureDir(std::path::PathBuf);
+
+impl Drop for FixtureDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[tokio::test]
 async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
-    // The owner is the only reader: it serves version 2 and refuses the others as Core does.
-    let (owner, _unused) = common::mock_replies(move |cmd| match cmd {
-        Command::ArtifactGet(args) => common::ok_reply(json!({
-            "thread_id":"thread", "artifact_id":"artifact", "created_at":"now", "updated_at":"now",
-            "version":{"version":args.version, "uri":"/anywhere/report.md", "title":"Report", "mime":if args.version == Some(3) { "text/html" } else { "text/markdown" }, "created_at":"now"}
+    let dir = std::env::temp_dir().join(format!("studio-artifact-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let dir = FixtureDir(dir);
+    let report = dir.0.join("report.md");
+    std::fs::write(&report, b"# fixture").unwrap();
+    let oversized = dir.0.join("oversized.md");
+    std::fs::write(&oversized, b"# too large").unwrap();
+    let report = url::Url::from_file_path(report).unwrap().to_string();
+    let handler = move |cmd: &Command| match cmd {
+        Command::ArtifactGet(args) => {
+            let uri = match args.version {
+                Some(4) => oversized.to_str().unwrap(),
+                Some(5) => "https://example.invalid/file.txt",
+                _ => &report,
+            };
+            common::ok_reply(json!({
+                "thread_id":"thread", "artifact_id":"artifact", "created_at":"now", "updated_at":"now",
+                "version":{"version":args.version, "uri":uri, "title":"Report", "mime":if args.version == Some(3) { "text/html" } else { "text/markdown" }, "created_at":"now"}
+            }))
+        }
+        Command::ConfigGet(_) => common::ok_reply(json!({
+            "loaded":{"values":{"limits":{"attachment_file_bytes":9}}},
+            "file":{"values":{"limits":{"attachment_file_bytes":100}}}
         })),
-        Command::ArtifactRead(args) => Some(match args.version {
-            2 => common::ok_reply(
-                json!({"artifact_id":"artifact","version":2,"raw_bytes":9,"base64":"IyBmaXh0dXJl"}),
-            )?,
-            4 => Err(ApiError::new(ErrorCode::InputLimit, "too large")),
-            _ => Err(ApiError::new(ErrorCode::InvalidArgument, "not readable")),
-        }),
-        _ => None,
-    });
+        _ => panic!("unexpected owner call: {cmd:?}"),
+    };
+    let (owner, _unused) = common::mock_transport(true, handler.clone());
     let app = router(common::app_state(
         owner.clone(),
         false,
@@ -104,7 +124,7 @@ async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
             status
         );
     }
-    for (version, reason) in [(4, "over the owner's limit"), (5, "refused URI")] {
+    for (version, reason) in [(4, "over the loaded limit"), (5, "refused URI")] {
         let mut body = target.clone();
         body["version"] = json!(version);
         let response = app
@@ -115,7 +135,12 @@ async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
         assert_eq!(response.status(), StatusCode::NO_CONTENT, "{reason}");
     }
     let response = app
-        .oneshot(post("/artifact-content", origin, target, Some(&cookie)))
+        .oneshot(post(
+            "/artifact-content",
+            origin,
+            target.clone(),
+            Some(&cookie),
+        ))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -128,26 +153,35 @@ async fn preview_requires_cookie_and_exact_owner_version_within_loaded_limit() {
         to_bytes(response.into_body(), 9).await.unwrap(),
         "# fixture"
     );
-    let reads: Vec<_> = owner
-        .other_calls
-        .lock()
+    let (remote, _unused) = common::mock_transport(false, handler);
+    let remote_app = router(common::app_state(
+        remote.clone(),
+        false,
+        "127.0.0.1:8751".parse().unwrap(),
+    ));
+    let response = remote_app
+        .clone()
+        .oneshot(post(
+            "/auth",
+            origin,
+            json!({"token":"ab".repeat(32)}),
+            None,
+        ))
+        .await
+        .unwrap();
+    let cookie = response.headers()[header::SET_COOKIE]
+        .to_str()
         .unwrap()
-        .iter()
-        .filter_map(|cmd| match cmd {
-            Command::ArtifactRead(args) => Some((
-                args.thread_id.clone(),
-                args.artifact_id.clone(),
-                args.version,
-                args.path.clone(),
-            )),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        reads
-            .iter()
-            .all(|read| read.0 == "thread" && read.1 == "artifact" && read.3.is_none()),
-        "a preview reads the exact artifact version, as one file: {reads:?}"
-    );
-    assert!(reads.iter().any(|read| read.2 == 2));
+        .split(';')
+        .next()
+        .unwrap();
+    let response = remote_app
+        .oneshot(post("/artifact-content", origin, target, Some(cookie)))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(matches!(
+        remote.other_calls.lock().unwrap().as_slice(),
+        [Command::ArtifactGet(_)]
+    ));
 }

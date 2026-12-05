@@ -7,15 +7,15 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use base64::Engine;
 use serde::Deserialize;
 use shellboy::protocol::{
-    ArtifactGetArgs, ArtifactReadArgs, ArtifactSelected, Command, PROTOCOL_VERSION,
+    ArtifactGetArgs, ArtifactSelected, Command, ConfigGetArgs, MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
+use tokio::io::AsyncReadExt;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,7 +54,10 @@ fn open_type(mime: &str) -> bool {
     preview_type(mime) || mime_type(mime).eq_ignore_ascii_case("application/pdf")
 }
 
-fn local_path(uri: &str) -> Option<PathBuf> {
+pub(crate) fn local_path(uri: &str) -> Option<PathBuf> {
+    if uri.chars().any(char::is_control) {
+        return None;
+    }
     let path = if Path::new(uri).is_absolute() {
         PathBuf::from(uri)
     } else {
@@ -68,19 +71,52 @@ fn local_path(uri: &str) -> Option<PathBuf> {
         }
         parsed.to_file_path().ok()?
     };
-    if !path.is_absolute() || path.to_str()?.contains('\0') {
+    let text = path.to_str()?;
+    let shared = text.chars().take(2).all(|c| matches!(c, '/' | '\\'));
+    if !path.is_absolute() || text.chars().any(char::is_control) || shared && !cfg!(windows) {
         return None;
     }
     #[cfg(windows)]
-    if !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
     {
-        return None;
+        use std::path::{Component, Prefix};
+        let mut components = path.components();
+        if !matches!(components.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
+        {
+            return None;
+        }
+        if components.any(|part| {
+            let Component::Normal(name) = part else {
+                return false;
+            };
+            let name = name.to_string_lossy();
+            let stem = name
+                .split('.')
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
+            name.contains(':')
+                || matches!(
+                    stem.as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+                )
+                || ["COM", "LPT"].iter().any(|port| {
+                    stem.strip_prefix(port).is_some_and(|n| {
+                        matches!(
+                            n,
+                            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                        )
+                    })
+                })
+        }) {
+            return None;
+        }
     }
     Some(path)
 }
 
-async fn read<O: Owner>(state: &AppState<O>, command: Command) -> Option<serde_json::Value> {
-    let reply = state.owner.call(command, None, None).await.ok()?;
+async fn read<O: Owner>(owner: &O, command: Command) -> Option<serde_json::Value> {
+    let reply = owner.call(command, None, None).await.ok()?;
     (reply.ok && reply.protocol_version == PROTOCOL_VERSION)
         .then_some(reply.result)
         .flatten()
@@ -105,7 +141,7 @@ pub(crate) async fn content<O: Owner>(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let Some(version) = resolve(
-        &state,
+        state.owner.as_ref(),
         &target.thread_id,
         &target.artifact_id,
         target.version,
@@ -117,9 +153,11 @@ pub(crate) async fn content<O: Owner>(
     let Some(mime) = version.version.mime else {
         return StatusCode::NO_CONTENT.into_response();
     };
+    if !state.owner.is_local_ipc() {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     match target.action {
-        // The owner alone decides what the version's URI lets anyone read.
-        Action::Preview if preview_type(&mime) => preview(&state, &target).await,
+        Action::Preview if preview_type(&mime) => preview(&state, &version.version.uri).await,
         Action::Open if open_type(&mime) => match local_path(&version.version.uri) {
             Some(path) => open_file(&path).await,
             None => StatusCode::NO_CONTENT.into_response(),
@@ -128,14 +166,14 @@ pub(crate) async fn content<O: Owner>(
     }
 }
 
-async fn resolve<O: Owner>(
-    state: &AppState<O>,
+pub(crate) async fn resolve<O: Owner>(
+    owner: &O,
     thread: &str,
     artifact: &str,
     version: i64,
 ) -> Option<ArtifactSelected> {
     let value = read(
-        state,
+        owner,
         Command::ArtifactGet(ArtifactGetArgs {
             artifact_id: artifact.into(),
             version: Some(version),
@@ -280,7 +318,7 @@ async fn reveal<O: Owner, R: RevealRunner>(
         return reveal_error(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
     let Some(selected) = resolve(
-        &state,
+        state.owner.as_ref(),
         &target.thread_id,
         &target.artifact_id,
         target.version,
@@ -395,26 +433,89 @@ async fn run_reveal(runner: &impl RevealRunner, platform: Platform, path: &Path)
         .ok_or(())
 }
 
-/// The version's one file, read through the owner, which applies the scheme contract and the size limit.
-async fn preview<O: Owner>(state: &AppState<O>, target: &Target) -> Response {
+// Keep at most the old single-frame payload budget, without depending on its JSON envelope.
+const MAX_ARTIFACT_BYTES: u64 = ((MAX_FRAME_BYTES - 8192) / 4 * 3) as u64;
+
+pub(crate) async fn artifact_limit<O: Owner>(owner: &O) -> Option<u64> {
+    let config = read(owner, Command::ConfigGet(ConfigGetArgs {})).await?;
+    let configured = config
+        .pointer("/loaded/values/limits/attachment_file_bytes")?
+        .as_u64()?;
+    Some(configured.min(MAX_ARTIFACT_BYTES))
+}
+
+pub(crate) enum ReadFileError {
+    Missing,
+    Refused,
+    TooLarge,
+}
+
+impl From<std::io::Error> for ReadFileError {
+    fn from(error: std::io::Error) -> Self {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            Self::Missing
+        } else {
+            Self::Refused
+        }
+    }
+}
+
+pub(crate) async fn regular_file(
+    path: &Path,
+    folder: Option<&Path>,
+    limit: u64,
+) -> Result<Vec<u8>, ReadFileError> {
+    if local_path(path.to_str().ok_or(ReadFileError::Refused)?).is_none() {
+        return Err(ReadFileError::Refused);
+    }
+    let canonical = tokio::fs::canonicalize(path).await?;
+    let canonical = local_path(canonical.to_str().ok_or(ReadFileError::Refused)?)
+        .ok_or(ReadFileError::Refused)?;
+    if folder.is_some_and(|root| !canonical.starts_with(root)) {
+        return Err(ReadFileError::Refused);
+    }
+    // Check before opening (notably on Windows); verify the handle and cap growing files too.
+    if !tokio::fs::metadata(&canonical).await?.is_file() {
+        return Err(ReadFileError::Refused);
+    }
+    let mut open = tokio::fs::OpenOptions::new();
+    open.read(true);
+    #[cfg(unix)]
+    open.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    #[cfg(windows)]
+    open.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    let file = open.open(canonical).await?;
+    let metadata = file.metadata().await?;
+    if !metadata.is_file() {
+        return Err(ReadFileError::Refused);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x400 != 0 {
+            return Err(ReadFileError::Refused);
+        }
+    }
+    if metadata.len() > limit {
+        return Err(ReadFileError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() as u64 > limit {
+        return Err(ReadFileError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+async fn preview<O: Owner>(state: &AppState<O>, uri: &str) -> Response {
     let unavailable = StatusCode::NO_CONTENT;
-    let Some(content) = read(
-        state,
-        Command::ArtifactRead(ArtifactReadArgs {
-            thread_id: target.thread_id.clone(),
-            artifact_id: target.artifact_id.clone(),
-            version: target.version,
-            path: None,
-        }),
-    )
-    .await
-    else {
+    let Some(path) = local_path(uri) else {
         return unavailable.into_response();
     };
-    let Some(bytes) = content["base64"]
-        .as_str()
-        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
-    else {
+    let Some(limit) = artifact_limit(state.owner.as_ref()).await else {
+        return unavailable.into_response();
+    };
+    let Ok(bytes) = regular_file(&path, None, limit).await else {
         return unavailable.into_response();
     };
     (
