@@ -212,7 +212,7 @@ export class AppsModel {
       return;
     }
     const failed = this.openError.peek();
-    const refusal = failed?.name === scope.name && failed.query === query ? failed : { message: "Launch not accepted" };
+    const refusal: LaunchRefusal = failed?.name === scope.name && failed.query === query ? failed : { message: "Launch not accepted" };
     const state = this.launch.peek()!;
     if (state.spec) this.launch.value = { ...state, busy: false, error: refusal.message, field: refusal.field };
     else await this.readLaunchSpec(scope, refusal);
