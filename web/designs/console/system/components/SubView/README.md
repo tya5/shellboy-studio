@@ -2,10 +2,10 @@
 
 - **Use for:** Frame a view with independently read sections, such as Settings and Analytics; use grouped search only for a long list.
 - **Do not use for:** Use Section for one subject and PanelTabs for Conversation inspector sections.
-- **Why:** URL-backed panes preserve the current section, and the page heading stays visible when phone navigation collapses to a selector.
+- **Why:** URL-backed panes preserve the current section, and the page heading stays visible when phone navigation is closed.
 - **Source:** [Studio Settings pattern (Orca, VS Code, macOS)](../../patterns/settings.md)
 
-The frame for a view split into sections, used by Settings and Analytics. Prefer panes to one long scroll when a view holds subjects read separately. Keep the selected section in the URL hash and read a section's data only when it opens. Each pane starts with a shared `PageHeader`, so the section's name stays visible when the list collapses to a selector on a phone.
+The frame for a view split into sections, used by Settings and Analytics. Prefer panes to one long scroll when a view holds subjects read separately. Keep the selected section in the URL hash and read a section's data only when it opens. Each pane starts with a shared `PageHeader`, so the section's name stays visible when the list is closed on a phone.
 
 Layout: `system/layout.css`.
 
@@ -21,4 +21,4 @@ screen may handle it with `onSearchResult` and return `true` to bypass SubView's
 ordinary scroll/highlight. The owner opens and focuses that destination. This
 hook does not write settings or introduce another editor.
 
-Pass disclosure only for a section column that has a viewer-owned preference, such as Settings. SectionNav owns the disclosure and focus; SubView still keys the settings content by section. Do not use this keyed pane for retained Apps frames.
+Pass the stable view key, not disclosure props. SectionNav reads the shell layout, owns the disclosure and focus, and saves the desktop choice per view. SubView still keys pane content by section; use SectionNav directly for Apps, whose frames must stay mounted.

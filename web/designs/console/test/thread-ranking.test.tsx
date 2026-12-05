@@ -1,3 +1,4 @@
+import { SectionLayoutContext } from "../system/components/SectionNav";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -27,7 +28,7 @@ async function mounted(incomplete = false, largeCount = false, title?: string) {
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model: f.model, designs: DESIGNS, prefs, setPrefs() {}, submitToken: async () => true };
-  act(() => render(<Analytics context={context} />, host));
+  act(() => render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><Analytics context={context} /></SectionLayoutContext.Provider>, host));
   return { ...f, host, done() { act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); } };
 }
 
