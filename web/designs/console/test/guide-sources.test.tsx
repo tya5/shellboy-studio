@@ -3,7 +3,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { DesignContext } from '../../../ui-core/src';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
@@ -14,8 +14,8 @@ const config = { name: 'company', path: '/guides/company', launch_provided: true
 const team = { name: 'team', path: '/guides/team' };
 const hint = { t: 'changed', list: false, thread_ids: [], config_changed: true } as const;
 
-async function mountRegistry() {
-  const f = await fixtureModel();
+async function mountRegistry(options?: Parameters<typeof fixtureModel>[0]) {
+  const f = await fixtureModel(options);
   const host = document.body.appendChild(document.createElement('div'));
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
   const exact = async (command: string, owner: string, before: ReadonlySet<number>, match: (args: Record<string, unknown>) => boolean = () => true) => waitForCondition(`${command} for ${owner}`, () => f.t.calls(command).find(call => {
@@ -118,4 +118,75 @@ it('reopens after an offscreen hint and never renders a retired owner list', asy
     await f.exact('docs.source.list', 'i2', beforeColdOpen);
     expect(visible()).not.toContain(config.path); // The cold cut was evicted under pressure.
   } finally { f.close(); }
+});
+
+it('keeps Guide registry refresh and recovery independent of Add acknowledgement', async () => {
+  const f = await mountRegistry({ route: 'settings', section: 'agent', settle: false });
+  const t = f.model.t.value;
+  const list = vi.spyOn(f.model.ops, 'guideSources');
+  const add = vi.spyOn(f.model.ops, 'addGuideSource');
+  const section = () => f.host.querySelector<HTMLElement>('[data-setting-id="guide.sources"]')!;
+  const dialog = () => f.host.querySelector<HTMLDialogElement>('dialog[open]');
+  const click = (root: ParentNode, label: string) => [...root.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+  const nextList = (before: ReadonlySet<number>) => {
+    const calls = f.t.calls('docs.source.list').filter(call => !before.has(call.id));
+    expect(calls.map(call => call.selected_instance)).toEqual(['i1']);
+    return calls[0]!;
+  };
+  const refresh = async () => {
+    const before = f.ids();
+    await act(async () => f.t.push({ ...hint, thread_ids: [] }));
+    return nextList(before);
+  };
+  const completeList = (call: { id: number }, reply: () => void) => act(async () => {
+    const completion = list.mock.results.at(-1)!.value;
+    f.db.answered.add(call.id);
+    reply();
+    await completion;
+  });
+  const rows = (call: { id: number }, items: unknown[]) => completeList(call, () => f.t.ok(call.id, { items }));
+  try {
+    const beforeMount = f.ids();
+    await act(async () => {
+      f.t.push({ t: 'hello', bridge_version: 'test', core_management: true,
+        owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
+      render(<App context={f.context} />, f.host);
+    });
+    await rows(nextList(beforeMount), []);
+    await act(async () => click(section(), t('guide.addSource')));
+    await act(async () => {
+      const input = dialog()!.querySelector('input')!;
+      input.value = team.path;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => click(dialog()!, t('threadSettings.save')));
+    const adds = f.t.calls('docs.source.add');
+    expect(adds.map(call => [call.selected_instance, call.args])).toEqual([['i1', team]]);
+
+    await rows(await refresh(), [config]);
+    expect(section().textContent).toContain(config.path);
+    expect(dialog()).not.toBeNull();
+
+    const beforeReceipt = f.ids();
+    await act(async () => {
+      f.t.ok(adds[0]!.id, { written: true, source: team });
+      await add.mock.results[0]!.value;
+    });
+    expect(dialog()).toBeNull();
+    expect(f.ids()).toEqual(beforeReceipt);
+    expect(section().textContent).toContain(config.path);
+    expect(section().textContent).not.toContain(team.path);
+
+    const failed = await refresh();
+    const problem = 'Registry read failed';
+    await completeList(failed, () => f.t.ownerError(failed.id, 'invalid_state', problem));
+    expect(section().textContent).toContain(problem);
+    expect(section().textContent).toContain(config.path);
+    expect(section().textContent).not.toContain(team.path);
+
+    await rows(await refresh(), [config, team]);
+    expect(section().textContent).toContain(config.path);
+    expect(section().textContent).toContain(team.path);
+    expect(section().textContent).not.toContain(problem);
+  } finally { list.mockRestore(); add.mockRestore(); f.close(); }
 });
