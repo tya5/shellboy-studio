@@ -5,7 +5,7 @@ export class LargeThreadReview {
   readonly rows = signal<readonly ThreadSummary[]>([]);
   readonly sizes = signal<ReadonlyMap<string, ThreadSize>>(new Map());
   readonly selected = signal<ReadonlySet<string>>(new Set());
-  readonly pending = signal<{ name?: string; stopping?: boolean }>();
+  readonly pending = signal<{ threadId?: string; name?: string; stopping?: boolean }>();
   readonly loading = signal(false);
   readonly more = signal(false);
   readonly error = signal<string>();
@@ -61,7 +61,7 @@ export class LargeThreadReview {
           if (!active()) return;
           if ((!all && !selected.has(row.thread_id)) || seen.has(row.thread_id)) continue;
           seen.add(row.thread_id);
-          this.pending.value = { name: row.title || row.thread_id };
+          this.pending.value = { threadId: row.thread_id, name: row.title || row.thread_id };
           const result = await this.ops.threadSize(row.thread_id, this.instance, this.reads);
           if (!this.live()) return;
           if (!result.ok) { this.error.value = result.error.message; return; }
