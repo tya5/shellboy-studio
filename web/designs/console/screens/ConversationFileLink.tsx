@@ -10,19 +10,19 @@ type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<A
 type Success = Exclude<FileLinkResult["kind"], "refused">;
 export type FileLinkPort = { perform: typeof openFileLink; save: typeof saveFileLinkDownload };
 const browser: FileLinkPort = { perform: openFileLink, save: saveFileLinkDownload };
-const FileFeedback = createContext<{ port: FileLinkPort; publish: (kind: Success) => void } | undefined>(undefined);
+const FileFeedback = createContext<{ port: FileLinkPort; publish: (kind: Success, path: string) => void } | undefined>(undefined);
 
 export function ConversationFileFeedback({ model, children, port = browser }: {
   model: LinkModel; children: ComponentChildren; port?: FileLinkPort;
 }) {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
-  const [notice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; kind: Success }>();
+  const [notice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; kind: Success; path: string }>();
   useLayoutEffect(() => setNotice(undefined), [owner, thread]);
-  const publish = useCallback((kind: Success) => setNotice({ owner, thread, kind }), [owner, thread]);
-  const kind = notice?.owner === owner && notice.thread === thread ? notice.kind : undefined;
+  const publish = useCallback((kind: Success, path: string) => setNotice({ owner, thread, kind, path }), [owner, thread]);
+  const current = notice?.owner === owner && notice.thread === thread ? notice : undefined;
   return <FileFeedback.Provider value={{ port, publish }}>
-    {children}<MessageFileNotice status={kind ? model.t.value(`fileLink.${kind}`) : undefined} outcome={kind} />
+    {children}<MessageFileNotice status={current ? model.t.value(`fileLink.${current.kind}`) : undefined} outcome={current?.kind} path={current?.path} />
   </FileFeedback.Provider>;
 }
 
@@ -70,7 +70,7 @@ function ConversationFileLink({ model, cwd, href, children }: {
       if (outcome.kind === "refused") { setAction({ ...scope, error: outcome.reason }); return; }
       if ("file" in outcome) feedback.port.save(outcome.file, outcome.name);
       if (intent === "open" && outcome.kind === "opened") setAction({ ...scope, opened: true });
-      feedback.publish(outcome.kind);
+      feedback.publish(outcome.kind, path);
     } catch {
       if (current()) setAction({ ...scope, error: "unavailable" });
     } finally {
