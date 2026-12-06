@@ -8,21 +8,70 @@ import { fileDestination, resolveFileDestination } from "../system/components/Me
 
 type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<AppModel["data"], "owner"> };
 type Success = Exclude<FileLinkResult["kind"], "refused">;
+type Target = { instance: string; path: string; intent: FileLinkIntent };
+
+export function bindFileLink(href: string, node: Pick<HistoryItem, "cwd">, selected: string | undefined,
+  details: LinkModel["details"]["value"], instance: string | null | undefined) {
+  const destination = fileDestination(href);
+  const base = typeof node.cwd === "string" ? node.cwd : details?.thread_id === selected ? details?.cwd : undefined;
+  const path = destination === undefined ? undefined : resolveFileDestination(destination, base);
+  const target: Target | undefined = path && selected && instance ? { instance, path, intent: "open" } : undefined;
+  return { path, target };
+}
+
+export function fileLinkFeedback(target: Target, result: FileLinkResult) {
+  if (result.kind === "refused") return { kind: "refusal" as const, reason: result.reason };
+  const reveal: Target | undefined = result.kind === "opened" && target.intent === "open" ? { ...target, intent: "reveal" } : undefined;
+  return { kind: "success" as const, outcome: result.kind, path: target.path, reveal,
+    download: "file" in result ? { file: result.file, name: result.name } : undefined };
+}
+
 export type FileLinkPort = { perform: typeof openFileLink; save: typeof saveFileLinkDownload };
 const browser: FileLinkPort = { perform: openFileLink, save: saveFileLinkDownload };
-const FileFeedback = createContext<{ port: FileLinkPort; publish: (kind: Success, path: string) => void } | undefined>(undefined);
+type FileNotice = { kind: Success; path: string; reveal?: Target; refuse?: (reason: FileLinkReason) => void };
+const FileFeedback = createContext<{ port: FileLinkPort; publish: (next: FileNotice) => void } | undefined>(undefined);
 
 export function ConversationFileFeedback({ model, children, port = browser }: {
   model: LinkModel; children: ComponentChildren; port?: FileLinkPort;
 }) {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
-  const [fileNotice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; kind: Success; path: string }>();
-  useLayoutEffect(() => setNotice(undefined), [owner, thread]);
-  const publish = useCallback((kind: Success, path: string) => setNotice({ owner, thread, kind, path }), [owner, thread]);
-  const current = fileNotice?.owner === owner && fileNotice.thread === thread ? fileNotice : undefined;
+  const [fileNotice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; receipt: FileNotice }>();
+  const latest = useRef<FileNotice>();
+  const revealing = useRef<AbortController>();
+  useLayoutEffect(() => {
+    setNotice(undefined);
+    return () => { latest.current = undefined; revealing.current?.abort(); revealing.current = undefined; };
+  }, [owner, thread]);
+  const publish = useCallback((receipt: FileNotice) => {
+    revealing.current?.abort();
+    revealing.current = undefined;
+    latest.current = receipt;
+    setNotice({ owner, thread, receipt });
+  }, [owner, thread]);
+  const current = fileNotice?.owner === owner && fileNotice.thread === thread ? fileNotice.receipt : undefined;
+  async function reveal(receipt: FileNotice) {
+    const target = receipt.reveal;
+    if (!target || latest.current !== receipt || revealing.current || model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
+    const request = revealing.current = new AbortController();
+    const accepted = () => !request.signal.aborted && latest.current === receipt && model.selectedId.peek() === thread && model.data.owner.peek() === owner;
+    try {
+      const result = await port.perform(target.instance, target.path, target.intent, request.signal);
+      if (!accepted()) return;
+      const effect = fileLinkFeedback(target, result);
+      if (effect.kind === "refusal") receipt.refuse?.(effect.reason);
+      else if (effect.outcome === "revealed") publish({ kind: effect.outcome, path: effect.path });
+      else receipt.refuse?.("unavailable");
+    } catch {
+      if (accepted()) receipt.refuse?.("unavailable");
+    } finally {
+      if (revealing.current === request) revealing.current = undefined;
+    }
+  }
+  const t = model.t.value;
   return <FileFeedback.Provider value={{ port, publish }}>
-    {children}<MessageFileNotice status={current ? model.t.value(`fileLink.${current.kind}`) : undefined} outcome={current?.kind} path={current?.path} />
+    {children}<MessageFileNotice status={current ? t(`fileLink.${current.kind}`) : undefined} path={current?.path}
+      reveal={current?.reveal ? { label: t("fileLink.showInFolder"), activate: () => void reveal(current) } : undefined} />
   </FileFeedback.Provider>;
 }
 
@@ -43,41 +92,41 @@ function ConversationFileLink({ model, cwd, href, children }: {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
   const instance = owner.state === "connected" ? owner.info.instance_id : null;
-  const details = model.details.value;
-  const destination = fileDestination(href);
-  const base = typeof cwd === "string" ? cwd : details?.thread_id === thread ? details?.cwd : undefined;
-  const path = destination === undefined ? undefined : resolveFileDestination(destination, base);
+  const { path, target } = bindFileLink(href, { cwd }, thread, model.details.value, instance);
   const active = useRef<AbortController>();
-  const [action, setAction] = useState<{ owner: typeof owner; thread: typeof thread; path: string; opened?: true; error?: FileLinkReason }>();
-  const result = action?.owner === owner && action.thread === thread && action.path === path ? action : undefined;
+  const origin = useRef<object>();
+  const [action, setAction] = useState<{ owner: typeof owner; thread: typeof thread; path: string; error: FileLinkReason }>();
+  const error = action?.owner === owner && action.thread === thread && action.path === path ? action.error : undefined;
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => {
+    origin.current = {};
     setBusy(false);
     setAction(undefined);
-    return () => { active.current?.abort(); active.current = undefined; };
+    return () => { origin.current = undefined; active.current?.abort(); active.current = undefined; };
   }, [model, owner, thread, path]);
-  async function activate(intent: FileLinkIntent) {
-    if (!feedback || !instance || !thread || !path || active.current || model.selectedId.peek() !== thread
-      || model.data.owner.peek() !== owner || intent === "reveal" && !result?.opened) return;
+  async function activate(target: Target) {
+    const admittedOrigin = origin.current;
+    if (!feedback || !admittedOrigin || active.current || model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
     const request = active.current = new AbortController();
-    const current = () => active.current === request && !request.signal.aborted && model.selectedId.peek() === thread && model.data.owner.peek() === owner;
-    const scope = { owner, thread, path, opened: intent === "reveal" ? result?.opened : undefined };
+    const current = () => active.current === request && !request.signal.aborted && model.selectedId.peek() === thread
+      && model.data.owner.peek() === owner;
+    const scope = { owner, thread, path: target.path };
     setBusy(true);
-    setAction(scope);
+    setAction(undefined);
     try {
-      const outcome = await feedback.port.perform(instance, path, intent, request.signal);
+      const result = await feedback.port.perform(target.instance, target.path, target.intent, request.signal);
       if (!current()) return;
-      if (outcome.kind === "refused") { setAction({ ...scope, error: outcome.reason }); return; }
-      if ("file" in outcome) feedback.port.save(outcome.file, outcome.name);
-      if (intent === "open" && outcome.kind === "opened") setAction({ ...scope, opened: true });
-      feedback.publish(outcome.kind, path);
+      const effect = fileLinkFeedback(target, result);
+      if (effect.kind === "refusal") { setAction({ ...scope, error: effect.reason }); return; }
+      if (effect.download) feedback.port.save(effect.download.file, effect.download.name);
+      feedback.publish({ kind: effect.outcome, path: effect.path, reveal: effect.reveal,
+        refuse: effect.reveal ? reason => { if (origin.current === admittedOrigin) setAction({ ...scope, error: reason }); } : undefined });
     } catch {
       if (current()) setAction({ ...scope, error: "unavailable" });
     } finally {
       if (active.current === request) { active.current = undefined; setBusy(false); }
     }
   }
-  return <MessageFileAction path={path} available={!!feedback && !!instance && !!thread} busy={busy} activate={() => void activate("open")}
-    noBase={t("fileLink.noBase")} reveal={result?.opened ? { label: t("fileLink.showInFolder"), activate: () => void activate("reveal") } : undefined}
-    error={result?.error ? t(`fileLink.${result.error}`) : undefined}>{children}</MessageFileAction>;
+  return <MessageFileAction path={path} available={!!feedback && !!target} busy={busy} activate={() => { if (target) void activate(target); }}
+    noBase={t("fileLink.noBase")} error={error ? t(`fileLink.${error}`) : undefined}>{children}</MessageFileAction>;
 }
