@@ -76,7 +76,7 @@ export function StoragePane({ model }: { model: AppModel }) {
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
                   labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
                   ...bytes(c.bytes), note: c.name === "raw" ? <>
-                    <StorageReview label={t("storage.cleanupRaw")} keepMounted><StorageRawReview model={model} facts={s} /></StorageReview>
+                    <StorageRawReview model={model} />
                     <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
                   </> : c.name === "index" ? <><Button href={formatRoute({ view: "analytics", section: "index" })} variant="ghost">{t("res.openIndex")}</Button><StorageIndexReview model={model} /></> : undefined })),
                 { label: t("res.overhead"), labelDecoration: coherent ? <CompositionKey part="overhead" label={t("res.overhead")} /> : undefined,

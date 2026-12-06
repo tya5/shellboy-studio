@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "preact";
 import { ShellboyData, WebSocketTransport, type CacheFact } from "../../../data/src";
 import { RetainedBudget } from "../../../data/src/retained-budget";
-import { AppModel, noPending } from "../../../ui-core/src";
+import { AppModel, noPending, translator } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { expect, it } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
@@ -11,6 +10,14 @@ import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { settle } from "../../../data/test/harness";
+
+import { StorageIndexReviewView, StorageRawReviewView } from "../screens/StorageActions";
+import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
+import { readIndex, readStorage } from "../../../ui-core/src/resources";
+import type { ReadState } from "../../../ui-core/src/insights";
+
+const published = <T,>(value: T): ReadState<T> => ({ value, loading: false, error: undefined });
+const named = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
 
 const cache = (name: string, retained: number | undefined, reason?: string): CacheFact => ({
  name, retained, reason, limit: 64 * 1024, entries: undefined, unit: undefined, live: undefined, pinned: undefined,
@@ -224,52 +231,34 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
 });
 
 
-it("confirms raw cleanup in place and shows the accepted collection result", async () => {
- const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "storage.collect" && call.command !== "storage.status" });
+it("binds Raw collection to the selected Core and category", async () => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "storage.collect" });
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
- const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
- const storage = () => t.request("storage.status", call => call.selected_instance === undefined);
  try {
-  const initial = storage();
-  model.insights.refreshRead("storage");
-  const read = await initial;
-  const accepted = signalArrival(() => model.insights.storage.value.value?.reclaimableBytes);
-  try { await act(async () => {
-   t.ok(read.id, { db_bytes: 8192, logical_raw_bytes: 4096, reclaimable_bytes: 2048, reclaimable_is_lower_bound: true });
-   await accepted.promise;
+  act(() => {
+   model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048 }));
    render(<StoragePane model={model} />, host);
-  }); } finally { accepted.dispose(); }
-  const confirm = "Collect expired output";
-  expect(button(confirm).closest("[hidden]")).not.toBeNull();
-  act(() => button("Review expired output").click());
-  expect(host.textContent).toContain("Amount Core reports as reclaimable (lower bound): 2 KiB");
+  });
+  act(() => named(host, "Review expired output")!.click());
+  expect(t.calls("storage.collect")).toHaveLength(0);
   const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === "raw");
-  act(() => button(confirm).click());
-  expect(button(confirm).disabled).toBe(true);
+  act(() => named(host, "Collect expired output")!.click());
   const receipt = await collect;
-  const output = domPublication(host, () => host.textContent?.includes("Output records collected: 3.") === true);
-  try { await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: true }); }); await output.promise; }
-  finally { output.dispose(); }
-  expect(host.textContent).toContain("Raw output Core collected: 1 KiB");
-  expect(host.textContent).toContain("Core deferred some reclamation work.");
+  await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, nodes_tombstoned: 3 }); });
+  expect(t.calls("storage.collect")).toHaveLength(1);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 
 it("consults through an ordinary message to the new Thread using accepted storage facts", async () => {
- const f = await fixtureModel({ desktop: true, ownerResponds: call => !["storage.status", "thread.create", "message.send"].includes(call.command) });
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => !["thread.create", "message.send"].includes(call.command) });
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
  try {
-  const read = t.request("storage.status", call => call.selected_instance === undefined);
-  model.insights.refreshRead("storage");
-  const receipt = await read;
-  const accepted = signalArrival(() => model.insights.storage.value.value?.dbBytes);
-  try { await act(async () => {
-   t.ok(receipt.id, { db_bytes: 8192, logical_raw_bytes: 1024 });
-   await accepted.promise;
+  act(() => {
+   model.insights.storage.value = published(readStorage({ db_bytes: 8192, logical_raw_bytes: 1024 }));
    render(<StoragePane model={model} />, host);
-  }); } finally { accepted.dispose(); }
+  });
   const input = host.querySelector("input")!;
   act(() => { input.value = "Free disk space"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   const created = t.request("thread.create", call => call.selected_instance === "i1" && !(call.args as { parent_thread_id?: string }).parent_thread_id);
@@ -294,40 +283,80 @@ it("consults through an ordinary message to the new Thread using accepted storag
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
 
-it("expires a retained index preview when Core publishes another catalogue for the same owner", async () => {
- const f = await fixtureModel({ desktop: true, ownerResponds: call => !["index.status", "index.remove"].includes(call.command) });
- const { model, t } = f;
+it("retires Raw confirmation on send, keeps the result, and requires fresh explicit evidence", () => {
  const host = document.body.appendChild(document.createElement("div"));
- const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
- const status = () => t.request("index.status", call => call.selected_instance === undefined);
- const accept = async (id: number, spaces: unknown[], partial = false) => {
-  const published = signalArrival(() => {
-   const current = model.insights.index.value;
-   return !current.loading && current.value?.truncated === partial ? current : undefined;
-  });
-  try { await act(async () => { t.ok(id, { spaces, spaces_truncated: partial }); await published.promise; }); }
-  finally { published.dispose(); }
+ const owner = {}, session = new StorageReviewSession(), t = translator("en");
+ const attempts: Attempt[] = [];
+ const port = { owner, session, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
+ const initial = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true }));
+ const next = published(readStorage({ reclaimable_bytes: 1024 }));
+ const show = (publication = initial) => act(() => render(<StorageRawReviewView port={port} publication={publication} />, host));
+ try {
+  show();
+  const opener = named(host, t("storage.cleanupRaw"))!;
+  act(() => opener.click());
+  expect(host.textContent).toContain(t("storage.cleanupReportedLower", { amount: "2 KiB" }));
+  const confirm = named(host, t("storage.cleanupRawConfirm"))!;
+  act(() => { confirm.focus(); confirm.click(); });
+  const [attempt] = attempts;
+  expect(session.admitsSend(attempt!, { owner, publication: initial })).toBe(true);
+  show(next);
+  expect(session.admitsSend(attempt!, { owner, publication: next })).toBe(false);
+  act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: true } } }); });
+  expect(document.activeElement).toBe(opener);
+  expect(host.textContent).toContain(t("storage.cleanupRawCount", { count: 3 }));
+  expect(host.textContent).toContain(t("storage.reclaimDeferred"));
+  act(() => opener.click());
+  act(() => opener.click());
+  expect(named(host, t("storage.cleanupRawConfirm"))?.disabled).toBe(false);
+  expect(host.textContent).toContain(t("storage.cleanupCollected", { amount: "1 KiB" }));
+  expect(attempts).toHaveLength(1);
+ } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("retires stale Index confirmation with focus return and localizes shrink and revert evidence", () => {
+ const host = document.body.appendChild(document.createElement("div"));
+ const owner = {}, session = new StorageReviewSession(), t = translator("ja");
+ const attempts: Attempt[] = [];
+ const port = { owner, session, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
+ const initial = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
+ const partial = published(readIndex({ spaces: [], spaces_truncated: true }));
+ const show = (catalogue = initial) => act(() => render(<StorageIndexReviewView port={port} catalogue={catalogue} />, host));
+ const preview = (label: string, value: Record<string, unknown>) => {
+  act(() => named(host, label)!.click());
+  const request = session.state.peek().review!.request;
+  if (request.action.kind === "raw") throw new Error("Expected an Index preview");
+  const receipt = indexPreview(request.action, { ok: true, value });
+  act(() => { session.accept({ type: "preview", request, receipt }); });
  };
  try {
-  const initial = status();
-  act(() => model.navigate({ view: "analytics", section: "storage" }));
-  const space = { space_id: "older", retained_remove_with: "index remove older" };
-  await accept((await initial).id, [space]);
-  act(() => render(<StoragePane model={model} />, host));
-  act(() => button("Review retained indexes")!.click());
-  const preview = t.request("index.remove", call => call.selected_instance === "i1" && (call.args as { space_id?: string; dry_run?: boolean }).space_id === "older" && (call.args as { dry_run?: boolean }).dry_run === true);
-  act(() => button("older")!.click());
-  const p = await preview;
-  const committed = domPublication(host, () => host.textContent?.includes("Vector payload in the preview: 2 KiB") === true);
-  try { await act(async () => { t.ok(p.id, { space_id: "older", dry_run: true, removable: true, vector_payload_bytes_freed: 2048 }); }); await committed.promise; }
-  finally { committed.dispose(); }
-  expect(button("Remove this index")?.disabled).toBe(false);
-  const next = status();
-  act(() => t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true }));
-  await accept((await next).id, [], true);
-  expect(button("Remove this index")).toBeUndefined();
-  expect(host.textContent).toContain("Core reported only part of the index catalogue");
-  expect(host.textContent).not.toContain("No removable candidates");
-  expect(t.calls("index.remove")).toHaveLength(1);
- } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+  show();
+  const opener = named(host, t("storage.cleanupIndex"))!;
+  act(() => opener.click());
+  preview("older", { removable: true, vector_payload_bytes_freed: 2048 });
+  act(() => named(host, t("storage.cleanupIndexConfirm"))!.focus());
+  show(partial);
+  expect(document.activeElement).toBe(opener);
+  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  expect(host.textContent).toContain(t("storage.cleanupIndexPartial"));
+  expect(host.textContent).not.toContain(t("storage.cleanupNoIndexes"));
+  preview(t("storage.cleanupIndexShrink"), { state: "low_disk", effects: "Untranslated Core text", added_vector_payload_bytes: 2048 });
+  expect(host.textContent).not.toContain("Untranslated Core text");
+  expect(host.textContent).toContain(t("storage.cleanupIndexState.low_disk"));
+  expect(host.textContent).toContain(t("storage.cleanupIndexAdded", { amount: "2 KiB" }));
+  expect(named(host, t("storage.cleanupIndexConfirmShrink"))?.disabled).toBe(true);
+  preview(t("storage.cleanupIndexRevert"), { state: "ready", missing_segments: 5 });
+  expect(named(host, t("storage.cleanupIndexConfirmRevert"))?.disabled).toBe(true);
+  preview(t("storage.cleanupIndexRevert"), { state: "ready", requeue: "automatic", missing_segments: 5 });
+  expect(host.textContent).toContain(t("storage.cleanupRequeue.automatic"));
+  expect(host.textContent).toContain(t("storage.cleanupIndexMissing", { count: 5 }));
+  const confirm = named(host, t("storage.cleanupIndexConfirmRevert"))!;
+  expect(confirm.disabled).toBe(false);
+  act(() => { confirm.focus(); confirm.click(); });
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0]?.action.kind).toBe("revert");
+  act(() => { session.accept({ type: "result", attempt: attempts[0]!, owner, receipt: { ok: true, value: { accepted: true } } }); });
+  expect(document.activeElement).toBe(opener);
+  expect(host.textContent).toContain(t("storage.cleanupIndexAccepted"));
+ } finally { act(() => render(null, host)); host.remove(); }
 });

@@ -1,24 +1,24 @@
-import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Cancel } from "../../../data/src/operations";
 import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
-import { scratchGroups, type StorageFacts } from "../../../ui-core/src/resources";
+import type { ReadState } from "../../../ui-core/src/insights";
+import { scratchGroups, type IndexFacts, type StorageFacts } from "../../../ui-core/src/resources";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { reviewTransition, type Review, type ReviewAction, type ReviewEvent } from "./storage-review-state";
+import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
 }
 
-export function StorageReview({ label, children, onClose, keepMounted = false }: { label: string; children: ComponentChildren; onClose?: () => void; keepMounted?: boolean }) {
+export function StorageReview({ label, children }: { label: string; children: ComponentChildren }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  return <><Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => { if (open) onClose?.(); setOpen(!open); }}>{label}</Button>
-    <div id={id} hidden={!open}>{open || keepMounted ? children : null}</div></>;
+  return <><Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{label}</Button>
+    <div id={id} hidden={!open}>{open ? children : null}</div></>;
 }
 
 export function StorageCommands({ model, commands }: { model: AppModel; commands: readonly string[] }) {
@@ -45,101 +45,147 @@ function useCleanupOwner(model: AppModel) {
   return { owner, instance, canSend };
 }
 
-function useReview() {
-  const state = useSignal<Review>({ phase: "idle" });
-  const advance = (event: ReviewEvent) => {
-    const next = reviewTransition(state.peek(), event);
-    state.value = next;
-    return next;
-  };
-  return { state, advance };
+type ReviewPort = {
+  t: Translate;
+  session: StorageReviewSession;
+  owner: object;
+  available: boolean;
+  send(attempt: Attempt): void;
+};
+
+function ReviewDisclosure({ label, session, confirming, onOpen, children }: {
+  label: string; session: StorageReviewSession; confirming: PreviewRequest | undefined; onOpen?(): void;
+  children: (focus: { onFocus(): void; onBlur(event: FocusEvent): void }) => ComponentChildren;
+}) {
+  const { open, attempt } = session.state.value;
+  const id = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  const focused = useRef<PreviewRequest>();
+  useLayoutEffect(() => {
+    if (focused.current && focused.current !== confirming) {
+      const active = opener.current?.ownerDocument.activeElement;
+      if (active === opener.current?.ownerDocument.body) opener.current?.focus();
+      focused.current = undefined;
+    }
+  }, [confirming]);
+  return <><Button buttonRef={opener} variant="ghost" aria-expanded={open} aria-controls={id}
+    onClick={() => { session.accept({ type: open ? "close" : "open" }); if (!open) onOpen?.(); }}>{label}</Button>
+    <div id={id} hidden={!open} aria-busy={!!attempt}>{open && children({
+      onFocus: () => { focused.current = confirming; },
+      onBlur: event => { if (event.relatedTarget) focused.current = undefined; },
+    })}</div></>;
 }
 
-export function StorageRawReview({ model, facts }: { model: AppModel; facts: StorageFacts }) {
-  const t = model.t.value;
+function submit(port: ReviewPort, request: PreviewRequest, current: Evidence, mode: Attempt["mode"]) {
+  if (!port.available) return;
+  const previous = port.session.state.peek().attempt;
+  const { attempt } = port.session.accept({ type: "confirm", request, current, mode });
+  if (attempt && attempt !== previous) port.send(attempt);
+}
+
+function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): ReadState<T> }): ReviewPort {
   const { owner, instance, canSend } = useCleanupOwner(model);
-  const { state, advance } = useReview();
-  const review = state.value;
-  const collect = async () => {
-    if (!instance || !canSend() || state.peek().phase !== "idle" || model.insights.storage.peek().value !== facts) return;
-    advance({ type: "review", owner, evidence: facts, action: { kind: "raw" } });
-    const request = advance({ type: "confirm", evidence: facts, owner });
-    const receipt = await model.ops.collectRawStorage({ selectedInstance: instance, canSend, onSent() {} });
-    advance({ type: "result", request, owner: model.data.owner.peek(), receipt });
+  const [session] = useState(() => new StorageReviewSession());
+  const send = (attempt: Attempt) => {
+    if (!instance) return;
+    const dispatch = { selectedInstance: instance, canSend: () => canSend() && session.admitsSend(attempt,
+      { owner: model.data.owner.peek(), publication: read.peek() }), onSent() {} };
+    const action = attempt.action;
+    const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
+      : action.kind === "remove" ? model.ops.removeIndexSpace(action.space, dispatch)
+      : model.ops.changeIndexShrink(attempt.mode === "cancel" ? "cancel" : action.kind, dispatch);
+    void call.then(receipt => session.accept({ type: "result", attempt, owner: model.data.owner.peek(), receipt }));
   };
-  const result = review.phase === "settled" && review.owner === owner ? review.receipt : undefined;
-  return <><p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>
+  return { t: model.t.value, session, owner, available: !!instance, send };
+}
+
+export function StorageRawReview({ model }: { model: AppModel }) {
+  return <StorageRawReviewView port={useReviewPort(model, model.insights.storage)} publication={model.insights.storage.value} />;
+}
+
+export function StorageRawReviewView({ port, publication }: { port: ReviewPort; publication: ReadState<StorageFacts> }) {
+  const { session, t, owner, available } = port;
+  const { review, attempt, result } = session.state.value;
+  const current = { owner, publication };
+  const facts = publication.value;
+  const accepted = facts && !publication.loading && !publication.error;
+  const request = review?.request && accepted && matchesEvidence(review.request, current) ? review.request : undefined;
+  const receipt = result?.owner === owner ? result.receipt : undefined;
+  const start = () => session.accept({ type: "review", request: { owner, publication, action: { kind: "raw" } } });
+  return <ReviewDisclosure label={t("storage.cleanupRaw")} session={session} confirming={available ? request : undefined} onOpen={available && accepted ? start : undefined}>{focus => <>
+    {facts && <p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>}
     <p>{t("storage.cleanupRawEffect")}</p>
-    <Button variant="stop-confirm" disabled={!instance || review.phase !== "idle"} onClick={() => void collect()}>{t("storage.cleanupRawConfirm")}</Button>
-    {result && (result.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, result.value.raw_bytes_collected) })}{" "}
-      {t("storage.cleanupRawCount", { count: typeof result.value.nodes_tombstoned === "number" ? result.value.nodes_tombstoned : t("storage.cleanupUnknown") })}
-      {result.value.deferred === true ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : <Notice tone="bad">{result.error.message}</Notice>)}</>;
+    {available && request ? <Button {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t("storage.cleanupRawConfirm")}</Button>
+      : available && accepted && !attempt && <Button variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
+    {review && !request && <Notice tone="wait">{t("storage.cleanupRawExpired")}</Notice>}
+    {receipt && (receipt.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.raw_bytes_collected) })}{" "}
+      {t("storage.cleanupRawCount", { count: typeof receipt.value.nodes_tombstoned === "number" ? receipt.value.nodes_tombstoned : t("storage.cleanupUnknown") })}
+      {receipt.value.deferred === true ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
+  </>}</ReviewDisclosure>;
 }
 
 export function StorageIndexReview({ model }: { model: AppModel }) {
-  const t = model.t.value;
-  const { owner, instance, canSend } = useCleanupOwner(model);
+  const port = useReviewPort(model, model.insights.index);
   const catalogue = model.insights.index.value;
-  const { state, advance } = useReview();
-  const review = state.value;
-  const current = review.phase === "reviewing" && review.owner === owner && review.evidence === catalogue && !catalogue.loading && !catalogue.error ? review : undefined;
-  const result = review.phase === "settled" && review.owner === owner ? review.receipt : undefined;
-  const pending = review.phase === "sending";
+  const request = port.session.state.value.review;
   useEffect(() => {
-    if (!current || current.receipt || !instance) return;
+    if (!request || request.preview || !port.available || !matchesEvidence(request.request, { owner: port.owner, publication: catalogue })) return;
+    const { action } = request.request;
+    const owner = model.data.owner.peek();
+    if (action.kind === "raw" || owner.state !== "connected" || owner !== port.owner) return;
     const cancel = new Cancel();
-    const action = current.action;
+    const instance = owner.info.instance_id;
     const call = action.kind === "remove" ? model.ops.previewIndexRemoval(action.space, instance, cancel)
       : model.ops.previewIndexShrink(action.kind === "revert", instance, cancel);
     void call.then(receipt => {
-      if (!cancel.cancelled && canSend() && model.insights.index.peek() === catalogue) advance({ type: "preview", request: current, receipt });
+      if (!cancel.cancelled && matchesEvidence(request.request, { owner: model.data.owner.peek(), publication: model.insights.index.peek() }))
+        port.session.accept({ type: "preview", request: request.request, receipt: indexPreview(action, receipt) });
     });
     return () => cancel.cancel();
-  }, [current, owner, instance, catalogue]);
-  const select = (action: ReviewAction) => {
-    if (instance && canSend() && !catalogue.loading && !catalogue.error && catalogue.value && model.insights.index.peek() === catalogue)
-      advance({ type: "review", owner, evidence: catalogue, action });
-  };
-  const preview = current?.receipt;
+  }, [model, request, port.available, port.owner, port.session, catalogue]);
+  return <StorageIndexReviewView port={port} catalogue={catalogue} />;
+}
+
+export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; catalogue: ReadState<IndexFacts> }) {
+  const { t, session, owner, available } = port;
+  const { review, result, attempt } = session.state.value;
+  const evidence = { owner, publication: catalogue };
+  const current = review && matchesEvidence(review.request, evidence) && !catalogue.loading && !catalogue.error ? review : undefined;
+  const receipt = result?.owner === owner ? result.receipt : undefined;
+  const select = (action: ReviewAction) => session.accept({ type: "review", request: { ...evidence, action } });
+  const preview = current?.preview;
   const v = preview?.ok ? preview.value : undefined;
-  const conversion = v?.conversion as { phase?: string } | undefined;
-  const cancelAllowed = current?.action.kind === "run" && (v?.state === "running" || v?.state === "failed") && conversion?.phase === "copy";
-  const allowed = current?.action.kind === "remove" ? v?.removable === true : v?.state === "ready" || (current?.action.kind === "run" && v?.state === "failed");
-  const confirm = async (cancel = false) => {
-    if (!current || !instance || !canSend() || state.peek() !== current || model.insights.index.peek() !== catalogue || !(cancel ? cancelAllowed : allowed)) return;
-    const request = advance({ type: "confirm", evidence: catalogue, owner });
-    const dispatch = { selectedInstance: instance, canSend: () => canSend() && model.insights.index.peek() === catalogue, onSent() {} };
-    const action = current.action;
-    const receipt = action.kind === "remove" ? await model.ops.removeIndexSpace(action.space, dispatch)
-      : await model.ops.changeIndexShrink(cancel ? "cancel" : action.kind === "revert" ? "revert" : "run", dispatch);
-    advance({ type: "result", request, owner: model.data.owner.peek(), receipt });
-  };
+  const allowed = !!current && canConfirm(current, "apply");
+  const cancelAllowed = !!current && canConfirm(current, "cancel");
   const spaces = catalogue.value?.spaces.filter(space => space.retained && !space.selected) ?? [];
-  return <StorageReview label={t("storage.cleanupIndex")} keepMounted onClose={() => advance({ type: "close" })}>
-    {!instance ? <p>{t("config.cardUnavailable")}</p> : <>
+  return <ReviewDisclosure label={t("storage.cleanupIndex")} session={session} confirming={available && (allowed || cancelAllowed) ? current?.request : undefined}>{focus =>
+    !available ? <p>{t("config.cardUnavailable")}</p> : <>
     {catalogue.loading && <p role="status">{t("common.loading")}</p>}
     {catalogue.error && <Notice tone="bad">{catalogue.error.message}</Notice>}
     {catalogue.value && !catalogue.loading && !catalogue.error && <>
       {catalogue.value.truncated || catalogue.value.spaces.length < catalogue.value.spacesTotal ? <p>{t("storage.cleanupIndexPartial")}</p> : spaces.length === 0 && <p>{t("storage.cleanupNoIndexes")}</p>}
-      {spaces.map(space => <Button key={space.id} variant="ghost" aria-pressed={current?.action.kind === "remove" && current.action.space === space.id} disabled={pending} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
-      <Button variant="ghost" disabled={pending} onClick={() => select({ kind: "run" })}>{t("storage.cleanupIndexShrink")}</Button>
-      <Button variant="ghost" disabled={pending} onClick={() => select({ kind: "revert" })}>{t("storage.cleanupIndexRevert")}</Button>
+      {spaces.map(space => <Button key={space.id} variant="ghost" aria-pressed={current?.request.action.kind === "remove" && current.request.action.space === space.id} disabled={!!attempt} onClick={() => select({ kind: "remove", space: space.id })}>{space.model ? `${space.model} (${space.id})` : space.id}</Button>)}
+      <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "run" })}>{t("storage.cleanupIndexShrink")}</Button>
+      <Button variant="ghost" disabled={!!attempt} onClick={() => select({ kind: "revert" })}>{t("storage.cleanupIndexRevert")}</Button>
     </>}
-    {review.phase === "reviewing" && !current && <Notice tone="wait">{t("storage.cleanupPreviewExpired")}</Notice>}
+    {review && !current && <Notice tone="wait">{t("storage.cleanupPreviewExpired")}</Notice>}
     {current && !preview && <p role="status">{t("common.loading")}</p>}
     {preview && !preview.ok && <Notice tone="bad">{preview.error.message}</Notice>}
     {current && v && <>
-      {current.action.kind === "remove" ? <><p>{t("storage.cleanupIndexAmount", { amount: amount(t, v.vector_payload_bytes_freed) })}</p><p>{t("storage.cleanupIndexEffect")}</p></>
-        : <><p>{t("storage.cleanupIndexState", { state: String(v.state) })}</p><p>{typeof v.effects === "string" ? v.effects : t("storage.cleanupUnknown")}</p>
-          {current.action.kind === "run" && <p>{t("storage.cleanupIndexAdded", { amount: amount(t, v.added_vector_payload_bytes) })}</p>}
-          {current.action.kind === "revert" && <p>{t("storage.cleanupIndexMissing", { count: typeof v.missing_segments === "number" ? v.missing_segments : t("storage.cleanupUnknown") })}</p>}
+      {v.kind === "remove" ? <><p>{t("storage.cleanupIndexAmount", { amount: amount(t, v.vectorBytes) })}</p><p>{t("storage.cleanupIndexEffect")}</p>
+        {v.blocked && <Notice tone="bad">{v.blocked}</Notice>}</>
+        : <><p>{t("storage.cleanupIndexState", { state: t(v.state ? `storage.cleanupIndexState.${v.state}` : "storage.cleanupUnknown") })}</p>
+          <p>{t(v.kind === "run" ? "storage.cleanupShrinkEffects" : "storage.cleanupRevertEffects")}</p>
+          {v.kind === "run" ? <p>{t("storage.cleanupIndexAdded", { amount: amount(t, v.addedBytes) })}</p> : <>
+            <p>{t("storage.cleanupIndexMissing", { count: v.missingSegments ?? t("storage.cleanupUnknown") })}</p>
+            <p>{t(v.requeue ? `storage.cleanupRequeue.${v.requeue}` : "storage.cleanupRequeueUnknown")}</p>
+          </>}
         </>}
-      {[v.blocked_by, v.low_room, v.low_disk].map((reason, i) => typeof reason === "string" && <Notice key={i} tone="bad">{reason}</Notice>)}
-      <Button variant="stop-confirm" disabled={!allowed} onClick={() => void confirm()}>{t(current.action.kind === "remove" ? "storage.cleanupIndexConfirm" : current.action.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
-      {cancelAllowed && <Button variant="stop-confirm" onClick={() => void confirm(true)}>{t("storage.cleanupIndexCancel")}</Button>}
+      <Button {...focus} variant="stop-confirm" disabled={!allowed} onClick={() => submit(port, current.request, evidence, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
+      {cancelAllowed && <Button {...focus} variant="stop-confirm" onClick={() => submit(port, current.request, evidence, "cancel")}>{t("storage.cleanupIndexCancel")}</Button>}
     </>}
-    {result && (result.ok ? <p role="status">{t(result.value.removed === true ? "storage.cleanupIndexQueued" : result.value.cancelled === true ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{result.error.message}</Notice>)}
-  </>}</StorageReview>;
+    {receipt && (receipt.ok ? <p role="status">{t(receipt.value.removed === true ? "storage.cleanupIndexQueued" : receipt.value.cancelled === true ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
+  </>}</ReviewDisclosure>;
 }
 
 export function storageConsultText(t: Translate, facts: StorageFacts, goal: string): string {
