@@ -44,27 +44,32 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  type Submission = { id: string; receipt: "waiting" | "accepted" };
+  type Submission = { id: string; owner: OwnerView; previous: string | undefined; receipt: "waiting" | "accepted" };
   const [pending, setPending] = useState<Submission>();
   const inFlight = useRef<Submission>();
   const [refused, setRefused] = useState<Refusal>();
-  const matches = (published: MaintenanceState | null | undefined, submitted: Submission) =>
-    published?.action === action && published.attempt_id === submitted.id;
-  const observed = pending && matches(operation, pending);
-  const waiting = pending?.receipt === "waiting" && !observed;
+  const disposition = (submitted: Submission, facts: ReviewFacts) => {
+    const published = facts.lifecycle?.maintenance;
+    if (published?.attempt_id === submitted.id && published.action === action) return "observed";
+    if (facts.owner !== submitted.owner || !facts.enabled || published?.attempt_id !== submitted.previous) return "superseded";
+    return "pending";
+  };
+  const status = pending && disposition(pending, facts);
+  const waiting = pending?.receipt === "waiting" && status === "pending";
   useLayoutEffect(() => {
-    if (pending && observed && inFlight.current === pending) {
+    if (pending && status !== "pending" && inFlight.current === pending) {
       inFlight.current = undefined;
       setPending(undefined);
+      if (status === "superseded") setRefused("refused");
     }
-  }, [pending, observed]);
+  }, [pending, status]);
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && enabled;
   const available = managed && qualifiedResource(storage) !== undefined;
   const [review, setReview] = useState<{ owner: typeof owner; storage: typeof storage }>();
   const qualified = available && review?.owner === owner && review.storage === storage;
-  const confirming = qualified && (!pending || observed) && !maintenanceActive(current);
+  const confirming = qualified && status !== "pending" && !maintenanceActive(current);
   const opener = useRef<HTMLButtonElement>(null);
   const focusedConfirm = useRef(false);
   useLayoutEffect(() => {
@@ -86,14 +91,14 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
         onBlur={() => { focusedConfirm.current = false; }} onClick={event => {
           if (!instance || inFlight.current || !isCurrent()) return;
           if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) opener.current?.focus();
-          const submitted: Submission = { id: globalThis.crypto.randomUUID(), receipt: "waiting" };
+          const submitted: Submission = { id: globalThis.crypto.randomUUID(), owner, previous: current?.attempt_id, receipt: "waiting" };
           inFlight.current = submitted;
           setReview(undefined);
           setPending(submitted);
           setRefused(undefined);
           void send({ action, intent_id: submitted.id }, instance, isCurrent).then(refusal => {
             if (inFlight.current !== submitted) return;
-            if (matches(read().lifecycle?.maintenance, submitted)) return;
+            if (disposition(submitted, read()) !== "pending") return;
             if (refusal) {
               inFlight.current = undefined;
               setPending(undefined);

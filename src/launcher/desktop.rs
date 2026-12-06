@@ -1724,6 +1724,7 @@ mod tests {
             diagnostic,
             crashes: Default::default(),
         };
+        let intent_id = uuid::Uuid::new_v4();
         let (admit, accepted) = tokio::sync::oneshot::channel::<bool>();
         let cancel = CancellationToken::new();
         // Begin stop only after the child has taken the production profile lock.
@@ -1735,6 +1736,10 @@ mod tests {
         let (shutdown, shutdown_requested) = tokio::sync::oneshot::channel::<()>();
         let exercise = async {
             assert!(accepted.await.unwrap());
+            assert_eq!(
+                observed.borrow().maintenance.as_ref().unwrap().attempt_id,
+                intent_id
+            );
             shutdown_requested.await.unwrap();
             assert_eq!(
                 observed.borrow().maintenance.as_ref().unwrap().phase,
@@ -1784,6 +1789,7 @@ mod tests {
         timeout(Duration::from_secs(15), async {
             tokio::join!(
                 launch.maintain_with(
+                    intent_id,
                     MaintenanceAction::Vacuum,
                     maintenance,
                     admit,
