@@ -192,6 +192,7 @@ export class ConfigEditor {
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
+    this.agentAction.value = undefined;
     if (this.shown) void this.refresh();
   }
 
@@ -267,6 +268,11 @@ export class ConfigEditor {
       && !read.loading && !read.error && read.value?.file.contentHash === hash
       && valueAt(read.value.loaded.values, ["connections", name, "kind"]) === "agent"
       && valueAt(read.value.file.values, ["connections", name, "kind"]) === "agent";
+  }
+  agentCwdUnsupported(name: string): boolean {
+    const receipt = this.agentAction.value;
+    return receipt?.name === name && typeof receipt.state === "object" && receipt.state.launchable
+      && receipt.state.protocolSupported && !receipt.state.cwdChange && this.agentReady(name, receipt.hash);
   }
   async checkAgent(name: string, hash: string): Promise<void> {
     if (!this.agentReady(name, hash) || this.agentAction.peek()?.state === "checking") return;
