@@ -1,3 +1,4 @@
+import { ManagedMaintenance } from "./ManagedMaintenance";
 import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue, type CacheFact } from "../../../data/src";
@@ -95,10 +96,11 @@ export function StoragePane({ model }: { model: AppModel }) {
               <h4>{t("res.outsideFiles")}</h4>
               <FactList missing={missing} facts={[
                 { label: t("res.wal"), ...bytes(s.walBytes) },
-                { label: t("res.logs"), ...bytes(s.logBytes), note: <StorageReview label={t("storage.cleanupLogs")}>
+                { label: t("res.logs"), ...bytes(s.logBytes), note: <ManagedMaintenance model={model} action="clear_logs" label={t("storage.cleanupLogs")}
+                  fallback={<StorageCommands model={model} commands={["storage clear --logs"]} />}>
                   <p>{t("storage.cleanupReported", { amount: s.rotatedLogBytes === undefined ? t("storage.cleanupUnknown") : formatBytes(s.rotatedLogBytes) })}</p>
-                  <p>{t("storage.cleanupLogsEffect")}</p><StorageCommands model={model} commands={["storage clear --logs"]} />
-                </StorageReview> },
+                  <p>{t("storage.cleanupLogsEffect")}</p>
+                </ManagedMaintenance> },
                 ...scratchGroups.map(group => ({ label: t(`storage.cleanupGroup.${group}`), ...bytes(s.scratch[group].bytes), note: <StorageReview label={t(`storage.cleanupReview.${group}`)}>
                   <p>{t("storage.cleanupScratchCounts", { count: s.scratch[group].count ?? t("storage.cleanupUnknown"), failures: s.scratch[group].failures ?? t("storage.cleanupUnknown") })}</p>
                   <p>{t("storage.cleanupScratchOmitted", { items: s.scratch[group].omittedItems ?? t("storage.cleanupUnknown"), failures: s.scratch[group].omittedFailures ?? t("storage.cleanupUnknown") })}</p>
@@ -130,10 +132,12 @@ export function StoragePane({ model }: { model: AppModel }) {
         ) : null}
       </Section>
 
-      {s && <Section title={t("storage.cleanupShrink")}><SectionBody>
-        <StorageReview label={t("storage.cleanupShrinkReview")}><p>{t("storage.cleanupShrinkEffect")}</p>
-          <StorageCommands model={model} before={t("storage.cleanupShrinkStop")} commands={["storage vacuum --dry-run", "storage vacuum"]}
-            after={<p>{t("storage.cleanupShrinkVerify")} <code>quick_check</code> / <code>db_file_bytes_after</code></p>} /></StorageReview>
+      {(s || model.data.launcher.value?.maintenance?.action === "vacuum") && <Section title={t("storage.cleanupShrink")}><SectionBody>
+        <ManagedMaintenance model={model} action="vacuum" label={t("storage.cleanupShrinkReview")}
+          fallback={<StorageCommands model={model} before={t("storage.cleanupShrinkStop")} commands={["storage vacuum --dry-run", "storage vacuum"]}
+            after={<p>{t("storage.cleanupShrinkVerify")} <code>quick_check</code> / <code>db_file_bytes_after</code></p>} />}>
+          <p>{t("storage.cleanupShrinkEffect")}</p>
+        </ManagedMaintenance>
       </SectionBody></Section>}
 
     </>

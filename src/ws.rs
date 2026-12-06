@@ -438,6 +438,13 @@ fn handle_frame<O: Owner>(
             } else {
                 use crate::launcher::{Action, Phase};
                 let lifecycle = control.state.borrow();
+                if lifecycle
+                    .maintenance
+                    .as_ref()
+                    .is_some_and(|operation| operation.active())
+                {
+                    return Some(error_frame("busy", "managed maintenance is in progress"));
+                }
                 let owner = state.hub.owner_state();
                 let allowed = match (&owner, action, lifecycle.phase) {
                     (
@@ -456,6 +463,14 @@ fn handle_frame<O: Owner>(
                         Phase::Running,
                     ) => {
                         instance_id.is_some()
+                            && instance_id == info.instance_id
+                            && instance_id == lifecycle.instance_id
+                    }
+                    (OwnerState::Connected { info }, action, Phase::Running)
+                        if action.maintenance().is_some() =>
+                    {
+                        state.rescue_thread.is_none()
+                            && instance_id.is_some()
                             && instance_id == info.instance_id
                             && instance_id == lifecycle.instance_id
                     }
@@ -785,12 +800,17 @@ fn handle_frame<O: Owner>(
                 let owner = state.hub.owner_state();
                 let matches = matches!(owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some(&*args.instance_id));
                 let managed_or_starting = state.launcher.as_ref().is_some_and(|control| {
-                    matches!(
-                        control.state.borrow().phase,
-                        crate::launcher::Phase::Running
-                            | crate::launcher::Phase::Starting
-                            | crate::launcher::Phase::Stopping
-                    )
+                    let lifecycle = control.state.borrow();
+                    lifecycle
+                        .maintenance
+                        .as_ref()
+                        .is_some_and(|operation| operation.active())
+                        || matches!(
+                            lifecycle.phase,
+                            crate::launcher::Phase::Running
+                                | crate::launcher::Phase::Starting
+                                | crate::launcher::Phase::Stopping
+                        )
                 });
                 if state.rescue_thread.is_some()
                     || state.auth.is_disabled()

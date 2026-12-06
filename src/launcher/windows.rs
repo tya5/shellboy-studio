@@ -95,12 +95,12 @@ pub(super) async fn process_start(pid: u32) -> Option<String> {
 }
 
 pub(super) async fn stop_child(
-    child: Option<Child>,
+    child: Option<&mut Child>,
     data_dir: &Path,
     instance_id: Option<&str>,
     budget: Option<std::time::Duration>,
-) -> bool {
-    let Some(child) = child else { return false };
+) -> Option<bool> {
+    let child = child?;
     let shutdown = async {
         if let Some(instance_id) = instance_id {
             use shellboy::protocol::{Command, OwnerShutdownArgs};
