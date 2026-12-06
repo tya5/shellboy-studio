@@ -1,6 +1,6 @@
 [package]
 name = "shellboy-studio"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Frozen Core v0.25.0 candidate (Core main 5692d5a) for Studio #389.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "5692d5ae9a818d8815693bc82e4f8a23876853d8" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "5692d5ae9a818d8815693bc82e4f8a23876853d8" }
+# Core v0.25.0 release tag commit (native IPC 100).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "f97f064a3dc1417df0604fc059f4ed1a32d2082b" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "f97f064a3dc1417df0604fc059f4ed1a32d2082b" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
