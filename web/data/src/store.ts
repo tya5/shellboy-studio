@@ -206,6 +206,7 @@ export class ShellboyData {
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
   readonly startupProgress = computed(() => this.session.value.startupProgress);
   readonly startupStage = computed(() => this.session.value.startupStage);
+  readonly ownerLocations = computed(() => this.session.value.locations);
   readonly localReveal = computed(() => this.session.value.localReveal);
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
@@ -888,6 +889,7 @@ export class ShellboyData {
       case "release_notice":
       case "launcher_state":
       case "launcher_diagnostic":
+      case "owner_locations":
       case "error":
         this.sessionEvent({ kind: "frame", frame: f });
         break;

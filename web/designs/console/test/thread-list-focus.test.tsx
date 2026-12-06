@@ -266,6 +266,29 @@ describe("sidebar exact-set delete", () => {
     return { rig, open, button, click, hint, select, block: () => { blocker = true; }, wrongSet: () => { wrongSet = true; }, refuse: (code: typeof refusal) => { refusal = code; } };
   }
 
+  it("keeps a qualified delete preview usable when Paths arrive for the same owner", async () => {
+    const { rig, open, button, click } = await setup();
+    try {
+      const connected = rig.data.owner.peek();
+      if (connected.state !== "connected" || !connected.info.instance_id) throw new Error("Expected a selected owner");
+      const instance_id = connected.info.instance_id;
+      const operation_epoch = "owner-epoch";
+      await act(async () => {
+        rig.t.push({ t: "owner", event: "connected", owner: { ...connected, info: { ...connected.info, operation_epoch } } });
+        await settle(rig.t, rig.db);
+      });
+      await open();
+      const locations = { config_path: "/owner/config.toml", data_dir: null };
+      act(() => rig.t.push({ t: "owner_locations", instance_id, operation_epoch: "retired-epoch", locations }));
+      expect(rig.data.ownerLocations.value).toBeUndefined();
+      act(() => rig.t.push({ t: "owner_locations", instance_id, operation_epoch, locations }));
+      expect(rig.data.ownerLocations.value).toEqual(locations);
+      expect(rig.t.calls("thread.delete_set_preview").map(c => c.args)).toEqual([{ thread_ids: ["broken", "lead"] }]);
+      await click(button("Delete selected Threads")!);
+      expect(rig.t.calls("thread.delete_set").map(call => call.args)).toEqual([{ thread_ids: ["broken", "lead"], preview_marker: marker }]);
+    } finally { await unmount(rig); }
+  });
+
   it("does not mutate on preview or Cancel, then sends one exact commit on explicit confirmation", async () => {
     const { rig, open, button, click, hint } = await setup();
     try {

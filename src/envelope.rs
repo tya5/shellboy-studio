@@ -174,6 +174,11 @@ pub enum ServerFrame {
         event: OwnerEvent,
         owner: OwnerState,
     },
+    OwnerLocations {
+        instance_id: String,
+        operation_epoch: String,
+        locations: crate::locations::Locations,
+    },
     /// A frame the tab sent could not be used (not tied to a call id).
     Error {
         error: BridgeError,

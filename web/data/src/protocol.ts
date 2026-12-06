@@ -14,13 +14,15 @@ export interface ApiError {
   details?: unknown;
 }
 
+export interface OwnerLocations { data_dir: string | null; config_path: string | null }
+
 export interface OwnerInfo {
   owner_version?: string;
   protocol_version: number;
   instance_id: string | null;
   operation_epoch?: string | null;
   capabilities: string[];
-  locations?: { data_dir: string | null; config_path: string | null };
+  locations?: OwnerLocations;
 }
 
 export interface ProtocolRefusal {
@@ -106,6 +108,7 @@ export type ServerFrame =
   | { t: "attempt_end"; thread_id: string; attempt_id: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
   | { t: "live_end"; thread_id: string }
   | { t: "resync" }
+  | { t: "owner_locations"; instance_id: string; operation_epoch: string; locations: OwnerLocations }
   | { t: "owner"; event: OwnerEvent; owner: OwnerState }
   | { t: "error"; error: BridgeError }
   | { t: "release_notice"; state: ReleaseNoticeState }
@@ -130,14 +133,17 @@ function validProtocolRefusal(v: unknown): v is ProtocolRefusal {
     && (v.hint === null || typeof v.hint === "string");
 }
 
+function validOwnerLocations(v: unknown): v is OwnerLocations {
+  return isObject(v) && (v.data_dir === null || typeof v.data_dir === "string")
+    && (v.config_path === null || typeof v.config_path === "string");
+}
+
 function validOwnerState(v: unknown): v is OwnerState {
   if (!isObject(v)) return false;
   if (v.state === "unreachable") return true;
   if (v.state === "protocol_refused") return validProtocolRefusal(v.refusal);
   return v.state === "connected" && isObject(v.info) && typeof v.info.protocol_version === "number"
-    && (v.info.locations === undefined || (isObject(v.info.locations)
-      && (v.info.locations.data_dir === null || typeof v.info.locations.data_dir === "string")
-      && (v.info.locations.config_path === null || typeof v.info.locations.config_path === "string")))
+    && (v.info.locations === undefined || validOwnerLocations(v.info.locations))
     && (v.info.owner_version === undefined || typeof v.info.owner_version === "string");
 }
 
@@ -252,6 +258,10 @@ export function parseServerFrame(text: string): ParsedFrame {
     }
     case "launcher_diagnostic":
       if (v.message !== null && typeof v.message !== "string") return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    case "owner_locations":
+      if (typeof v.instance_id !== "string" || !v.instance_id || typeof v.operation_epoch !== "string" || !v.operation_epoch
+        || !validOwnerLocations(v.locations)) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "owner":
       if (
