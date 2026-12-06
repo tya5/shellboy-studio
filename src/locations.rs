@@ -1,6 +1,6 @@
 //! Owner-resolved profile locations and the person-only reveal action.
 use crate::{
-    artifact_content::{Platform, SystemRunner, run_reveal},
+    artifact_content::{Platform, RevealError, RevealRunner, SystemRunner, run_reveal},
     envelope::OwnerState,
     local_browser::direct_browser,
     owner::Owner,
@@ -15,8 +15,6 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use shellboy::protocol::{Command, StatusArgs};
 use std::{net::SocketAddr, time::Duration};
-
-static REVEAL_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Locations {
@@ -105,22 +103,30 @@ pub(crate) async fn reveal<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Response {
-    if !authorized(&state, &headers)
-        || !available(
-            &state,
-            peer.map(|Extension(ConnectInfo(addr))| addr),
-            &headers,
-        )
-    {
+    reveal_with(
+        &state,
+        peer.map(|Extension(ConnectInfo(addr))| addr),
+        &headers,
+        request,
+        &SystemRunner,
+    )
+    .await
+}
+
+async fn reveal_with<O: Owner>(
+    state: &AppState<O>,
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    request: Request,
+    runner: &impl RevealRunner,
+) -> Response {
+    if !authorized(state, headers) || !available(state, peer, headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(platform) = Platform::current() else {
         return StatusCode::FORBIDDEN.into_response();
     };
-    let Ok(_slot) = REVEAL_SLOTS.try_acquire() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let Some(value) = selected_path(&state, &request) else {
+    let Some(value) = selected_path(state, &request) else {
         return StatusCode::CONFLICT.into_response();
     };
     let Some(path) = crate::artifact_content::local_path(&value) else {
@@ -137,12 +143,167 @@ pub(crate) async fn reveal<O: Owner>(
     {
         return StatusCode::NOT_FOUND.into_response();
     }
-    if selected_path(&state, &request).as_deref() != Some(value.as_str()) {
+    if selected_path(state, &request).as_deref() != Some(value.as_str()) {
         return StatusCode::CONFLICT.into_response();
     }
-    match run_reveal(&SystemRunner, platform, &path).await {
+    match run_reveal(runner, platform, &path).await {
         Ok(()) => StatusCode::NO_CONTENT,
-        Err(()) => StatusCode::BAD_GATEWAY,
+        Err(RevealError::Busy) => StatusCode::SERVICE_UNAVAILABLE,
+        Err(RevealError::Failed) => StatusCode::BAD_GATEWAY,
     }
     .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        auth::{Auth, cookie_name},
+        envelope::OwnerEvent,
+        hub::{Hub, connected},
+        owner::IpcOwner,
+        server::{ServerConfig, Shared},
+    };
+    use axum::http::header;
+    use std::{
+        ffi::OsString,
+        path::{Path, PathBuf},
+        process::ExitStatus,
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Clone, Default)]
+    struct Runner(Arc<Mutex<Vec<OsString>>>);
+    impl RevealRunner for Runner {
+        fn explorer_path(&self) -> Option<PathBuf> {
+            Some(std::env::temp_dir().join("explorer.exe"))
+        }
+        async fn run(&self, _: &Path, args: &[OsString]) -> std::io::Result<ExitStatus> {
+            self.0.lock().unwrap().extend_from_slice(args);
+            #[cfg(unix)]
+            use std::os::unix::process::ExitStatusExt;
+            #[cfg(windows)]
+            use std::os::windows::process::ExitStatusExt;
+            Ok(ExitStatus::from_raw(0))
+        }
+    }
+
+    #[tokio::test]
+    async fn reveal_requires_authorized_current_owner_and_resolves_selected_kind() {
+        let Some(platform) = Platform::current() else {
+            return;
+        };
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let config = root.path().join("config.toml");
+        let data = root.path().join("data");
+        std::fs::write(&config, "").unwrap();
+        std::fs::create_dir(&data).unwrap();
+        let hub = Hub::new();
+        let mut cut = connected(
+            Some("selected".into()),
+            shellboy::protocol::PROTOCOL_VERSION,
+            None,
+        );
+        let OwnerState::Connected { info } = &mut cut else {
+            unreachable!()
+        };
+        info.operation_epoch = Some("current".into());
+        hub.apply_events(
+            Some((cut, OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            Default::default(),
+        );
+        assert!(hub.publish_locations(
+            "selected",
+            "current",
+            Locations {
+                config_path: Some(config.to_str().unwrap().into()),
+                data_dir: Some(data.to_str().unwrap().into()),
+            }
+        ));
+        let listen = "127.0.0.1:8751".parse().unwrap();
+        let auth = Auth::new("fixture".into());
+        let cookie = format!("{}={}", cookie_name(8751), auth.issue_session().unwrap());
+        let state = Shared::new(
+            Arc::new(IpcOwner::new(data.clone())),
+            hub,
+            auth,
+            ServerConfig {
+                listen,
+                extra_hosts: vec![],
+                debug: false,
+                data_dir: data.clone(),
+                config_dir: root.path().into(),
+            },
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, "127.0.0.1:8751".parse().unwrap());
+        headers.insert(header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap());
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        let request = |kind, epoch: &str| Request {
+            instance: "selected".into(),
+            epoch: epoch.into(),
+            kind,
+        };
+        let runner = Runner::default();
+        assert_eq!(
+            reveal_with(
+                &state,
+                peer,
+                &headers,
+                request(Kind::Configuration, "current"),
+                &runner
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        headers.insert(header::COOKIE, cookie.parse().unwrap());
+        assert_eq!(
+            reveal_with(
+                &state,
+                None,
+                &headers,
+                request(Kind::Configuration, "current"),
+                &runner
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            reveal_with(
+                &state,
+                peer,
+                &headers,
+                request(Kind::Configuration, "retired"),
+                &runner
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        assert!(runner.0.lock().unwrap().is_empty());
+        for (kind, target) in [(Kind::Configuration, config), (Kind::Data, data)] {
+            assert_eq!(
+                reveal_with(&state, peer, &headers, request(kind, "current"), &runner)
+                    .await
+                    .status(),
+                StatusCode::NO_CONTENT
+            );
+            let args = std::mem::take(&mut *runner.0.lock().unwrap());
+            let expected = match platform {
+                Platform::Linux => target.parent().unwrap().as_os_str().to_owned(),
+                Platform::Mac => target.into_os_string(),
+                Platform::Windows => {
+                    let mut selection = OsString::from("/select,");
+                    selection.push(target);
+                    selection
+                }
+            };
+            assert_eq!(args.last(), Some(&expected));
+        }
+    }
 }
