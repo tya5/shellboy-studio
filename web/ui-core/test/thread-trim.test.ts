@@ -1,5 +1,7 @@
+import { signal } from "@preact/signals-core";
+import type { ThreadExportOutcome } from "../../data/src/thread-export";
 import { expect, it } from "vitest";
-import type { GuideSource, Operations, Outcome, ThreadTrimPreview } from "../../data/src";
+import type { GuideSource, Operations, Outcome, OwnerState, ThreadTrimPreview } from "../../data/src";
 import { ThreadTrimReview, type TrimAskSettlement } from "../src/thread-trim";
 import { guideDestinationKey, writableGuideDestination } from "../src/guide-sources";
 
@@ -105,4 +107,60 @@ it("rejects a stale or substituted Docs destination before Ask reaches Core", as
   proceed.settle(undefined);
   await sending;
   expect(review.askView.value).toEqual({ kind: "failed", error });
+});
+
+const connected = (epoch: string): OwnerState => ({ state: "connected", info: {
+  instance_id: "core", operation_epoch: epoch, protocol_version: 99, capabilities: [],
+} });
+
+it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns export, retirement and exact confirmation: %s", async outcome => {
+  const owner = signal(connected("first"));
+  const held = deferred<ThreadExportOutcome>();
+  const called = deferred<AbortSignal>();
+  const before = cut("before");
+  const fresh = cut("fresh");
+  const commits: ThreadTrimPreview[] = [];
+  let preview = before;
+  const review = new ThreadTrimReview({
+    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async askThread() { throw new Error("Unexpected Ask"); },
+    async confirmThreadTrim(cut, dispatch) {
+      expect(dispatch.canSend()).toBe(true);
+      commits.push(cut);
+      return { ok: true, value: { gcJobId: "job" } };
+    },
+  }, "core", "thread", () => true, () => () => {}, (target, abort) => {
+    expect(target).toEqual({ instance: "core", epoch: "first", thread_id: "thread" });
+    called.settle(abort);
+    return held.result;
+  });
+  review.observeOwner(owner);
+  await review.preview();
+  expect(review.confirmation).toEqual({ kind: "ready", preview: before });
+  const exportDone = review.export();
+  const abort = await called.result;
+  expect(review.confirmation).toEqual({ kind: "exportPending", preview: before });
+  await review.confirm(before);
+  expect(commits).toEqual([]);
+  if (outcome === "retired") {
+    owner.value = connected("replacement");
+    expect(abort.aborted).toBe(true);
+    expect(review.confirmation.kind).toBe("hidden");
+    held.settle("saved");
+    await exportDone;
+    expect(review.exportView).toEqual({ available: true, kind: undefined });
+    await review.confirm(before);
+    expect(commits).toEqual([]);
+    preview = fresh;
+    await review.preview();
+  } else {
+    held.settle(outcome);
+    await exportDone;
+    expect(review.exportView.kind).toBe(outcome);
+  }
+  expect(commits).toEqual([]);
+  expect(review.confirmation).toEqual({ kind: "ready", preview });
+  await review.confirm(preview);
+  expect(commits).toEqual([preview]);
+  review.retire();
 });
