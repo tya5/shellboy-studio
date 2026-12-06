@@ -133,8 +133,9 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
     const { action } = request.request;
     const owner = model.data.owner.peek();
     if (action.kind === "raw" || owner.state !== "connected" || owner !== port.owner) return;
-    const cancel = new Cancel();
     const instance = owner.info.instance_id;
+    if (!instance) return;
+    const cancel = new Cancel();
     const call = action.kind === "remove" ? model.ops.previewIndexRemoval(action.space, instance, cancel)
       : model.ops.previewIndexShrink(action.kind === "revert", instance, cancel);
     void call.then(receipt => {
