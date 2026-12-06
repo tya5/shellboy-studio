@@ -222,13 +222,22 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, toolb
     const action = model.config.agentAction.value;
     const reply = model.config.agentReply.value;
     const receipt = ready && action?.name === name && action.hash === hash ? action.state : undefined;
+    const command = valueAt(values, ["connections", name, "handler", "command"]);
+    const failure = typeof receipt === "object" ? receipt.launchFailure : undefined;
+    const executable = Array.isArray(command) && typeof command[0] === "string" ? command[0].split(/[\\/]/).at(-1) : undefined;
+    const launchExplanation = failure?.kind === "not_found"
+      ? t(/^shellboy-acp-client(?:\.exe)?$/i.test(executable ?? "") ? "agentConnection.launchMissingServices" : "agentConnection.launchMissing")
+      : failure?.kind === "not_executable" ? t("agentConnection.launchNotExecutable")
+      : failure?.kind === "exited"
+        ? failure.code !== undefined ? t("agentConnection.launchExitCode", { status: failure.code })
+          : failure.signal !== undefined ? t("agentConnection.launchExitSignal", { status: failure.signal }) : t("agentConnection.launchExited")
+        : t("agentConnection.checkUnavailable");
     const state: AgentConnectionCheckState = receipt === "checking" ? { kind: "checking" }
       : receipt === "unavailable" || receipt === "refused" ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
       : !receipt ? { kind: "idle" }
-      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") }
+      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: launchExplanation }
         : !receipt.protocolSupported ? { kind: "incompatible" }
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
-    const command = valueAt(values, ["connections", name, "handler", "command"]);
     return <><PageHeader title={name} toolbar={toolbar} />
       <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} />
