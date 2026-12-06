@@ -173,6 +173,13 @@ const parseInt10 = (raw: string): number | undefined => {
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"; error?: OpError; unconfirmed?: boolean } | { kind: "not-submitted" };
+export type FieldDisposition = "preserve" | "confirmed" | "unconfirmed";
+
+/** A refused-before-send draft is reusable; consuming a draft never keeps its secret. */
+export function settleSecretDraft(raw: string, outcome: FieldDisposition): string {
+  return outcome === "preserve" ? raw : "";
+}
+
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
@@ -462,7 +469,7 @@ export class ConfigEditor {
   }
 
   /** Save a single setting using the same write/read path as a model pair. */
-  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<"preserve" | "confirmed" | "unconfirmed"> {
+  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<FieldDisposition> {
     if (!this.admitField(path, intent)) return "preserve";
     if (this.fieldSaving.peek()) return "preserve";
     const field = fieldOf(path);

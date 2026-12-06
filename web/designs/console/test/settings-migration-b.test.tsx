@@ -69,7 +69,7 @@ function connectionsHarness(language: "en" | "ja" = "en", mutations: Partial<Pic
   return { tr, model, config, owner, publish, check, finish, ok };
 }
 
-it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on the same-name owner swap", surface => mount(async (host, draw) => {
+it.each(["sheet", "menu", "key focused", "key focus moved"] as const)("expires the old Connections %s on the same-name owner swap", surface => mount(async (host, draw) => {
   type Clear = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>>;
   let answerClear!: (reply: Clear) => void;
   const clear = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>((name, _operationId, dispatch) => {
@@ -90,11 +90,15 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
   click(menuButton());
   const removal = () => button(host, tr("config.removeConnection"));
   if (surface === "sheet") click(removal());
-  const clearAttempt = vi.spyOn(config, "clearCredential");
-  if (surface === "key") {
+  const key = surface.startsWith("key");
+  const other = button(host, "Other Settings control");
+  if (key) {
     click(button(host, tr("config.clearKey")));
-    click(button(host, tr("config.confirmClear")));
+    const confirm = button(host, tr("config.confirmClear"));
+    expect(document.activeElement).toBe(confirm);
+    click(confirm);
     expect(clear).toHaveBeenCalledTimes(1);
+    if (surface === "key focus moved") other.focus();
   }
   if (surface === "sheet") expect(sheet(host)).toBeDefined();
   config.configChanged();
@@ -102,8 +106,8 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
     const formerlyAdmitted = removal();
     expect(formerlyAdmitted.getAttribute("aria-disabled")).not.toBe("true");
     act(() => { config.observeInstance("B", true, false); formerlyAdmitted.click(); });
-  } else h.owner("B", surface === "sheet");
-  expect(status()?.textContent).toBe(tr(surface === "sheet" ? "config.connectionWaiting" : "config.action.testUnavailable"));
+  } else h.owner("B");
+  expect(status()?.textContent).toBe(tr(surface === "menu" ? "config.action.testUnavailable" : "config.connectionWaiting"));
   if (surface === "menu") {
     expect(removal().getAttribute("aria-disabled")).toBe("true");
     expect(sheet(host)).toBeNull();
@@ -116,24 +120,28 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
   expect(check).not.toHaveBeenCalled();
   h.publish("A", "late-a");
   expect(config.read.value.value?.file.contentHash).toBe("a");
-  h.publish("B", "b", { source: "env", valid: surface === "sheet", present: surface !== "key" });
+  h.publish("B", "b", { source: "env", valid: surface !== "menu" });
   if (surface === "menu") {
     expect(host.querySelector('[role="menu"]')).toBeNull();
     expect(document.activeElement).toBe(back());
-  } else if (surface === "key") {
-    expect(checkButton()).toBeUndefined();
+  } else if (key) {
+    expect(checkButton()?.getAttribute("aria-disabled")).not.toBe("true");
+    expect(status()?.textContent).toBe(tr("config.checkIdle"));
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.clearKeyExpired", { name: "proxy" }));
     const close = button(host, tr("common.close"));
-    expect(document.activeElement).toBe(close);
-    const other = button(host, "Other Settings control");
-    other.focus();
+    const expectedFocus = surface === "key focused" ? close : other;
+    expect(document.activeElement).toBe(expectedFocus);
     answerClear({ ok: true, value: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "test", changed_by: null } });
-    await clearAttempt.mock.results[0]?.value;
+    await clear.mock.results[0]?.value;
     expect(button(host, tr("common.close"))).toBe(close);
-    expect(document.activeElement).toBe(other);
+    expect(document.activeElement).toBe(expectedFocus);
     close.focus();
     click(close);
-    expect(document.activeElement).toBe(back());
+    expect(document.activeElement).toBe(menuButton());
+    click(checkButton());
+    expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" }, expect.objectContaining({ selectedInstance: "B" }));
+    await h.finish({ ok: true, value: { ...h.ok.value, models: [] } });
+    expect(status()?.textContent).toBe(tr("config.action.ok"));
   } else {
     expect(status()?.textContent).toBe(tr("config.checkIdle"));
     expect(sheet(host).textContent).toContain(tr(surface === "sheet" ? "config.removeConnectionExpired" : "config.clearKeyExpired", { name: "proxy" }));
@@ -153,7 +161,7 @@ it.each(["before-send", "unconfirmed"] as const)("applies the editor's secret dr
     if (mode === "unconfirmed") dispatch?.onSent();
     return new Promise(resolve => { reply = resolve; });
   });
-  const { config, model, publish } = connectionsHarness("en", { configSet: set });
+  const { model, publish } = connectionsHarness("en", { configSet: set });
   publish("A", "a");
   draw(<SecretEntries model={model} path={["connections", "proxy", "headers"]} label="Headers" json={false} />);
   click(button(host, t("config.add")));
@@ -162,13 +170,10 @@ it.each(["before-send", "unconfirmed"] as const)("applies the editor's secret dr
   const draft = () => host.querySelector<HTMLInputElement>('input[type="password"]')!;
   input(draft(), "draft");
   const enter = () => act(() => { draft().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  const attempt = vi.spyOn(config, "saveField");
   enter();
   expect(set).toHaveBeenCalledTimes(1);
-  const expected = mode === "unconfirmed" ? t("config.writeUnconfirmed") : "Queue full";
-  const settled = domPublication(host, () => host.querySelector('[role="alert"]')?.textContent === expected);
+  const settled = domPublication(host, () => !!host.querySelector('[role="alert"]') && !draft()?.disabled);
   reply({ ok: false, error: { kind: mode === "unconfirmed" ? "unconfirmed" : "busy", message: "Queue full" } });
-  expect(await attempt.mock.results[0]?.value).toBe(mode === "unconfirmed" ? "unconfirmed" : "preserve");
   await settled.promise;
   expect(host.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe(mode === "unconfirmed" ? "" : "draft");
   if (mode === "unconfirmed") {

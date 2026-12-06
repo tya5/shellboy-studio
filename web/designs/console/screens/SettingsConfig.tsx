@@ -1,3 +1,4 @@
+import { settleSecretDraft } from "../../../ui-core/src/config";
 import type { ConfigEditor, ConnectionDecision, ConnectionIntent } from "../../../ui-core/src/config";
 import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
@@ -56,17 +57,25 @@ export function SettingFeedback({ model, paths }: { model: ConnectionDetailModel
 function HiddenControl({ model, path, label, json, t, name, onRemove, admission }: { model: ConnectionDetailModel; path: readonly string[]; label: string; json: boolean; t: T; name?: string; onRemove?: () => void; admission?: ConnectionDecision }) {
   const [replacing, setReplacing] = useState(false);
   const [raw, setRaw] = useState("");
+  const [settling, setSettling] = useState(false);
   const field = fieldOf(path);
   const config = model.config;
   const error = config.fieldError.value?.field === field ? config.fieldError.value.reason : undefined;
-  const busy = admission ? !admission.intent : config.fieldSaving.value;
+  const busy = settling || (admission ? !admission.intent : config.fieldSaving.value);
   const disabledReason = t(admission?.reason ?? "activity.actionPending");
   const save = () => {
     if (!raw || busy) return;
     if (admission?.intent && !config.establishConnectionIntent(admission.intent)) return;
     const saved = config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent);
     if (!admission) { setRaw(""); setReplacing(false); }
-    else void saved.then(result => { if (result !== "preserve") { setRaw(""); setReplacing(false); } });
+    else {
+      setSettling(true);
+      void saved.then(result => {
+        setRaw(current => settleSecretDraft(current, result));
+        setSettling(false);
+        if (result !== "preserve") setReplacing(false);
+      });
+    }
   };
   return <div class="stack"><div class="band">{name ? <code>{name}</code> : null}<span>{t("config.hiddenValue")}</span>{!replacing ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setReplacing(true)}>{t("config.replace")}</Button> : null}{onRemove ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={onRemove}>{t("config.remove")}</Button> : null}</div>{replacing ? <Field ariaLabel={t("config.newValue") + ": " + label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={busy} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} /> : null}{error ? <Notice tone="bad">{error === "write-unconfirmed" ? t("config.writeUnconfirmed") : error}</Notice> : null}</div>;
 }
@@ -126,11 +135,22 @@ export function SecretEntries({ model, path, label, json }: { model: ConnectionD
 
 function HiddenAdd({ model, path, label, json, t, onSaved }: { model: ConnectionDetailModel; path: readonly string[]; label: string; json: boolean; t: T; onSaved: () => void }) {
   const [raw, setRaw] = useState("");
+  const [settling, setSettling] = useState(false);
   const field = fieldOf(path);
   const admission = path[0] === "connections" && path[1] ? model.config.connectionAdmission("edit", path[1], path) : undefined;
   const error = model.config.fieldError.value?.field === field ? model.config.fieldError.value.reason : undefined;
-  const save = () => { if (!raw || admission?.reason || (admission?.intent && !model.config.establishConnectionIntent(admission.intent))) return; const saved = model.config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent); if (!admission) onSaved(); else void saved.then(result => { if (result !== "preserve") setRaw(""); if (result === "confirmed") onSaved(); }); };
-  return <><Field ariaLabel={`${label}: ${t("config.newValue")}`} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={!!admission?.reason} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} />{error ? <Notice tone="bad">{error === "write-unconfirmed" ? t("config.writeUnconfirmed") : error}</Notice> : null}</>;
+  const save = () => {
+    if (!raw || settling || admission?.reason || (admission?.intent && !model.config.establishConnectionIntent(admission.intent))) return;
+    const saved = model.config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent);
+    if (!admission) { onSaved(); return; }
+    setSettling(true);
+    void saved.then(result => {
+      setRaw(current => settleSecretDraft(current, result));
+      setSettling(false);
+      if (result === "confirmed") onSaved();
+    });
+  };
+  return <><Field ariaLabel={`${label}: ${t("config.newValue")}`} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={settling || !!admission?.reason} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} />{error ? <Notice tone="bad">{error === "write-unconfirmed" ? t("config.writeUnconfirmed") : error}</Notice> : null}</>;
 }
 
 /** The selected pair is always the one in the latest Core read. */
@@ -324,8 +344,10 @@ export function ConnectionsDetailBinding({ model, selectedName, settings, toolba
 }) {
   const name = activeConnectionName(model.config.read.value, selectedName);
   const [confirmation, setConfirmation] = useState<SavedKeyConfirmation>();
-  const focusConfirm = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
+  const focusConfirm = useCallback((button: HTMLButtonElement | null) => { confirmButton.current = button; button?.focus(); }, []);
   const openConfirmation = useRef<SavedKeyConfirmation>();
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const updateConfirmation = (next: SavedKeyConfirmation | undefined) => {
     openConfirmation.current = next;
     setConfirmation(next);
@@ -334,7 +356,9 @@ export function ConnectionsDetailBinding({ model, selectedName, settings, toolba
   const expired = !!confirmation && (confirmation.phase === "expired" || name !== confirmation.intent.name ||
     (confirmation.phase === "pending" ? !model.config.matchesConnectionProvenance(confirmation.intent) : admission?.expired));
   useLayoutEffect(() => {
-    if (confirmation && expired && confirmation.phase !== "expired") updateConfirmation({ ...confirmation, phase: "expired" });
+    if (!confirmation || !expired || confirmation.phase === "expired") return;
+    if (document.activeElement === confirmButton.current) closeButton.current?.focus();
+    updateConfirmation({ ...confirmation, phase: "expired" });
   }, [confirmation, expired]);
   const closeClear = (current: SavedKeyConfirmation) => {
     if (openConfirmation.current !== current) return;
@@ -342,7 +366,7 @@ export function ConnectionsDetailBinding({ model, selectedName, settings, toolba
     (visibleFocusTarget(current.opener) ?? getSurvivingFocusTarget())?.focus();
   };
   const keyFeedback = confirmation && <div><Notice tone={expired ? "bad" : "wait"}>{model.t.value(expired ? "config.clearKeyExpired" : "config.clearKeyWarning", { name: confirmation.intent.name })}</Notice>
-    {!expired && <Button buttonRef={focusConfirm} variant="ghost" disabled={confirmation.phase === "pending" || !!admission?.reason}
+    {confirmation.phase !== "expired" && <Button buttonRef={focusConfirm} variant="ghost" disabled={expired || confirmation.phase === "pending" || !!admission?.reason}
       disabledReason={model.t.value(confirmation.phase === "pending" ? "activity.actionPending" : admission?.reason ?? "activity.actionPending")} onClick={() => {
       const submitted = model.config.clearCredential(confirmation.intent);
       if (!submitted) return;
@@ -350,12 +374,15 @@ export function ConnectionsDetailBinding({ model, selectedName, settings, toolba
       updateConfirmation(attempt);
       void submitted.then(result => {
         if (openConfirmation.current !== attempt) return;
-        if (result.kind === "expired" || !model.config.matchesConnectionProvenance(attempt.intent)) updateConfirmation({ ...attempt, phase: "expired" });
+        if (result.kind === "expired" || !model.config.matchesConnectionProvenance(attempt.intent)) {
+          if (document.activeElement === confirmButton.current) closeButton.current?.focus();
+          updateConfirmation({ ...attempt, phase: "expired" });
+        }
         else if (result.kind === "sent") closeClear(attempt);
         else updateConfirmation({ ...attempt, phase: "ready" });
       });
     }}>{model.t.value("config.confirmClear")}</Button>}
-    <Button buttonRef={expired ? focusConfirm : undefined} variant="ghost" onClick={() => { if (openConfirmation.current) closeClear(openConfirmation.current); }}>{model.t.value("common.close")}</Button></div>;
+    <Button buttonRef={closeButton} variant="ghost" onClick={() => { if (openConfirmation.current) closeClear(openConfirmation.current); }}>{model.t.value("common.close")}</Button></div>;
   const inline = !!confirmation && name === confirmation.intent.name;
   const [removal, setRemoval] = useState<{ intent: ConnectionIntent; opener: HTMLElement }>();
   useLayoutEffect(() => {

@@ -1,3 +1,4 @@
+import { settleSecretDraft } from "../src/config";
 import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { ConfigEditor } from "../src/config";
@@ -406,4 +407,10 @@ describe("on-the-spot config settings", () => {
     expect(editor.fieldError.peek()).toEqual({ field: "default_model", reason: "blocked by Core policy" });
     expect(model.config.read.value.value?.file.values?.default_model).toBe("model-a");
   });
+});
+
+it("consumes a sent secret draft on uncertainty or confirmation, not on dispatch refusal", () => {
+  expect(settleSecretDraft("draft", "preserve")).toBe("draft");
+  expect(settleSecretDraft("draft", "unconfirmed")).toBe("");
+  expect(settleSecretDraft("draft", "confirmed")).toBe("");
 });

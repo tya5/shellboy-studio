@@ -91,11 +91,11 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
           return true;
         };
         const menu: MenuEntry[] = [
-          { key: 'view', label: t('instructions.view'), icon: 'list.openDetail', modalHandoff: true, onSelect: opener => open('preview', opener) },
+          { key: 'view', label: t('instructions.view'), icon: 'list.openDetail', onSelect: opener => ({ transfer: () => open('preview', opener) }) },
           ...(!row.readOnly ? [
-            { key: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, modalHandoff: true as const, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => open('edit', opener) },
+            { key: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => ({ transfer: () => open('edit', opener) }) },
             { key: 'separator', separator: true as const },
-            { key: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, modalHandoff: true as const, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => open('remove', opener) },
+            { key: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => ({ transfer: () => open('remove', opener) }) },
           ] : []),
         ];
         const toggle = <Switch label={name} stateLabel={t(row.enabled ? 'instructions.on' : 'instructions.off')} checked={row.enabled}

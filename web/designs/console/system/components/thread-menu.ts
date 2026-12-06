@@ -34,7 +34,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
   const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => actions.scope.admit(() => work(opener));
   const pinned = row.tags?.includes(SIDEBAR_PIN_TAG) ?? false;
   const pinLabel = model.t.value(pinned ? "sidebar.unpin" : "sidebar.pin");
-  const transfer = (action: Parameters<typeof intent>[0]) => (focus: HTMLElement | null) => ({ transfer: () => intent(action)(focus) });
+  const transfer = (action: Parameters<typeof intent>[0]) => (focus: HTMLElement | null) => actions.scope.admit(() => ({ transfer: () => action(focus) })) ?? "keep";
   return [
     ...(opts?.onMove ? [{ key: "move", icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: transfer(opts.onMove) }] : []),
     ...(opts?.onEditTags ? [
