@@ -1,0 +1,48 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { expect, it, vi } from "vitest";
+import type { OwnerState } from "../../../data/src/protocol";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { SettingsLocations } from "../screens/SettingsLocations";
+
+it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions on remote sessions (%s)", async lang => {
+  const { model, data, t } = await fixtureModel({ lang });
+  const path = "/owner/private/profile/config.toml";
+  const first: OwnerState = { state: "connected", info: { protocol_version: 96, instance_id: "core-a", operation_epoch: "epoch-a",
+    capabilities: [], locations: { data_dir: "/owner/private/data", config_path: path } } };
+  const host = document.body.appendChild(document.createElement("div"));
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+  const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  vi.stubGlobal("fetch", fetch);
+  const text = model.t.value;
+  const row = () => host.querySelector<HTMLElement>('[data-setting-id="location.config"]')!;
+  const action = (label: string) => [...row().querySelectorAll("button")].find(b => b.textContent === label);
+  try {
+    act(() => {
+      t.push({ t: "hello", bridge_version: "fixture", owner: first, data_dir: "/studio-not-core", local_reveal: true });
+      render(<SettingsLocations model={model} config={{ settingId: "location.config", label: text("set.locationsConfig") }}
+        data={{ settingId: "location.data", label: text("set.locationsData") }} />, host);
+    });
+    const disclosure = row().querySelector<HTMLButtonElement>(`[aria-label="${path}"]`)!;
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    act(() => disclosure.click());
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(disclosure.querySelector(".location-full")?.textContent).toBe(path);
+    act(() => action(text("set.locationsCopy"))!.click());
+    expect(copy).toHaveBeenCalledWith(path);
+    act(() => action(text("set.locationsReveal"))!.click());
+    expect(fetch).toHaveBeenCalledWith("/location-reveal", expect.objectContaining({
+      body: JSON.stringify({ instance: "core-a", epoch: "epoch-a", kind: "configuration" }),
+    }));
+    act(() => t.push({ t: "hello", bridge_version: "fixture", owner: first, local_reveal: false }));
+    expect(action(text("set.locationsReveal"))).toBeUndefined();
+    expect(action(text("set.locationsCopy"))).toBeDefined();
+    act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+      protocol_version: 96, instance_id: "core-b", capabilities: [],
+    } } }));
+    expect(row().textContent).toContain(text("common.notReported"));
+    expect(row().querySelector("button")).toBeNull();
+    expect(host.textContent).not.toContain("/studio-not-core");
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); vi.unstubAllGlobals(); copy.mockRestore(); }
+});

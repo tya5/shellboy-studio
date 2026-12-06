@@ -42,6 +42,8 @@ pub struct OwnerInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_epoch: Option<String>,
     pub capabilities: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locations: Option<crate::locations::Locations>,
 }
 
 /// `unreachable` is the absence of info.
@@ -110,6 +112,7 @@ pub enum ServerFrame {
         bundled_services_version: Option<&'static str>,
         core_management: bool,
         path_browse: PathBrowse,
+        local_reveal: bool,
     },
     LauncherState {
         state: crate::launcher::State,
