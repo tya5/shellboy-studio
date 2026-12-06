@@ -30,4 +30,4 @@ For a divided card list, put each complete row in `SectionRow` inside `SectionBo
 
 An inspector that removes a focused row action may supply the section heading as a programmatic focus fallback. The heading does not enter the tab order.
 
-Only the first titled block of Settings → Instructions uses the `sectionOpener` opt-in (#387); ordinary cards and Thread Instructions do not render section navigation.
+Use `hideHeading` only when the surrounding pane already shows the card title in its own heading (Settings Instructions on phones, #387). Keep the card label and content insets; ordinary cards and Thread Instructions retain their headings.
