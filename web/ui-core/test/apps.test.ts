@@ -480,6 +480,34 @@ describe("owner-qualified Apps admission", () => {
     expect(apps.tabs.value[0]).toBe(tab);
     data.stop();
   });
+  it("keeps the granted viewer launch readable when reload is refused", async () => {
+    const { apps, data, t } = owner();
+    const requestOpen = () => t.request("apps.open", call => {
+      const args = call.args as { name: string; params: { path: string } };
+      return args.name === "board" && args.params.path === "notes.txt";
+    });
+    try {
+      const launch = requestOpen();
+      const opening = apps.open("board", "path=notes.txt");
+      t.ok((await launch).id, { name: "board", url: "/a/viewer/index.html", viewer_session: "grant-a", params: { path: "notes.txt" } });
+      const opened = await opening;
+      if (opened.kind !== "accepted") throw new Error("Expected accepted viewer");
+      const rejected = requestOpen();
+      const reloading = apps.reload(opened.tab.id);
+      t.ownerError((await rejected).id, "invalid_params", "No longer valid");
+      expect((await reloading).kind).toBe("refused");
+      expect(apps.tabs.value[0]?.viewerSession).toBe("grant-a");
+      expect(t.sent.some(call => call.t === "call" && call.command === "apps.call" && (call.args as { op: string }).op === "file.retire")).toBe(false);
+      const read = t.request("apps.call", call => {
+        const args = call.args as { name: string; op: string; session: string; args: { path: string } };
+        return call.selected_instance === "first" && args.name === "board" && args.op === "file.read"
+          && args.session === "grant-a" && args.args.path === "notes.txt";
+      });
+      const outcome = apps.call("board", "file.read", { path: "notes.txt" }, "path=notes.txt");
+      t.ok((await read).id, { ok: true, result: { base64: "bm90ZXM=", next_cursor: null } });
+      expect(await outcome).toEqual({ ok: true, result: { base64: "bm90ZXM=", next_cursor: null } });
+    } finally { data.stop(); }
+  });
   it("settles two different parameter sets independently", async () => {
     const { apps, data, t } = owner();
     const request = (note: string) => t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.note === note);

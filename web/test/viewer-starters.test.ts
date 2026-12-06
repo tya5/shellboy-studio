@@ -1,22 +1,36 @@
-import { readFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { expect, it } from "vitest";
+import { renderTextView, viewDecision } from "../../docs/guides/viewers/viewer-content.js";
 
-const source = await readFile(new URL("../../docs/guides/viewers/viewer.js", import.meta.url));
-const { viewDecision } = await import(`data:text/javascript;base64,${source.toString("base64")}`);
+const display = (kind: string, path: string, text: string) => renderTextView(viewDecision(kind, "auto", path), text, document);
 
-describe("viewer starters", () => {
-  it("selects Markdown, inert text, or supported raster for the file viewer", () => {
-    expect(viewDecision("file", "auto", "Notes.MD")).toEqual({ kind: "markdown" });
-    expect(viewDecision("file", "text", "picture.jpg")).toEqual({ kind: "text" });
-    expect(viewDecision("file", "auto", "picture.webp")).toEqual({ kind: "image", mime: "image/webp" });
-    expect(() => viewDecision("file", "image", "picture.svg")).toThrow();
-  });
-  it("treats a saved diff as a snapshot regardless of extension", () => {
-    expect(viewDecision("diff", "auto", "changes.json")).toEqual({ kind: "diff" });
-  });
-  it("selects an explicit table parser or refuses an unsupported input", () => {
-    expect(viewDecision("table", "auto", "results.csv")).toEqual({ kind: "csv" });
-    expect(viewDecision("table", "json", "file.data")).toEqual({ kind: "json" });
-    expect(() => viewDecision("table", "auto", "file.data")).toThrow();
-  });
+it("renders Markdown headings and text without interpreting file HTML", () => {
+  const markdown = display("file", "notes.md", "# Heading\n\n<img src=bad>");
+  expect(markdown.querySelector("h2")?.textContent).toBe("Heading");
+  expect(markdown.querySelector("p")?.textContent).toBe("<img src=bad>");
+  expect(markdown.querySelector("img")).toBeNull();
+  expect(display("file", "notes.txt", "<b>literal</b>").querySelector("pre")?.textContent).toBe("<b>literal</b>");
+});
+
+it("renders an inert saved diff snapshot regardless of extension", () => {
+  const patch = "-before\n+<script>after</script>";
+  const diff = display("diff", "changes.json", patch);
+  expect(diff.querySelector("pre")?.textContent).toBe(patch);
+  expect(diff.querySelector("script")).toBeNull();
+});
+
+it.each([
+  ["table.csv", 'name,value\n"Ada, Jr.",<b>x</b>'],
+  ["table.json", '[{"name":"Ada, Jr.","value":"<b>x</b>"}]'],
+])("renders headers and inert data cells from %s", (file, contents) => {
+  const table = display("table", file, contents);
+  expect([...table.querySelectorAll("th")].map(cell => cell.textContent)).toEqual(["name", "value"]);
+  expect([...table.querySelectorAll("td")].map(cell => cell.textContent)).toEqual(["Ada, Jr.", "<b>x</b>"]);
+  expect(table.querySelector("b")).toBeNull();
+});
+
+it("refuses malformed or unsupported table files", () => {
+  expect(() => display("table", "table.csv", 'name\n"unterminated')).toThrow();
+  expect(() => display("table", "table.json", "{\"name\":1}")).toThrow();
+  expect(() => display("table", "table.txt", "not a table")).toThrow();
 });

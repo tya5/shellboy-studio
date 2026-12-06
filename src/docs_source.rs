@@ -59,6 +59,10 @@ fn viewers(folder: &Path) -> impl Iterator<Item = GeneratedCopy> + '_ {
                 include_str!("../docs/guides/viewers/viewer.js"),
             ),
             (
+                "viewer-content.js",
+                include_str!("../docs/guides/viewers/viewer-content.js"),
+            ),
+            (
                 "viewer.css",
                 include_str!("../docs/guides/viewers/viewer.css"),
             ),
