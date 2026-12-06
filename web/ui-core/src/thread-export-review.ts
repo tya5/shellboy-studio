@@ -14,11 +14,11 @@ export class ThreadExportReview {
     if (prior?.kind === "pending") prior.abort.abort();
   }
 
-  async start(exporter: typeof exportThread, target: Parameters<typeof exportThread>[0], current: () => boolean): Promise<void> {
+  async start(exporter: typeof exportThread, target: Parameters<typeof exportThread>[0], current: () => boolean, onAccepted?: (kind: ThreadExportOutcome) => void): Promise<void> {
     if (!current() || this.state.peek()?.kind === "pending") return;
     const attempt: Attempt = { kind: "pending", abort: new AbortController() };
     this.state.value = attempt;
     const kind = await exporter(target, attempt.abort.signal).catch(() => "failed" as const);
-    if (current() && this.state.peek() === attempt) this.state.value = { kind };
+    if (current() && this.state.peek() === attempt) { this.state.value = { kind }; onAccepted?.(kind); }
   }
 }

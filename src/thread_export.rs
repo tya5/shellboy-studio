@@ -14,7 +14,7 @@ use axum::{
     routing::MethodRouter,
 };
 use serde::Deserialize;
-use shellboy::protocol::PROTOCOL_VERSION;
+use shellboy::protocol::{ErrorCode, PROTOCOL_VERSION};
 use shellboy_protocol::thread_export;
 use std::{io, net::SocketAddr};
 use tokio::sync::{Semaphore, mpsc};
@@ -100,53 +100,91 @@ pub(crate) async fn stream<O: Owner>(state: AppState<O>, request: Request) -> Re
     let Ok(slot) = EXPORT_SLOT.try_acquire() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    #[derive(PartialEq)]
+    enum ReadError {
+        Missing,
+        Other,
+    }
+    let (status_tx, status_rx) = tokio::sync::oneshot::channel();
     let (tx, rx) = mpsc::channel::<Option<Bytes>>(1);
     tokio::spawn(async move {
         let _slot = slot;
+        let status = std::sync::Mutex::new(Some(status_tx));
         let encode = thread_export::stream(
             request.thread_id.clone(),
             || chrono::Utc::now().to_rfc3339(),
             PROTOCOL_VERSION,
             |command| async {
                 if !matches_owner(&state, &request) {
-                    return Err(());
+                    return Err(ReadError::Other);
                 }
-                let _call = state.global.acquire().await.map_err(|_| ())?;
+                let _call = state.global.acquire().await.map_err(|_| ReadError::Other)?;
                 if !matches_owner(&state, &request) {
-                    return Err(());
+                    return Err(ReadError::Other);
                 }
                 let response = state
                     .owner
                     .call_selected(&request.instance, command, None, None)
-                    .await
-                    .map_err(|_| ())?;
-                if !response.ok || !matches_owner(&state, &request) {
-                    return Err(());
+                    .await;
+                if !matches_owner(&state, &request) {
+                    return Err(ReadError::Other);
                 }
-                response.result.ok_or(())
+                let classify = |code| {
+                    if code == ErrorCode::ThreadNotFound {
+                        ReadError::Missing
+                    } else {
+                        ReadError::Other
+                    }
+                };
+                let response = response.map_err(|err| classify(err.code))?;
+                if !response.ok {
+                    return Err(response
+                        .error
+                        .map_or(ReadError::Other, |err| classify(err.code)));
+                }
+                response.result.ok_or(ReadError::Other)
             },
             |line| async {
                 let next = tx.reserve().await.map_err(|_| ())?;
                 if !matches_owner(&state, &request) {
                     return Err(());
                 }
+                if let Some(ready) = status.lock().unwrap().take() {
+                    let _ = ready.send(false);
+                }
                 next.send(Some(Bytes::from(line)));
                 Ok(())
             },
         );
-        let complete = tokio::select! {
+        let result = tokio::select! {
             biased;
             () = tx.closed() => return,
-            () = state.cancel.cancelled() => false,
-            result = encode => result.is_ok(),
+            () = state.cancel.cancelled() => None,
+            result = encode => Some(result),
         };
-        if complete
+        if let Some(ready) = status.lock().unwrap().take() {
+            let _ = ready.send(
+                matches!(
+                    result,
+                    Some(Err(thread_export::ExportError::Owner(ReadError::Missing)))
+                ) && matches_owner(&state, &request),
+            );
+        }
+        if result.is_some_and(|out| out.is_ok())
             && let Ok(end) = tx.reserve().await
             && matches_owner(&state, &request)
         {
             end.send(None);
         }
     });
+    if status_rx.await == Ok(true) {
+        return (
+            StatusCode::NOT_FOUND,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({"code":"thread_not_found"})),
+        )
+            .into_response();
+    }
     (
         [
             (header::CONTENT_TYPE, "application/x-ndjson"),
@@ -188,6 +226,7 @@ mod tests {
     #[derive(Default)]
     struct FixtureOwner {
         refuse_next: AtomicBool,
+        missing: AtomicBool,
     }
 
     impl Owner for FixtureOwner {
@@ -212,6 +251,12 @@ mod tests {
             let value = match command {
                 Command::ThreadGet(args) => {
                     assert_eq!(args.thread_id.as_deref(), Some("thread"));
+                    if self.missing.load(Ordering::Relaxed) {
+                        return Err(ApiError::new(
+                            ErrorCode::ThreadNotFound,
+                            "missing fixture thread",
+                        ));
+                    }
                     json!({"thread_id": "thread"})
                 }
                 Command::HistoryExport(args) => {
@@ -306,6 +351,23 @@ mod tests {
         assert_eq!(records.first().unwrap()["thread"]["thread_id"], "thread");
         assert_eq!(records.last().unwrap()["type"], "trailer");
         assert_eq!(records.last().unwrap()["change_position"], 42);
+        owner.missing.store(true, Ordering::Relaxed);
+        let missing = export(
+            State(state.clone()),
+            None,
+            headers.clone(),
+            request("epoch"),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(missing.into_body(), 4096)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"code":"thread_not_found"})
+        );
+        owner.missing.store(false, Ordering::Relaxed);
         use tower::ServiceExt;
         let no_auth = Shared::new(
             owner.clone(),

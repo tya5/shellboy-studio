@@ -660,6 +660,7 @@ fn handle_frame<O: Owner>(
             } else {
                 None
             };
+            let selected_thread_list = command == "thread.list" && selected_instance.is_some();
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
             let selected_required = viewer_read
@@ -686,6 +687,7 @@ fn handle_frame<O: Owner>(
                         || cancel_size
                         || thread_trim
                         || thread_ask
+                        || selected_thread_list
                         || matches!(
                             command.as_str(),
                             "attachment.add"
@@ -699,7 +701,8 @@ fn handle_frame<O: Owner>(
                         || instruction_read
                         || portable_app
                         || viewer_read
-                        || cancel_size)
+                        || cancel_size
+                        || selected_thread_list)
                         && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
