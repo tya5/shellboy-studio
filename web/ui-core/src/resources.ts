@@ -5,13 +5,31 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
+export const scratchGroups = ["vacuum", "staging", "installer", "rollbacks"] as const;
+type ScratchGroup = typeof scratchGroups[number];
+export interface ScratchFacts {
+  bytes?: number;
+  count?: number;
+  omittedItems?: number;
+  omittedFailures?: number;
+  failures?: number;
+}
+function scratchFacts(raw: unknown): ScratchFacts {
+  const v = obj(raw);
+  const omittedItems = num(v?.omitted_items);
+  const omittedFailures = num(v?.omitted_failures);
+  return { bytes: num(v?.bytes), omittedItems, omittedFailures,
+    count: Array.isArray(v?.items) && omittedItems !== undefined ? v.items.length + omittedItems : undefined,
+    failures: Array.isArray(v?.failures) && omittedFailures !== undefined ? v.failures.length + omittedFailures : undefined };
+}
+
 export interface StorageFacts {
   liveBytes: number | undefined;
   categories: { name: "history" | "raw" | "index" | "managed"; bytes: number | undefined }[];
   dbBytes: number | undefined;
   walBytes: number | undefined;
   managedFileBytes: number | undefined;
-  rollbackBytes: number | undefined;
+  scratch: Record<ScratchGroup, ScratchFacts>;
   rotatedLogBytes: number | undefined;
   logBytes: number | undefined;
   reclaimableBytes: number | undefined;
@@ -38,7 +56,8 @@ export function readStorage(v: Record<string, unknown>): StorageFacts {
     dbBytes: num(v.db_bytes),
     walBytes: num(v.wal_bytes),
     managedFileBytes: num(v.managed_bytes),
-    rollbackBytes: num(obj(obj(v.scratch)?.rollbacks)?.bytes),
+    scratch: { vacuum: scratchFacts(obj(v.scratch)?.vacuum), staging: scratchFacts(obj(v.scratch)?.staging),
+      installer: scratchFacts(obj(v.scratch)?.installer), rollbacks: scratchFacts(obj(v.scratch)?.rollbacks) },
     rotatedLogBytes: num(v.rotated_log_bytes),
     logBytes: num(v.log_bytes),
     reclaimableBytes: num(v.reclaimable_bytes),

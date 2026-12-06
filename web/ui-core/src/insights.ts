@@ -565,6 +565,11 @@ export class Insights {
     }
   }
 
+  indexChanged(): void {
+    if (this.shown === "storage" || this.shown === "index" || this.shown === "settings:index") this.refreshRead("index");
+    else this.index.value = nothing;
+  }
+
   retentionChanged(): void {
     const storage = this.storage.peek();
     if (storage.readAt !== undefined) this.storage.value = { ...storage, readAt: undefined };
@@ -584,6 +589,7 @@ export class Insights {
     switch (section) {
       case "storage":
         read("storage");
+        read("index");
         read("receipts");
         return;
       case "memory":

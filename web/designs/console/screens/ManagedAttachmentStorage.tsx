@@ -1,24 +1,24 @@
 import { useSignal } from "@preact/signals";
-import { useId, useRef } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { AppModel } from "../../../ui-core/src";
 import { ManagedAttachmentStorageView } from "./ManagedAttachmentStorageView";
 import { initManagedStorage, transitionManagedStorage, type ManagedEvent } from "./managed-attachment-state";
 
 type ManagedStorageInput = Pick<AppModel, "t" | "connection"> & {
   data: Pick<AppModel["data"], "owner" | "coreManagement">;
-  insights: Pick<AppModel["insights"], "storage"> & Partial<Pick<AppModel["insights"], "refreshRead">>;
+  insights: Pick<AppModel["insights"], "storage">;
   ops: Pick<AppModel["ops"], "collectManagedImages">;
 };
 
-export function ManagedAttachmentStorage({ model, inline = false }: { model: ManagedStorageInput; inline?: boolean }) {
+export function ManagedAttachmentStorage({ model }: { model: ManagedStorageInput }) {
   const state = useSignal(initManagedStorage());
   const opener = useRef<HTMLButtonElement>(null);
-  const description = useId();
+  const wasOpen = useRef(false);
   const facts = () => {
     const owner = model.data.owner.value;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
     const storage = model.insights.storage.value;
-    return { instance, allowed: model.data.coreManagement.value && !!instance && model.connection.value === "connected",
+    return { instance, owner, allowed: model.data.coreManagement.value && !!instance && model.connection.value === "connected",
       bytes: storage.value?.managedFileBytes, loading: storage.loading, error: storage.error?.message };
   };
   function advance(event: ManagedEvent) {
@@ -26,8 +26,14 @@ export function ManagedAttachmentStorage({ model, inline = false }: { model: Man
     state.value = next;
     return next;
   }
-  return <ManagedAttachmentStorageView inline={inline} view={{ state: state.value, facts: facts(), t: model.t.value }} opener={opener}
-    description={description} returnFocus={() => opener.current} onIntent={intent => {
+  const published = facts();
+  const open = published.allowed && state.value.selected === published.instance && state.value.selectedOwner === published.owner;
+  useLayoutEffect(() => {
+    if (wasOpen.current && !open) opener.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  return <ManagedAttachmentStorageView view={{ state: state.value, facts: facts(), t: model.t.value }} opener={opener}
+    onIntent={intent => {
       const previous = state.peek().request;
       const { request } = advance(intent);
       if (intent.type !== "reclaim" || !request || request.id === previous?.id) return;
@@ -38,9 +44,7 @@ export function ManagedAttachmentStorage({ model, inline = false }: { model: Man
       };
       void model.ops.collectManagedImages({ selectedInstance: request.instance, canSend, onSent() {} })
         .then(result => {
-          if (!canSend()) { state.value = initManagedStorage(); return; }
           advance({ type: "result", request, result });
-          if (result.ok) model.insights.refreshRead?.("storage");
         });
     }} />;
 }

@@ -1,3 +1,4 @@
+import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
 import { memoryReadIssue, type CacheFact } from "../../../data/src";
 import { formatNumber, formatBytes, formatClock, formatRoute, type AppModel, type Translate } from "../../../ui-core/src";
@@ -75,9 +76,9 @@ export function StoragePane({ model }: { model: AppModel }) {
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
                   labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
                   ...bytes(c.bytes), note: c.name === "raw" ? <>
-                    <StorageReview label={t("storage.cleanupRaw")}><StorageRawReview model={model} facts={s} /></StorageReview>
+                    <StorageReview label={t("storage.cleanupRaw")} keepMounted><StorageRawReview model={model} facts={s} /></StorageReview>
                     <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
-                  </> : c.name === "index" ? <StorageReview label={t("storage.cleanupIndex")}><StorageIndexReview model={model} /></StorageReview> : undefined })),
+                  </> : c.name === "index" ? <><Button href={formatRoute({ view: "analytics", section: "index" })} variant="ghost">{t("res.openIndex")}</Button><StorageIndexReview model={model} /></> : undefined })),
                 { label: t("res.overhead"), labelDecoration: coherent ? <CompositionKey part="overhead" label={t("res.overhead")} /> : undefined,
                   ...bytes(overhead), note: <>{t("res.overheadNote")}<br />{t("res.reusable")}: {s.reusableBytes !== undefined ? formatBytes(s.reusableBytes) : missing}</> },
               ]} />
@@ -95,12 +96,15 @@ export function StoragePane({ model }: { model: AppModel }) {
                 { label: t("res.wal"), ...bytes(s.walBytes) },
                 { label: t("res.logs"), ...bytes(s.logBytes), note: <StorageReview label={t("storage.cleanupLogs")}>
                   <p>{t("storage.cleanupReported", { amount: s.rotatedLogBytes === undefined ? t("storage.cleanupUnknown") : formatBytes(s.rotatedLogBytes) })}</p>
-                  <p>{t("storage.cleanupLogsEffect")}</p><StorageCommands t={t} commands={["shellboy storage clear --logs"]} />
+                  <p>{t("storage.cleanupLogsEffect")}</p><StorageCommands model={model} commands={["storage clear --logs"]} />
                 </StorageReview> },
-                { label: t("storage.cleanupRollback"), ...bytes(s.rollbackBytes), note: <StorageReview label={t("storage.cleanupScratch")}>
-                  <p>{t("storage.cleanupScratchEffect")}</p><StorageCommands t={t} commands={["shellboy storage clear rollbacks"]} />
-                </StorageReview> },
-                { label: t("res.files"), ...bytes(s.managedFileBytes) },
+                ...scratchGroups.map(group => ({ label: t(`storage.cleanupGroup.${group}`), ...bytes(s.scratch[group].bytes), note: <StorageReview label={t(`storage.cleanupReview.${group}`)}>
+                  <p>{t("storage.cleanupScratchCounts", { count: s.scratch[group].count ?? t("storage.cleanupUnknown"), failures: s.scratch[group].failures ?? t("storage.cleanupUnknown") })}</p>
+                  <p>{t("storage.cleanupScratchOmitted", { items: s.scratch[group].omittedItems ?? t("storage.cleanupUnknown"), failures: s.scratch[group].omittedFailures ?? t("storage.cleanupUnknown") })}</p>
+                  <p>{t(group === "rollbacks" ? "storage.cleanupScratchEffect" : "storage.cleanupScratchScoped")}</p>
+                  <StorageCommands model={model} commands={[`storage clear ${group}`]} />
+                </StorageReview> })),
+                { label: t("res.files"), ...bytes(s.managedFileBytes), note: <ManagedAttachmentStorage model={model} /> },
               ]} />
             </SectionBody>
             <SectionBody>
@@ -114,7 +118,6 @@ export function StoragePane({ model }: { model: AppModel }) {
         ) : null}
       </Section>
 
-      <ManagedAttachmentStorage model={model} inline />
       {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null ? <StudioStorage model={model} /> : null}
 
       <Section title={t("res.receipts")} source={<>{t("common.source", { source: "" })}<code>status</code></>}>
@@ -127,7 +130,7 @@ export function StoragePane({ model }: { model: AppModel }) {
 
       {s && <Section title={t("storage.cleanupShrink")}><SectionBody>
         <StorageReview label={t("storage.cleanupShrinkReview")}><p>{t("storage.cleanupShrinkEffect")}</p>
-          <StorageCommands t={t} commands={["shellboy storage vacuum --dry-run", "shellboy storage vacuum"]} />
+          <StorageCommands model={model} commands={["storage vacuum --dry-run", "storage vacuum"]} />
         </StorageReview>
       </SectionBody></Section>}
 

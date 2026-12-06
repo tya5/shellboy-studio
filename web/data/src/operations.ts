@@ -636,6 +636,14 @@ export class Operations {
       isObject(raw) && raw.space_id === space_id && raw.removed === true
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal result" }), { dispatch });
   }
+  previewIndexShrink(revert: boolean, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
+    return this.run("index.shrink", { dry_run: true, revert }, outcomeDecoder(raw =>
+      isObject(raw) && raw.dry_run === true && (raw.revert === true) === revert && typeof raw.state === "string"
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index shrink preview" }), undefined, { selectedInstance, cancel });
+  }
+  changeIndexShrink(action: "run" | "revert" | "cancel", dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(decodeRecord), { dispatch });
+  }
   collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
     return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(decodeRecord), { dispatch });
   }

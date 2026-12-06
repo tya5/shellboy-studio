@@ -30,6 +30,7 @@ pub struct Pending {
     pub threads: BTreeSet<String>,
     pub list: bool,
     pub config_changed: bool,
+    pub index_changed: bool,
     pub retention_changed: bool,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
@@ -48,6 +49,7 @@ pub struct EventUpdate {
     pub reset: bool,
     pub resync: bool,
     pub config_changed: bool,
+    pub index_changed: bool,
     pub retention_changed: bool,
 }
 
@@ -346,6 +348,7 @@ impl Hub {
             reset,
             resync,
             config_changed,
+            index_changed,
             retention_changed,
             shell_placements,
         }: EventUpdate,
@@ -371,6 +374,10 @@ impl Hub {
             let mut touched = false;
             if retention_changed && !session.pending.retention_changed {
                 session.pending.retention_changed = true;
+                touched = true;
+            }
+            if index_changed && !session.pending.index_changed {
+                session.pending.index_changed = true;
                 touched = true;
             }
             if config_changed && !session.pending.config_changed {

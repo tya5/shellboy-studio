@@ -402,6 +402,13 @@ export class AppModel {
       retentionGeneration: () => this.data.retentionChanged.peek(),
       offsetMinutes: options.offsetMinutes ?? (() => -new Date(this.nowMs()).getTimezoneOffset()),
     });
+    let index = this.data.indexChanged.peek();
+    this.disposers.push(effect(() => {
+      const next = this.data.indexChanged.value;
+      if (next === index) return;
+      index = next;
+      untracked(() => this.insights.indexChanged());
+    }));
     let retention = this.data.retentionChanged.peek();
     this.disposers.push(effect(() => {
       const next = this.data.retentionChanged.value;

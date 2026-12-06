@@ -90,6 +90,7 @@ pub fn access(command: &Command) -> Access {
         Command::AttachmentRemove(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
             && !args.attachment_id.trim().is_empty() => Access::Mutation,
         Command::StorageCollect(args) if matches!(args.category, Some(StorageCategory::Raw | StorageCategory::ManagedImages)) => Access::Mutation,
+        Command::IndexShrink(args) => if args.dry_run { Access::Read } else { Access::Mutation },
         Command::IndexRemove(args) if !args.space_id.trim().is_empty() => {
             if args.dry_run { Access::Read } else { Access::Mutation }
         }
@@ -170,7 +171,6 @@ pub fn access(command: &Command) -> Access {
         | Command::DraftSubmit(..)
         | Command::HistoryRecall(..)
         | Command::HistoryReceived(..)
-        | Command::IndexShrink(..)
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
         | Command::ServiceAdd(..)

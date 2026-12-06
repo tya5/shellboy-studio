@@ -69,7 +69,7 @@ it("dispatches managed reclaim only after confirmation and only to the selected 
   try {
     click(findButton(host, t("storage.reclaimNow")));
     expect(call).not.toHaveBeenCalled();
-    click(findButton(sheet(host), t("storage.reclaimNow")));
+    click(findButton(host.querySelector(`[role="group"][aria-label="${t("storage.reclaimNow")}"]`)!, t("storage.reclaimNow")));
     expect(call).toHaveBeenCalledExactlyOnceWith("storage.collect", { category: "managed_images" }, expect.objectContaining({ selectedInstance: "managed-core", mutation: true }));
     const canSend = call.mock.calls[0]![2]!.canSend!;
     expect(canSend()).toBe(true);

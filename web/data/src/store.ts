@@ -369,6 +369,7 @@ export class ShellboyData {
   /** A hint without IDs invalidates every open deletion preview. */
   readonly deletePreviewHint: ReadonlySignal<{ ids?: readonly string[] }> = this.deletionHint;
   readonly listHint = signal(0);
+  readonly indexChanged = signal(0);
   readonly configChanged = signal(0);
   readonly retentionChanged = signal(0);
   private readonly hintWatchers = new Map<string, Map<(kind: HintKind) => void, boolean>>();
@@ -910,6 +911,7 @@ export class ShellboyData {
         }
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
+        if (f.index_changed) this.indexChanged.value++;
         if (f.config_changed) this.configChanged.value++;
         if (f.retention_changed) this.retentionChanged.value++;
         let replaceMain = false, replaceArchive = false;
