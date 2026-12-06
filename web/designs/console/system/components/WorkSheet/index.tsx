@@ -47,8 +47,16 @@ type WorkSheetProps = { close: CloseControl; committedReturn?: boolean; open: bo
 
 const RetiringAction = createContext<(action: HTMLElement) => void>(() => {});
 
-export function useWorkSheetActionRetirement() {
-  return useContext(RetiringAction);
+export function WorkSheetRetiringRegion({ visible, children }: { visible: boolean; children: ComponentChildren }) {
+  const region = useRef<HTMLDivElement>(null);
+  const retire = useContext(RetiringAction);
+  useLayoutEffect(() => {
+    const element = region.current;
+    if (!element) return;
+    if (!visible) retire(element);
+    element.hidden = !visible;
+  }, [visible, retire]);
+  return <div ref={region}>{children}</div>;
 }
 
 export function WorkSheet(props: WorkSheetProps) {
@@ -68,7 +76,7 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
     if (open && focusRequested) closeButton.current?.focus();
   }, [open, focusRequested, transition]);
   const retireAction = (action: HTMLElement) => {
-    if (document.activeElement === action) closeButton.current?.focus({ preventScroll: true });
+    if (action.contains(document.activeElement)) closeButton.current?.focus({ preventScroll: true });
   };
   const showConfirmation = confirmation?.visible === true;
   useLayoutEffect(() => {

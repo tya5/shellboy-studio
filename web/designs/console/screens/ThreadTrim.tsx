@@ -2,11 +2,12 @@ import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
+import type { Translate } from "../../../ui-core/src/i18n";
 import { ThreadTrimReview } from "../../../ui-core/src/thread-trim";
 import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { WorkSheet, useWorkSheetActionRetirement } from "../system/components/WorkSheet";
+import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 
 export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget }: {
   model: AppModel; threadId: string; instance: string; onClose: () => void;
@@ -63,23 +64,19 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
           failedLabel={t("thread.trimCopyFailed")} /> : null}
         <Button variant="ghost" disabled disabledReason={t("thread.trimExportUnavailable")}>{t("thread.trimExport")}</Button>
         {state.preview.spillRetrievalLost ? <Notice tone="bad">{t("thread.trimSpill", { n: state.preview.spills })}</Notice> : null}
-        {state.preview.sourceIds.length > 0 ? <TrimExtraction key={state.preview.marker} model={model} instance={instance}
-          review={review} preview={state.preview} open={extracting} setOpen={setExtracting} /> : null}
       </> : null}
+      <WorkSheetRetiringRegion visible={state.kind === "ready" && state.preview.sourceIds.length > 0}>
+        <TrimExtraction model={model} instance={instance} review={review}
+          preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />
+      </WorkSheetRetiringRegion>
     </div>
   </WorkSheet>;
 }
 
 function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
-  model: AppModel; instance: string; review: ThreadTrimReview; preview: ThreadTrimPreview;
+  model: AppModel; instance: string; review: ThreadTrimReview; preview: ThreadTrimPreview | undefined;
   open: boolean; setOpen: (open: boolean) => void;
 }) {
-  const t = model.t.value;
-  const retireAction = useWorkSheetActionRetirement();
-  const opener = useRef<HTMLButtonElement>(null);
-  const picker = useRef<HTMLSelectElement>(null);
-  const transfer = useRef(false);
-  const [key, setKey] = useState("");
   const eligible = (rows: readonly GuideSource[] | undefined) => {
     const cwd = model.details.value?.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
     return rows && (cwd ? rows.filter(source => {
@@ -87,21 +84,38 @@ function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
       return !source.readOnly && (path === cwd || path.startsWith(`${cwd}/`));
     }) : []);
   };
-  useLayoutEffect(() => open ? model.guideSources.watchPicker() : undefined, [open, model]);
+  useLayoutEffect(() => open && preview ? model.guideSources.watchPicker() : undefined, [open, preview, model]);
+  const qualified = open ? eligible(model.guideSources.pickerRows(instance)) : undefined;
+  return <TrimExtractionDisclosure t={model.t.value} open={open} setOpen={setOpen}
+    rows={open ? eligible(model.guideSources.value.rows) ?? [] : []} qualified={qualified}
+    onAsk={(source, key) => {
+      if (preview) void review.extract(preview, source,
+        () => !!writableGuideDestination(eligible(model.guideSources.pickerRows(instance)), key));
+    }} />;
+}
+
+export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, onAsk }: {
+  t: Translate; open: boolean; setOpen: (open: boolean) => void;
+  rows: readonly GuideSource[]; qualified: readonly GuideSource[] | undefined;
+  onAsk: (source: GuideSource, key: string) => void;
+}) {
+  const opener = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const transfer = useRef(false);
+  const [key, setKey] = useState("");
+  useLayoutEffect(() => { if (!open) setKey(""); }, [open]);
   useLayoutEffect(() => {
     if (transfer.current) {
       transfer.current = false;
       (open ? picker.current : opener.current)?.focus({ preventScroll: true });
     }
   }, [open]);
-  const qualified = open ? eligible(model.guideSources.pickerRows(instance)) : undefined;
   const source = writableGuideDestination(qualified, key);
   useLayoutEffect(() => { if (qualified && key && !source) setKey(""); }, [qualified, key, source]);
   if (!open) return <Button buttonRef={opener} onClick={event => {
     transfer.current = document.activeElement === event.currentTarget;
     setOpen(true);
   }}>{t("thread.trimExtract")}</Button>;
-  const rows = eligible(model.guideSources.value.rows) ?? [];
   return <>
     <label>{t("thread.trimDocsSource")} <select ref={picker} value={key} onChange={event => {
       const next = event.currentTarget.value;
@@ -113,11 +127,8 @@ function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
         return <option key={identity} value={identity} disabled={!writableGuideDestination(qualified, identity)}>{row.name}: {row.path}</option>;
       })}
     </select></label>
-    <Button disabled={!source} disabledReason={t("thread.trimChooseSource")} onClick={event => {
-      const action = event.currentTarget;
-      if (source) void review.extract(preview, source,
-        () => !!writableGuideDestination(eligible(model.guideSources.pickerRows(instance)), key),
-        () => retireAction(action));
+    <Button disabled={!source} disabledReason={t("thread.trimChooseSource")} onClick={() => {
+      if (source) onAsk(source, key);
     }}>{t("thread.trimAsk")}</Button>
     <Button variant="ghost" onClick={event => {
       transfer.current = document.activeElement === event.currentTarget;
