@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { openFileLink, saveFileLinkDownload, type FileLinkResult } from "../../../data/src/file-links";
 import type { AppModel } from "../../../ui-core/src";
-import { MessageFileLinks } from "../system/components/Message";
+import { MessageFileAction, MessageFileLinks } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
 
 type LinkModel = Pick<AppModel, "t" | "selectedId" | "details"> & { data: Pick<AppModel["data"], "owner"> };
@@ -49,8 +49,7 @@ function ConversationFileLink({ model, cwd, href, children }: { model: LinkModel
     }
   }
   const success = result === "opened" || result === "revealed" || result === "download" || result === "open_failed_download";
-  return <>{path && instance && thread ? <button type="button" class="message-file-link" title={path} aria-busy={busy}
-    onClick={() => void activate()}>{children}</button> : <span title={path ?? t("fileLink.noBase")}>{children}</span>}
-    <span role="status" class={success ? "message-file-toast" : undefined}>{success ? t(`fileLink.${result}`) : null}</span>
-    {result && !success ? <span role="alert" class="caption"> {t(result === "refused" ? "fileLink.unavailable" : `fileLink.${result}`)}</span> : null}</>;
+  return <MessageFileAction path={path} available={!!instance && !!thread} busy={busy} activate={() => void activate()}
+    noBase={t("fileLink.noBase")} status={success ? t(`fileLink.${result}`) : undefined}
+    error={result && !success ? t(result === "refused" ? "fileLink.unavailable" : `fileLink.${result}`) : undefined}>{children}</MessageFileAction>;
 }
