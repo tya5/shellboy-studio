@@ -8,16 +8,6 @@ up manually, use its registered name. Without the source, read the installed
 
 An app is a Thread artifact whose URI uses the `shellboy-app:` scheme. You write the app in a folder anywhere you like and register the folder; there is no apps directory and no required manifest. Studio finds apps with `artifact.list`, and the person opens them from the Thread's Possessions or under Apps in the Web UI.
 
-## Show a page to the person
-
-After making or updating an app, or when the person asks to see something the app shows, put a Markdown link in your ordinary reply. Use `#/apps/NAME?key=value`, where `NAME` is the registered app folder basename (not the title or Thread name). Percent-encode the name and values; use `&` to combine fields. For example:
-
-- Text: `[Open the notes](#/apps/board?label=Release%20notes)`
-- Folder: `[Open the repository](#/apps/board?repo=%2Fwork%2Fstudio)`
-- Choice: `[Show the checks](#/apps/board?view=checks)`
-
-Use the app's declared keys and its stable choice values, not their labels. Any Thread can offer the link. Studio shows the folder name and parameter values as written, and looks up the folder only when the person activates the link. It reports missing apps and offers a choice when multiple registrations match. The selected app opens or gets focus in Studio, not a new window. Invalid parameter values open the launch form for correction instead of launching. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
-
 ## The whole app in one picture
 
 ```text
@@ -280,6 +270,6 @@ Place optional `app.json` beside `index.html`. For example:
 
 The form follows declaration order. Names begin with an ASCII letter and use up to 40 ASCII letters, digits, underscores or hyphens. Names and choice values must be unique within their scope. `folder` is an absolute path on the Studio machine, kept as an exact string; validation does not grant permission or read the folder. Enter it or choose it with Browse. Empty optional form fields are omitted. After `await shellboy.ready`, read `shellboy.params`, a read-only object of validated strings. Apps without a manifest or declarations open directly with an empty parameter object.
 
-The portable contract is this app format, the values and `shellboy` API documented here, and the ordinary Markdown link form. Do not depend on Studio's UI, DOM, internal artifact bookmark representation, or tab state. Identical validated sets focus an existing in-memory tab. Studio does not restore tabs or store parameter history. Use `data/` for app-owned state. Values in links are visible, so do not use them for secrets or access controls.
+The portable contract is this app format, the values and `shellboy` API documented here. Do not depend on Studio's UI, DOM, internal artifact bookmark representation, or tab state. Identical validated sets focus an existing in-memory tab. Studio does not restore tabs or store parameter history. Use `data/` for app-owned state. Values in bookmarks are visible, so do not use them for secrets or access controls.
 
 Named-instance links and `shellboy.instance` are retired. Studio no longer reads or writes `.instances.json` and never migrates or deletes files in `data/`. Check the exact registered folder before manually removing only its obsolete `.instances.json` metadata; choose any mapping of older app data explicitly in the app.

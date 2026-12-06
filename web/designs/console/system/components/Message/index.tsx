@@ -1,9 +1,9 @@
 import type { MenuEntry } from "../Menu";
 import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
-import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
+import { h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useContext, useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { CopyButton } from "../CopyButton";
 
@@ -32,10 +32,7 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
   return { stable, tail: lines.slice(start).join("\n") };
 }
 
-type AppLinkRenderer = (href: string, children: ComponentChildren) => ComponentChild;
-export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
-
-function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {
+function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel?: string): ComponentChildren {
   const template = document.createElement("template");
   template.innerHTML = html;
   const convert = (node: Node): ComponentChild => {
@@ -44,7 +41,6 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     const props: Record<string, string> = {};
     for (const attribute of [...node.attributes]) props[attribute.name === "class" ? "className" : attribute.name] = attribute.value;
     const children = [...node.childNodes].map(convert);
-    if (node.tagName === "A" && props.href?.startsWith("#/apps/")) return appLink?.(props.href, children) ?? children;
     if (node.matches("div.message-code[data-copy]")) {
       const code = node.querySelector("pre > code");
       if (code) children.unshift(<span class="message-code-copy"><CopyButton text={code.textContent ?? ""} label={copyLabel} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span>);
@@ -55,8 +51,7 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
 }
 
 export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create }) {
-  const appLink = useContext(MessageAppLinks);
-  const children = useMemo(() => htmlNodes(create()(text), copyLabel, copiedLabel, copyFailedLabel, appLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink]);
+  const children = useMemo(() => htmlNodes(create()(text), copyLabel, copiedLabel, copyFailedLabel), [create, copyLabel, copiedLabel, copyFailedLabel, text]);
   return <>{children}</>;
 });
 
