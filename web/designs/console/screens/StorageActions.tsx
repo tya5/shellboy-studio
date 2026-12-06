@@ -2,13 +2,15 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Cancel } from "../../../data/src/operations";
 import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
+import type { AppRequests } from "../../../ui-core/src/app-request";
 import type { ReadState } from "../../../ui-core/src/insights";
 import { scratchGroups, type IndexFacts, type StorageFacts } from "../../../ui-core/src/resources";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { Field } from "../system/components/Field";
+import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
-import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
+import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type Receipt, type ReviewAction } from "./storage-review-state";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -92,6 +94,7 @@ function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): 
       { owner: model.data.owner.peek(), publication: read.peek() }), onSent() {} };
     const action = attempt.action;
     const call = action.kind === "raw" ? model.ops.collectRawStorage(dispatch)
+      : action.kind === "managed" ? model.ops.collectManagedImages(dispatch)
       : action.kind === "remove" ? model.ops.removeIndexSpace(action.space, dispatch)
       : model.ops.changeIndexShrink(attempt.mode === "cancel" ? "cancel" : action.kind, dispatch);
     void call.then(receipt => session.accept({ type: "result", attempt, owner: model.data.owner.peek(), receipt }));
@@ -99,29 +102,49 @@ function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): 
   return { t: model.t.value, session, owner, available: !!instance, send };
 }
 
-export function StorageRawReview({ model }: { model: AppModel }) {
-  return <StorageRawReviewView port={useReviewPort(model, model.insights.storage)} publication={model.insights.storage.value} />;
+export function StorageCollectionReview({ model, category }: { model: AppModel; category: "raw" | "managed" }) {
+  return <StorageCollectionReviewView category={category} port={useReviewPort(model, model.insights.storage)} publication={model.insights.storage.value} />;
 }
 
-export function StorageRawReviewView({ port, publication }: { port: ReviewPort; publication: ReadState<StorageFacts> }) {
+export function StorageCollectionReviewView({ port, publication, category }: { port: ReviewPort; publication: ReadState<StorageFacts>; category: "raw" | "managed" }) {
   const { session, t, owner, available } = port;
   const { review, attempt, result } = session.state.value;
   const current = { owner, publication };
   const facts = publication.value;
-  const accepted = facts && !publication.loading && !publication.error;
+  const accepted = acceptedStorage(publication);
+  const managed = category === "managed";
   const request = review?.request && accepted && matchesEvidence(review.request, current) ? review.request : undefined;
   const receipt = result?.owner === owner ? result.receipt : undefined;
-  const start = () => session.accept({ type: "review", request: { owner, publication, action: { kind: "raw" } } });
-  return <ReviewDisclosure label={t("storage.cleanupRaw")} session={session} confirming={available ? request : undefined} onOpen={available && accepted ? start : undefined}>{focus => <>
-    {facts && <p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>}
-    <p>{t("storage.cleanupRawEffect")}</p>
-    {available && request ? <Button {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t("storage.cleanupRawConfirm")}</Button>
+  const start = () => session.accept({ type: "review", request: { owner, publication, action: { kind: category } } });
+  return <ReviewDisclosure label={t(managed ? "storage.cleanupManagedReview" : "storage.cleanupRaw")} session={session} confirming={available ? request : undefined} onOpen={available && accepted ? start : undefined}>{focus => <>
+    {managed ? <><p>{t("storage.cleanupManagedReported", { amount: amount(t, facts?.managedFileBytes) })}</p><p>{t("storage.cleanupManagedUnknown")}</p></> : facts && <p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>}
+    <p>{t(managed ? "storage.reclaimConfirm" : "storage.cleanupRawEffect")}</p>
+    {available && request ? <Button {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
       : available && accepted && !attempt && <Button variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
     {review && !request && <Notice tone="wait">{t("storage.cleanupRawExpired")}</Notice>}
-    {receipt && (receipt.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.raw_bytes_collected) })}{" "}
+    {receipt && (managed ? <ManagedCollectionResult t={t} receipt={receipt} /> : receipt.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.raw_bytes_collected) })}{" "}
       {t("storage.cleanupRawCount", { count: typeof receipt.value.nodes_tombstoned === "number" ? receipt.value.nodes_tombstoned : t("storage.cleanupUnknown") })}
       {receipt.value.deferred === true ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
   </>}</ReviewDisclosure>;
+}
+
+function acceptedStorage(read: ReadState<StorageFacts>): StorageFacts | undefined {
+  return read.readAt !== undefined && !read.loading && !read.error ? read.value : undefined;
+}
+
+function ManagedCollectionResult({ t, receipt }: { t: Translate; receipt: Receipt }) {
+  if (!receipt.ok) return <Notice tone="bad"><OwnerDiagnostic t={t} message={receipt.error.message}
+    code={"code" in receipt.error ? receipt.error.code : undefined} hint={receipt.error.kind === "owner" ? receipt.error.hint : undefined} /></Notice>;
+  const value = receipt.value;
+  const refusals = Array.isArray(value.managed_failures) ? value.managed_failures.flatMap(row =>
+    Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "string" ? [`${row[0]}: ${row[1]}`] : []) : [];
+  return <>
+    {typeof value.managed_failure_count === "number" && value.managed_failure_count > 0 &&
+      <Notice tone="bad" title={t("storage.reclaimFailures", { count: value.managed_failure_count })}>{refusals.map((reason, index) => <p key={index}>{reason}</p>)}</Notice>}
+    <p role="status">{t("storage.cleanupManagedResult", { count: typeof value.managed_deleted_count === "number" ? value.managed_deleted_count : t("storage.cleanupUnknown") })}</p>
+    {value.deferred === true && <Notice tone="wait">{t("storage.reclaimDeferred")}</Notice>}
+    {value.managed_details_truncated === true && <Notice tone="wait">{t("storage.reclaimTruncated")}</Notice>}
+  </>;
 }
 
 export function StorageIndexReview({ model }: { model: AppModel }) {
@@ -132,7 +155,7 @@ export function StorageIndexReview({ model }: { model: AppModel }) {
     if (!request || request.preview || !port.available || !matchesEvidence(request.request, { owner: port.owner, publication: catalogue })) return;
     const { action } = request.request;
     const owner = model.data.owner.peek();
-    if (action.kind === "raw" || owner.state !== "connected" || owner !== port.owner) return;
+    if (action.kind === "raw" || action.kind === "managed" || owner.state !== "connected" || owner !== port.owner) return;
     const instance = owner.info.instance_id;
     if (!instance) return;
     const cancel = new Cancel();
@@ -189,34 +212,50 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
   </>}</ReviewDisclosure>;
 }
 
-export function storageConsultText(t: Translate, facts: StorageFacts, goal: string): string {
-  const entries = [
-    ...facts.categories.map(category => [t(`res.cat.${category.name}`), category.bytes] as const),
-    [t("res.logicalSubtotal"), facts.liveBytes], [t("res.db"), facts.dbBytes], [t("res.wal"), facts.walBytes],
-    [t("res.files"), facts.managedFileBytes], [t("res.logs"), facts.logBytes], [t("storage.cleanupRotated"), facts.rotatedLogBytes],
-    ...scratchGroups.map(group => [t(`storage.cleanupGroup.${group}`), facts.scratch[group].bytes] as const), [t("res.reusable"), facts.reusableBytes], [t("res.free"), facts.freeBytes],
-  ] as const;
-  const reported = t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) });
-  return [t("storage.cleanupConsultRequest"), ...(goal.trim() ? [`${t("storage.cleanupGoal")}: ${goal.trim()}`] : []), "",
-    ...entries.map(([label, value]) => `${label}: ${value === undefined ? t("storage.cleanupUnknown") : `${value} B`}`), reported, t("storage.cleanupUnmeasured")].join("\n");
+export function storageConsultDraft(facts: StorageFacts, goal: string) {
+  return {
+    goal: goal.trim() || undefined,
+    amounts: [
+      ...facts.categories.map(category => [`res.cat.${category.name}`, category.bytes] as const),
+      ["res.logicalSubtotal", facts.liveBytes], ["res.db", facts.dbBytes], ["res.wal", facts.walBytes],
+      ["res.files", facts.managedFileBytes], ["res.logs", facts.logBytes], ["storage.cleanupRotated", facts.rotatedLogBytes],
+      ...scratchGroups.map(group => [`storage.cleanupGroup.${group}`, facts.scratch[group].bytes] as const),
+      ["res.reusable", facts.reusableBytes], ["res.free", facts.freeBytes],
+    ] as const,
+    reclaimable: { bytes: facts.reclaimableBytes, lowerBound: facts.reclaimableIsLowerBound },
+    threadSizes: "unmeasured",
+    safeguards: ["preview_first", "confirm_destructive"],
+  } as const;
 }
 
-export function StorageConsult({ model, facts }: { model: AppModel; facts: StorageFacts }) {
+type ConsultDraft = ReturnType<typeof storageConsultDraft>;
+const safeguardCopy = { preview_first: "storage.cleanupConsultPreview", confirm_destructive: "storage.cleanupConsultConfirm" } as const;
+
+export function startStorageConsult(owner: AppRequests, t: Translate, draft: ConsultDraft) {
+  const reported = t(draft.reclaimable.lowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, draft.reclaimable.bytes) });
+  const text = [t("storage.cleanupConsultRequest"), ...draft.safeguards.map(rule => t(safeguardCopy[rule])),
+    ...(draft.goal ? [`${t("storage.cleanupGoal")}: ${draft.goal}`] : []), "",
+    ...draft.amounts.map(([label, value]) => `${t(label)}: ${value === undefined ? t("storage.cleanupUnknown") : `${value} B`}`),
+    reported, ...(draft.threadSizes === "unmeasured" ? [t("storage.cleanupUnmeasured")] : [])].join("\n");
+  return owner.create(text);
+}
+
+export function StorageConsult({ model }: { model: AppModel }) {
   const t = model.t.value;
   const { owner, instance, canSend } = useCleanupOwner(model);
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<{ owner: typeof owner; text: string }>();
   const state = model.storageConsult.view.value;
+  const facts = acceptedStorage(model.insights.storage.value);
   const submit = async () => {
-    if (!canSend() || state !== "ready") return;
+    if (!canSend() || model.storageConsult.view.peek() !== "ready" || !facts || acceptedStorage(model.insights.storage.peek()) !== facts) return;
     setError(undefined);
-    const text = storageConsultText(t, facts, goal);
-    const out = await model.storageConsult.create(text);
+    const out = await startStorageConsult(model.storageConsult, t, storageConsultDraft(facts, goal));
     if ("message" in out && canSend()) setError({ owner, text: out.message });
   };
   return <form onSubmit={event => { event.preventDefault(); void submit(); }}>
     <Field label={t("storage.cleanupGoal")} value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} />
-    <Button type="submit" variant="ghost" disabled={!instance || state !== "ready"}>{t("storage.cleanupConsult")}</Button>
+    <Button type="submit" variant="ghost" disabled={!instance || !facts || state !== "ready"}>{t("storage.cleanupConsult")}</Button>
     {error?.owner === owner && <Notice tone="bad">{error.text}</Notice>}
   </form>;
 }

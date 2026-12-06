@@ -12,8 +12,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { Section, SectionBody } from "../system/components/Section";
 import { Rich } from "./Rich";
-import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
-import { StorageCommands, StorageConsult, StorageIndexReview, StorageRawReview, StorageReview } from "./StorageActions";
+import { StorageCommands, StorageConsult, StorageIndexReview, StorageCollectionReview, StorageReview } from "./StorageActions";
 import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";
 
@@ -40,6 +39,8 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
     ? <span class="muted caption" role="status">{t("common.loading")}</span>
     : retry && <Button variant="ghost" disabled={loading} disabledReason={t("common.loadingRows")} onClick={retry}>{t("convo.retryLoad")}</Button>} />;
 }
+
+const storageReference = "https://github.com/tya5/shellboy/blob/c8d015c87c386e3cf4df1dc77e91a198d7dd0c63/docs/guides/cli-reference.md#storage-2-operations-plus-standalone-check-vacuum-and-clear";
 
 export function StoragePane({ model }: { model: AppModel }) {
   const t = model.t.value;
@@ -68,7 +69,7 @@ export function StoragePane({ model }: { model: AppModel }) {
         {s ? (
           <>
             <SectionBody>
-              <StorageConsult model={model} facts={s} />
+              <StorageConsult model={model} />
               <h4>{t("res.db")} <span class="mono">{s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing}</span></h4>
               {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => ({ key: c.name, value: c.bytes! }))} /> : null}
               <div class="caption">{t("res.logicalSubtotal")} <span class="mono">{s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing}</span></div>
@@ -76,7 +77,7 @@ export function StoragePane({ model }: { model: AppModel }) {
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
                   labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
                   ...bytes(c.bytes), note: c.name === "raw" ? <>
-                    <StorageRawReview model={model} />
+                    <StorageCollectionReview model={model} category="raw" />
                     <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
                   </> : c.name === "index" ? <><Button href={formatRoute({ view: "analytics", section: "index" })} variant="ghost">{t("res.openIndex")}</Button><StorageIndexReview model={model} /></> : undefined })),
                 { label: t("res.overhead"), labelDecoration: coherent ? <CompositionKey part="overhead" label={t("res.overhead")} /> : undefined,
@@ -101,10 +102,11 @@ export function StoragePane({ model }: { model: AppModel }) {
                 ...scratchGroups.map(group => ({ label: t(`storage.cleanupGroup.${group}`), ...bytes(s.scratch[group].bytes), note: <StorageReview label={t(`storage.cleanupReview.${group}`)}>
                   <p>{t("storage.cleanupScratchCounts", { count: s.scratch[group].count ?? t("storage.cleanupUnknown"), failures: s.scratch[group].failures ?? t("storage.cleanupUnknown") })}</p>
                   <p>{t("storage.cleanupScratchOmitted", { items: s.scratch[group].omittedItems ?? t("storage.cleanupUnknown"), failures: s.scratch[group].omittedFailures ?? t("storage.cleanupUnknown") })}</p>
-                  <p>{t(group === "rollbacks" ? "storage.cleanupScratchEffect" : "storage.cleanupScratchScoped")}</p>
-                  <StorageCommands model={model} commands={[`storage clear ${group}`]} />
+                  {group === "rollbacks" ? <><p>{t("storage.cleanupScratchEffect")}</p>
+                    <StorageCommands model={model} commands={["storage clear rollbacks"]} /></>
+                    : <p>{t(`storage.cleanupScratch.${group}`)}{" "}<a href={storageReference}>{t("storage.cleanupCliReference")}</a></p>}
                 </StorageReview> })),
-                { label: t("res.files"), ...bytes(s.managedFileBytes), note: <ManagedAttachmentStorage model={model} /> },
+                { label: t("res.files"), ...bytes(s.managedFileBytes), note: <StorageCollectionReview model={model} category="managed" /> },
               ]} />
             </SectionBody>
             <SectionBody>
@@ -130,7 +132,7 @@ export function StoragePane({ model }: { model: AppModel }) {
 
       {s && <Section title={t("storage.cleanupShrink")}><SectionBody>
         <StorageReview label={t("storage.cleanupShrinkReview")}><p>{t("storage.cleanupShrinkEffect")}</p>
-          <StorageCommands model={model} commands={["storage vacuum --dry-run", "storage vacuum"]} />
+          <a href={storageReference}>{t("storage.cleanupCliReference")}</a>
         </StorageReview>
       </SectionBody></Section>}
 

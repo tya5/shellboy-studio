@@ -5,9 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Link, Operations, type CallReply, type ConnectionState, type RescueState } from "../../../data/src";
 import { translator, type AppModel } from "../../../ui-core/src";
-import { readStorage } from "../../../ui-core/src/resources";
 import { GuideSourceEditor } from "../screens/GuideRegistration";
-import { ManagedAttachmentStorage } from "../screens/ManagedAttachmentStorage";
 import { StudioStorage } from "../screens/StudioStorage";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -55,26 +53,6 @@ it.each([
     await act(async () => { completeDelete!(accepted); });
     expect(sheet(host)).toBeNull();
     expect(document.activeElement).toBe(condition === "empty" ? opener : heading);
-  } finally { close(); }
-});
-
-it("dispatches managed reclaim only after confirmation and only to the selected Core", () => {
-  const current = signal<ReturnType<typeof owner>>(owner("managed-core"));
-  const { call, ops } = commandSink();
-  type Input = Parameters<typeof ManagedAttachmentStorage>[0]["model"];
-  const storage = signal<ReturnType<Input["insights"]["storage"]["peek"]>>({ value: readStorage({ managed_bytes: 8192 }), loading: false, error: undefined });
-  const model: Input = { t: signal(t), connection: signal("connected"), data: { owner: current, coreManagement: signal(true) },
-    insights: { storage }, ops };
-  const { host, close } = mount(<ManagedAttachmentStorage model={model} />);
-  try {
-    click(findButton(host, t("storage.reclaimNow")));
-    expect(call).not.toHaveBeenCalled();
-    click(findButton(host.querySelector(`[role="group"][aria-label="${t("storage.reclaimNow")}"]`)!, t("storage.reclaimNow")));
-    expect(call).toHaveBeenCalledExactlyOnceWith("storage.collect", { category: "managed_images" }, expect.objectContaining({ selectedInstance: "managed-core", mutation: true }));
-    const canSend = call.mock.calls[0]![2]!.canSend!;
-    expect(canSend()).toBe(true);
-    act(() => { current.value = owner("replacement"); });
-    expect(canSend()).toBe(false);
   } finally { close(); }
 });
 
