@@ -6,7 +6,7 @@ import { isThreadRecovery, statusOfActivity, type AppModel } from "../../../../u
 import type { MenuEntry } from "./Menu";
 
 /** Stop and Retry follow the row's owner activity, not the merged attention mark (an open question shows awaiting). */
-export function threadMenuEntries(model: AppModel, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: ThreadActions, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
+export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary, onDelete: (row: ThreadSummary, opener: HTMLElement | null) => void, actions: Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "admit"> }, opts?: { onEditTags?: (opener: HTMLElement | null) => void; onMove?: (opener: HTMLElement | null) => void }): MenuEntry[] {
   const archived = row.archived_at !== undefined;
   const activity = statusOfActivity(row.activity);
   const liveRun = activity === "running" || activity === "waiting" || isThreadRecovery(row.activity);

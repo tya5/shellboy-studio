@@ -1,4 +1,4 @@
-import { useInstructionsBinding } from "./thread-settings-destination";
+import { ThreadInstructionsBinding } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
 import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
@@ -102,10 +102,9 @@ function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const renameThread = useRef<() => void>(null);
-  const { onThreadSettings, ...instructions } = useInstructionsBinding(() => {
-    const owner = model.data.owner.peek();
-    return { thread: model.handle.peek()?.threadId, instance: owner.state === "connected" ? owner.info.instance_id : undefined };
-  });
+  const instructionsOwner = model.data.owner.value;
+  const instructionsScope = { thread: model.handle.value?.threadId,
+    instance: instructionsOwner.state === "connected" ? instructionsOwner.info.instance_id : undefined };
   const appRef = useRef<HTMLDivElement>(null);
   const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();
@@ -427,7 +426,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           </div>
         </AppSidebar>
         <div class="main">
-          {route.view === "conversation" ? <ThreadHeader onThreadSettings={onThreadSettings} renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          {route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{title ?? ""}</b></div>
             <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
@@ -451,7 +450,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           <section class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} {...instructions} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
           </section>
           {statusFooter}
@@ -464,6 +463,8 @@ function AppSurface({ context }: { context: DesignContext }) {
       </AppFrame>
   );
   return <div class="app" ref={appRef}>
-    <AppRescuePlacement startupVisible={!!chrome.startup} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+    <ThreadInstructionsBinding scope={instructionsScope}>
+      <AppRescuePlacement startupVisible={!!chrome.startup} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+    </ThreadInstructionsBinding>
   </div>;
 }

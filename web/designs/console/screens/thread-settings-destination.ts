@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from "preact/hooks";
+import { createContext, h, type ComponentChildren } from "preact";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Translate } from "../../../ui-core/src/i18n";
 import type { RightPanelTab } from "../../../ui-core/src/model";
 import type { MenuEntry } from "../system/components/Menu";
@@ -8,37 +9,49 @@ import type { SettingsDestination } from "./ThreadSettingsPanel";
 
 export type InstructionsRequest = { instance: string; thread: string; field: "instructions" };
 
-export function useInstructionsBinding(readScope: () => { thread?: string; instance?: string | null }) {
-  const [instructionRequest, setRequest] = useState<InstructionsRequest>();
-  return {
-    onThreadSettings: () => {
-      const { thread, instance } = readScope();
-      if (thread && instance) setRequest({ thread, instance, field: "instructions" });
+type Scope = { thread?: string; instance?: string | null };
+const InstructionsBinding = createContext<{
+  scope: Scope; select(scope: Scope): void; request?: InstructionsRequest; consume(): void;
+} | undefined>(undefined);
+
+export function ThreadInstructionsBinding({ scope, children }: { scope: Scope; children: ComponentChildren }) {
+  const current = useRef(scope);
+  current.current = scope;
+  const [request, setRequest] = useState<InstructionsRequest>();
+  return h(InstructionsBinding.Provider, { value: { scope, request,
+    select: ({ thread, instance }) => {
+      if (thread && instance && thread === current.current.thread && instance === current.current.instance) {
+        setRequest({ instance, thread, field: "instructions" });
+      }
     },
-    instructionRequest,
-    consumeInstructions: () => setRequest(undefined),
-  };
+    consume: () => setRequest(value => value === request ? undefined : value),
+  } }, children);
 }
 
-export function threadSettingsEntry(t: Translate, onSelect: () => void): MenuEntry {
-  return { key: "thread-settings", icon: "settings.applicationPanel", label: t("instructions.threadSettings"), onSelect };
+export function useThreadSettingsEntry(t: Translate, displayedThread?: string): MenuEntry | undefined {
+  const binding = useContext(InstructionsBinding);
+  const scope = binding?.scope;
+  if (!binding || !scope?.instance || !scope.thread || scope.thread !== displayedThread) return;
+  return { key: "thread-settings", icon: "settings.applicationPanel", label: t("instructions.threadSettings"), onSelect: () => binding.select(scope) };
 }
 
-export function useThreadSettingsDestination({ request, consumeRequest, instance, thread, tab, requestedDestination, dispatch,
+export function useThreadSettingsDestination({ instance, thread, tab, requestedDestination, dispatch,
   panel, panelCollapsed, setTab, onExpandDockedPanel }: {
-  request?: InstructionsRequest; consumeRequest?: () => void; instance?: string; thread?: string; tab: RightPanelTab;
+  instance?: string; thread?: string; tab: RightPanelTab;
   requestedDestination?: SettingsDestination; dispatch(event: ConversationSurfaceIntent): void;
   panel: ConversationPanel; panelCollapsed: boolean; setTab(tab: RightPanelTab): void; onExpandDockedPanel?: () => void;
 }) {
-  const destination = qualifiedSettingsDestination(requestedDestination, { thread, tab });
+  const binding = useContext(InstructionsBinding);
+  const request = binding?.request;
+  const destination = qualifiedSettingsDestination(requestedDestination, { instance, thread, tab });
   useLayoutEffect(() => {
-    if (destination !== requestedDestination) dispatch({ type: "scope", thread, tab });
-  }, [destination, requestedDestination, thread, tab]);
+    if (destination !== requestedDestination) dispatch({ type: "scope", instance, thread, tab });
+  }, [destination, requestedDestination, instance, thread, tab]);
   const clearDestination = () => dispatch({ type: "destination", destination: undefined });
   const openPhonePanelIfHidden = () => { if (panel.kind === "sheet-closed") panel.open(); };
   const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
     if (tab === "settings" && thread) {
-      const next: SettingsDestination = { thread, field, consume: () => dispatch({ type: "consume", destination: next }) };
+      const next: SettingsDestination = { instance, thread, field, consume: () => dispatch({ type: "consume", destination: next }) };
       dispatch({ type: "destination", destination: next });
     } else clearDestination();
     setTab(tab);
@@ -48,7 +61,7 @@ export function useThreadSettingsDestination({ request, consumeRequest, instance
   useLayoutEffect(() => {
     if (!request) return;
     if (request.thread === thread && request.instance === instance) openThreadPanel("settings", request.field);
-    consumeRequest?.();
+    binding?.consume();
   }, [request, thread, instance]);
   return { destination, clearDestination, openThreadPanel, openPhonePanelIfHidden };
 }

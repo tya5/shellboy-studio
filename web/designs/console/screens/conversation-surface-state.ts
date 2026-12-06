@@ -7,10 +7,10 @@ export type ConversationSurfaceState = {
   sheetLabel?: string;
   shellStop?: ShellStopTarget;
 };
-type DestinationScope = { thread: string | undefined; tab: RightPanelTab };
+type DestinationScope = { instance?: string; thread: string | undefined; tab: RightPanelTab };
 
 export function qualifiedSettingsDestination(destination: SettingsDestination | undefined, scope: DestinationScope) {
-  return scope.tab === "settings" && destination?.thread === scope.thread ? destination : undefined;
+  return scope.tab === "settings" && destination?.instance === scope.instance && destination?.thread === scope.thread ? destination : undefined;
 }
 
 export type ConversationSurfaceIntent =
