@@ -14,8 +14,7 @@ import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
-import { useOverlayOwner } from "../system/components/OverlayHost";
-import { returnFocusAfterCommit, visibleFocusTarget } from "../system/focus";
+import { CommittedFocusScope, createCommittedFocusReturn, visibleFocusTarget } from "../system/focus";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
   const owner = model.data.owner.value;
@@ -33,6 +32,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
     const owner = model.data.owner.peek();
     return model.data.coreManagement.peek() && owner.state === "connected" && owner.info.instance_id === instance && owner.info.operation_epoch === epoch;
   };
+  const [focusReturn] = useState(createCommittedFocusReturn);
   const [review] = useState(() => new LargeThreadReview(model.ops, model.data.listHint, instance, epoch, current));
   useLayoutEffect(() => { void review.refresh(); return () => review.retire(); }, [review]);
   const [actions] = useState(() => new ThreadActions(model.ops, model.threadActions.peek().scope));
@@ -46,7 +46,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
     retireActions();
     review.remove(id);
   };
-  return <LargeThreadsView t={t} onBack={onBack} snapshot={review.snapshot} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
+  return <LargeThreadsView t={t} onBack={onBack} snapshot={review.snapshot} focusReturn={focusReturn} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
     canConsult={review.hasSnapshot.value && model.connection.value === "connected" && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
     commands={{
       measure: all => void review.measure(all), stop: () => review.stop(), select: (id, checked) => review.select(id, checked),
@@ -83,6 +83,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
 export type LargeThreadsSnapshot = LargeThreadReview["snapshot"];
 export type LargeThreadsViewProps = {
   t: Translate; snapshot: LargeThreadsSnapshot; onBack(): void; blocked: boolean;
+  focusReturn: ReturnType<typeof createCommittedFocusReturn>;
   exportState: ThreadExportReview["kind"]; consultScope: object; canConsult: boolean;
   commands: {
     measure(all: boolean): void; stop(): void; select(id: string, checked: boolean): void; refresh(): void; more(): void;
@@ -92,8 +93,7 @@ export type LargeThreadsViewProps = {
   renderDelete(row: LargeThreadRow, close: () => void, returnFocus: () => HTMLElement | null): ComponentChildren;
 };
 
-export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
-  const overlay = useOverlayOwner();
+export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
   const opener = useRef<HTMLElement>();
@@ -112,12 +112,11 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
   const retiringFocus = targetId && !target && detail.current?.contains(document.activeElement) ? document.activeElement : null;
   useLayoutEffect(() => {
     if (!targetId || target) return;
-    if (overlay) void overlay.returnFocus(listFocus, retiringFocus, !!retiringFocus);
-    else if (retiringFocus) void returnFocusAfterCommit(listFocus, retiringFocus);
+    focusReturn.request(retiringFocus, listFocus);
     commands.retire();
     setAction(undefined);
     setTarget(undefined);
-  }, [targetId, target, commands, retiringFocus, overlay]);
+  }, [targetId, target, commands, retiringFocus, focusReturn]);
   const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
@@ -150,7 +149,7 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
         if (kind === "trim") commands.trim(target.thread_id);
         else if (kind === "delete") deleteReview(); else setAction(kind);
       }}>{t("largeThreads.review")}</Button>} />;
-    return <div ref={detail}>
+    return <CommittedFocusScope.Provider value={focusReturn}><div ref={detail}>
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
@@ -169,7 +168,7 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
           {(exportState === "saved" || exportState === "handedOff") && <Button variant="ghost" onClick={deleteReview}>{t("largeThreads.reviewDelete")}</Button>}
         </div>}
       </WorkSheet>}
-    </div>;
+    </div></CommittedFocusScope.Provider>;
   }
   const measure = (all: boolean) => <Button variant="ghost" buttonRef={all ? allButton : selectedButton} onClick={event => {
     if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: all ? "all" : "selected" };

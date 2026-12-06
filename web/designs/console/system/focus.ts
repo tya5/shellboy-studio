@@ -1,3 +1,5 @@
+import { createContext } from "preact";
+
 const TAB_CANDIDATES = 'a[href],area[href],button,input,select,textarea,iframe,summary,[tabindex],[contenteditable],audio[controls],video[controls]';
 
 export function tabStops(root: ParentNode): HTMLElement[] {
@@ -13,15 +15,45 @@ export function tabStops(root: ParentNode): HTMLElement[] {
   });
 }
 
-/** Resolve after Preact's synchronous DOM commit, not while a surface unmounts. */
-export function returnFocusAfterCommit(resolve: () => HTMLElement | null, previous: Element | null = null, owned = true): Promise<void> {
-  return Promise.resolve().then(() => {
-    if (!owned) return;
-    const active = document.activeElement;
-    if (active && active !== document.body && active !== previous && active.isConnected) return;
-    visibleFocusTarget(resolve())?.focus();
-  });
+type FocusDisposition = "preserved" | "restored" | "unavailable";
+type ResolveFocus = () => HTMLElement | null;
+
+function commitFocus(resolve: ResolveFocus, previous: Element | null): FocusDisposition {
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== previous && active.isConnected) return "preserved";
+  const target = visibleFocusTarget(resolve());
+  if (!target) return "unavailable";
+  target.focus();
+  return document.activeElement === target ? "restored" : "unavailable";
 }
+
+/** Resolve after Preact's synchronous DOM commit, not while a surface unmounts. */
+export function returnFocusAfterCommit(resolve: ResolveFocus, previous: Element | null = null) {
+  return Promise.resolve().then(() => commitFocus(resolve, previous));
+}
+
+/** One decision for surfaces that can retire together in the same commit. */
+export function createCommittedFocusReturn() {
+  let origin: { previous: Element; resolve: ResolveFocus } | undefined;
+  let pending = false;
+  let completion: Promise<FocusDisposition> | undefined;
+  return {
+    get completion() { return completion; },
+    request(previous: Element | null, resolve: ResolveFocus) {
+      if (previous && !origin) origin = { previous, resolve };
+      if (pending) return;
+      pending = true;
+      completion = Promise.resolve().then(() => {
+        const selected = origin;
+        origin = undefined;
+        pending = false;
+        return selected ? commitFocus(selected.resolve, selected.previous) : "preserved";
+      });
+    },
+  };
+}
+
+export const CommittedFocusScope = createContext<ReturnType<typeof createCommittedFocusReturn> | undefined>(undefined);
 
 export function visibleFocusTarget(node: HTMLElement | null | undefined): HTMLElement | null {
   if (!node?.isConnected || node.matches(':disabled') || node.closest('[hidden],[inert],dialog:not([open])')) return null;

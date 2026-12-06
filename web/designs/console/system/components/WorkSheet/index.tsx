@@ -1,3 +1,4 @@
+import { CommittedFocusScope, returnFocusAfterCommit } from "../../focus";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
@@ -5,6 +6,7 @@ import { useContext, useId, useLayoutEffect, useRef } from "preact/hooks";
 
 export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusOnOpen, dismissOnOutside = true, committedReturn = false }: { committedReturn?: boolean; open: boolean; onClose: () => void; getReturnFocusTarget: () => HTMLElement | null; focusOnOpen?: () => void; dismissOnOutside?: boolean }) {
   const owner = useOverlayOwner();
+  const focusScope = useContext(CommittedFocusScope);
   const ref = useRef<HTMLDialogElement>(null);
   const returnTarget = useRef(getReturnFocusTarget);
   returnTarget.current = getReturnFocusTarget;
@@ -13,18 +15,20 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
     if (!dialog || !owner) return;
     const close = () => {
       if (!dialog.open) return;
-      const ownedFocus = dialog.contains(document.activeElement);
+      const active = document.activeElement;
+      const ownedFocus = dialog.contains(active);
       const resolve = returnTarget.current;
       owner.retire(dialog);
       dialog.close();
       if (!committedReturn) resolve()?.focus();
-      else void owner.returnFocus(resolve, document.activeElement, ownedFocus);
+      else if (focusScope) focusScope.request(ownedFocus ? active : null, resolve);
+      else if (ownedFocus) void returnFocusAfterCommit(resolve, document.activeElement);
     };
     if (!open) { close(); return; }
     if (!dialog.open) dialog.showModal();
     focusOnOpen?.();
     return close;
-  }, [open, owner]);
+  }, [open, owner, focusScope]);
   return { ref, "data-overlay-modal": "", onClick: (event: JSX.TargetedMouseEvent<HTMLDialogElement>) => {
     if (dismissOnOutside && event.target === event.currentTarget && event.button === 0 && !event.ctrlKey) {
       const rect = event.currentTarget.getBoundingClientRect();

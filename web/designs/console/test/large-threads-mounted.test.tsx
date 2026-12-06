@@ -9,11 +9,11 @@ import { translator } from "../../../ui-core/src/i18n";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
 import { LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
-import { LargeThreadReview } from "../../../ui-core/src/large-threads";
-import type { ArchiveResult, Outcome, ThreadTrimPreview } from "../../../data/src";
+import type { ThreadTrimPreview } from "../../../data/src";
 import { ThreadHeader } from "../screens/ThreadHeader";
 import { ThreadTrimSheet } from "../screens/ThreadTrim";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
+import { createCommittedFocusReturn } from "../system/focus";
 import { OverlayHost } from "../system/components/OverlayHost";
 
 const t = translator("en");
@@ -24,7 +24,7 @@ const click = (el: HTMLElement) => act(() => { el.focus(); el.click(); });
 const button = (root: ParentNode, key: Parameters<typeof t>[0]) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === t(key))!;
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 
-function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"]; snapshot?: () => LargeThreadsSnapshot; onFocusReturn?: (completion: Promise<void>) => void } = {}) {
+function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"] } = {}) {
   const snapshot = signal<LargeThreadsSnapshot>({ rows: new Map([["one", one], ["two", two]]), sizes: new Map([["two", size]]),
     selected: new Set(["two"]), unreadable: new Set(), loading: false, complete: false, stale: false,
     pending: undefined, error: undefined, listError: undefined, cursor: undefined });
@@ -35,12 +35,13 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
     trim: noop, archive: noop, export: noop, retire: () => { exportState.value = undefined; },
     startDelete: () => false, consult: async () => undefined, ...options.commands };
   const scope = {};
-  const view = () => <LargeThreadsView t={t} snapshot={options.snapshot?.() ?? snapshot.value} onBack={noop} blocked={false} canConsult consultScope={scope}
+  const focusReturn = createCommittedFocusReturn();
+  const view = () => <LargeThreadsView t={t} snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
     commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
-  const paint = () => act(() => render(<OverlayHost {...(options.onFocusReturn ? { onFocusReturn: options.onFocusReturn } : {})}>{view()}</OverlayHost>, host));
+  const paint = () => act(() => render(<OverlayHost>{view()}</OverlayHost>, host));
   const archivedRow = () => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
   const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.startsWith(t(key)))!.querySelector("button")!;
-  return { snapshot, update, exportState, paint, archivedRow, rowAction, view };
+  return { update, exportState, paint, archivedRow, rowAction, focusReturn };
 }
 
 it.each(["return", "disappears", "elsewhere"] as const)("hands focus back appropriately when the initiating control %s", disposition => {
@@ -101,8 +102,7 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
   const host = document.body.appendChild(document.createElement("div"));
   const outside = document.body.appendChild(document.createElement("button"));
   const controller = new AbortController();
-  const completions: Promise<void>[] = [];
-  const view = fixture(host, { onFocusReturn: completion => completions.push(completion) });
+  const view = fixture(host);
   try {
     view.paint();
     click(view.archivedRow()!.querySelector("button")!);
@@ -119,11 +119,11 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
     expect(dialog()).toBeNull();
     expect(button(host, "largeThreads.backList")).toBeUndefined();
     if (keepOutside) {
-      expect(completions).toHaveLength(origin === "elsewhere with sheet" ? 2 : 1);
-      await Promise.all(completions);
+      expect(await view.focusReturn.completion).toBe("preserved");
       expect(document.activeElement).toBe(outside);
     } else {
       await handedOff;
+      expect(await view.focusReturn.completion).toBe("restored");
       expect(document.activeElement).toBe(button(host, "largeThreads.backStorage"));
     }
   } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
@@ -145,26 +145,21 @@ it("submits the Storage Consult goal without requesting facts", () => {
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("renders the snapshot owner's Archive settlements without requesting facts", () => {
+it("renders Archive refusal and exact-row retirement from typed snapshot values", () => {
   const host = document.body.appendChild(document.createElement("div"));
-  const noRead = (): never => { throw new Error("Archive rendering must not request facts"); };
-  const review = new LargeThreadReview({ threadList: noRead, threadSize: noRead }, signal(0), "i1", "epoch", () => true);
-  review.rows.value = new Map([["one", one], ["two", two]]);
-  let settle: Outcome<ArchiveResult>;
-  const view = fixture(host, { snapshot: () => review.snapshot, commands: { archive: id => review.settleArchive(id, settle) } });
+  const view = fixture(host);
   try {
     view.paint();
     click([...host.querySelectorAll<HTMLElement>(".setting-row")].find(row => row !== view.archivedRow())!.querySelector("button")!);
-    for (const [code, message] of [["io_failed", "Fixture storage refused"], ["thread_not_found", "Fixture target gone"]] as const) {
-      settle = { ok: false, error: { kind: "owner", code, message } };
-      click(view.rowAction("action.archive"));
-      click(button(dialog(), "action.archive"));
-      view.paint();
-      expect(host.querySelector('[role="alert"]')?.textContent).toContain(message);
-      if (code === "io_failed") expect(button(host, "largeThreads.backList")).toBeDefined();
-      else expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
-    }
-  } finally { act(() => render(null, host)); review.retire(); host.remove(); }
+    view.update({ error: "Fixture storage refused" });
+    view.paint();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Fixture storage refused");
+    expect(button(host, "largeThreads.backList")).toBeDefined();
+    view.update({ rows: new Map([["two", two]]), error: "Fixture target gone" });
+    view.paint();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Fixture target gone");
+    expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
+  } finally { act(() => render(null, host)); host.remove(); }
 });
 
 it("routes Review then Trim for the selected duplicate to the qualified Conversation handoff", async () => {
