@@ -68,7 +68,7 @@ const maintenancePhases = ["stopping", "running", "starting", "ready", "attached
 const noMaintenanceReport = ["not_run", "stop_unconfirmed", "spawn_failed", "unknown"] as const;
 export type MaintenanceReport = { kind: "logs"; removed: string[]; failures: { path: string; reason: string }[] }
   | { kind: "vacuum"; bytes_freed: number; db_file_bytes_before: number; db_file_bytes_after: number; quick_check: string | null };
-export type MaintenanceState = { action: MaintenanceAction; phase: typeof maintenancePhases[number]; outcome:
+export type MaintenanceState = { attempt_id: string; action: MaintenanceAction; phase: typeof maintenancePhases[number]; outcome:
   null | { kind: typeof noMaintenanceReport[number] }
     | { kind: "exited"; success: boolean; status: string; report: MaintenanceReport | null; error: string | null; stderr: string } };
 
@@ -77,7 +77,7 @@ export function maintenanceActive(state: MaintenanceState | null | undefined): b
 }
 
 function validMaintenance(value: unknown): boolean {
-  if (!isObject(value) || (value.action !== "clear_logs" && value.action !== "vacuum")
+  if (!isObject(value) || typeof value.attempt_id !== "string" || !value.attempt_id || (value.action !== "clear_logs" && value.action !== "vacuum")
     || !maintenancePhases.some(phase => phase === value.phase)) return false;
   const outcome = value.outcome;
   if (outcome === null) return value.phase === "stopping" || value.phase === "running";

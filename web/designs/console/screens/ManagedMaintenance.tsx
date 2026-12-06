@@ -44,17 +44,27 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  const [pending, setPending] = useState(false);
-  const inFlight = useRef(false);
+  type Submission = { previous?: string; receipt: "waiting" | "accepted" };
+  const [pending, setPending] = useState<Submission>();
+  const inFlight = useRef<Submission>();
   const [refused, setRefused] = useState<Refusal>();
-  const waiting = pending && !maintenanceActive(operation);
+  const matches = (published: MaintenanceState | null | undefined, submitted: Submission) =>
+    published?.action === action && published.attempt_id !== submitted.previous;
+  const observed = pending && matches(operation, pending);
+  const waiting = pending?.receipt === "waiting" && !observed;
+  useLayoutEffect(() => {
+    if (pending && observed && inFlight.current === pending) {
+      inFlight.current = undefined;
+      setPending(undefined);
+    }
+  }, [pending, observed]);
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && enabled;
   const available = managed && qualifiedResource(storage) !== undefined;
   const [review, setReview] = useState<{ owner: typeof owner; storage: typeof storage }>();
   const qualified = available && review?.owner === owner && review.storage === storage;
-  const confirming = qualified && !waiting && !maintenanceActive(current);
+  const confirming = qualified && (!pending || observed) && !maintenanceActive(current);
   const opener = useRef<HTMLButtonElement>(null);
   const focusedConfirm = useRef(false);
   useLayoutEffect(() => {
@@ -76,14 +86,23 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
         onBlur={() => { focusedConfirm.current = false; }} onClick={event => {
           if (!instance || inFlight.current || !isCurrent()) return;
           if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) opener.current?.focus();
-          inFlight.current = true;
+          const submitted: Submission = { previous: operation?.attempt_id, receipt: "waiting" };
+          inFlight.current = submitted;
           setReview(undefined);
-          setPending(true);
+          setPending(submitted);
           setRefused(undefined);
           void send(action, instance, isCurrent).then(refusal => {
-            inFlight.current = false;
-            setPending(false);
-            setRefused(refusal);
+            if (inFlight.current !== submitted) return;
+            if (matches(read().lifecycle?.maintenance, submitted)) return;
+            if (refusal) {
+              inFlight.current = undefined;
+              setPending(undefined);
+              setRefused(refusal);
+            } else {
+              const accepted: Submission = { ...submitted, receipt: "accepted" };
+              inFlight.current = accepted;
+              setPending(accepted);
+            }
           });
         }}>{t("storage.maintenanceRun")}</Button> : !waiting && !maintenanceActive(current) && available
           ? <p>{t("storage.maintenanceReviewAgain")}</p> : null}

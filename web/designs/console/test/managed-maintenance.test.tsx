@@ -40,14 +40,15 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
     expect(document.activeElement).toBe(opener);
     expect(send).toHaveBeenCalledWith("vacuum", "i1", expect.any(Function));
     expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
-    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
+    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: "run-1", action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
-      action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", report: {
+      attempt_id: "run-1", action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
     } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenanceBytes", { freed: "4 KiB", before: "8 KiB", after: "4 KiB" }));
     expect(host.textContent).toContain(t("storage.maintenancePhase.start_failed"));
+    expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
   } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); }
 });

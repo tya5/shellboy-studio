@@ -575,6 +575,23 @@ impl Launch {
         admitted: tokio::sync::oneshot::Sender<bool>,
         cancel: &CancellationToken,
     ) {
+        self.maintain_with(action, process, admitted, cancel, platform::stop_child)
+            .await;
+    }
+
+    async fn maintain_with(
+        &mut self,
+        action: super::maintenance::MaintenanceAction,
+        process: Process,
+        admitted: tokio::sync::oneshot::Sender<bool>,
+        cancel: &CancellationToken,
+        stop: impl AsyncFnOnce(
+            Option<&mut Child>,
+            &Path,
+            Option<&str>,
+            Option<Duration>,
+        ) -> Option<bool>,
+    ) {
         use super::{
             State, StopOutcome,
             maintenance::{Maintenance, MaintenanceOutcome, MaintenancePhase},
@@ -585,13 +602,14 @@ impl Launch {
         }
         self.state.send_modify(|state| {
             state.maintenance = Some(Maintenance {
+                attempt_id: uuid::Uuid::new_v4(),
                 action,
                 phase: MaintenancePhase::Stopping,
                 outcome: None,
             });
         });
         let _ = admitted.send(true);
-        let reaped = self.drain_owner().await;
+        let reaped = self.drain_owner_with(stop).await;
         self.owner.instance_id = None;
         let clean = self.state.borrow().stop_outcome == Some(StopOutcome::Clean);
         let (outcome, may_restart) = if !clean {
@@ -623,6 +641,18 @@ impl Launch {
     }
 
     async fn drain_owner(&mut self) -> bool {
+        self.drain_owner_with(platform::stop_child).await
+    }
+
+    async fn drain_owner_with(
+        &mut self,
+        stop: impl AsyncFnOnce(
+            Option<&mut Child>,
+            &Path,
+            Option<&str>,
+            Option<Duration>,
+        ) -> Option<bool>,
+    ) -> bool {
         use super::{Phase, StopOutcome};
         let Some(mut child) = self.owner.child.take() else {
             return true;
@@ -635,7 +665,7 @@ impl Launch {
                     .await;
                 self.state
                     .send_modify(|state| state.phase = Phase::Stopping);
-                platform::stop_child(
+                stop(
                     Some(&mut child),
                     &self.owner.data,
                     Some(&instance),
@@ -1546,7 +1576,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     #[ignore = "subprocess fixture only"]
     async fn maintenance_lock_child_fixture() {
@@ -1554,22 +1583,36 @@ mod tests {
         let data = PathBuf::from(std::env::var_os("STUDIO_MAINT_TEST_DATA").unwrap());
         let address = std::env::var("STUDIO_MAINT_TEST_ADDRESS").unwrap();
         let lock = shellboy::app::OwnerLock::acquire(&data).unwrap();
-        let owner = std::env::var_os("STUDIO_MAINT_TEST_OWNER").is_some();
-        let mut term =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
         let mut barrier = tokio::net::TcpStream::connect(address).await.unwrap();
         barrier.write_u8(1).await.unwrap();
-        if owner {
-            term.recv().await.unwrap();
-            barrier.write_u8(2).await.unwrap();
-        }
         assert_eq!(barrier.read_u8().await.unwrap(), 3);
         drop(lock);
+        if std::env::var_os("STUDIO_MAINT_TEST_FAIL").is_some() {
+            std::process::exit(1);
+        }
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn maintenance_supervisor_reaps_then_runs_under_exclusive_lock_then_restarts() {
+        for mode in [
+            MaintenanceCase::Clean,
+            MaintenanceCase::Unclean,
+            MaintenanceCase::Quit,
+            MaintenanceCase::Failed,
+        ] {
+            maintenance_case(mode).await;
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum MaintenanceCase {
+        Clean,
+        Unclean,
+        Quit,
+        Failed,
+    }
+
+    async fn maintenance_case(mode: MaintenanceCase) {
         use super::super::{
             Phase, State, StopOutcome,
             maintenance::{MaintenanceAction, MaintenanceOutcome, MaintenancePhase},
@@ -1600,17 +1643,21 @@ mod tests {
             .kill_on_drop(true);
             cmd
         };
-        let mut child = command(&listeners.0)
-            .env("STUDIO_MAINT_TEST_OWNER", "1")
-            .spawn()
-            .unwrap();
+        let mut original_command = command(&listeners.0);
+        if mode == MaintenanceCase::Unclean {
+            original_command.env("STUDIO_MAINT_TEST_FAIL", "1");
+        }
+        let mut child = original_command.spawn().unwrap();
         let mut stdout = child.stdout.take().unwrap();
         let output = tokio::spawn(async move {
             tokio::io::copy(&mut stdout, &mut tokio::io::sink())
                 .await
                 .unwrap();
         });
-        let maintenance = command(&listeners.1);
+        let mut maintenance = command(&listeners.1);
+        if mode == MaintenanceCase::Failed {
+            maintenance.env("STUDIO_MAINT_TEST_FAIL", "1");
+        }
         let config = dir.0.join("core.toml");
         fs::write(&config, "").unwrap();
         crate::guide_preference::set_enabled(&dir.0, false).unwrap();
@@ -1664,15 +1711,16 @@ mod tests {
         };
         let (admit, accepted) = tokio::sync::oneshot::channel::<bool>();
         let cancel = CancellationToken::new();
-        // Begin stop only after the child has installed its signal handler and taken the profile lock.
+        // Begin stop only after the child has taken the production profile lock.
         let (mut original, _) = timeout(Duration::from_secs(10), listeners.0.accept())
             .await
             .unwrap()
             .unwrap();
         assert_eq!(original.read_u8().await.unwrap(), 1);
+        let (shutdown, shutdown_requested) = tokio::sync::oneshot::channel::<()>();
         let exercise = async {
             assert!(accepted.await.unwrap());
-            assert_eq!(original.read_u8().await.unwrap(), 2);
+            shutdown_requested.await.unwrap();
             assert_eq!(
                 observed.borrow().maintenance.as_ref().unwrap().phase,
                 MaintenancePhase::Stopping
@@ -1681,8 +1729,14 @@ mod tests {
                 shellboy::app::OwnerLock::acquire(&data).is_err(),
                 "original child still excludes competitors"
             );
+            if mode == MaintenanceCase::Quit {
+                cancel.cancel();
+            }
             stopped.send_replace(ready_id);
             original.write_u8(3).await.unwrap();
+            if matches!(mode, MaintenanceCase::Quit | MaintenanceCase::Unclean) {
+                return;
+            }
             let (mut standalone, _) = listeners.1.accept().await.unwrap();
             assert_eq!(standalone.read_u8().await.unwrap(), 1);
             {
@@ -1708,18 +1762,46 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 ended.maintenance.as_ref().unwrap().outcome,
-                Some(MaintenanceOutcome::Exited { success: true, .. })
+                Some(MaintenanceOutcome::Exited { success, .. }) if success == (mode == MaintenanceCase::Clean)
             ));
             assert!(shellboy::app::OwnerLock::acquire(&data).is_ok());
         };
         timeout(Duration::from_secs(15), async {
             tokio::join!(
-                launch.maintain(MaintenanceAction::Vacuum, maintenance, admit, &cancel),
-                exercise
+                launch.maintain_with(
+                    MaintenanceAction::Vacuum,
+                    maintenance,
+                    admit,
+                    &cancel,
+                    async move |child, _data, _instance, budget| {
+                        stop_owned_child(
+                            child.unwrap(),
+                            async move { shutdown.send(()).is_ok() },
+                            budget,
+                        )
+                        .await
+                    }
+                ),
+                exercise,
             );
         })
         .await
-        .expect("disposable maintenance fixture exceeded its deadline");
+        .unwrap_or_else(|_| panic!("maintenance fixture exceeded deadline: {mode:?}"));
+        let final_state = observed.borrow();
+        let operation = final_state.maintenance.as_ref().unwrap();
+        match mode {
+            MaintenanceCase::Quit => {
+                assert_eq!(operation.phase, MaintenancePhase::NotRestarted);
+                assert_eq!(operation.outcome, Some(MaintenanceOutcome::NotRun));
+            }
+            MaintenanceCase::Unclean => {
+                assert_eq!(operation.phase, MaintenancePhase::StartFailed);
+                assert_eq!(operation.outcome, Some(MaintenanceOutcome::StopUnconfirmed));
+            }
+            MaintenanceCase::Clean | MaintenanceCase::Failed => {
+                assert_eq!(operation.phase, MaintenancePhase::StartFailed);
+            }
+        }
     }
 
     async fn fake_core(owner: &mut ManagedOwner, mode: &str) -> std::process::ExitStatus {
