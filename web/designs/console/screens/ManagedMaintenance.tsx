@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { maintenanceActive, type MaintenanceAction, type MaintenanceState } from "../../../data/src/protocol";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { qualifiedResource } from "../../../ui-core/src/insights";
@@ -14,30 +14,53 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
   const owner = model.data.owner.value;
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  const [sent, setSent] = useState<{ snapshot: typeof lifecycle; error: ReturnType<typeof model.data.bridgeError.peek> }>();
-  const error = model.data.bridgeError.value;
-  const waiting = sent !== undefined && lifecycle === sent.snapshot && error === sent.error;
-  const refused = sent !== undefined && lifecycle === sent.snapshot && error !== sent.error;
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const [refused, setRefused] = useState<"refused" | "uncertain">();
+  const waiting = pending && !maintenanceActive(operation);
   const storage = model.insights.storage.value;
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const managed = !!instance && lifecycle?.phase === "running" && lifecycle.instance_id === instance
     && model.data.coreManagement.value && model.data.rescue.value === null;
   const available = managed && qualifiedResource(storage) !== undefined;
+  const [review, setReview] = useState<{ owner: typeof owner; storage: typeof storage }>();
+  const qualified = available && review?.owner === owner && review.storage === storage;
   const visible = available || waiting || !!operation;
-  return <StorageReview label={label} forceOpen={!!operation}>
+  return <StorageReview label={label} forceOpen={!!operation} onToggle={open => {
+    setReview(open && available ? { owner, storage } : undefined);
+    if (open) setRefused(undefined);
+  }}>
     {children}
     {visible ? <>
       <p>{t("storage.maintenanceConfirm")}</p>
-      <Button variant="stop-confirm" disabled={!available || waiting || maintenanceActive(current)}
-        disabledReason={!available || waiting || maintenanceActive(current) ? t("storage.maintenanceUnavailable") : ""}
+      <Button variant="stop-confirm" reasonSlot disabled={!qualified || waiting || maintenanceActive(current)}
+        disabledReason={!qualified || waiting || maintenanceActive(current) ? t(available && !waiting && !maintenanceActive(current) ? "storage.maintenanceReviewAgain" : "storage.maintenanceUnavailable") : ""}
         onClick={() => {
-          if (!available || !instance || waiting || maintenanceActive(current) || model.data.launcher.peek() !== lifecycle
+          if (!qualified || !instance || inFlight.current || maintenanceActive(current) || model.data.launcher.peek() !== lifecycle
             || model.data.owner.peek() !== owner || model.insights.storage.peek() !== storage) return;
-          if (model.data.link.launcherAction(action, instance)) setSent({ snapshot: lifecycle, error });
+          inFlight.current = true;
+          setReview(undefined);
+          setPending(true);
+          setRefused(undefined);
+          void model.data.link.call("bridge.managed_maintenance", action, { mutation: true, selectedInstance: instance,
+            canSend: () => model.data.launcher.peek() === lifecycle && model.data.owner.peek() === owner
+              && model.insights.storage.peek() === storage,
+          }).promise.then(receipt => {
+            inFlight.current = false;
+            setPending(false);
+            if (!receipt.ok) setRefused(receipt.error.kind === "unconfirmed" ? "uncertain" : "refused");
+          });
         }}>{t("storage.maintenanceRun")}</Button>
       {waiting ? <p role="status">{t("storage.maintenanceWaiting")}</p> : null}
-      {refused ? <p role="status">{t("storage.maintenanceUnavailable")}</p> : null}
+      {refused ? <p role="status">{t(refused === "uncertain" ? "storage.maintenanceResult.unknown" : "storage.maintenanceUnavailable")}</p> : null}
       {operation ? <MaintenanceResult model={model} operation={operation} /> : null}
+      {operation?.phase === "start_failed" && lifecycle && (lifecycle.phase === "failed" || lifecycle.phase === "exited")
+        && owner.state !== "connected" ? <>
+          {lifecycle.startup_diagnostic && <p>{lifecycle.startup_diagnostic}</p>}
+          <Button variant="ghost" onClick={() => {
+            if (model.data.launcher.peek() === lifecycle && model.data.owner.peek() === owner) model.data.link.launcherAction("start");
+          }}>{t("core.start")}</Button>
+        </> : null}
     </> : fallback}
     {!managed && operation && !maintenanceActive(operation) ? fallback : null}
   </StorageReview>;

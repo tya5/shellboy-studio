@@ -871,6 +871,7 @@ read -r shutdown <&3
                 studio_log: None,
                 core_log: None,
                 setup_warning: None,
+                maintenance: None,
             };
             let progress = (!fail).then_some(&record);
             let first = crate::launcher::rescue::startup_facts(

@@ -353,7 +353,7 @@ impl Launch {
     }
 
     async fn supervise_main(&mut self, cancel: CancellationToken) {
-        use super::{Action, Phase, State, maintenance::MaintenancePhase};
+        use super::{Action, Phase, Request, State, maintenance::MaintenancePhase};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
         loop {
@@ -363,10 +363,14 @@ impl Launch {
                     _ = cancel.cancelled() => break,
                     request = self.requests.recv() => {
                         let Some(request) = request else { break };
-                        if request.instance_id.is_none() && matches!(request.action, Action::Start | Action::Restart) {
-                            restart_state.manual_start();
-                            self.replace_lifecycle(State::starting());
-                            self.start().await;
+                        match request {
+                            Request::Lifecycle { action: Action::Start | Action::Restart, instance_id: None } => {
+                                restart_state.manual_start();
+                                self.replace_lifecycle(State::starting());
+                                self.start().await;
+                            }
+                            Request::Maintenance { admitted, .. } => { let _ = admitted.send(false); }
+                            _ => {}
                         }
                     }
                 }
@@ -375,6 +379,7 @@ impl Launch {
             let mut ready = false;
             let mut ready_closed = false;
             let mut manual = None;
+            let mut maintenance = None;
             let exit = loop {
                 let child = &mut self.owner.child;
                 let ready_signal = &mut self.owner.ready;
@@ -385,14 +390,26 @@ impl Launch {
                     _ = cancel.cancelled() => break None,
                     request = self.requests.recv() => {
                         let Some(request) = request else { break None; };
-                        // An accepted manual action leaves through a separate branch before exit classification.
-                        if (matches!(request.action, Action::Stop | Action::Restart)
-                            || (ready && request.action.maintenance().is_some()))
-                            && request.instance_id == self.owner.instance_id
-                            && (request.instance_id.is_some() || request.action == Action::Stop)
-                        {
-                            manual = Some(request.action);
-                            break None;
+                        match request {
+                            Request::Lifecycle { action, instance_id }
+                                if matches!(action, Action::Stop | Action::Restart)
+                                    && instance_id == self.owner.instance_id
+                                    && (instance_id.is_some() || action == Action::Stop) => {
+                                manual = Some(action);
+                                break None;
+                            }
+                            Request::Maintenance { action, instance_id, admitted } => {
+                                if ready && !admitted.is_closed()
+                                    && self.owner.instance_id.as_deref() == Some(instance_id.as_str())
+                                    && self.owner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+                                    && let Some(process) = self.owner.maintenance_command(action)
+                                {
+                                    maintenance = Some((action, process, admitted));
+                                    break None;
+                                }
+                                let _ = admitted.send(false);
+                            }
+                            _ => {}
                         }
                     },
                     result = async { match child { Some(p) => p.wait().await, None => std::future::pending().await } } => {
@@ -433,20 +450,12 @@ impl Launch {
                     },
                 }
             };
+            if let Some((action, process, admitted)) = maintenance {
+                restart_state.manual_start();
+                self.maintain(action, process, admitted, &cancel).await;
+                continue;
+            }
             if let Some(action) = manual {
-                if let Some(action) = action.maintenance() {
-                    if let Some(process) = self.owner.maintenance_command(action)
-                        && self
-                            .owner
-                            .child
-                            .as_mut()
-                            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
-                    {
-                        restart_state.manual_start();
-                        self.maintain(action, process, &cancel).await;
-                    }
-                    continue;
-                }
                 self.drain_owner().await;
                 self.owner.instance_id = None;
                 if cancel.is_cancelled() {
@@ -563,13 +572,15 @@ impl Launch {
         &mut self,
         action: super::maintenance::MaintenanceAction,
         process: Process,
+        admitted: tokio::sync::oneshot::Sender<bool>,
         cancel: &CancellationToken,
     ) {
         use super::{
-            Phase, State, StopOutcome,
+            State, StopOutcome,
             maintenance::{Maintenance, MaintenanceOutcome, MaintenancePhase},
         };
         if cancel.is_cancelled() {
+            let _ = admitted.send(false);
             return;
         }
         self.state.send_modify(|state| {
@@ -579,6 +590,7 @@ impl Launch {
                 outcome: None,
             });
         });
+        let _ = admitted.send(true);
         let reaped = self.drain_owner().await;
         self.owner.instance_id = None;
         let clean = self.state.borrow().stop_outcome == Some(StopOutcome::Clean);
@@ -598,6 +610,8 @@ impl Launch {
             operation.outcome = Some(outcome);
             operation.phase = if restart {
                 MaintenancePhase::Starting
+            } else if !may_restart && !cancel.is_cancelled() {
+                MaintenancePhase::ExitUnconfirmed
             } else {
                 MaintenancePhase::NotRestarted
             };
@@ -605,15 +619,6 @@ impl Launch {
         if restart {
             self.replace_lifecycle(State::starting());
             self.start().await;
-            self.state.send_if_modified(|state| {
-                let phase = match state.phase {
-                    Phase::External => MaintenancePhase::Attached,
-                    Phase::Failed => MaintenancePhase::StartFailed,
-                    _ => return false,
-                };
-                state.maintenance.as_mut().expect("reserved").phase = phase;
-                true
-            });
         }
     }
 
@@ -686,8 +691,14 @@ impl Launch {
         match self.owner.start().await {
             Ok(warning) => {
                 if self.owner.child.is_none() {
-                    self.state
-                        .send_modify(|state| state.phase = super::Phase::External);
+                    self.state.send_modify(|state| {
+                        state.phase = super::Phase::External;
+                        if let Some(operation) = &mut state.maintenance
+                            && operation.phase == super::maintenance::MaintenancePhase::Starting
+                        {
+                            operation.phase = super::maintenance::MaintenancePhase::Attached;
+                        }
+                    });
                 }
                 self.crashes.clear();
                 self.diagnostic.send_replace(warning);
@@ -700,6 +711,11 @@ impl Launch {
                 let message = reason.failure.message().to_owned();
                 self.state.send_modify(|state| {
                     state.phase = super::Phase::Failed;
+                    if let Some(operation) = &mut state.maintenance
+                        && operation.phase == super::maintenance::MaintenancePhase::Starting
+                    {
+                        operation.phase = super::maintenance::MaintenancePhase::StartFailed;
+                    }
                     state.failure = Some(reason.failure);
                     state.startup_diagnostic = Some(reason.reason);
                 });
