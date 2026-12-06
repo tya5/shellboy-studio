@@ -179,6 +179,7 @@ pub async fn session<O: Owner>(
     let outstanding = Arc::new(AtomicUsize::new(0));
     let mut tasks: JoinSet<()> = JoinSet::new();
     let mut handles: HashMap<u64, AbortHandle> = HashMap::new();
+    let mut measures = HashMap::new();
     loop {
         tokio::select! {
             _ = state.cancel.cancelled() => break,
@@ -271,7 +272,7 @@ pub async fn session<O: Owner>(
                 }
                 let reply = handle_frame(
                     frame, &state, &guard, &in_flight, &outstanding,
-                    &results_tx, &mut tasks, &mut handles,
+                    &results_tx, &mut tasks, &mut handles, &mut measures,
                 );
                 if let Some(frame) = reply
                     && !send(&mut socket, &frame).await
@@ -280,7 +281,7 @@ pub async fn session<O: Owner>(
                 }
             }
             Some(frame) = results_rx.recv() => {
-                if let ServerFrame::Result { id, .. } = &frame { handles.remove(id); }
+                if let ServerFrame::Result { id, .. } = &frame { handles.remove(id); measures.remove(id); }
                 if !send(&mut socket, &frame).await { break }
             }
             _ = guard.wake.notified() => {
@@ -418,6 +419,19 @@ fn release_preference_result<O: Owner>(
     }
 }
 
+struct MeasurementCall {
+    instance: String,
+    operation: String,
+    owner_operation: String,
+    cancel_sent: bool,
+}
+
+impl MeasurementCall {
+    fn admits_cancel(&self, instance: Option<&str>, operation: &str) -> bool {
+        !self.cancel_sent && instance == Some(self.instance.as_str()) && operation == self.operation
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_frame<O: Owner>(
     frame: ClientFrame,
@@ -428,6 +442,7 @@ fn handle_frame<O: Owner>(
     results_tx: &mpsc::Sender<ServerFrame>,
     tasks: &mut JoinSet<()>,
     handles: &mut HashMap<u64, AbortHandle>,
+    measures: &mut HashMap<u64, MeasurementCall>,
 ) -> Option<ServerFrame> {
     match frame {
         ClientFrame::Launcher {
@@ -506,6 +521,7 @@ fn handle_frame<O: Owner>(
             .err()
             .map(|m| error_frame("invalid_watch", &m)),
         ClientFrame::Cancel { id } => {
+            measures.remove(&id);
             if let Some(handle) = handles.remove(&id) {
                 handle.abort();
             }
@@ -515,7 +531,7 @@ fn handle_frame<O: Owner>(
             id,
             command,
             mut args,
-            operation_id,
+            mut operation_id,
             selected_instance,
         } => {
             if command == "bridge.managed_maintenance" {
@@ -619,6 +635,31 @@ fn handle_frame<O: Owner>(
                     .and_then(Value::as_str)
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
             let thread_size = command == "thread.size";
+            let cancel_size = command == "operation.cancel";
+            let measurement = if thread_size {
+                let pair = selected_instance.as_deref().zip(operation_id.as_deref());
+                let Some((instance, operation)) = pair.filter(|(instance, operation)| matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(*instance) && operation.split_once(':').is_some_and(|(epoch, nonce)| info.operation_epoch.as_deref() == Some(epoch) && uuid::Uuid::parse_str(nonce).is_ok()))) else {
+                    return Some(result_error(id, BridgeError::new("not_allowed", "Thread size requires a selected Core and operation ID")));
+                };
+                if !measures.is_empty() {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new("busy", "A Thread size request is already in flight"),
+                    ));
+                }
+                Some(MeasurementCall {
+                    instance: instance.to_owned(),
+                    operation: operation.to_owned(),
+                    owner_operation: format!(
+                        "{}:{}",
+                        operation.split_once(':').unwrap().0,
+                        uuid::Uuid::new_v4()
+                    ),
+                    cancel_sent: false,
+                })
+            } else {
+                None
+            };
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
             let selected_required = viewer_read
@@ -629,6 +670,7 @@ fn handle_frame<O: Owner>(
                 || index_maintenance
                 || instruction
                 || thread_size
+                || cancel_size
                 || thread_trim
                 || thread_ask
                 || selected_instance.is_some();
@@ -641,6 +683,7 @@ fn handle_frame<O: Owner>(
                         || attachment_maintenance
                         || index_maintenance
                         || thread_size
+                        || cancel_size
                         || thread_trim
                         || thread_ask
                         || matches!(
@@ -656,7 +699,7 @@ fn handle_frame<O: Owner>(
                         || instruction_read
                         || portable_app
                         || viewer_read
-                        || thread_size)
+                        || cancel_size)
                         && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
@@ -855,6 +898,52 @@ fn handle_frame<O: Owner>(
                     handles,
                 );
             }
+            if cancel_size {
+                let target = args.and_then(|args| {
+                    serde_json::from_value::<shellboy::protocol::OperationTarget>(args).ok()
+                });
+                if let Some(mut target) = target
+                    && let Some(active) = measures.values_mut().find(|call| {
+                        call.admits_cancel(selected_instance.as_deref(), &target.operation_id)
+                    })
+                {
+                    active.cancel_sent = true;
+                    target.operation_id.clone_from(&active.owner_operation);
+                    let instance = active.instance.clone();
+                    let owner = state.owner.clone();
+                    let tx = results_tx.clone();
+                    let handle = tasks.spawn(async move {
+                        let outcome = owner
+                            .call_selected(&instance, Command::OperationCancel(target), None, None)
+                            .await;
+                        let frame = match outcome {
+                            Ok(response) => ServerFrame::Result {
+                                id,
+                                response: serde_json::to_value(response).ok(),
+                                error: None,
+                            },
+                            Err(api) => result_error(
+                                id,
+                                BridgeError {
+                                    code: "owner_call_failed",
+                                    message: api.message.clone(),
+                                    owner_error: Some(Box::new(api)),
+                                },
+                            ),
+                        };
+                        let _ = tx.send(frame).await;
+                    });
+                    handles.insert(id, handle);
+                    return None;
+                }
+                return Some(result_error(
+                    id,
+                    BridgeError::new(
+                        "not_allowed",
+                        "Cancellation needs the active Thread size operation on this session",
+                    ),
+                ));
+            }
             let command = match build_command(&command, args) {
                 Ok(command) => command,
                 Err(e) => return Some(result_error(id, e)),
@@ -939,6 +1028,10 @@ fn handle_frame<O: Owner>(
                     id,
                     BridgeError::new("busy", "too many calls in flight; retry on user action"),
                 ));
+            }
+            if let Some(measurement) = measurement {
+                operation_id = Some(measurement.owner_operation.clone());
+                measures.insert(id, measurement);
             }
             outstanding.fetch_add(1, Ordering::SeqCst);
             let slot = Outstanding(outstanding.clone());

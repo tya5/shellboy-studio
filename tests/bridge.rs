@@ -2062,3 +2062,72 @@ async fn markdown_image_serves_bounded_raster_for_selected_local_owner() {
         );
     }
 }
+
+#[tokio::test]
+async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
+    use shellboy_studio::{
+        auth::Auth,
+        hub::Hub,
+        server::{ServerConfig, Shared, serve},
+    };
+    for no_auth in [false, true] {
+        let (owner, events_tx) = mock(list_handler);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let dir = SyntheticDir::new();
+        let state = Shared::new(
+            owner.clone(),
+            Hub::new(),
+            if no_auth {
+                Auth::disabled()
+            } else {
+                Auth::new("ab".repeat(32))
+            },
+            ServerConfig {
+                listen: addr,
+                extra_hosts: Vec::new(),
+                debug: false,
+                data_dir: dir.path().into(),
+                config_dir: dir.path().into(),
+            },
+        );
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let task = tokio::spawn(serve(listener, state.clone(), fast_poll(), cancel.clone()));
+        let cookie = if no_auth {
+            None
+        } else {
+            Some(login(addr, &state).await)
+        };
+        let mut ws = connect(addr, cookie.as_deref(), Some(&format!("http://{addr}")))
+            .await
+            .unwrap();
+        next_t(&mut ws, "hello").await;
+        events_tx
+            .send(events("inst1", "ok", 0, &[], false))
+            .unwrap();
+        next_t(&mut ws, "owner").await;
+        let id = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09180";
+        for mut request in [
+            json!({"command":"thread.size","operation_id":id,"args":{"thread_id":"t"}}),
+            json!({"command":"thread.size","operation_id":id,"selected_instance":"other","args":{"thread_id":"t"}}),
+            json!({"command":"thread.size","selected_instance":"inst1","args":{"thread_id":"t"}}),
+            json!({"command":"operation.cancel","selected_instance":"inst1","args":{"operation_id":id}}),
+        ].into_iter().chain(no_auth.then(|| json!({"command":"thread.size","operation_id":id,"selected_instance":"inst1","args":{"thread_id":"t"}}))) {
+            request["t"] = json!("call");
+            request["id"] = json!(1);
+            put(&mut ws, request).await;
+            assert_eq!(next_t(&mut ws, "result").await["error"]["code"], "not_allowed");
+        }
+        assert!(
+            !owner
+                .other_calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|command| matches!(command.name(), "thread.size" | "operation.cancel"))
+        );
+        drop(ws);
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+    }
+}
