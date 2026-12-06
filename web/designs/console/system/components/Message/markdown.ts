@@ -1,71 +1,55 @@
-// Markdown to HTML. `html: false` means model text can't inject markup, so no sanitizer is
-// needed; links are limited to http, https and mailto. Loaded on demand; until then the text
-// is shown as it is.
-import MarkdownIt from "markdown-it";
+// Markdown to HTML. Model text cannot inject markup: html and linkify are off.
+// Loaded on demand; until then the text is shown as it is.
+import MarkdownIt, { type StateInline, type Token } from "markdown-it";
 
 const APP_LINK = /^#\/apps\//;
 const SAFE_LINK = /^(https?:|mailto:)/i;
+const safeLink = (url: string) => SAFE_LINK.test(url.trim());
+const portableLink = (url: string) => safeLink(url) || APP_LINK.test(url);
 
 export function createRenderer(): (text: string) => string {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
-  md.validateLink = (url) => SAFE_LINK.test(url.trim());
+  md.validateLink = safeLink;
   const escape = md.utils.escapeHtml;
   md.renderer.rules.fence = (tokens, i) =>
     `<div class="message-code" data-copy><pre><code>${escape(tokens[i]!.content)}</code></pre></div>`;
   md.renderer.rules.code_block = md.renderer.rules.fence;
-  // Only explicit Markdown links admit portable destinations, never images or autolinks.
-  md.inline.ruler.before("link", "studio_app_link", (state, silent) => {
-    const start = state.pos;
-    const end = state.posMax;
-    if (state.linkLevel || state.src[start] !== "[") return false;
-    if (state.src[start - 1] === "!") {
-      let escape = start - 2;
-      while (state.src[escape] === "\\") escape--;
-      if ((start - 2 - escape) % 2 === 0) return false;
-    }
-    const labelEnd = md.helpers.parseLinkLabel(state, start, true);
-    if (labelEnd < 0 || state.src[labelEnd + 1] !== "(") return false;
-    const skipSpace = (from: number) => {
-      while (from < end && /[ \t\n]/.test(state.src[from]!)) from++;
-      return from;
-    };
-    const destination = md.helpers.parseLinkDestination(state.src, skipSpace(labelEnd + 2), end);
-    if (!destination.ok) return false;
-    const href = md.normalizeLink(destination.str);
-    if (!APP_LINK.test(href)) return false;
-    let close = skipSpace(destination.pos);
-    if (close !== destination.pos && state.src[close] !== ")") {
-      const title = md.helpers.parseLinkTitle(state.src, close, end);
-      if (!title.ok) return false;
-      close = skipSpace(title.pos);
-    }
-    if (close >= end || state.src[close] !== ")") return false;
-    if (!silent) {
-      state.push("studio_app_open", "span", 1).attrSet("data-studio-app", href);
-      state.pos = start + 1;
-      state.posMax = labelEnd;
-      state.linkLevel++;
-      const first = state.tokens.length;
-      md.inline.tokenize(state);
-      state.linkLevel--;
-      // An autolink inside the label cannot become an interactive child of the button.
-      for (let i = first; i < state.tokens.length; i++) {
-        const token = state.tokens[i]!;
-        if (token.type !== "link_open" && token.type !== "link_close") continue;
-        token.type = token.nesting === 1 ? "studio_label_open" : "studio_label_close";
-        token.tag = "span";
-        token.attrs = null;
-      }
-      state.push("studio_app_close", "span", -1);
-      state.posMax = end;
-    }
-    state.pos = close + 1;
-    return true;
-  });
+
+  // Extend the built-in link rule's destination policy, not its grammar.
+  const rules = new MarkdownIt().inline.ruler;
+  for (const name of ["link", "image", "autolink"]) {
+    rules.enableOnly(name);
+    const [rule] = rules.getRules("");
+    md.inline.ruler.at(name, (state: StateInline, silent) => {
+      const previous = md.validateLink;
+      // A refused Markdown image can leave a literal bang before its bracket.
+      const imageFallback = state.src[state.pos - 1] === "!" && state.pending.endsWith("!");
+      md.validateLink = name === "link" && !imageFallback ? portableLink : safeLink;
+      try { return rule!(state, silent); }
+      finally { md.validateLink = previous; }
+    });
+  }
+
+  const spans = new WeakSet<Token>();
   md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
-    tokens[i]!.attrSet("target", "_blank");
-    tokens[i]!.attrSet("rel", "noopener noreferrer");
+    const token = tokens[i]!;
+    if (spans.has(token)) return "<span>";
+    const href = token.attrGet("href");
+    if (typeof href === "string" && APP_LINK.test(href)) {
+      // Inert placeholder for Conversation; nested autolinks are label text, not controls.
+      for (const part of tokens.slice(i + 1)) {
+        if (part.type === "link_close") {
+          spans.add(part);
+          if (part.level === token.level) break;
+        } else if (part.type === "link_open") spans.add(part);
+      }
+      return `<span data-studio-app="${escape(href)}">`;
+    }
+    token.attrSet("target", "_blank");
+    token.attrSet("rel", "noopener noreferrer");
     return self.renderToken(tokens, i, options);
   };
+  md.renderer.rules.link_close = (tokens, i, options, _env, self) =>
+    spans.has(tokens[i]!) ? "</span>" : self.renderToken(tokens, i, options);
   return (text) => md.render(text);
 }

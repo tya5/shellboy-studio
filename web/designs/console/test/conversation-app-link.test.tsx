@@ -17,7 +17,6 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
   const chosen = { name: "new-board", folderKey: "new-folder" };
   const other = { name: "old-board", folderKey: "old-folder" };
   let activated = false;
-  let lookups = 0;
   let selected: AppLinkTarget | undefined;
   let settle!: (result: LaunchSettlement) => void;
   let resolve!: (result: AppLinkResolution) => void;
@@ -29,7 +28,6 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     resolve(folder, _cancel, accept) {
       expect(activated).toBe(true);
       expect(folder).toBe("repo-board");
-      lookups++;
       resolve = accept;
     },
     launch(resolvedOwner, target, values, _cancel, accept) {
@@ -52,8 +50,10 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     activated = true;
     act(() => opener.click());
     expect(opener.getAttribute("aria-disabled")).toBe("true");
+    const heldLookup = resolve;
     act(() => opener.click());
-    expect(lookups).toBe(1);
+    expect(resolve).toBe(heldLookup);
+    expect(selected).toBeUndefined();
     act(() => resolve(mode === "missing" ? { kind: "missing" } : mode === "unique" ? { kind: "unique", target: chosen, owner }
       : { kind: "duplicate", owner, candidates: [
         { ...other, title: "First candidate", thread: "elsewhere" }, { ...chosen, title: "Preferred candidate", thread: "lead" },
