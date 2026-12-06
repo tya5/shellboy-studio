@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
@@ -45,7 +46,7 @@ it("retires managed-image confirmation on publication change and settles only it
   const host = document.body.appendChild(document.createElement("div"));
   const session = new StorageReviewSession(), owner = {}, t = translator("en");
   const attempts: Attempt[] = [];
-  const port = { session, owner, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
+  const port = { session, owner, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
   const publication = (bytes: number) => ({ loading: false, error: undefined, readAt: "2026-12-06T00:00:00Z", value: readStorage({ managed_bytes: bytes }) });
   const show = (sample: ReturnType<typeof publication>) => act(() => render(<StorageCollectionReviewView port={port} publication={sample} category="managed" />, host));
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => node.textContent === name);
