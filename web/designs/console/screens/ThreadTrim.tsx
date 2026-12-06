@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { ThreadTrimReview } from "../../../ui-core/src/thread-trim";
+import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
@@ -13,12 +14,11 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
     model.selectedId.peek() === threadId && model.route.peek().view === "conversation" && model.guideSources.owner() === instance,
     (id, settle) => model.observeTrimAsk(instance, threadId, id, settle)));
   const description = useId();
-  const [copied, setCopied] = useState<{ ids: readonly string[]; ok: boolean }>();
   const [extracting, setExtracting] = useState(false);
   const [sourceName, setSourceName] = useState("");
-  const eligibleSources = () => {
+  const eligibleSources = (rows = model.guideSources.pickerRows(instance)) => {
     const cwd = model.details.value?.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
-    return cwd ? (model.guideSources.value.rows ?? []).filter(source => {
+    return cwd ? (rows ?? []).filter(source => {
       const path = source.path.replaceAll("\\", "/").replace(/\/+$/, "");
       return !source.readOnly && (path === cwd || path.startsWith(`${cwd}/`));
     }) : [];
@@ -39,13 +39,14 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   const ask = review.askView.value;
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
   const busy = state.kind === "confirming" || ask?.kind === "sending";
-  const sources = extracting ? eligibleSources() : [];
-  const source = sources.find(row => row.name === sourceName);
-  const confirm = state.kind === "ready" && state.preview.sourceIds.length > 0 && !extracting
-    ? <Button variant="stop-confirm" onClick={() => void review.confirm(state.preview)}>{t("thread.trimConfirm")}</Button> : null;
+  const sources = extracting ? eligibleSources(model.guideSources.value.rows ?? []) : [];
+  const source = extracting ? eligibleSources().find(row => row.name === sourceName) : undefined;
+  const confirm = state.kind === "ready" && state.preview.sourceIds.length > 0 && !extracting ? state.preview : undefined;
   return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
     close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
-    onClose={() => { if (!busy) onClose(); }} getReturnFocusTarget={getReturnFocusTarget} footerActions={confirm}>
+    onClose={() => { if (!busy) onClose(); }} getReturnFocusTarget={getReturnFocusTarget}
+    confirmation={{ label: t("thread.trimConfirm"), visible: !!confirm || state.kind === "confirming", pending: state.kind === "confirming",
+      activate: () => { if (confirm) void review.confirm(confirm); } }}>
     <div class="stack">
       <p>{t("thread.trimEffect")}</p>
       <p id={description}>{t("thread.trimLoss")}</p>
@@ -64,12 +65,9 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
         {state.preview.timeSpan ? <p>{t("thread.trimRange", state.preview.timeSpan)}</p> : null}
         <p>{t("thread.trimCounts", { summaries: state.preview.summaries, spills: state.preview.spills, kept: state.preview.protectedSources })}</p>
         <p>{t("thread.trimShared", { summaries: state.preview.sharedSummaries, spills: state.preview.sharedSpills })}</p>
-        {state.preview.sourceIds.length > 0 ? <Button variant="ghost" onClick={async () => {
-          const ids = state.preview.sourceIds;
-          try { await navigator.clipboard.writeText(ids.join("\n")); setCopied({ ids, ok: true }); }
-          catch { setCopied({ ids, ok: false }); }
-        }}>{t("thread.trimCopy")}</Button> : null}
-        {copied && copied.ids === state.preview.sourceIds ? <p role="status">{t(copied.ok ? "thread.trimCopied" : "thread.trimCopyFailed")}</p> : null}
+        {state.preview.sourceIds.length > 0 ? <CopyButton key={state.preview.marker} treatment="text"
+          text={state.preview.sourceIds.join("\n")} label={t("thread.trimCopy")} copiedLabel={t("thread.trimCopied")}
+          failedLabel={t("thread.trimCopyFailed")} /> : null}
         <Button variant="ghost" disabled disabledReason={t("thread.trimExportUnavailable")}>{t("thread.trimExport")}</Button>
         {state.preview.spillRetrievalLost ? <Notice tone="bad">{t("thread.trimSpill", { n: state.preview.spills })}</Notice> : null}
         {state.preview.sourceIds.length > 0 && !extracting ? <Button onClick={() => setExtracting(true)}>{t("thread.trimExtract")}</Button> : null}

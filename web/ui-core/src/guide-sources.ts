@@ -54,6 +54,13 @@ export class GuideSources {
     return { rows: this.cut.get(registry), error: this.error.value };
   }
 
+  /** Retained rows can remain visible while a config hint is being resolved. */
+  pickerRows(instance: string): readonly GuideSource[] | undefined {
+    const rows = this.cut.get(registry);
+    const hint = this.data.configChanged.value;
+    return this.owner() === instance && this.instance === instance && this.published === hint ? rows : undefined;
+  }
+
   owner() {
     const owner = this.data.owner.value;
     return this.data.connection.value === "open" && this.data.coreManagement.value && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;

@@ -28,7 +28,7 @@ export class ThreadTrimReview {
   private retired = false;
   private generation = 0;
 
-  constructor(private readonly ops: Operations, private readonly instance: string,
+  constructor(private readonly ops: Pick<Operations, "previewThreadTrim" | "confirmThreadTrim" | "askThread">, private readonly instance: string,
               readonly threadId: string, private readonly isSelected: () => boolean,
               private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void) {}
 
