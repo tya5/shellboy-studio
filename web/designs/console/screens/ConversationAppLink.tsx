@@ -30,6 +30,15 @@ export function ConversationAppLinkBinding({ model, commands, children }: { mode
   return <MessageAppLinks.Provider value={renderLink}>{children}</MessageAppLinks.Provider>;
 }
 
+function AppChoice({ label, busy, onSelect, returnFocus }: { label: string; busy?: boolean; onSelect: () => void; returnFocus: () => void }) {
+  const choice = useRef<HTMLButtonElement | null>(null);
+  const bindChoice = useCallback((node: HTMLButtonElement | null) => {
+    if (!node && choice.current === document.activeElement) returnFocus();
+    choice.current = node;
+  }, [returnFocus]);
+  return <Button buttonRef={bindChoice} variant="ghost" aria-busy={busy} aria-disabled={busy} onClick={onSelect}>{label}</Button>;
+}
+
 function ConversationAppLink({ model, commands, href, children }: { model: LinkViewModel; commands: LinkCommands; href: string; children: ComponentChildren }) {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
@@ -37,11 +46,7 @@ function ConversationAppLink({ model, commands, href, children }: { model: LinkV
   const link = parsePortableAppLink(href);
   const pending = useRef<Cancel>();
   const button = useRef<HTMLButtonElement>(null);
-  const choices = useRef<HTMLSpanElement | null>(null);
-  const bindChoices = useCallback((node: HTMLSpanElement | null) => {
-    if (!node && choices.current?.contains(document.activeElement)) button.current?.focus();
-    choices.current = node;
-  }, []);
+  const returnFocus = useCallback(() => { if (button.current?.isConnected) button.current.focus(); }, []);
   const [publication, publish] = useState<{ href: string; thread: typeof thread; owner: typeof owner; result: Resolution }>();
   const [action, setAction] = useState<{ cancel: Cancel; scope: typeof owner; thread: typeof thread; href: string; busy?: boolean; error?: string }>();
   useLayoutEffect(() => () => { pending.current?.cancel(); pending.current = undefined; }, [model, href, owner, thread]);
@@ -87,10 +92,10 @@ function ConversationAppLink({ model, commands, href, children }: { model: LinkV
   const feedback = attempt?.error ?? (attempt?.busy ? t("apps.linkResolving") : result?.kind === "missing" ? t("apps.linkMissing")
     : result?.kind === "duplicate" ? t("apps.linkDuplicate") : result?.kind === "disconnected" ? t("activity.actionDisconnected")
     : result?.kind === "failed" ? result.message : undefined);
-  return <span><Button buttonRef={button} variant="ghost" aria-busy={attempt?.busy} onClick={resolve}>
+  return <span><Button buttonRef={button} variant="ghost" aria-busy={attempt?.busy} aria-disabled={attempt?.busy} onClick={attempt?.busy ? undefined : resolve}>
     {children} ({[link.folder, ...values].join(" / ")})</Button>
     {feedback && <span role={attempt?.error ? "alert" : "status"}> {feedback}</span>}
-    {result?.kind === "duplicate" && <span ref={bindChoices}>{result.candidates.map(candidate => <Button key={candidate.name} variant="ghost"
-      aria-busy={attempt?.busy} onClick={() => { if (result.owner === model.data.owner.peek() && model.selectedId.peek() === thread) run(cancel => launch(result.owner, candidate, cancel)); }}>
-      {candidate.title} ({candidate.thread} / {candidate.name})</Button>)}</span>}</span>;
+    {result?.kind === "duplicate" && result.candidates.map(candidate => <AppChoice key={JSON.stringify([candidate.name, candidate.folderKey])}
+      label={`${candidate.title} (${candidate.thread} / ${candidate.name})`} busy={attempt?.busy} returnFocus={returnFocus}
+      onSelect={() => { if (result.owner === model.data.owner.peek() && model.selectedId.peek() === thread) run(cancel => launch(result.owner, candidate, cancel)); }} />)}</span>;
 }

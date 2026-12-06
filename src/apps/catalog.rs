@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// `artifact.list` serves 1 to 32 rows a page (Core's `docs/design/thread-artifacts.md`).
 const LIST_PAGE: u32 = 32;
+const LOOKUP_MAX_PAGES: usize = 16;
 const SCHEME: &str = "shellboy-app";
 
 /// What a listing shows. `name` is the artifact ID, which also names the route and the sender label.
@@ -130,6 +131,24 @@ where
         .ok_or_else(|| serde_json::json!({"code": "invalid_reply", "message": "Studio could not read the artifact reply from Core"}))
 }
 
+async fn read_page<F, Fut>(
+    call: &F,
+    thread: Option<&str>,
+    cursor: Option<String>,
+) -> Result<Value, Value>
+where
+    F: Fn(Command) -> Fut,
+    Fut: std::future::Future<Output = Result<Value, Value>>,
+{
+    call(Command::ArtifactList(ArtifactListArgs {
+        thread_id: thread.map(str::to_owned),
+        scheme: thread.is_none().then(|| SCHEME.into()),
+        cursor,
+        limit: LIST_PAGE,
+    }))
+    .await
+}
+
 /// Resolve an ordinary reply's portable folder name. An unfinished walk is
 /// never proof of uniqueness, even when the admitted pages contain a match.
 pub(super) async fn resolve_folder<F, Fut>(call: &F, name: &str) -> Result<Vec<Latest>, super::Fail>
@@ -137,7 +156,6 @@ where
     F: Fn(Command) -> Fut,
     Fut: std::future::Future<Output = Result<Value, Value>>,
 {
-    const MAX_PAGES: usize = 16;
     let unknown = || {
         (
             "unknown_app",
@@ -160,15 +178,10 @@ where
     let mut cursor = None;
     let mut cursors = BTreeSet::new();
     let mut found = Vec::<Latest>::new();
-    for _ in 0..MAX_PAGES {
-        let page = call(Command::ArtifactList(ArtifactListArgs {
-            thread_id: None,
-            scheme: Some(SCHEME.into()),
-            cursor,
-            limit: LIST_PAGE,
-        }))
-        .await
-        .map_err(super::owner_fail)?;
+    for _ in 0..LOOKUP_MAX_PAGES {
+        let page = read_page(call, None, cursor)
+            .await
+            .map_err(super::owner_fail)?;
         let items = page
             .get("items")
             .and_then(Value::as_array)
@@ -214,13 +227,7 @@ where
     F: Fn(Command) -> Fut,
     Fut: std::future::Future<Output = Result<Value, Value>>,
 {
-    let page = call(Command::ArtifactList(ArtifactListArgs {
-        thread_id: thread.map(str::to_owned),
-        scheme: thread.is_none().then(|| "shellboy-app".into()),
-        cursor,
-        limit: LIST_PAGE,
-    }))
-    .await?;
+    let page = read_page(call, thread, cursor).await?;
     let mut apps: Vec<_> = page["items"]
         .as_array()
         .into_iter()

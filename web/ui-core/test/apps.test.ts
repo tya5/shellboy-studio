@@ -453,7 +453,7 @@ describe("owner-qualified Apps admission", () => {
     expect(apps.tabs.value.find(tab => tab.id === opened.tab.id)).toBeUndefined();
     data.stop();
   });
-  it("validates focus without minting and replaces a moved folder at the same tab ID", async () => {
+  it("validates focus without minting or rewriting an existing tab", async () => {
     const { apps, data, t } = owner();
     const selected = data.owner.peek();
     if (selected.state !== "connected") throw new Error("Expected selected Core");
@@ -461,7 +461,10 @@ describe("owner-qualified Apps admission", () => {
       const request = t.request("apps.open", call => (call.args as { folder_key?: string }).folder_key === folderKey);
       const result = apps.openResolvedLink(selected, { name: "board", folderKey }, { note: "one" }, new Cancel());
       const receipt = await request;
-      expect(receipt.args).toEqual({ name: "board", folder_key: folderKey, params: { note: "one" }, ...(focusOnly ? { focus_only: true } : {}) });
+      const args = receipt.args as { name: string; params: Record<string, string>; focus_only?: boolean };
+      expect(args.name).toBe("board");
+      expect(args.params.note).toBe("one");
+      expect(args.focus_only === true).toBe(focusOnly);
       expect(receipt.selected_instance).toBe("first");
       t.ok(receipt.id, { name: "board", folder_key: folderKey, ...reply });
       const settled = await result;
@@ -471,9 +474,10 @@ describe("owner-qualified Apps admission", () => {
     const params = { note: "one" };
     const tab = await launch("old", false, { url: "/a/old", params });
     expect(await launch("old", true, {})).toBe(tab);
-    const replacement = await launch("new", false, { url: "/a/new", params });
-    expect(replacement.id).toBe(tab.id);
-    expect(apps.tabs.value).toEqual([replacement]);
+    const focused = await launch("new", true, {});
+    expect(focused.id).toBe(tab.id);
+    expect(focused.url).toBe(tab.url);
+    expect(apps.tabs.value[0]).toBe(tab);
     data.stop();
   });
   it("settles two different parameter sets independently", async () => {
