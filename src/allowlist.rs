@@ -101,6 +101,8 @@ pub fn access(command: &Command) -> Access {
         Command::ConfigSet(..) => Access::Mutation,
         // First-run connection setup (#269). One model-list GET, no state change on the owner.
         #[cfg(feature = "next-connection-setup")]
+        Command::ConnectionTest(args) if args.connection.is_some() => Access::Mutation,
+        #[cfg(feature = "next-connection-setup")]
         Command::ConnectionTest(..) => Access::Read,
         // Tags (#222 stage 3). `thread.tag` changes only tag rows; `thread.tags` lists names, no counts.
         #[cfg(feature = "next-tags")]
@@ -221,6 +223,10 @@ pub fn access(command: &Command) -> Access {
         | Command::ContextRemove(..)
         | Command::DraftList(..)
         | Command::OperationCancel(..)
+        | Command::AgentTurnWait(..)
+        | Command::AgentTurnAppend(..)
+        | Command::AgentTurnFinish(..)
+        | Command::AgentCheckFinish(..)
         | Command::AttachmentReload(..) => Access::Denied,
     }
 }
