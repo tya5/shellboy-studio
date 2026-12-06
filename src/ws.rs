@@ -284,6 +284,13 @@ pub async fn session<O: Owner>(
                 if let Some(event) = pending.owner {
                     let frame = ServerFrame::Owner { event, owner };
                     if !send(&mut socket, &frame).await { break }
+                } else if pending.locations
+                    && let OwnerState::Connected { info } = owner
+                    && let (Some(instance_id), Some(operation_epoch), Some(locations)) =
+                        (info.instance_id, info.operation_epoch, info.locations)
+                {
+                    let frame = ServerFrame::OwnerLocations { instance_id, operation_epoch, locations };
+                    if !send(&mut socket, &frame).await { break }
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }

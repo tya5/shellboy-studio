@@ -26,6 +26,7 @@ const MAX_ID_BYTES: usize = 128;
 #[derive(Debug, Default, PartialEq)]
 pub struct Pending {
     pub owner: Option<OwnerEvent>,
+    pub locations: bool,
     pub resync: bool,
     pub threads: BTreeSet<String>,
     pub list: bool,
@@ -189,7 +190,7 @@ impl Hub {
         }
         info.locations = Some(locations);
         for session in inner.sessions.values_mut() {
-            session.pending.owner.get_or_insert(OwnerEvent::Connected);
+            session.pending.locations = true;
             session.wake.notify_one();
         }
         true

@@ -413,7 +413,9 @@ mod tests {
                 ))
                 .unwrap();
             tab.wake.notified().await;
-            let (_, owner) = hub.take(&tab);
+            let (pending, owner) = hub.take(&tab);
+            assert!(pending.locations);
+            assert_eq!(pending.owner, None);
             assert!(matches!(owner, OwnerState::Connected { info }
                 if info.locations.as_ref().is_some_and(|paths| paths.data_dir.as_deref() == Some("/owner/data") && paths.config_path.is_none())));
             cancel.cancel();

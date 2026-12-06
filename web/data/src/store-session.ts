@@ -1,5 +1,5 @@
 import type { LinkEvent } from "./link";
-import type { OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
+import type { OwnerLocations, OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
 import type { StartupProgressRecord } from "./startup-progress";
 
 export type OwnerView = { state: "unknown" } | OwnerState;
@@ -18,6 +18,7 @@ export function admitSessionWatch(occupied: ReadonlySet<string>, cold: Iterable<
 
 export type SessionState = {
   owner: OwnerView;
+  locations?: OwnerLocations;
   sidebarOwner?: string | null;
   desktop: boolean;
   desktopDiagnostic: string | null;
@@ -50,7 +51,7 @@ export function initSession(): SessionState {
 }
 
 export type SessionEvent =
-  | { kind: "frame"; frame: Extract<Frame, { t: "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "error" }> }
+  | { kind: "frame"; frame: Extract<Frame, { t: "startup_stage" | "rescue_state" | "release_notice" | "launcher_state" | "launcher_diagnostic" | "owner_locations" | "error" }> }
   | { kind: "invalidFrame"; reason: string }
   | { kind: "queueWatch" }
   | { kind: "flushWatch"; demand: WatchDemand };
@@ -71,6 +72,11 @@ export function transitionSession(state: SessionState, event: SessionEvent): { s
         case "release_notice": return { state: { ...state, releaseNotice: f.state } };
         case "launcher_state": return { state: { ...state, launcher: f.state } };
         case "launcher_diagnostic": return { state: { ...state, desktopDiagnostic: f.message } };
+        case "owner_locations": {
+          const owner = state.owner;
+          return owner.state === "connected" && owner.info.instance_id === f.instance_id && owner.info.operation_epoch === f.operation_epoch
+            ? { state: { ...state, locations: f.locations } } : { state };
+        }
         case "error": return { state: { ...state, bridgeError: { code: f.error.code, message: f.error.message } } };
       }
     }
@@ -110,7 +116,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
     case "resync":
       return { kind: event.kind, state: { ...state, readEpoch } } as const;
     case "closed": {
-      const facts = { owner: { state: "unknown" } as const, desktop: false, desktopDiagnostic: null, launcher: null,
+      const facts = { owner: { state: "unknown" } as const, locations: undefined, desktop: false, desktopDiagnostic: null, launcher: null,
         rescue: null, releaseNotice: null, startupStage: null, startupProgress: null, coreManagement: false };
       return { kind: "closed", state: { ...state, ...facts, readEpoch } } as const;
     }
@@ -127,7 +133,8 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
         listen: typeof frame.listen === "string" ? frame.listen : undefined,
       } : {};
       const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
-      return { kind: "announcement", state: { ...state, ...startup, owner, sidebarOwner, readEpoch }, identity, restarted,
+      const locations = owner.state === "connected" ? owner.info.locations : undefined;
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, readEpoch }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: restarted || frame.t === "hello" && owner.state === "connected" } as const;
     }
   }
