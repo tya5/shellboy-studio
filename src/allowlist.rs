@@ -212,6 +212,7 @@ pub fn access(command: &Command) -> Access {
         | Command::HistoryReceived(..)
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
+        | Command::FileRead(..)
         | Command::ServiceAdd(..)
         | Command::ServiceGet(..)
         | Command::ServiceSet(..)
