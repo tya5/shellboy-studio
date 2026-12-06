@@ -9,7 +9,7 @@ import {admitMessageProvenance,sanitizeMessageRelation,validHistoryProvenance} f
 import {captureDecode,InputCaptureError} from './immutable-input';
 // Typed operations: the UX boundary for requests. Stateless wrappers over `Link.call`;
 // they never touch the store (saved facts change only by re-reading after a hint).
-import { decodeAgentCheck, type AgentCheckFacts, decodeCredentialsClear, decodeCredentialsSet, decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest, type CredentialsClearResult, type CredentialsSetResult, type TestFacts, type TestTarget } from "./connection-setup";
+import { decodeAgentReply, type AgentReplyResult, decodeAgentCheck, type AgentCheckFacts, decodeCredentialsClear, decodeCredentialsSet, decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest, type CredentialsClearResult, type CredentialsSetResult, type TestFacts, type TestTarget } from "./connection-setup";
 import { fromApiError, lostConnection, type Outcome } from "./errors";
 import type { Link } from "./link";
 import { decodeDefinitions, type DefinitionKind, type ShellDefinition } from "./schedules";
@@ -1081,6 +1081,9 @@ export class Operations {
   }
   agentConnectionTest(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentCheckFacts>> {
     return this.run("connection.test", { connection }, outcomeDecoder(decodeAgentCheck), { dispatch });
+  }
+  agentTryReply(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentReplyResult>> {
+    return this.run("connection.test", { connection, try_reply: true }, outcomeDecoder(decodeAgentReply), { dispatch });
   }
   /** Write-only. The value is sent once and never returned. */
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {

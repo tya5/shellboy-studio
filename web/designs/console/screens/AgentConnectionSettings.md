@@ -4,6 +4,6 @@ Follows the approved Connections setup and check patterns: existing Field native
 
 Use these controls for an External agent connection only. Templates replace the full Command draft and suggest an add name only when empty. They are not saved provider settings. Add and detail edit share the Console field stack and action band. Do not parse handler flags, add credentials, probe for adapters, or use the results as evidence that another configuration has been checked. The owner-backed connection surface supplies state and actions; this renderer never starts work from a render or effect.
 
-Pending in #388: explicit reply test and declared picker models await Core. Synthetic component fixtures are not an IPC compatibility proof.
+Pending in #388: declared picker models await Core. Synthetic component fixtures are not an IPC compatibility proof.
 
-Studio #388 task checkpoint: a saved agent uses only its published stage-one owner facts. The primary check never sends a prompt. The optional reply action remains renderer-only until Core publishes the explicit operation. Closed or replaced owner contexts cannot display old check receipts.
+Studio #388 task checkpoint: a saved agent uses only its published stage-one owner facts. The primary check never sends a prompt. After a successful handshake, the separate reply action sends one explicit check; it never retries automatically. Closed or replaced owner contexts cannot display old check receipts.
