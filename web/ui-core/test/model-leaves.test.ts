@@ -31,8 +31,8 @@ const model = { connection: "provider", model: "listed" };
 const http = { connection: "provider", ids: ["listed"] };
 const httpKinds = new Map([["provider", "http"]] as const);
 const agentKinds = new Map([["provider", "agent"]] as const);
-const httpDemand = { owner: scope.owner, qualified: true, kinds: httpKinds, definitions: new Map([["provider", "http-definition"]]) };
-const agentDemand = { owner: scope.owner, qualified: true, kinds: agentKinds, definitions: new Map([["provider", "agent-definition"]]) };
+const httpDemand = { owner: scope.owner, qualified: true, configStatus: "ready" as const, kinds: httpKinds, definitions: new Map([["provider", "http-definition"]]) };
+const agentDemand = { owner: scope.owner, qualified: true, configStatus: "ready" as const, kinds: agentKinds, definitions: new Map([["provider", "agent-definition"]]) };
 const catalog = { kind: "catalog", choice: model } as const;
 
 it("requires an admitted kind for catalog, typed, and effort writes", () => {
@@ -176,6 +176,55 @@ it("holds picker writes during a config hint and retires only the replaced defin
     await picker.write(catalog);
     expect(setThreadModel.mock.calls.map(([thread, changes]) => [thread, changes])).toEqual([["lead", { connection: "provider", model: "listed" }]]);
     expect(setThreadModel.mock.calls[0]?.[2]?.canSend()).toBe(false);
+  } finally { picker.dispose(); config.leave(); }
+});
+
+it("cannot reuse a redacted definition across publications, and distinguishes config refusal from pending", async () => {
+  const owner = signal<OwnerView>(connected("a"));
+  type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
+  type Config = Awaited<ReturnType<Operations["configGet"]>>;
+  // The hidden component was removed from the URL, not replaced by a marker.
+  const wire = (change: string): Config => ({ ok: true, value: { loaded: {
+    content_hash: change, values: { connections: { provider: { base_url: "https://provider.example/" }, stable: { api: "responses" } } },
+    redacted_fields: ["connections.provider.base_url"],
+  }, file: {} } });
+  const refused = deferred<Config>(), replaced = deferred<Config>();
+  const configGet = vi.fn<Operations["configGet"]>().mockResolvedValueOnce(wire("before-rotation"))
+    .mockReturnValueOnce(refused.promise).mockReturnValueOnce(replaced.promise);
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
+  config.observeInstance("a");
+  const fresh = deferred<Catalog>();
+  const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });
+  let providerReads = 0;
+  const modelList = vi.fn<Operations["modelList"]>(args => args?.connection === "provider"
+    ? ++providerReads === 1 ? Promise.resolve(delivered("provider", "old")) : fresh.promise
+    : Promise.resolve(delivered("stable", "unchanged")));
+  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
+    { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
+  const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
+  try {
+    const catalogue = await publication(picker.view, view => view.catalogue.length === 2, () => picker.open());
+    expect(catalogue.configStatus).toBe("ready");
+    config.configChanged();
+    expect(picker.view.value.configStatus).toBe("pending");
+    await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
+    expect(picker.view.value.catalogue).toEqual(catalogue.catalogue);
+    await picker.write(old);
+    await picker.write({ kind: "typed", id: "manual", connection: "provider" });
+    await picker.write({ kind: "effort", effort: "high" });
+    expect(setThreadModel).not.toHaveBeenCalled();
+    expect(configGet).toHaveBeenCalledTimes(2);
+    config.configChanged();
+    await publication(picker.view, view => view.configStatus === "ready", () => replaced.resolve(wire("after-rotation")));
+    expect(picker.view.value.catalogue).toEqual([{ connection: "stable", ids: ["unchanged"] }]);
+    expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "provider"]);
+    await picker.write(old);
+    expect(setThreadModel).not.toHaveBeenCalled();
+    await publication(picker.view, view => view.catalogue.some(row => row.ids.includes("listed")), () => fresh.resolve(delivered("provider", "listed")));
+    await picker.write(catalog);
+    expect(setThreadModel).toHaveBeenCalledWith("lead", model, expect.anything());
   } finally { picker.dispose(); config.leave(); }
 });
 

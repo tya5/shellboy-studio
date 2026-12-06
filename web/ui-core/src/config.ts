@@ -192,6 +192,7 @@ export class ConfigEditor {
 
   private readonly connectionGeneration = signal(0);
   private connectionPublished = -1;
+  private connectionPublication = Symbol();
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
@@ -358,12 +359,15 @@ export class ConfigEditor {
     this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" };
   }
 
-  loadedConnections(instance: string): { definitions: unknown; qualified: boolean } {
+  loadedConnections(instance: string) {
     const read = this.read.value;
     const current = this.connectionGeneration.value;
+    const loaded = instance === this.acceptedInstance ? read.value?.loaded : undefined;
     return {
-      definitions: instance === this.acceptedInstance ? read.value?.loaded.values?.connections : undefined,
-      qualified: instance === this.acceptedInstance && !read.error && this.connectionPublished === current,
+      loaded,
+      publication: this.connectionPublication,
+      status: loaded && !read.error && this.connectionPublished === current ? "ready" as const
+        : read.loading ? "pending" as const : "unavailable" as const,
     };
   }
 
@@ -407,6 +411,7 @@ export class ConfigEditor {
       if (generation !== this.connectionGeneration.peek()) continue;
       if (out.ok) {
         this.connectionPublished = generation;
+        this.connectionPublication = Symbol();
         const value = readConfigFacts(out.value);
         this.acceptedInstance = instance;
         const hash = value.file.contentHash;
