@@ -214,14 +214,20 @@ impl Owner for MockOwner {
         operation_id: Option<String>,
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Reply {
-        if instance != "inst1" || !matches!(command, Command::ThreadList(_)) {
+        if instance != "inst1"
+            || !matches!(command, Command::ThreadList(_) | Command::ThreadArchive(_))
+        {
             return Err(ApiError::new(
                 shellboy::protocol::ErrorCode::InvalidState,
                 "fixture selected call refused",
             ));
         }
-        assert!(announce.is_none());
-        self.call(command, operation_id, None).await
+        if let Some(announce) = announce {
+            assert!(operation_id.is_none());
+            self.call_announcing(command, None, announce).await
+        } else {
+            self.call(command, operation_id, None).await
+        }
     }
 
     async fn call(&self, command: Command, op: Option<String>, origin: Option<Origin>) -> Reply {

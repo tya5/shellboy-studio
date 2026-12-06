@@ -156,3 +156,28 @@ it("holds the same owner's slot after losing a sent measurement receipt", async 
   expect(t.calls("thread.size")).toHaveLength(1);
   model.dispose();
 });
+
+it("restores later selection only on accepted membership and clears missing intent at full coverage", async () => {
+  const threadList = vi.fn<Operations["threadList"]>()
+    .mockResolvedValueOnce(page(["first"], "next"))
+    .mockResolvedValueOnce(page(["later", "deleted", "omitted"]))
+    .mockResolvedValueOnce(page(["first"], "new-next"))
+    .mockResolvedValueOnce(page(["later"]))
+    .mockResolvedValueOnce(page(["later", "omitted"]));
+  const threadSize = vi.fn<Operations["threadSize"]>(measurement);
+  const review = new LargeThreadReview({ threadList, threadSize }, signal(0), "owner", "epoch", () => true);
+  await review.refresh(); await review.more();
+  for (const id of ["later", "deleted", "omitted"]) review.select(id, true);
+  await review.refresh();
+  expect([...review.selected.value]).toEqual([]);
+  await review.measure(false);
+  expect(threadSize).not.toHaveBeenCalled();
+  review.remove("deleted");
+  await review.more();
+  expect([...review.selected.value]).toEqual(["later"]);
+  await review.measure(false);
+  expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["later"]);
+  await review.refresh();
+  expect([...review.selected.value]).toEqual(["later"]);
+  review.retire();
+});

@@ -1157,10 +1157,11 @@ export class Operations {
     threadIds: string[],
     options: { descendants?: boolean } = {},
     operationId?: string,
+    dispatch?: DispatchHooks,
   ): Promise<Outcome<ArchiveResult>> {
     const args: Record<string, unknown> = { thread_ids: threadIds };
     if (options.descendants) args.descendants = true;
-    return this.run("thread.archive", args, outcomeDecoder(decodeRecord), { operationId });
+    return this.run("thread.archive", args, outcomeDecoder(decodeRecord), { operationId, dispatch });
   }
 }
 

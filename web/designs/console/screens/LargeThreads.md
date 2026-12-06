@@ -7,3 +7,5 @@ Large Threads owns a view-lifetime snapshot of ordinary uncached creation-order 
 Keyboard focus follows Measure to Stop, then to progress while cancellation settles, then back to the initiating Measure action. The active list row shows Measuring by exact Thread ID, even if it already had a result from a previous pass. The per-Thread action copy describes what remains after Trim and makes clear that deletion is confirmed after export.
 
 A typed missing Thread from the exact delete review or a picker export before the stream starts removes that snapshot row and keeps the error visible in the list. A browser-managed handoff supplies no receipt and cannot remove a row.
+
+Refresh retains checked IDs as intent until full coverage or exact absence; only presently admitted rows qualify for Measure selected. Consult uses the same goal form and Create/Send owner as Storage and reports the accepted snapshot, observation times, and unknowns without reading or measuring. Archive retains its normal feedback and sends only the typed exact-target disposition to the snapshot.

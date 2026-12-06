@@ -11,6 +11,8 @@ import { PageHeader } from "../system/components/PageHeader";
 import { SettingRow } from "../system/components/SettingRow";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
+import { StorageConsultForm } from "./StorageActions";
+import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
 import { visibleFocusTarget } from "../system/focus";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
@@ -19,17 +21,26 @@ export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): voi
   const epoch = owner.state === "connected" ? owner.info.operation_epoch : undefined;
   const t = model.t.value;
   return model.data.coreManagement.value && instance && epoch
-    ? <Review key={JSON.stringify([instance, epoch])} model={model} instance={instance} epoch={epoch} onBack={onBack} />
+    ? <LargeThreadsBinding key={JSON.stringify([instance, epoch])} model={model} instance={instance} epoch={epoch} onBack={onBack} />
     : <PageHeader title={t("largeThreads.title")} description={t("activity.actionDisconnected")}
         actions={<Button variant="ghost" onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />;
 }
 
-function Review({ model, instance, epoch, onBack }: { model: AppModel; instance: string; epoch: string; onBack(): void }) {
+function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppModel; instance: string; epoch: string; onBack(): void }) {
   const current = () => {
     const owner = model.data.owner.peek();
     return model.data.coreManagement.peek() && owner.state === "connected" && owner.info.instance_id === instance && owner.info.operation_epoch === epoch;
   };
   const [review] = useState(() => new LargeThreadReview(model.ops, model.data.listHint, instance, epoch, current));
+  useLayoutEffect(() => { void review.refresh(); return () => review.retire(); }, [review]);
+  return <LargeThreadsView model={model} instance={instance} epoch={epoch} onBack={onBack} review={review} current={current}
+    blocked={model.ops.measurementBlocked(instance)} exporter={exportThread} />;
+}
+
+export function LargeThreadsView({ model, instance, epoch, onBack, review, current, blocked, exporter }: {
+  model: AppModel; instance: string; epoch: string; onBack(): void; review: LargeThreadReview;
+  current(): boolean; blocked: boolean; exporter: typeof exportThread;
+}) {
   const [actions] = useState(() => new ThreadActions(model.ops, model.threadActions.peek().scope));
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
@@ -43,10 +54,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   const focus = useRef<{ returnTo: "all" | "selected"; from: HTMLElement; waitUntilIdle?: boolean }>();
   const returnFocus = () => visibleFocusTarget(opener.current);
   const t = model.t.value;
-  useLayoutEffect(() => {
-    void review.refresh();
-    return () => { review.retire(); exportReview.retire(); };
-  }, [review, exportReview]);
+  useLayoutEffect(() => () => exportReview.retire(), [exportReview]);
   const snapshot = review.rows.value;
   const rows = [...snapshot.values()];
   const sizes = review.sizes.value;
@@ -62,7 +70,6 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   }, [targetId, target, actions, exportReview]);
   const pending = review.pending.value;
   const selected = review.selected.value;
-  const blocked = model.ops.measurementBlocked(instance);
   const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
@@ -99,7 +106,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     dismiss();
     review.remove(id);
   };
-  const doExport = () => target && exportReview.start(exportThread, { instance, epoch, thread_id: target.thread_id },
+  const doExport = () => target && exportReview.start(exporter, { instance, epoch, thread_id: target.thread_id },
     () => current() && review.rows.peek().has(target.thread_id),
     outcome => { if (outcome === "notFound") missing(target.thread_id, t("thread.trimExport.notFound")); });
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
@@ -124,8 +131,9 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
           onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
         {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {
           if (!current()) return;
-          dismiss(); void model.archive(target.thread_id).then(out => {
-            if (out.ok && out.value.not_found?.includes(target.thread_id)) review.remove(target.thread_id);
+          dismiss(); void model.archive(target.thread_id, { instance, epoch }).then(out => {
+            if (out === "missing") review.remove(target.thread_id);
+            else if (out === "archived") review.archived(target.thread_id);
           });
         }}>{t("action.archive")}</Button></div> : <div class="stack"><p>{t("thread.trimExport.contents")}</p>
           {exportState === "pending" ? <p role="status">{exportText}</p> : <Button variant="ghost" onClick={() => void doExport()}>{t("thread.trimExport")}</Button>}
@@ -165,6 +173,14 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
         control={back(() => setTarget(row.thread_id),t("largeThreads.review"))} />)}</div>
       {loading ? <p role="status">{t("common.loading")}</p> : !pending && review.cursor.value ? back(() => void review.more(),t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
+      <StorageConsultForm t={t} scope={review} enabled={review.hasSnapshot.value && model.connection.value === "connected" && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
+        submit={async goal => {
+          if (!current() || model.connection.peek() !== "connected" || model.data.rescue.peek() !== null || model.storageConsult.view.peek() !== "ready") return;
+          const facts = review.consultFacts();
+          if (!facts) return;
+          const out = await model.storageConsult.create(largeThreadsConsultText(t, facts, goal));
+          if (current() && "message" in out) return out.message;
+        }} />
     </div>
   </>;
 }
