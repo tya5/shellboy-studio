@@ -57,6 +57,10 @@ pub fn build_command(command: &str, args: Option<Value>) -> Result<Command, Brid
         send.human = true;
         send.sender_label = Some("web".into());
     }
+    if let Command::MessageAsk(ask) = &mut parsed {
+        ask.human = true;
+        ask.sender_label = Some("web".into());
+    }
     Ok(parsed)
 }
 
@@ -614,6 +618,8 @@ fn handle_frame<O: Owner>(
                     .and_then(|args| args.get("op"))
                     .and_then(Value::as_str)
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
+            let thread_trim = command == "thread.prune";
+            let thread_ask = command == "message.ask";
             let selected_required = viewer_read
                 || portable_app
                 || docs
@@ -621,6 +627,8 @@ fn handle_frame<O: Owner>(
                 || attachment_maintenance
                 || index_maintenance
                 || instruction
+                || thread_trim
+                || thread_ask
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
@@ -630,9 +638,16 @@ fn handle_frame<O: Owner>(
                         || instruction
                         || attachment_maintenance
                         || index_maintenance
+                        || thread_trim
+                        || thread_ask
                         || matches!(
                             command.as_str(),
-                            "attachment.add" | "message.send" | "draft.submit" | "thread.create"
+                            "attachment.add"
+                                | "message.send"
+                                | "draft.submit"
+                                | "thread.create"
+                                | "message.get"
+                                | "history.read"
                         ))
                     || ((attachment_maintenance
                         || instruction_read
@@ -1521,6 +1536,36 @@ mod tests {
                 Ok(value) => access(&value) == Access::Denied,
             };
             assert!(denied, "{command}");
+        }
+    }
+
+    #[test]
+    fn thread_trim_admits_only_the_whole_thread_preview_and_marked_commit() {
+        let marker = "a".repeat(64);
+        for (args, expected) in [
+            (json!({"thread_id":"thread","dry_run":true}), Access::Read),
+            (
+                json!({"thread_id":"thread","preview_marker":marker}),
+                Access::Mutation,
+            ),
+            (json!({"dry_run":true}), Access::Denied),
+            (
+                json!({"thread_id":"thread","dry_run":true,"before_node_id":"node"}),
+                Access::Denied,
+            ),
+            (json!({"thread_id":"thread"}), Access::Denied),
+            (
+                json!({"thread_id":"thread","preview_marker":"wrong"}),
+                Access::Denied,
+            ),
+            (
+                json!({"thread_id":"thread","dry_run":true,"preview_marker":marker}),
+                Access::Denied,
+            ),
+        ] {
+            let actual =
+                build_command("thread.prune", Some(args)).map_or(Access::Denied, |c| access(&c));
+            assert_eq!(actual, expected);
         }
     }
 
