@@ -377,9 +377,14 @@ fn history_read_and_message_ask_use_the_pinned_wire_contract() {
     );
     let wire = json!({"command":"message.ask","args":{"thread_id":"t","text":"synthetic","sender_label":"Studio probe"}});
     let command: Command = serde_json::from_value(wire).unwrap();
-    assert_eq!(access(&command), Access::Denied);
+    assert_eq!(access(&command), Access::Mutation);
     assert_eq!(
         serde_json::to_value(command).unwrap()["args"]["sender_label"],
         "Studio probe"
     );
+    let untargeted: Command = serde_json::from_value(json!({
+        "command": "message.ask", "args": {"text": "synthetic", "sender_label": "Studio probe"}
+    }))
+    .unwrap();
+    assert_eq!(access(&untargeted), Access::Denied);
 }
