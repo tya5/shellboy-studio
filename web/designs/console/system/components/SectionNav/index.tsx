@@ -1,4 +1,4 @@
-import { createContext } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { isImeKeydown, type DesignContext, type ViewName } from "../../../../../ui-core/src";
 import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
@@ -25,13 +25,16 @@ export interface SectionNavItem {
 type SectionLayout = Pick<DesignContext, "prefs" | "setPrefs"> & { narrow: boolean; t: DesignContext["model"]["t"]["value"] };
 export const SectionLayoutContext = createContext<SectionLayout | null>(null);
 
-export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel }: { view: ViewName; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined }) {
+export const PhoneSectionOpener = createContext<ComponentChildren>(null);
+
+export function SectionNav({ view, title, items, grouped = false, searchLabel, onResult, errorLabel, active = true, children }: { view: ViewName; title: string; items: SectionNavItem[]; grouped?: boolean; searchLabel?: string; onResult?: (label: string | undefined) => void; errorLabel?: string | undefined; active?: boolean; children(slots: { sidebar: ComponentChildren; phoneOpener: ComponentChildren }): ComponentChildren }) {
   const layout = useContext(SectionLayoutContext);
   if (!layout) throw new Error("SectionNav requires SectionLayoutContext");
   const { narrow, prefs, setPrefs, t } = layout;
   const [sheet, setSheet] = useState(false);
+  const desktopOpener = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (!narrow) setSheet(false); }, [narrow]);
+  useEffect(() => { if (!narrow || !active) setSheet(false); }, [narrow, active]);
   const [query, setQuery] = useState("");
   const normalized = query.trim().toLocaleLowerCase();
   const matches = items.flatMap<{ item: SectionNavItem; id?: string; label?: string }>((item) => {
@@ -49,7 +52,7 @@ export function SectionNav({ view, title, items, grouped = false, searchLabel, o
     return item.close ? <div class="secnav-row" key={item.key}>{link}<IconButton class="secnav-close" glyph="tab.close" label={item.close.label} onClick={() => {
       item.close!.run();
       if (narrow) setSheet(false);
-      else opener.current?.focus();
+      else desktopOpener.current?.focus();
     }} /></div> : link;
   };
   const nav = (
@@ -64,10 +67,12 @@ export function SectionNav({ view, title, items, grouped = false, searchLabel, o
   );
   const expanded = narrow ? sheet : prefs.value.sectionNavCollapsed?.[view] !== true;
   const toggleLabel = t(expanded ? "sections.collapse" : "sections.expand");
-  return <div class="secnav-disclosure" data-section-layout={narrow ? "phone" : expanded ? "expanded" : "collapsed"}>
-    <ShellToggle panel={false} expanded={expanded} label={!expanded && errorLabel ? `${toggleLabel}: ${errorLabel}` : toggleLabel}
-      errorLabel={!expanded ? errorLabel : undefined} buttonRef={opener} dialog={narrow} onClick={() => narrow ? setSheet(!sheet) : setPrefs({ sectionNavCollapsed: { ...prefs.peek().sectionNavCollapsed, [view]: expanded } })} />
-    {narrow ? <WorkSheet open={sheet} title={title} close={{ label: t("common.close") }} onClose={() => setSheet(false)}
-      getReturnFocusTarget={() => visibleFocusTarget(opener.current)}><div class="secnav-sheet">{nav}</div></WorkSheet> : expanded ? nav : null}
-  </div>;
+  const toggle = <ShellToggle panel={false} expanded={expanded} label={!expanded && errorLabel ? `${toggleLabel}: ${errorLabel}` : toggleLabel}
+    errorLabel={!expanded ? errorLabel : undefined} buttonRef={narrow ? opener : desktopOpener} dialog={narrow} placement={narrow ? "phone-header" : undefined} onClick={() => narrow ? setSheet(!sheet) : setPrefs({ sectionNavCollapsed: { ...prefs.peek().sectionNavCollapsed, [view]: expanded } })} />;
+  return <>
+    {children({ sidebar: active && !narrow ? <div class="subview-nav"><div class="secnav-disclosure" data-section-layout={expanded ? "expanded" : "collapsed"}>{toggle}{expanded ? nav : null}</div></div> : null,
+      phoneOpener: active && narrow ? toggle : null })}
+    {active && narrow ? <WorkSheet open={sheet} title={title} close={{ label: t("common.close") }} onClose={() => setSheet(false)}
+      getReturnFocusTarget={() => visibleFocusTarget(opener.current)}><div class="secnav-sheet">{nav}</div></WorkSheet> : null}
+  </>;
 }

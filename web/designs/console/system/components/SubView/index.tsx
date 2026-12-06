@@ -1,7 +1,7 @@
 import type { ViewName } from "../../../../../ui-core/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { SectionNav, type SectionNavItem } from "../SectionNav";
+import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../SectionNav";
 
 /**
  * A view with a second-level menu: section list beside one pane. The pane is keyed by section,
@@ -23,12 +23,14 @@ export function SubView({ view, title, items, children, groupedNav, searchLabel,
   }, [result, section]);
   return (
     <div class="subview">
-      <div class="subview-nav">
-        <SectionNav key={view} view={view} title={title} items={items} grouped={groupedNav} searchLabel={searchLabel} onResult={(id) => { setResult(id && !onSearchResult?.(id) ? { id } : undefined); }} />
-      </div>
-      <div class="subview-main" key={section} ref={pane}>
-        {children}
-      </div>
+      <SectionNav view={view} title={title} items={items} grouped={groupedNav} searchLabel={searchLabel} onResult={(id) => { setResult(id && !onSearchResult?.(id) ? { id } : undefined); }}>
+        {({ sidebar, phoneOpener }) => <>
+          {sidebar}
+          <div class="subview-main" key={section} ref={pane}>
+            <PhoneSectionOpener.Provider value={phoneOpener}>{children}</PhoneSectionOpener.Provider>
+          </div>
+        </>}
+      </SectionNav>
     </div>
   );
 }

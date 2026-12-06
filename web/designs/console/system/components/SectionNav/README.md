@@ -36,7 +36,7 @@ A selected item has one `accent-bg` fill across the entire row. The name opens
 the destination; status is a noninteractive slot and Close is a separate action,
 revealed on hover or keyboard focus (visible on coarse pointers).
 
-On phone the collapsed affordance is a `size-touch` button above the content.
+On phone the collapsed affordance is a `size-touch` button in the first toolbar.
 Open the existing WorkSheet for the same navigation, using its spacing, scroll
 and focus-return behavior; Escape, Close or selecting a destination dismisses
 it. The desktop preference is remembered independently per viewer and view;
@@ -52,3 +52,5 @@ SectionNav always owns disclosure. Callers supply the view key and section items
 Place the named-app validation reason on the Open action, not on a navigation row or the name field. The blocked action stays focusable.
 
 Styles: style.css in this directory.
+
+On phones, the `phoneOpener` slot belongs at the leading edge of the first toolbar row (#387), following the Console Conversation header toggle. Use `secnav-toolbar` for the header-sized row and keep the sidebar slot empty on phones. Do not render an opener-only row or create another disclosure control.
