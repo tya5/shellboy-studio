@@ -14,8 +14,9 @@ export function tabStops(root: ParentNode): HTMLElement[] {
 }
 
 /** Resolve after Preact's synchronous DOM commit, not while a surface unmounts. */
-export function returnFocusAfterCommit(resolve: () => HTMLElement | null, previous: Element | null = null): Promise<void> {
+export function returnFocusAfterCommit(resolve: () => HTMLElement | null, previous: Element | null = null, owned = true): Promise<void> {
   return Promise.resolve().then(() => {
+    if (!owned) return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== previous && active.isConnected) return;
     visibleFocusTarget(resolve())?.focus();

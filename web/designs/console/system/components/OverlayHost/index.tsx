@@ -2,13 +2,13 @@ import { createContext, type ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../../../ui-core/src";
-import { tabStops, visibleFocusTarget } from "../../focus";
+import { returnFocusAfterCommit, tabStops, visibleFocusTarget } from "../../focus";
 import "./style.css";
 
 type Child = { slot: HTMLElement; close: () => void; returnFocus: () => HTMLElement | null };
 const modalSelector = 'dialog[data-overlay-modal][open]';
 
-function createOwner() {
+function createOwner(onFocusReturn: (completion: Promise<void>) => void) {
   const layers: (Child & { scope: Element | null })[] = [];
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
@@ -25,6 +25,11 @@ function createOwner() {
   };
   return {
     escape,
+    returnFocus(resolve: () => HTMLElement | null, previous: Element | null, owned: boolean) {
+      const completion = returnFocusAfterCommit(resolve, previous, owned);
+      onFocusReturn(completion);
+      return completion;
+    },
     register(child: Child) {
       const entry = { ...child, scope: child.slot.closest(modalSelector) };
       layers.push(entry);
@@ -42,9 +47,11 @@ function createOwner() {
 
 const Host = createContext<{ root: HTMLElement | null; owner: ReturnType<typeof createOwner> } | null>(null);
 
-export function OverlayHost({ children }: { children: ComponentChildren }) {
+export function OverlayHost({ children, onFocusReturn }: { children: ComponentChildren; onFocusReturn?: (completion: Promise<void>) => void }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
-  const [owner] = useState(createOwner);
+  const focusReturn = useRef(onFocusReturn);
+  focusReturn.current = onFocusReturn;
+  const [owner] = useState(() => createOwner(completion => focusReturn.current?.(completion)));
   useLayoutEffect(() => {
     document.addEventListener("keydown", owner.escape, true);
     return () => document.removeEventListener("keydown", owner.escape, true);

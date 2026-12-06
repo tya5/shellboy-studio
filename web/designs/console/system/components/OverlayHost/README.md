@@ -11,3 +11,5 @@ Styles: style.css in this directory.
 Each App owns its registration and dismissals. Standalone component tests must mount an explicit host; an unhosted floating surface or WorkSheet does not mount.
 
 Escape only reaches overlays registered to the focused modal, even if a root menu is still mounted underneath.
+
+Committed focus returns from a mounted surface go through its host. The optional `onFocusReturn` receives the actual completion promise, including when no move is needed. It does not schedule, choose, or redirect focus.

@@ -1,4 +1,3 @@
-import { returnFocusAfterCommit } from "../../focus";
 import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
@@ -19,7 +18,7 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
       owner.retire(dialog);
       dialog.close();
       if (!committedReturn) resolve()?.focus();
-      else if (ownedFocus) returnFocusAfterCommit(resolve, document.activeElement);
+      else void owner.returnFocus(resolve, document.activeElement, ownedFocus);
     };
     if (!open) { close(); return; }
     if (!dialog.open) dialog.showModal();

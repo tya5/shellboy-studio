@@ -14,6 +14,7 @@ import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
+import { useOverlayOwner } from "../system/components/OverlayHost";
 import { returnFocusAfterCommit, visibleFocusTarget } from "../system/focus";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
@@ -92,6 +93,7 @@ export type LargeThreadsViewProps = {
 };
 
 export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
+  const overlay = useOverlayOwner();
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
   const opener = useRef<HTMLElement>();
@@ -110,11 +112,12 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
   const retiringFocus = targetId && !target && detail.current?.contains(document.activeElement) ? document.activeElement : null;
   useLayoutEffect(() => {
     if (!targetId || target) return;
-    if (retiringFocus) returnFocusAfterCommit(listFocus, retiringFocus);
+    if (overlay) void overlay.returnFocus(listFocus, retiringFocus, !!retiringFocus);
+    else if (retiringFocus) void returnFocusAfterCommit(listFocus, retiringFocus);
     commands.retire();
     setAction(undefined);
     setTarget(undefined);
-  }, [targetId, target, commands, retiringFocus]);
+  }, [targetId, target, commands, retiringFocus, overlay]);
   const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
