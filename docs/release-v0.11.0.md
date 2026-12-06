@@ -4,7 +4,7 @@
 
 ## English
 
-Core pairing: **v0.25.0** (tag commit `f97f064a3dc1417df0604fc059f4ed1a32d2082b`, native IPC **100**). Shellboy Services version and release pin: **TODO**. A Core with a different IPC protocol will not connect. See the [readiness record](development/release-v0.11.0-readiness.md) for verification status.
+Core pairing: **v0.25.0** (tag commit `f97f064a3dc1417df0604fc059f4ed1a32d2082b`, native IPC **100**). The desktop bundle pins Shellboy Services **v0.7.0** (tag commit `6f4f4317de176d1fe4dd694b79f88769975e5ef7`, Core CLI contract **1**). A Core with a different IPC protocol will not connect. See the [readiness record](development/release-v0.11.0-readiness.md) for verification status.
 
 ### Changes since v0.10.0
 
@@ -33,7 +33,7 @@ Release qualification is pending. CLI archives and desktop bundles are intended 
 
 ## 日本語
 
-Core の組み合わせは **v0.25.0**（タグのコミット `f97f064a3dc1417df0604fc059f4ed1a32d2082b`、ネイティブ IPC **100**）です。Shellboy Services のバージョンと固定先は **TODO** です。IPC プロトコルが異なる Core には接続できません。検証の状況は[リリース準備記録](development/release-v0.11.0-readiness.md)を参照してください。
+Core の組み合わせは **v0.25.0**（タグのコミット `f97f064a3dc1417df0604fc059f4ed1a32d2082b`、ネイティブ IPC **100**）です。デスクトップ版には Shellboy Services **v0.7.0**（タグのコミット `6f4f4317de176d1fe4dd694b79f88769975e5ef7`、Core CLI 契約 **1**）を固定して同梱します。IPC プロトコルが異なる Core には接続できません。検証の状況は[リリース準備記録](development/release-v0.11.0-readiness.md)を参照してください。
 
 ### v0.10.0 からの変更
 
