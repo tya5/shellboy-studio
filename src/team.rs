@@ -745,7 +745,7 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
     }
     let standalone_entry = path
         .strip_prefix("/standalone/")
-        .map(|name| name.strip_suffix('/').unwrap_or(name))
+        .and_then(|name| name.strip_suffix('/'))
         .is_some_and(|name| !name.is_empty() && !name.contains('/'));
     let entry = (path == "/" || standalone_entry) && request.method() == Method::GET;
     if path.starts_with("/assets/") {
