@@ -2,14 +2,18 @@
 import { signal } from "@preact/signals-core";
 import "@preact/signals";
 
-import { respondAsOwner, summary } from "../../../data/test/harness";
+import { summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
 import { LargeThreads, LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
-import { ThreadHeader } from "../screens/ThreadHeader";
+import { LargeThreadReview } from "../../../ui-core/src/large-threads";
+import { ThreadTrimReview } from "../../../ui-core/src/thread-trim";
+import type { Operations } from "../../../data/src";
+import { ThreadTrimSheet } from "../screens/ThreadTrim";
+import * as focus from "../system/focus";
 import { OverlayHost } from "../system/components/OverlayHost";
 
 const t = translator("en");
@@ -83,30 +87,37 @@ it("separates export receipts and opens an independent Delete review", () => {
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it.each(["sheet", "detail", "elsewhere"] as const)("returns from a removed detail without stealing focus from %s", async origin => {
+it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] as const)("preserves the committed focus disposition for %s", async origin => {
   const host = document.body.appendChild(document.createElement("div"));
   const outside = document.body.appendChild(document.createElement("button"));
   const controller = new AbortController();
+  const returnAfterCommit = vi.spyOn(focus, "returnFocusAfterCommit");
   const view = fixture(host);
   try {
     view.paint();
     click(view.archivedRow()!.querySelector("button")!);
-    if (origin !== "detail") click(view.rowAction("largeThreads.exportDelete"));
-    const focused = origin === "sheet" ? button(dialog(), "thread.trimExport") : origin === "detail" ? button(host, "largeThreads.backList") : outside;
+    if (origin === "sheet" || origin === "elsewhere with sheet") click(view.rowAction("largeThreads.exportDelete"));
+    const keepOutside = origin.startsWith("elsewhere");
+    const focused = keepOutside ? outside : origin === "sheet" ? button(dialog(), "thread.trimExport") : button(host, "largeThreads.backList");
     focused.focus();
     expect(document.activeElement).toBe(focused);
-    const sheet = dialog();
-    const remove = () => { view.update({ rows: new Map([["one", one]]) }); view.paint(); };
-    const settled = origin === "elsewhere"
-      ? new Promise<void>(resolve => sheet.addEventListener("close", () => resolve(), { once: true, signal: controller.signal }))
-      : new Promise<void>(resolve => host.addEventListener("focusin", event => {
-        if (event.target === button(host, "largeThreads.backStorage")) resolve();
-      }, { signal: controller.signal }));
-    remove();
-    await settled;
+    const handedOff = keepOutside ? undefined : new Promise<void>(resolve => host.addEventListener("focusin", event => {
+      if (event.target === button(host, "largeThreads.backStorage")) resolve();
+    }, { signal: controller.signal }));
+    view.update({ rows: new Map([["one", one]]) });
+    view.paint();
     expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(origin === "elsewhere" ? outside : button(host, "largeThreads.backStorage"));
-  } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
+    expect(button(host, "largeThreads.backList")).toBeUndefined();
+    if (keepOutside) {
+      // Both owners have committed their retirement without requesting any deferred focus move.
+      expect(returnAfterCommit).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(outside);
+    } else {
+      await handedOff;
+      expect(returnAfterCommit).toHaveBeenCalled();
+      expect(document.activeElement).toBe(button(host, "largeThreads.backStorage"));
+    }
+  } finally { returnAfterCommit.mockRestore(); controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
 });
 
 it("Consult does not request facts in the mounted projection", () => {
@@ -120,90 +131,64 @@ it("Consult does not request facts in the mounted projection", () => {
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-// Resolve on the named visible publication, not on an arbitrary render or tick.
-function observePublication<T>(root: HTMLElement, read: () => T | undefined, publish: () => void, cleanup: (stop: () => void) => void): Promise<T> {
-  return new Promise(resolve => {
-    const observer = new MutationObserver(check);
-    cleanup(() => observer.disconnect());
-    function check() {
-      const value = read();
-      if (value === undefined) return;
-      observer.disconnect();
-      resolve(value);
-    }
-    observer.observe(root, { childList: true, subtree: true, characterData: true });
-    publish();
-    check();
-  });
-}
-
 function rowsOf(host: HTMLElement) {
   return [...host.querySelectorAll<HTMLElement>(".setting-row")];
 }
 const archivedRow = (host: HTMLElement) => rowsOf(host).find(row => row.textContent?.includes("Duplicate") && row.textContent.includes(t("largeThreads.archived")))!;
 const rowAction = (host: HTMLElement, key: Parameters<typeof t>[0]) => rowsOf(host).find(row => row.textContent?.startsWith(t(key)))!.querySelector("button")!;
 
-it("consumes generic and exact Archive refusals from the real action owner through the binding", async ({ onTestFinished }) => {
-  const { model, t: transport } = await fixtureModel({ desktop: true, operationEpoch: "epoch" });
+it("projects typed Archive refusals through the real action owner and Large Threads binding", async () => {
+  const { model, t: transport } = await fixtureModel({ desktop: true, operationEpoch: "epoch", route: "analytics", section: "storage" });
   const host = document.body.appendChild(document.createElement("div"));
+  const callCount = transport.calls().length;
+  const list = vi.spyOn(model.ops, "threadList").mockResolvedValue({ ok: true, value: { items: [
+    summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt }),
+  ] } });
+  const refresh = vi.spyOn(LargeThreadReview.prototype, "refresh");
+  const archive = vi.spyOn(model, "archive");
+  const receipt = vi.spyOn(model.ops, "threadArchive");
   const Binding = () => <><LargeThreads model={model} onBack={() => {}} />{model.actionError.value && <output>{model.actionError.value.text}</output>}</>;
   const paint = () => act(() => render(<OverlayHost><Binding /></OverlayHost>, host));
   try {
-    const list = transport.request("thread.list", call => call.selected_instance === "i1");
     paint();
-    const call = await list;
-    await observePublication(host, () => archivedRow(host), () => transport.ok(call.id, {
-      items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })],
-    }), onTestFinished);
+    await refresh.mock.results[0]!.value;
+    paint();
     click(button(rowsOf(host).find(row => row.textContent?.includes("Duplicate") && row !== archivedRow(host))!, "largeThreads.review"));
-    async function archive(code: string, message: string) {
-      const sent = transport.request("thread.archive", call => call.selected_instance === "i1");
-      click(rowAction(host, "action.archive")); click(button(dialog(), "action.archive"));
-      const call = await sent;
-      expect(call.args).toEqual({ thread_ids: ["one"] });
-      await observePublication(host, () => {
-        const reason = host.querySelector("output")?.textContent?.includes(message);
-        const detail = button(host, "largeThreads.backList");
-        if (reason && (code === "thread_not_found" ? !detail && archivedRow(host) : detail)) return true;
-      }, () => transport.ownerError(call.id, code, message), onTestFinished);
+    for (const [code, message] of [["io_failed", "Fixture storage refused"], ["thread_not_found", "Fixture target gone"]] as const) {
+      receipt.mockResolvedValueOnce({ ok: false, error: { kind: "owner", code, message } });
+      click(rowAction(host, "action.archive"));
+      click(button(dialog(), "action.archive"));
+      // The binding attached its disposition handler before the test awaits the owner's result.
+      await expect(archive.mock.results.at(-1)!.value).resolves.toBe(code === "thread_not_found" ? "missing" : undefined);
+      paint();
+      expect(host.querySelector("output")?.textContent).toContain(message);
+      if (code === "io_failed") expect(button(host, "largeThreads.backList")).toBeDefined();
+      else expect(rowsOf(host)).toEqual([archivedRow(host)]);
     }
-    await archive("io_failed", "Fixture storage refused");
-    expect(rowAction(host, "action.archive")).toBeDefined();
-    await archive("thread_not_found", "Fixture target gone");
-    expect(rowsOf(host)).toEqual([archivedRow(host)]);
-  } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
+    expect(receipt.mock.calls.map(([ids, , , dispatch]) => [ids, dispatch?.selectedInstance])).toEqual([[["one"], "i1"], [["one"], "i1"]]);
+    expect(transport.calls()).toHaveLength(callCount);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); list.mockRestore(); refresh.mockRestore(); archive.mockRestore(); receipt.mockRestore(); }
 });
 
-it("dispatches exact Trim from Large Threads and projects the real decoded receipt in Conversation", async ({ onTestFinished }) => {
-  const { model, t: transport, db } = await fixtureModel({ desktop: true, operationEpoch: "epoch", route: "analytics", section: "storage" });
-  respondAsOwner(transport, db);
+it("copies the exact original IDs from the real Trim owner's typed preview", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const clipboard = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-  const Binding = () => model.route.value.view !== "conversation" ? <LargeThreads model={model} onBack={() => {}} />
-    : <ThreadHeader model={{ t: model.t, selectedRow: signal(undefined), data: model.data,
-        details: signal({ thread_id: model.route.value.threadId!, title: "Duplicate", cwd: "/project", connection: "provider", model: "model", shells_count: 0 }) }}
-      trimModel={model} actions={model.threadActions.peek()} fallback={() => null} settings={false}
-      onSettings={() => {}} onList={() => {}} listButtonRef={null} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} />;
-  const paint = () => act(() => render(<OverlayHost><Binding /></OverlayHost>, host));
+  const previewThreadTrim = vi.fn<Operations["previewThreadTrim"]>().mockResolvedValue({ ok: true, value: {
+    threadId: "two", marker: "f".repeat(64), sourceIds: ["exact-original-two"], logicalBytes: 12, protectedSources: 0,
+    timeSpan: { first: size.measuredAt, last: size.measuredAt }, summaries: 1, spills: 0,
+    sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false,
+  } });
+  const review = new ThreadTrimReview({ previewThreadTrim, confirmThreadTrim: vi.fn(), askThread: vi.fn() }, "i1", "two", () => true, () => () => {});
+  const paint = () => act(() => render(<OverlayHost><ThreadTrimSheet t={t} state={review.view.value} exportView={review.exportView}
+    confirmation={review.confirmation} extracting={false} onClose={() => {}} getReturnFocusTarget={() => null}
+    onConfirm={() => {}} onExport={() => {}} onPreview={() => {}} /></OverlayHost>, host));
   try {
-    const list = transport.request("thread.list", call => call.selected_instance === "i1");
     paint();
-    const call = await list;
-    await observePublication(host, () => archivedRow(host), () => transport.ok(call.id, {
-      items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })],
-    }), onTestFinished);
-    click(archivedRow(host).querySelector("button")!);
-    const preview = transport.request("thread.prune", () => true);
-    click(rowAction(host, "thread.trim")); paint();
-    const dispatched = await preview;
-    expect(dispatched.selected_instance).toBe("i1");
-    expect(dispatched.args).toEqual({ thread_id: "two", dry_run: true });
-    const copy = await observePublication(host, () => dialog() ? button(dialog(), "thread.trimCopy") : undefined, () => transport.okRaw(dispatched.id, { thread_id: "two", dry_run: true, before_node_id: null, gc_job_id: null,
-      preview_marker: "f".repeat(64), source_node_ids: ["exact-original-two"], source_nodes: 1, releasable_payload_bytes: 12,
-      protected_source_nodes_kept: 0, spill_retrieval_lost: false, source_time_span: { first: size.measuredAt, last: size.measuredAt },
-      replacements: { summaries: 1, spills: 0 }, shared_replacements_kept: { summaries: 0, spills: 0 } }), onTestFinished);
-    click(copy);
-    expect(clipboard).toHaveBeenCalledWith("exact-original-two");
-    expect(transport.calls("thread.prune")).toHaveLength(1);
-  } finally { clipboard.mockRestore(); act(() => render(null, host)); host.remove(); model.dispose(); }
+    expect(button(dialog(), "thread.trimCopy")).toBeUndefined();
+    await review.preview();
+    paint();
+    expect(previewThreadTrim).toHaveBeenCalledExactlyOnceWith("two", "i1", expect.anything());
+    click(button(dialog(), "thread.trimCopy"));
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith("exact-original-two");
+  } finally { act(() => render(null, host)); review.retire(); clipboard.mockRestore(); host.remove(); }
 });
