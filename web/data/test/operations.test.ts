@@ -15,6 +15,17 @@ function setup() {
 }
 
 describe("Operations", () => {
+  it.each(["io_failed", "thread_not_found"] as const)("preserves the exact selected-owner Archive refusal %s", async code => {
+    const { t, ops } = setup();
+    const sent = t.request("thread.archive", () => true);
+    const pending = ops.threadArchive(["one"], {}, undefined, { selectedInstance: "i1", canSend: () => true, onSent() {} });
+    const call = await sent;
+    expect(call.selected_instance).toBe("i1");
+    expect(call.args).toEqual({ thread_ids: ["one"] });
+    t.ownerError(call.id, code, "Fixture refusal");
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "owner", code, message: "Fixture refusal" } });
+  });
+
   it("qualifies Trim facts and settles only the confirmed Thread and marker", async () => {
     const { t, ops } = setup();
     const marker = "b".repeat(64);
