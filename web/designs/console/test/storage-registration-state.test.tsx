@@ -5,10 +5,8 @@ import { expect, it } from "vitest";
 import type { OpError, StudioStorageTotals } from "../../../data/src";
 import { formatBytes, translator } from "../../../ui-core/src";
 import { GuideRegistrationContent, GuideServeContent, GuideSourcesView } from "../screens/GuideRegistrationContent";
-import { ManagedAttachmentStorageView } from "../screens/ManagedAttachmentStorageView";
 import { StudioStorageView } from "../screens/StudioStorageView";
 import { guideCanSave, initGuideSources, transitionGuideServe, transitionGuideSources } from "../screens/guide-registration-state";
-import { initManagedStorage, transitionManagedStorage, type ManagedFacts } from "../screens/managed-attachment-state";
 import { initStudioStorage, studioStorageReturnToOpener, transitionStudioStorage } from "../screens/studio-storage-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -25,48 +23,6 @@ function mount(check: (host: HTMLElement, show: (node: ComponentChildren) => voi
   try { check(host, node => act(() => render(<OverlayHost>{node}</OverlayHost>, host))); }
   finally { act(() => render(null, host)); host.remove(); }
 }
-
-const managed = { instance: "core-a", allowed: true, bytes: 8192, loading: false } satisfies ManagedFacts;
-it("renders Core's managed bytes, confirmation, and actionable failure hints from facts", () => mount((host, show) => {
-  const selected = transitionManagedStorage(initManagedStorage(), managed, { type: "select" });
-  const draw = (state = selected, facts: ManagedFacts = managed) => show(<ManagedAttachmentStorageView view={{ state, facts, t }}
-    onIntent={nothing} />);
-  draw();
-  expect(host.textContent).toContain(formatBytes(8192));
-  expect(host.querySelector(`[role="group"][aria-label="${t("storage.reclaimNow")}"]`)?.textContent).toContain(t("storage.cleanupManagedUnknown"));
-  const report = { instance: managed.instance, count: 1, refusals: ["a1: Core could not reclaim this file"], deferred: true, truncated: true };
-  draw({ ...initManagedStorage(), report }, { ...managed, bytes: 4096 });
-  expect(dialog(host)).toBeNull();
-  expect(host.textContent).toContain(report.refusals[0]);
-  expect(host.textContent).toContain(t("storage.reclaimDeferred"));
-  expect(host.textContent).toContain(t("storage.reclaimTruncated"));
-  draw({ ...initManagedStorage(), report }, { ...managed, allowed: false, instance: "core-b" });
-  expect(host.textContent).not.toContain(report.refusals[0]);
-  expect(button(host, t("storage.reclaimNow"))).toBeUndefined();
-}));
-
-it("qualifies managed reclaim by exact selected owner and accepts only the submitted result", () => {
-  const start = initManagedStorage();
-  expect(transitionManagedStorage(start, managed, { type: "reclaim" }).request).toBeUndefined();
-  const selected = transitionManagedStorage(start, managed, { type: "select" });
-  const other = { ...managed, instance: "core-b" };
-  expect(transitionManagedStorage(selected, other, { type: "reclaim" }).request).toBeUndefined();
-  const first = transitionManagedStorage(selected, managed, { type: "reclaim" });
-  expect(first.request?.instance).toBe(managed.instance);
-  expect(transitionManagedStorage(first, managed, { type: "close" }).selected).toBe(managed.instance);
-  const event = { type: "result", request: first.request!, result: { ok: true, value: {
-    managed_failure_count: 1, managed_failures: [["a1", "kept"], [2, "not a record"]], deferred: true,
-  } } } as const;
-  expect(transitionManagedStorage(first, other, event).report).toBeUndefined();
-  const done = transitionManagedStorage(first, managed, event);
-  expect(done.request).toBeUndefined();
-  expect(done.selected).toBeUndefined();
-  expect(done.report).toMatchObject({ refusals: ["a1: kept"], deferred: true });
-  const next = transitionManagedStorage(transitionManagedStorage(done, managed, { type: "select" }), managed, { type: "reclaim" });
-  const stale = transitionManagedStorage(next, managed, event);
-  expect(stale.request).toEqual(next.request);
-  expect(stale.report).toBeUndefined();
-});
 
 const empty = { count: 0, bytes: 0 };
 const initial = { reports: empty, rescue: { count: 2, bytes: 96 }, logs: empty, guides: { count: 2, bytes: 256 } } satisfies StudioStorageTotals;

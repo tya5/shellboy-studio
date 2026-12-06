@@ -2,7 +2,7 @@ import { signal } from "@preact/signals-core";
 import type { Outcome } from "../../../data/src";
 
 export type Receipt = Outcome<Record<string, unknown>>;
-export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" };
+export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" } | { kind: "managed" };
 export type Evidence = { owner: object; publication: object };
 export type PreviewRequest = Evidence & { action: ReviewAction };
 export type Attempt = PreviewRequest & { mode: "apply" | "cancel" };
@@ -26,7 +26,7 @@ export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner
 const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 const member = <T extends string>(items: readonly T[], v: unknown) => items.find(item => item === v);
 
-export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" }>, receipt: Receipt): IndexPreviewReceipt {
+export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" | "managed" }>, receipt: Receipt): IndexPreviewReceipt {
   if (!receipt.ok) return receipt;
   const v = receipt.value;
   return { ok: true, value: action.kind === "remove"
@@ -38,7 +38,7 @@ export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" }>, rec
 }
 
 export function canConfirm(review: Review, mode: Attempt["mode"]): boolean {
-  if (review.request.action.kind === "raw") return mode === "apply";
+  if (review.request.action.kind === "raw" || review.request.action.kind === "managed") return mode === "apply";
   const v = review.preview?.ok ? review.preview.value : undefined;
   if (!v || v.kind !== review.request.action.kind) return false;
   if (mode === "cancel") return v.kind === "run" && v.canCancel;

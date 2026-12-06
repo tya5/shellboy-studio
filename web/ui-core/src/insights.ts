@@ -573,7 +573,7 @@ export class Insights {
   retentionChanged(): void {
     const storage = this.storage.peek();
     if (storage.readAt !== undefined) this.storage.value = { ...storage, readAt: undefined };
-    // A hint can stale an accepted sample, but must not outrun a slow read.
+    // The generation is the retained demand. A running read reconciles it before publishing.
     if (!storage.loading && (this.shown === "settings:storage" || this.shown === "storage")) this.refreshRead("storage");
   }
 
@@ -730,17 +730,22 @@ export class Insights {
     return { memory: this.memory, storage: this.storage, index: this.index, receipts: this.receipts, bridge: this.bridge }[kind] as Signal<ReadState<unknown>>;
   }
 
-  private async readStorageStatus(at: string): Promise<void> {
+  private async readStorageStatus(): Promise<void> {
     const previous = this.storage.peek();
     if (previous.loading) return;
-    const generation = this.options.retentionGeneration();
     const cancel = this.reads;
     this.storage.value = { ...previous, loading: true };
-    const out = await this.ops.storageStatus({ cancel });
-    if (cancel.cancelled || (!out.ok && out.error.kind === "cancelled")) return;
-    this.storage.value = out.ok ? { loading: false, value: readStorage(out.value), error: undefined,
-      readAt: generation === this.options.retentionGeneration() ? at : undefined }
-      : { ...this.storage.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+    // Coalesce hints that arrive during a read into one successor, without publishing its stale sample.
+    while (!cancel.cancelled) {
+      const generation = this.options.retentionGeneration();
+      const at = new Date(this.options.nowMs()).toISOString();
+      const out = await this.ops.storageStatus({ cancel });
+      if (cancel.cancelled || (!out.ok && out.error.kind === "cancelled")) return;
+      if (generation !== this.options.retentionGeneration()) continue;
+      this.storage.value = out.ok ? { loading: false, value: readStorage(out.value), error: undefined, readAt: at }
+        : { ...this.storage.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+      return;
+    }
   }
 
   /** One finite owner read, when a section opens and on request. There is no periodic sampling. */
@@ -752,7 +757,7 @@ export class Insights {
         void readInto(this.memory, () => this.ops.memoryStatus(read), value => value, at);
         return;
       case "storage":
-        void this.readStorageStatus(at);
+        void this.readStorageStatus();
         return;
       case "index":
         void readInto(this.index, () => this.ops.indexStatus(read), readIndex, at);

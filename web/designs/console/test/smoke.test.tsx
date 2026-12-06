@@ -1492,14 +1492,20 @@ describe("Analytics", () => {
       expect(text(el.querySelector(".subview-main pre.log")!)).toContain(message);
     } finally { model.dispose(); }
   });
-  it("shows standalone shrink commands only after opening their Storage review", async () => {
+  it("copies only selected-profile log and rollback commands and links other maintenance to the CLI reference", async () => {
     const { el, model } = await open("storage");
     const t = model.t.value;
-    expect(text(el)).not.toContain("storage vacuum");
-    const review = [...el.querySelectorAll("button")].find(button => text(button) === t("storage.cleanupShrinkReview"))!;
-    act(() => review.click());
-    expect(text(el)).toContain(t("storage.cleanupShrinkEffect"));
-    expect([...el.querySelectorAll("code")].map(code => text(code))).toEqual(expect.arrayContaining(["shellboy --data-dir '/temp/owner-a' storage vacuum --dry-run", "shellboy --data-dir '/temp/owner-a' storage vacuum"]));
+    for (const label of ["storage.cleanupLogs", "storage.cleanupReview.rollbacks", "storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum", "storage.cleanupShrinkReview"] as const) {
+      const review = [...el.querySelectorAll("button")].find(button => text(button) === t(label))!;
+      act(() => review.click());
+    }
+    const commands = [...el.querySelectorAll("code")].map(code => text(code)).filter(value => value.startsWith("shellboy --data-dir"));
+    expect(commands).toEqual(["shellboy --data-dir '/temp/owner-a' storage clear --logs", "shellboy --data-dir '/temp/owner-a' storage clear rollbacks"]);
+    for (const section of ["storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum", "storage.cleanupShrinkReview"] as const) {
+      const review = [...el.querySelectorAll("button")].find(button => text(button) === t(section))!;
+      const panel = document.getElementById(review.getAttribute("aria-controls")!);
+      expect(panel?.querySelector("a")?.getAttribute("href")).toContain("/docs/guides/cli-reference.md#storage-");
+    }
   });
   it("Index says recreating costs money", async () => {
     const { el, t, db } = await open("index");

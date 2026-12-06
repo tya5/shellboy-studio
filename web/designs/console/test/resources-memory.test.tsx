@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
-import { ShellboyData, WebSocketTransport, type CacheFact } from "../../../data/src";
+import { ShellboyData, WebSocketTransport, type CacheFact, type Operations, type OwnerView } from "../../../data/src";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { AppModel, noPending, translator } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
@@ -11,12 +11,13 @@ import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { settle } from "../../../data/test/harness";
 
-import { StorageIndexReviewView, StorageRawReviewView } from "../screens/StorageActions";
+import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
 import { readIndex, readStorage } from "../../../ui-core/src/resources";
 import type { ReadState } from "../../../ui-core/src/insights";
+import { AppRequests } from "../../../ui-core/src/app-request";
 
-const published = <T,>(value: T): ReadState<T> => ({ value, loading: false, error: undefined });
+const published = <T,>(value: T): ReadState<T> => ({ value, loading: false, error: undefined, readAt: "2026-12-01T00:00:00Z" });
 const named = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
 
 const cache = (name: string, retained: number | undefined, reason?: string): CacheFact => ({
@@ -231,7 +232,10 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
 });
 
 
-it("binds Raw collection to the selected Core and category", async () => {
+it.each([
+ ["storage.cleanupRaw", "storage.cleanupRawConfirm", "raw"],
+ ["storage.cleanupManagedReview", "storage.reclaimNow", "managed_images"],
+] as const)("binds %s to the selected Core and category", async (review, confirm, category) => {
  const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "storage.collect" });
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
@@ -240,10 +244,10 @@ it("binds Raw collection to the selected Core and category", async () => {
    model.insights.storage.value = published(readStorage({ reclaimable_bytes: 2048 }));
    render(<StoragePane model={model} />, host);
   });
-  act(() => named(host, "Review expired output")!.click());
+  act(() => named(host, model.t.value(review))!.click());
   expect(t.calls("storage.collect")).toHaveLength(0);
-  const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === "raw");
-  act(() => named(host, "Collect expired output")!.click());
+  const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === category);
+  act(() => named(host, model.t.value(confirm))!.click());
   const receipt = await collect;
   await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, nodes_tombstoned: 3 }); });
   expect(t.calls("storage.collect")).toHaveLength(1);
@@ -264,23 +268,47 @@ it("consults through an ordinary message to the new Thread using accepted storag
   const created = t.request("thread.create", call => call.selected_instance === "i1" && !(call.args as { parent_thread_id?: string }).parent_thread_id);
   const sent = t.request("message.send", call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "consult");
   const form = input.form!;
+  const current = model.insights.storage.peek();
+  act(() => { model.insights.storage.value = { ...current, readAt: undefined }; });
+  expect(named(host, model.t.value("storage.cleanupConsult"))?.disabled).toBe(true);
+  act(() => { model.insights.storage.value = current; });
   act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   const create = await created;
   await act(async () => { t.ok(create.id, { ...f.db.details.lead, thread_id: "consult" }); await sent; });
   const message = await sent;
-  const { text } = message.args as { text: string };
-  expect(text).toContain("Free disk space");
-  expect(text).toContain(`${model.t.value("res.cat.raw")}: 1024 B`);
-  expect(text).toContain("Per-Thread sizes: unknown; none measured.");
-  expect(text).toContain("ask me before anything destructive");
-  const opened = signalArrival(() => {
-   const route = model.route.value;
-   return route.view === "conversation" && route.threadId === "consult" ? route : undefined;
-  });
-  try { await act(async () => { t.ok(message.id, { thread_id: "consult", message_id: "consult-message" }); await opened.promise; }); }
-  finally { opened.dispose(); }
-  expect(model.route.value).toMatchObject({ view: "conversation", threadId: "consult" });
+  await act(async () => { t.ok(message.id, { thread_id: "consult", message_id: "consult-message" }); });
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
+
+it("passes typed Consult facts through the existing create/send owner", async () => {
+ const facts = readStorage({ db_bytes: 8192, logical_raw_bytes: 1024 });
+ const draft = storageConsultDraft(facts, " Free disk space ");
+ expect(draft.goal).toBe("Free disk space");
+ expect(draft.amounts).toContainEqual(["res.cat.raw", 1024]);
+ expect(draft.amounts).toContainEqual(["res.wal", undefined]);
+ expect(draft.threadSizes).toBe("unmeasured");
+ expect(draft.safeguards).toEqual(["preview_first", "confirm_destructive"]);
+ const owner: OwnerView = { state: "connected", info: { instance_id: "consult-core", protocol_version: 95, capabilities: [] } };
+ const t = translator("en");
+ type Created = Awaited<ReturnType<Operations["threadCreate"]>>;
+ type Sent = Awaited<ReturnType<Operations["messageSend"]>>;
+ let acceptCreate!: (outcome: Created) => void;
+ let acceptSend!: (outcome: Sent) => void;
+ let didSend!: (args: Parameters<Operations["messageSend"]>[0]) => void;
+ const sent = new Promise<Parameters<Operations["messageSend"]>[0]>(resolve => { didSend = resolve; });
+ const opened: string[] = [];
+ const requests = new AppRequests({
+  threadCreate: () => new Promise(resolve => { acceptCreate = resolve; }),
+  messageSend: args => { didSend(args); return new Promise(resolve => { acceptSend = resolve; }); },
+ }, () => owner, () => t, thread => opened.push(thread));
+ const result = startStorageConsult(requests, t, draft);
+ expect(requests.view.peek()).toBe("sending");
+ acceptCreate({ ok: true, value: { thread_id: "consult", title: "Consult", cwd: "/work", connection: "provider", model: "model", shells_count: 0 } });
+ expect(await sent).toMatchObject({ thread_id: "consult", text: expect.stringContaining(draft.goal!) });
+ expect(opened).toEqual([]);
+ acceptSend({ ok: true, value: { thread_id: "consult", message_id: "written" } });
+ expect(await result).toEqual({ kind: "accepted", thread: "consult" });
+ expect(opened).toEqual(["consult"]);
 });
 
 it("retires Raw confirmation on send, keeps the result, and requires fresh explicit evidence", () => {
@@ -290,7 +318,7 @@ it("retires Raw confirmation on send, keeps the result, and requires fresh expli
  const port = { owner, session, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true }));
  const next = published(readStorage({ reclaimable_bytes: 1024 }));
- const show = (publication = initial) => act(() => render(<StorageRawReviewView port={port} publication={publication} />, host));
+ const show = (publication = initial) => act(() => render(<StorageCollectionReviewView category="raw" port={port} publication={publication} />, host));
  try {
   show();
   const opener = named(host, t("storage.cleanupRaw"))!;
@@ -325,7 +353,7 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
  const preview = (label: string, value: Record<string, unknown>) => {
   act(() => named(host, label)!.click());
   const request = session.state.peek().review!.request;
-  if (request.action.kind === "raw") throw new Error("Expected an Index preview");
+  if (request.action.kind === "raw" || request.action.kind === "managed") throw new Error("Expected an Index preview");
   const receipt = indexPreview(request.action, { ok: true, value });
   act(() => { session.accept({ type: "preview", request, receipt }); });
  };
