@@ -38,15 +38,17 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     },
   };
   const destination = "[Open checks](#/apps/repo-board?view=checks)";
-  const facts = { text: mode === "escaped-bang" ? `!${destination} and \\!${destination}` : destination };
+  const facts = { text: mode === "escaped-bang" ? `![Cover](#/apps/repo-board?view=checks) and \\!${destination}` : destination };
   try {
     act(() => render(<ConversationAppLinkBinding model={model} commands={commands}>
       <Markdown {...facts} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     <button>Other action</button></ConversationAppLinkBinding>, host));
     const opener = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open checks"))!;
     if (mode === "escaped-bang") {
-      expect(host.textContent).toContain(`!${destination}`);
-      expect(host.querySelector("img")).toBeNull();
+      const image = host.querySelector("img");
+      expect(image?.getAttribute("alt")).toBe("Cover");
+      expect(image?.getAttribute("src")).toBe("#/apps/repo-board?view=checks");
+      expect([...host.querySelectorAll("button")].map(button => button.textContent?.trim())).not.toContain("Cover");
     }
     expect(opener).toBeInstanceOf(HTMLButtonElement);
     expect(host.querySelector("a")).toBeNull();
