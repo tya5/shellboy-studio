@@ -24,3 +24,5 @@ hook does not write settings or introduce another editor.
 Pass the stable view key, not disclosure props. SectionNav reads the shell layout, owns the disclosure and focus, and saves the desktop choice per view. SubView still keys pane content by section; use SectionNav directly for Apps, whose frames must stay mounted.
 
 On phones, SubView forwards the shared SectionNav opener to the selected pane’s first toolbar (#387). The sidebar remains a desktop-only slot; the pane retains its existing section key.
+
+Use `phoneToolbarAtEdge` when the pane renders its header outside inset content (Settings Instructions, #387). The pane starts at the shell edge on phones; `section-pane-content` applies the ordinary pane inset below the row. Desktop pane spacing is unchanged.

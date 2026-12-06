@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
@@ -7,6 +7,8 @@ import { Field, MultilineField } from '../system/components/Field';
 import { Icon } from '../system/components/Icon';
 import type { MenuEntry } from '../system/components/Menu';
 import { Notice } from '../system/components/Notice';
+import { PageHeader } from '../system/components/PageHeader';
+import { PhoneSectionOpener } from '../system/components/SectionNav';
 import { Section } from '../system/components/Section';
 import { SettingRow } from '../system/components/SettingRow';
 import { Switch } from '../system/components/Switch';
@@ -63,12 +65,16 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
     row.scrollIntoView?.({ block: 'nearest' });
     row.querySelector('button')?.focus({ preventScroll: true });
   }, [focus, rows]);
+  const phoneOpener = useContext(PhoneSectionOpener);
+  const usePaneHeading = !thread && Boolean(phoneOpener);
   const reason = pending ? t('activity.actionPending') : loading ? t('common.loading') : !rows || error ? t('instructions.unavailable') : undefined;
   const submit = (change: LayerWrite) => {
     if (!reason && !intentChanged && admit(change)) close();
   };
   return <div class="stack" ref={root} data-setting-id="thread.instructions" tabIndex={-1}>
-    <Section sectionOpener={!thread} title={t('instructions.title')}>
+    {usePaneHeading && <PageHeader title={t('instructions.title')} />}
+    <div class="section-pane-content">
+    <Section hideHeading={usePaneHeading} title={t('instructions.title')}>
       {!thread && <Button variant="primary" buttonRef={add} disabled={!!reason || !instance} disabledReason={reason ?? t('instructions.unavailable')}
         onClick={event => setIntent({ kind: 'add', opener: event.currentTarget })}>{t('instructions.add')}</Button>}
       {!instance || error ? <Notice>{t('instructions.unavailable')}</Notice> : null}
@@ -103,6 +109,7 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
             : <>{toggle}{!thread && <LayerMenu label={t('instructions.actions', { name })} entries={menu} />}</>} />;
       })}
     </Section>
+    </div>
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
         close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}

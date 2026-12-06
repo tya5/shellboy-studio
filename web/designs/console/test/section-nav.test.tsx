@@ -110,7 +110,7 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
       owner: model.data.owner.peek(), thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
     const open = { view: "apps", appName: "board", appQuery: "" } as const;
     m.show("apps", true, open);
-    expect(host.querySelector(".apps-toolbar")?.firstElementChild).toBe(m.toggle(false));
+    expect(host.querySelector(".apps-toolbar")?.firstElementChild?.firstElementChild).toBe(m.toggle(false));
     const frame = host.querySelector("iframe");
     expect(frame).not.toBeNull();
     m.show("apps", true);
@@ -122,11 +122,18 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
   } finally { m.close(); }
 });
 
-it("uses the first titled block for the Settings Instructions opener", () => {
+it("puts the Settings Instructions opener outside the inset card", () => {
   const m = mount();
   try {
     m.show("settings", true, { view: "settings", section: "instructions" });
-    expect(m.host.querySelector(".subview-main .sect-head")?.firstElementChild).toBe(m.toggle(false));
+    const card = m.host.querySelector(".subview-main .sect");
+    const opener = m.toggle(false);
+    expect(card).not.toBeNull();
+    expect(card?.contains(opener)).toBe(false);
+    expect(m.host.querySelector(".subview-main .page-header-top")?.firstElementChild).toBe(opener);
+    m.show("settings", false, { view: "settings", section: "instructions" });
+    expect(m.host.querySelector(".subview-main .sect")).toBe(card);
+    expect(card?.querySelector("h3")?.textContent).toBe(m.t("instructions.title"));
   } finally { m.close(); }
 });
 

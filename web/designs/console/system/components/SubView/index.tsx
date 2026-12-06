@@ -7,7 +7,7 @@ import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../SectionN
  * A view with a second-level menu: section list beside one pane. The pane is keyed by section,
  * so switching starts it at the top; state that must survive a switch belongs in ui-core.
  */
-export function SubView({ view, title, items, children, groupedNav, searchLabel, onSearchResult }: { view: ViewName; title: string; items: SectionNavItem[]; children: ComponentChildren; groupedNav?: boolean; searchLabel?: string; onSearchResult?: (id: string) => boolean }) {
+export function SubView({ view, title, items, children, phoneToolbarAtEdge, groupedNav, searchLabel, onSearchResult }: { view: ViewName; title: string; items: SectionNavItem[]; children: ComponentChildren; phoneToolbarAtEdge?: boolean; groupedNav?: boolean; searchLabel?: string; onSearchResult?: (id: string) => boolean }) {
   const pane = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<{ id: string }>();
   const section = items.find((item) => item.current)?.key;
@@ -26,7 +26,7 @@ export function SubView({ view, title, items, children, groupedNav, searchLabel,
       <SectionNav view={view} title={title} items={items} grouped={groupedNav} searchLabel={searchLabel} onResult={(id) => { setResult(id && !onSearchResult?.(id) ? { id } : undefined); }}>
         {({ sidebar, phoneOpener }) => <>
           {sidebar}
-          <div class="subview-main" key={section} ref={pane}>
+          <div class="subview-main" data-phone-toolbar-at-edge={phoneToolbarAtEdge && phoneOpener ? "" : undefined} key={section} ref={pane}>
             <PhoneSectionOpener.Provider value={phoneOpener}>{children}</PhoneSectionOpener.Provider>
           </div>
         </>}

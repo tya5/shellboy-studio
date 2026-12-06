@@ -244,7 +244,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
   const groupFor = (s: SettingsSection) => s === "general" || s === "connections" ? t("set.group.start") : s === "index" || s === "instructions" || s === "docs" ? t("set.group.agent") : s === "appearance" ? t("set.group.display") : s === "storage" ? t("set.group.data") : t("set.group.app");
-  return <SubView view="settings" title={t("set.title")} groupedNav onSearchResult={id => {
+  return <SubView view="settings" phoneToolbarAtEdge={section === "instructions"} title={t("set.title")} groupedNav onSearchResult={id => {
     if (!settings.some(setting => setting.settingId === id) && id !== "connections.add" && id !== "connections.share") return false;
     model.navigateToSettingFocus({ view: "settings", section: "connections" }, id);
     return true;

@@ -197,9 +197,10 @@
   .subview-main{overflow:visible;padding:0 var(--space-12) var(--space-12)}
   /* The first pane row uses the same height and inline inset as the phone header. */
   .subview .secnav-toolbar{box-sizing:border-box;display:flex;flex:none;flex-wrap:nowrap;align-items:center;min-block-size:var(--size-header);block-size:var(--size-header);gap:var(--space-8);padding-block:0;padding-inline:max(var(--space-8),env(safe-area-inset-left)) max(var(--space-8),env(safe-area-inset-right))}
-  .secnav-toolbar>button[aria-haspopup=dialog]{position:relative}
-  :is(.subview-main,.apps-list) .secnav-toolbar{margin-inline:calc(-1 * var(--space-12))}
-  .subview-main .sect-head.secnav-toolbar{margin-inline:calc(-1 * (var(--space-12) + var(--space-16) + 1px))}
+  .secnav-leading{display:flex;flex:none}
+  :is(.subview-main:not([data-phone-toolbar-at-edge]),.apps-list) .secnav-toolbar{margin-inline:calc(-1 * var(--space-12))}
+  .subview-main[data-phone-toolbar-at-edge]{padding-inline:0}
+  .subview-main[data-phone-toolbar-at-edge] .section-pane-content{padding-inline:var(--space-12)}
   .apps-list:has(>.secnav-toolbar){padding-block-start:0}
   .apps-list>.secnav-toolbar h1{flex:1;min-inline-size:0;margin:0}
   .apps-toolbar.secnav-toolbar>strong{margin-inline-end:auto}

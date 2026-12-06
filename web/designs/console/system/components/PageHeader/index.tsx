@@ -45,7 +45,7 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
   } : {};
   return (
     <header class="page-header">
-      <div class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"}>
+      <div class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"} data-phone-section-opener={phoneOpener ? "" : undefined}>
         {phoneOpener}
         <div class="page-header-copy">
           {titleAction ? <div class="page-header-item-title"><h1>{title}</h1>{titleAction}</div> : <h1>{title}</h1>}
