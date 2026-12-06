@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Cancel } from "../../../data/src/operations";
 import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
-import type { AppRequests } from "../../../ui-core/src/app-request";
 import type { ReadState } from "../../../ui-core/src/insights";
 import { scratchGroups, type IndexFacts, type StorageFacts } from "../../../ui-core/src/resources";
 import { Button } from "../system/components/Button";
@@ -231,7 +230,7 @@ export function storageConsultDraft(facts: StorageFacts, goal: string) {
 type ConsultDraft = ReturnType<typeof storageConsultDraft>;
 const safeguardCopy = { preview_first: "storage.cleanupConsultPreview", confirm_destructive: "storage.cleanupConsultConfirm" } as const;
 
-export function startStorageConsult(owner: AppRequests, t: Translate, draft: ConsultDraft) {
+export function startStorageConsult(owner: Pick<AppModel["storageConsult"], "create">, t: Translate, draft: ConsultDraft) {
   const reported = t(draft.reclaimable.lowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, draft.reclaimable.bytes) });
   const text = [t("storage.cleanupConsultRequest"), ...draft.safeguards.map(rule => t(safeguardCopy[rule])),
     ...(draft.goal ? [`${t("storage.cleanupGoal")}: ${draft.goal}`] : []), "",
