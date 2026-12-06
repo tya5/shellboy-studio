@@ -43,8 +43,8 @@ next-cwds = ["next-tags"]
 
 [dependencies]
 # Studio #388 task-only Core #612 pin; replace with landed Core main before landing.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "facf0444106b2f75ec9fbae754461cf784024be2" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "facf0444106b2f75ec9fbae754461cf784024be2" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "2bb696133a7e9ad105a2dd416a0a24986fbf190b" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "2bb696133a7e9ad105a2dd416a0a24986fbf190b" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

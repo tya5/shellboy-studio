@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type Operations, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
-import { CAPABILITY_CONFIG, isHidden, type ConfigEditor, type ConfigSide } from "./config";
+import { CAPABILITY_CONFIG, type ConfigEditor } from "./config";
 import type { Route } from "./route";
 import type { ReadonlySignal } from "@preact/signals-core";
 
@@ -9,10 +9,9 @@ type Changes = Parameters<Operations["setThreadModel"]>[1];
 export type PickerScope = { route: Route; owner: OwnerView; handle: Pick<ThreadHandle, "threadId"> };
 type Receipt = { scope: PickerScope };
 type Catalogue = { connection: string; ids: string[] };
-type Definition = string | symbol;
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
-type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, Definition>; kinds: Kinds };
-type ListReceipt = Receipt & { connection: string; definition: Definition };
+type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
+type ListReceipt = Receipt & { connection: string; definition: string };
 type Listing = { receipt: ListReceipt; outcome?: { ids: string[] } | { error: string } };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
 export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds): Choice[] {
@@ -33,23 +32,6 @@ type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open";
 
 function sameScope(a: PickerScope, b: PickerScope | undefined) {
   return b && a.owner === b.owner && a.handle === b.handle && a.route === b.route;
-}
-
-// Compare unredacted JSON by content, not by publication allocation or key order.
-function identity(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
-  if (Array.isArray(value)) return `[${value.map(identity).join(",")}]`;
-  const fields = value as Record<string, unknown>;
-  return `{${Object.keys(fields).sort().map(key => `${JSON.stringify(key)}:${identity(fields[key])}`).join(",")}}`;
-}
-
-function definitionIdentity(loaded: ConfigSide, name: string, entry: object, publication: symbol): Definition {
-  // A masked URL may lose a whole component. Use Core's redaction paths as well as markers.
-  const key = /^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name);
-  const hidden = loaded.redacted.some(path => path === `connections.${key}` || path.startsWith(`connections.${key}.`));
-  // For opaque definitions the accepted publication is the only safe reuse boundary.
-  if (hidden || isHidden(entry) || loaded.credentialSource?.[name] === "stored") return publication;
-  return identity(entry);
 }
 
 function listView(view: View, listings: ReadonlyMap<string, Listing>): View {
@@ -123,16 +105,17 @@ export class ModelPicker {
   });
   private readonly demand = computed<Demand>(() => {
     const owner = this.data.owner.value, config = this.loaded.value;
-    const definitions = new Map<string, Definition>();
+    const definitions = new Map<string, string>();
     const kinds = new Map<string, "agent" | "http">();
     const loaded = config?.loaded;
     const raw = loaded?.values?.connections;
     if (config && loaded && raw && typeof raw === "object" && !Array.isArray(raw)) {
       for (const [name, entry] of Object.entries(raw)) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-        const kind = (entry as { kind?: unknown }).kind;
+        const { kind, definition_id } = entry as { kind?: unknown; definition_id?: unknown };
+        if (typeof definition_id !== "string" || !definition_id.trim()) continue;
         if (kind === "agent" || kind === "http" || kind === undefined) {
-          definitions.set(name, definitionIdentity(loaded, name, entry, config.publication));
+          definitions.set(name, definition_id);
           kinds.set(name, kind ?? "http");
         }
       }
