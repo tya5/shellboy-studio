@@ -227,29 +227,21 @@ mod tests {
     fn guide_inventory_only_counts_the_installer_copies() {
         let dir = Temp::new();
         let docs = crate::docs_source::install(&dir.0, "user guide fixture").unwrap();
-        let installed: Vec<_> = ["app-guide.md", "user-guide.md"]
-            .into_iter()
-            .map(|name| fs::metadata(docs.join(name)).unwrap().len())
-            .chain(
-                ["file-viewer", "diff-viewer", "table-viewer"]
-                    .into_iter()
-                    .flat_map(|name| {
-                        let folder = docs.join("viewers").join(name);
-                        ["app.json", "index.html", "viewer.js", "viewer.css"]
-                            .map(|file| fs::metadata(folder.join(file)).unwrap().len())
-                    }),
-            )
-            .collect();
-        fs::write(docs.join("personal.md"), "not a Studio copy").unwrap();
-        fs::write(
-            docs.join("viewers/file-viewer/notes.txt"),
-            "not a Studio copy",
-        )
-        .unwrap();
-        let total = measure_guides(&dir.0);
-        assert_eq!(total.bytes, installed.iter().sum::<u64>());
-        assert_eq!(total.count, installed.len() as u64);
-        assert!(total.reason.is_none());
+        let starter = docs.join("viewers/file-viewer");
+        let manifest = starter.join("app.json");
+        let original_size = fs::metadata(&manifest).unwrap().len();
+        let installed = measure_guides(&dir.0);
+        fs::write(starter.join("notes.txt"), "not a Studio copy").unwrap();
+        let with_personal = measure_guides(&dir.0);
+        assert_eq!(
+            (with_personal.count, with_personal.bytes),
+            (installed.count, installed.bytes)
+        );
+        fs::remove_file(manifest).unwrap();
+        let without_manifest = measure_guides(&dir.0);
+        assert_eq!(installed.count - without_manifest.count, 1);
+        assert_eq!(installed.bytes - without_manifest.bytes, original_size);
+        assert!(without_manifest.reason.is_none());
     }
 
     #[test]

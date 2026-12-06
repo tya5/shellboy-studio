@@ -63,6 +63,7 @@ export interface OpenApp {
   title: string;
   params: LaunchValues;
   url: string;
+  viewerSession?: string;
   thread: string | undefined;
   threadTitle: string | undefined;
   /** The bound Thread: the app stays readable either way. */
@@ -325,7 +326,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, viewerSession: str(out.value.viewer_session), thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
@@ -341,6 +342,7 @@ export class AppsModel {
    * can't speak for another app. The bridge's app API replies with `{ok, result}` or `{ok, error}`.
    */
   async call(name: string, op: string, args: unknown, query?: string): Promise<{ ok: boolean; result?: unknown; error?: unknown }> {
+    if (op === "file.retire") return { ok: false, error: { code: "unknown_call", message: "Unknown app call" } };
     const key = appTabKey(name, query);
     let state = this.calls.get(key);
     if (!state) {
@@ -354,7 +356,7 @@ export class AppsModel {
       const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === key);
       const owner = this.data.owner.peek();
       selectedInstance = owner.state === "connected" && tab?.owner === owner ? owner.info.instance_id ?? undefined : undefined;
-      session = tab?.url.match(/^\/a\/([a-f0-9]{32})\/index\.html$/)?.[1];
+      session = tab?.viewerSession;
       if (!session || !selectedInstance) return { ok: false, error: { code: "file_unavailable", message: "Viewer launch is no longer current" } };
     }
     state.count++;
@@ -365,6 +367,11 @@ export class AppsModel {
   }
 
   private cancelCalls(name: string): void {
+    const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === name);
+    const owner = this.data.owner.peek();
+    if (tab?.viewerSession && tab.owner === owner && owner.state === "connected" && owner.info.instance_id) {
+      void this.ops.appsCall(tab.name, "file.retire", {}, { selectedInstance: owner.info.instance_id }, tab.viewerSession);
+    }
     this.calls.get(name)?.cancel.cancel();
     this.calls.delete(name);
   }

@@ -38,10 +38,12 @@ struct Choice {
     label: String,
 }
 
-#[derive(Deserialize)]
-struct Manifest {
+#[derive(Default, Deserialize)]
+pub(super) struct Manifest {
     #[serde(default)]
-    params: Vec<Param>,
+    pub params: Vec<Param>,
+    #[serde(default)]
+    pub viewer_file: bool,
 }
 
 pub(super) type Values = BTreeMap<String, String>;
@@ -66,13 +68,13 @@ fn identifier(name: &str) -> bool {
 
 /// Read only the manifest inside the owner-qualified app directory. Missing means
 /// the existing manifest-free app format; an unreadable declaration is not empty.
-pub(super) async fn read(folder: &Path) -> Result<Vec<Param>, super::Fail> {
+pub(super) async fn read(folder: &Path) -> Result<Manifest, super::Fail> {
     let root = tokio::fs::canonicalize(folder)
         .await
         .map_err(|_| super::content_unreachable())?;
     let file = match artifact_content::open_regular(&root.join("app.json"), Some(&root)).await {
         Ok(file) => file,
-        Err(ReadFileError::Missing) => return Ok(Vec::new()),
+        Err(ReadFileError::Missing) => return Ok(Manifest::default()),
         Err(_) => return Err(("invalid_manifest", "App manifest is not readable".into())),
     };
     let bytes = file
@@ -85,11 +87,19 @@ pub(super) async fn read(folder: &Path) -> Result<Vec<Param>, super::Fail> {
             };
             ("invalid_manifest", message.into())
         })?;
-    declarations(&bytes).map_err(|message| ("invalid_manifest", message.into()))
+    manifest(&bytes).map_err(|message| ("invalid_manifest", message.into()))
 }
 
-fn declarations(bytes: &[u8]) -> Result<Vec<Param>, &'static str> {
-    let Manifest { params } = serde_json::from_slice(bytes).map_err(|_| "Invalid app.json")?;
+fn manifest(bytes: &[u8]) -> Result<Manifest, &'static str> {
+    let manifest: Manifest = serde_json::from_slice(bytes).map_err(|_| "Invalid app.json")?;
+    let params = &manifest.params;
+    if manifest.viewer_file
+        && !params
+            .iter()
+            .any(|param| param.name == "path" && param.required && matches!(param.kind, Kind::Text))
+    {
+        return Err("Viewer file reads require a required text path parameter");
+    }
     if params.len() > MAX_DECLARATIONS {
         return Err("Too many launch parameters");
     }
@@ -117,7 +127,12 @@ fn declarations(bytes: &[u8]) -> Result<Vec<Param>, &'static str> {
             _ => return Err("Launch choices must be declared only for choice fields"),
         }
     }
-    Ok(params)
+    Ok(manifest)
+}
+
+#[cfg(test)]
+fn declarations(bytes: &[u8]) -> Result<Vec<Param>, &'static str> {
+    manifest(bytes).map(|manifest| manifest.params)
 }
 
 /// Check the launch against the current manifest. The map contains only values;

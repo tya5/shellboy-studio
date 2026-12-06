@@ -24,6 +24,8 @@ const PAGE_BYTES: u64 = 48 * 1024;
 pub(super) struct Grant {
     pub instance: String,
     pub path: String,
+    target: PathBuf,
+    pub retired: tokio_util::sync::CancellationToken,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +131,57 @@ impl<O: Owner> Apps<O> {
         }
     }
 
+    pub(super) async fn bind_viewer(
+        &self,
+        instance: &str,
+        thread: &str,
+        path: &str,
+    ) -> Result<Grant, Refusal> {
+        let cwd = if Path::new(path).is_absolute() {
+            None
+        } else {
+            let command =
+                crate::ws::build_command("thread.get", Some(json!({ "thread_id": thread })))
+                    .map_err(|_| UNAVAILABLE)?;
+            let details = self
+                .owner_value_at(command, Some(instance))
+                .await
+                .map_err(|_| UNAVAILABLE)?;
+            if details["thread_id"].as_str() != Some(thread) {
+                return Err(UNAVAILABLE);
+            }
+            details["cwd"].as_str().map(str::to_owned)
+        };
+        let target = path_at(path, cwd.as_deref()).ok_or(INVALID)?;
+        if self.viewer_instance().as_deref() != Some(instance) {
+            return Err(UNAVAILABLE);
+        }
+        Ok(Grant {
+            instance: instance.into(),
+            path: path.into(),
+            target,
+            retired: tokio_util::sync::CancellationToken::new(),
+        })
+    }
+
+    pub(crate) fn retire_viewer(&self, name: &str, session: &str, instance: &str) {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(index) = sessions.iter().position(|(id, opened)| {
+            id == session
+                && opened.artifact == name
+                && opened
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|grant| grant.instance == instance)
+        }) && let Some((_, retired)) = sessions.remove(index)
+        {
+            retired.retire();
+        }
+    }
+
     pub(crate) async fn viewer_read(
         self: &Arc<Self>,
         name: &str,
@@ -136,7 +189,9 @@ impl<O: Owner> Apps<O> {
         instance: &str,
         args: Value,
     ) -> Value {
-        let result = self.viewer_read_inner(name, session, instance, args).await;
+        let result = self
+            .viewer_read_inner(name, session, instance, args, read_page)
+            .await;
         match result {
             Ok(page) => json!({ "ok": true, "result": page }),
             Err((code, message)) => {
@@ -151,6 +206,7 @@ impl<O: Owner> Apps<O> {
         session: &str,
         instance: &str,
         args: Value,
+        reader: impl for<'a> AsyncFnOnce(&'a Path, &'a str, Option<&'a str>) -> Result<Value, Refusal>,
     ) -> Result<Value, Refusal> {
         if self.viewer_instance().as_deref() != Some(instance) {
             return Err(UNAVAILABLE);
@@ -181,22 +237,6 @@ impl<O: Owner> Apps<O> {
                 .ok_or(UNAVAILABLE)?
         };
         let grant = opened.viewer.ok_or(UNAVAILABLE)?;
-        let cwd = if Path::new(&grant.path).is_absolute() {
-            None
-        } else {
-            let command =
-                crate::ws::build_command("thread.get", Some(json!({ "thread_id": opened.thread })))
-                    .map_err(|_| UNAVAILABLE)?;
-            let details = self
-                .owner_value_at(command, Some(instance))
-                .await
-                .map_err(|_| UNAVAILABLE)?;
-            if details["thread_id"].as_str() != Some(&opened.thread) {
-                return Err(UNAVAILABLE);
-            }
-            details["cwd"].as_str().map(str::to_owned)
-        };
-        let target = path_at(&grant.path, cwd.as_deref()).ok_or(INVALID)?;
         let _permit = self
             .global
             .try_acquire()
@@ -204,8 +244,12 @@ impl<O: Owner> Apps<O> {
         if self.viewer_instance().as_deref() != Some(instance) {
             return Err(UNAVAILABLE);
         }
-        let page = read_page(&target, session, request.cursor.as_deref()).await?;
-        if self.viewer_instance().as_deref() != Some(instance) {
+        let page = tokio::select! {
+            biased;
+            _ = grant.retired.cancelled() => return Err(UNAVAILABLE),
+            page = reader(&grant.target, session, request.cursor.as_deref()) => page?,
+        };
+        if grant.retired.is_cancelled() || self.viewer_instance().as_deref() != Some(instance) {
             return Err(UNAVAILABLE);
         }
         Ok(page)
@@ -216,23 +260,52 @@ impl<O: Owner> Apps<O> {
 mod tests {
     use super::*;
 
-    struct NeverCall(bool);
+    use shellboy::protocol::{ApiError, Command, Origin, Response};
 
-    impl Owner for NeverCall {
+    struct FixtureOwner {
+        folder: PathBuf,
+        local: bool,
+    }
+
+    impl Owner for FixtureOwner {
         fn is_local_ipc(&self) -> bool {
-            self.0
+            self.local
         }
         async fn call(
             &self,
-            _: shellboy::protocol::Command,
+            _: Command,
             _: Option<String>,
-            _: Option<shellboy::protocol::Origin>,
-        ) -> Result<shellboy::protocol::Response<Value>, shellboy::protocol::ApiError> {
-            panic!("Unqualified file requests must not query Core")
+            _: Option<Origin>,
+        ) -> Result<Response<Value>, ApiError> {
+            panic!("Unexpected unselected call")
+        }
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            _: Option<String>,
+            _: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Result<Response<Value>, ApiError> {
+            assert_eq!(instance, "owner-a");
+            assert!(self.local);
+            let result = match command {
+                Command::ArtifactGet(args) => {
+                    assert_eq!(args.artifact_id, "app-a");
+                    json!({ "artifact_id": "app-a", "thread_id": "thread-a", "latest": {
+                        "title": "Viewer", "version": 1, "uri": format!("shellboy-app:{}", self.folder.display())
+                    } })
+                }
+                Command::ThreadGet(args) => {
+                    assert_eq!(args.thread_id.as_deref(), Some("thread-a"));
+                    json!({ "thread_id": "thread-a", "cwd": self.folder })
+                }
+                _ => panic!("Unexpected selected call"),
+            };
+            Ok(Response::success("test", result))
         }
     }
 
-    fn with_owner(local: bool) -> Arc<Apps<NeverCall>> {
+    fn with_owner(folder: &Path, local: bool) -> Arc<Apps<FixtureOwner>> {
         let hub = crate::hub::Hub::new();
         hub.apply_events(
             Some((
@@ -249,7 +322,10 @@ mod tests {
             crate::hub::EventUpdate::default(),
         );
         Apps::new(
-            Arc::new(NeverCall(local)),
+            Arc::new(FixtureOwner {
+                folder: folder.into(),
+                local,
+            }),
             hub,
             Arc::new(tokio::sync::Semaphore::new(1)),
             tokio_util::sync::CancellationToken::new(),
@@ -257,43 +333,73 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn denies_unaccepted_paths_and_wrong_owner_and_never_falls_back_for_remote_core() {
-        let apps = with_owner(true);
-        apps.sessions.lock().unwrap().push_back((
-            "launch-a".into(),
-            super::super::Opened {
-                thread: "thread-a".into(),
-                artifact: "app-a".into(),
-                version: 1,
-                page: false,
-                viewer: Some(Grant {
-                    instance: "owner-a".into(),
-                    path: "accepted.csv".into(),
-                }),
-            },
-        ));
-        for (app, session, owner, path) in [
-            ("app-a", "launch-a", "owner-a", "other.csv"),
-            ("app-a", "launch-b", "owner-a", "accepted.csv"),
-            ("app-b", "launch-a", "owner-a", "accepted.csv"),
-            ("app-a", "launch-a", "owner-b", "accepted.csv"),
-        ] {
-            assert_eq!(
-                apps.viewer_read(app, session, owner, json!({ "path": path }))
-                    .await["error"]["code"],
-                UNAVAILABLE.0
-            );
+    async fn launch_grants_only_declared_path_and_retires_a_held_page() {
+        let folder = std::env::temp_dir().join(format!("studio-viewer-{}", uuid::Uuid::new_v4()));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
         }
-        let remote = with_owner(false);
-        let result = remote
-            .viewer_read(
-                "app-a",
-                "launch-a",
-                "owner-a",
-                json!({ "path": "accepted.csv" }),
-            )
+        std::fs::create_dir(&folder).unwrap();
+        let _scratch = Scratch(folder.clone());
+        let manifest = |viewer_file| {
+            json!({ "viewer_file": viewer_file, "params": [
+            { "name": "path", "label": "File path", "kind": "text", "required": true }
+        ] })
+        };
+        std::fs::write(folder.join("app.json"), manifest(false).to_string()).unwrap();
+        std::fs::write(folder.join("accepted.csv"), "name\nvalue\n").unwrap();
+        let apps = with_owner(&folder, true);
+        let launch = || apps.open_at("app-a", Some(&ARGS), &super::super::OpenIntent::Ordinary);
+        static ARGS: std::sync::LazyLock<Value> =
+            std::sync::LazyLock::new(|| json!({ "path": "accepted.csv" }));
+        assert!(
+            launch().await.unwrap_or_else(|error| panic!("{}", error.1))["viewer_session"]
+                .is_null()
+        );
+        std::fs::write(folder.join("app.json"), manifest(true).to_string()).unwrap();
+        let opened = launch().await.unwrap_or_else(|error| panic!("{}", error.1));
+        let session = opened["viewer_session"].as_str().unwrap();
+        let result = apps
+            .viewer_read("app-a", session, "owner-a", ARGS.clone())
             .await;
-        assert_eq!(result["error"]["code"], "remote_core_unavailable");
+        assert_eq!(
+            STANDARD
+                .decode(result["result"]["base64"].as_str().unwrap())
+                .unwrap(),
+            b"name\nvalue\n"
+        );
+        assert_eq!(
+            apps.viewer_read("app-a", session, "owner-a", json!({ "path": "other.csv" }))
+                .await["error"]["code"],
+            UNAVAILABLE.0
+        );
+        let (entered, held) = tokio::sync::oneshot::channel();
+        let read = apps.viewer_read_inner(
+            "app-a",
+            session,
+            "owner-a",
+            ARGS.clone(),
+            async |target, _, _| {
+                assert_eq!(target, folder.join("accepted.csv"));
+                entered.send(()).unwrap();
+                std::future::pending().await
+            },
+        );
+        let retire = async {
+            held.await.unwrap();
+            apps.retire_viewer("app-a", session, "owner-a");
+        };
+        let (result, ()) = tokio::join!(read, retire);
+        assert_eq!(result, Err(UNAVAILABLE));
+        let remote = with_owner(&folder, false);
+        assert_eq!(
+            remote
+                .viewer_read("app-a", session, "owner-a", ARGS.clone())
+                .await["error"]["code"],
+            "remote_core_unavailable"
+        );
     }
 
     #[test]

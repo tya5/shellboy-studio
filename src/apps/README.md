@@ -291,9 +291,12 @@ never runs Git. Table Viewer shows CSV or a JSON array of objects as text cells 
 file content as HTML or evaluate formulas.
 
 After `await shellboy.ready`, pass `shellboy.params.path` to `shellboy.file.read`. The bridge
-allows only that exact accepted launch path for the current app session and connected Core;
+grants the read only when `app.json` explicitly sets `"viewer_file": true` and declares a
+required text `path`. A normal text parameter named `path` grants nothing. The grant allows
+only the exact accepted path for that launch and connected Core;
 a page cannot supply a different path, owner or Thread. Absolute paths refer to that Core's
-machine; relative paths resolve against the app-owning Thread's current working directory.
+machine; relative paths bind to the app-owning Thread's working directory at launch. Reopen the
+viewer to use a changed working directory.
 This API does not write, list directories, or execute commands. If Core is remote, it refuses
 with `remote_core_unavailable`; it never reads the Studio host as a fallback. Only open or
 share paths appropriate to the app and person: launch links and bookmarks show parameter values.
@@ -305,3 +308,11 @@ Use the actual registered folder basename and URL-encode the path value in ordin
 [Open the saved diff](shellboy-app:diff-viewer?path=changes.diff)
 [Open the results table](shellboy-app:table-viewer?path=results.csv&format=csv)
 ```
+
+### Services boundary
+
+The Services `kanban-cgi` recipe currently includes a Studio-format app and instructions
+to register and connect it. A separate migration should move the frontend, Studio
+registration, same-Thread wiring and UI witness to Studio's guide. Services should keep
+the CGI backend, named-service setup and client-neutral request/response witness. The
+recipe and its dependencies are unchanged here.

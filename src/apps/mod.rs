@@ -57,6 +57,14 @@ struct Opened {
     viewer: Option<viewer_file::Grant>,
 }
 
+impl Opened {
+    fn retire(self) {
+        if let Some(viewer) = self.viewer {
+            viewer.retired.cancel();
+        }
+    }
+}
+
 type Fail = (&'static str, String);
 
 #[derive(Debug)]
@@ -259,7 +267,7 @@ impl<O: Owner> Apps<O> {
     pub(crate) async fn launch_spec(&self, name: &str) -> Result<Value, Fail> {
         let latest = self.latest(name).await?;
         let params = self.launch_declarations(&latest).await?;
-        Ok(json!({ "name": name, "title": latest.title, "params": params }))
+        Ok(json!({ "name": name, "title": latest.title, "params": params.params }))
     }
 
     pub(crate) async fn resolve_link(
@@ -289,10 +297,7 @@ impl<O: Owner> Apps<O> {
         )
     }
 
-    async fn launch_declarations(
-        &self,
-        latest: &Latest,
-    ) -> Result<Vec<launch_params::Param>, Fail> {
+    async fn launch_declarations(&self, latest: &Latest) -> Result<launch_params::Manifest, Fail> {
         if !self.owner.is_local_ipc() {
             return Err(content_unreachable());
         }
@@ -307,7 +312,7 @@ impl<O: Owner> Apps<O> {
                     .map_err(|_| content_unreachable())?;
                 launch_params::read(&folder).await
             }
-            Some(Kind::Page) => Ok(Vec::new()),
+            Some(Kind::Page) => Ok(launch_params::Manifest::default()),
             None => Err((
                 "not_an_app",
                 "Artifact is not an app or an HTML page".into(),
@@ -331,9 +336,7 @@ impl<O: Owner> Apps<O> {
     ) -> Result<Value, LaunchFail> {
         let selected = match intent {
             OpenIntent::PortableOpen { instance, .. } => Some(instance.clone()),
-            OpenIntent::Ordinary if values.and_then(|v| v.get("path")).is_some() => {
-                self.viewer_instance()
-            }
+            OpenIntent::Ordinary => self.viewer_instance(),
             _ => None,
         };
         let latest = match intent {
@@ -391,7 +394,7 @@ impl<O: Owner> Apps<O> {
             })?
             .unwrap_or_default();
         let declarations = self.launch_declarations(&latest).await?;
-        launch_params::validate(&declarations, &params).map_err(|(message, field)| {
+        launch_params::validate(&declarations.params, &params).map_err(|(message, field)| {
             LaunchFail(
                 "invalid_params",
                 message.into(),
@@ -413,11 +416,25 @@ impl<O: Owner> Apps<O> {
                     .into());
             }
         };
+        let viewer = if declarations.viewer_file {
+            let instance = selected.as_deref().ok_or_else(content_unreachable)?;
+            let path = params.get("path").expect("validated required path");
+            Some(
+                self.bind_viewer(instance, &latest.thread, path)
+                    .await
+                    .map_err(|(code, message)| (code, message.to_owned()))?,
+            )
+        } else {
+            None
+        };
+        let viewer_session = viewer.is_some();
         let session = uuid::Uuid::new_v4().simple().to_string();
         {
             let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
             while sessions.len() >= MAX_FILE_SESSIONS {
-                sessions.pop_front();
+                if let Some((_, retired)) = sessions.pop_front() {
+                    retired.retire();
+                }
             }
             sessions.push_back((
                 session.clone(),
@@ -426,19 +443,12 @@ impl<O: Owner> Apps<O> {
                     artifact: latest.artifact.clone(),
                     version: latest.version,
                     page,
-                    viewer: if page {
-                        None
-                    } else {
-                        selected
-                            .filter(|instance| self.viewer_instance().as_ref() == Some(instance))
-                            .zip(params.get("path").cloned())
-                            .map(|(instance, path)| viewer_file::Grant { instance, path })
-                    },
+                    viewer,
                 },
             ));
         }
         Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params}),
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "viewer_session": viewer_session.then_some(&session)}),
         )
     }
 

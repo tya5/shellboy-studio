@@ -63,7 +63,7 @@ Read the Viewer starters section of `docs/app-guide.md`. Copy a complete starter
 ```
 
 The viewer reads only the launch session's accepted path. A relative path starts at that
-app's owning Thread cwd. This read is available for local Core only; don't copy sensitive
+app's owning Thread cwd at launch. This read is available for local Core only; don't copy sensitive
 paths into a link or claim a remote read succeeded.
 
 ## Protocol compatibility
