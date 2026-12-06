@@ -82,10 +82,10 @@ impl<O: Owner> Shared<O> {
 }
 
 pub fn router<O: Owner>(state: AppState<O>) -> Router {
-    bridge_router(state)
+    bridge_router(state, false)
 }
 
-fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
+fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
     let mut router = Router::new()
         .route("/", get(assets::index))
         .route("/standalone/{name}/", get(assets::index))
@@ -586,7 +586,7 @@ pub async fn serve_team_backend<O: Owner>(
 ) -> std::io::Result<()> {
     let (listener, _socket) = crate::team_socket::bind(path, 0o660)?;
     let hub = state.hub.clone();
-    let app = bridge_router(state.clone()).route(
+    let app = bridge_router(state.clone(), true).route(
         crate::team::STATUS_PATH,
         get(move || async move { crate::team::backend_status(hub.team_readiness()) }),
     );
