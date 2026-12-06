@@ -57,6 +57,25 @@ struct Opened {
 
 type Fail = (&'static str, String);
 
+#[derive(Debug)]
+pub(crate) enum OpenIntent {
+    Ordinary,
+    PortableOpen {
+        instance: String,
+        folder_key: String,
+    },
+    PortableFocus {
+        instance: String,
+        folder_key: String,
+    },
+}
+
+impl OpenIntent {
+    pub(crate) fn is_portable(&self) -> bool {
+        !matches!(self, Self::Ordinary)
+    }
+}
+
 pub(crate) struct LaunchFail(pub &'static str, pub String, pub Option<Value>);
 
 impl From<Fail> for LaunchFail {
@@ -295,7 +314,7 @@ impl<O: Owner> Apps<O> {
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
-        self.open_at(name, None, None)
+        self.open_at(name, None, &OpenIntent::Ordinary)
             .await
             .map_err(|LaunchFail(code, message, _)| (code, message))
     }
@@ -304,34 +323,42 @@ impl<O: Owner> Apps<O> {
         self: &Arc<Self>,
         name: &str,
         values: Option<&Value>,
-        portable: Option<(&str, &str, bool)>,
+        intent: &OpenIntent,
     ) -> Result<Value, LaunchFail> {
-        let latest = if let Some((instance, folder_key, focus_only)) = portable {
-            let latest = catalog::latest(
-                &|command| self.owner_value_at(command, Some(instance)),
-                name,
-            )
-            .await
-            .map_err(|error| match owner_fail(error) {
-                ("app_not_found", _) => (
-                    "app_link_expired",
-                    "The resolved app is no longer registered".into(),
-                ),
-                other => other,
-            })?;
-            if !latest.folder_key().is_some_and(|key| key == folder_key) {
-                return Err((
-                    "app_link_expired",
-                    "This app no longer matches the resolved folder".into(),
+        let latest = match intent {
+            OpenIntent::Ordinary => self.latest(name).await?,
+            OpenIntent::PortableOpen {
+                instance,
+                folder_key,
+            }
+            | OpenIntent::PortableFocus {
+                instance,
+                folder_key,
+            } => {
+                let latest = catalog::latest(
+                    &|command| self.owner_value_at(command, Some(instance)),
+                    name,
                 )
-                    .into());
+                .await
+                .map_err(|error| match owner_fail(error) {
+                    ("app_not_found", _) => (
+                        "app_link_expired",
+                        "The resolved app is no longer registered".into(),
+                    ),
+                    other => other,
+                })?;
+                if !latest.folder_key().is_some_and(|key| key == *folder_key) {
+                    return Err((
+                        "app_link_expired",
+                        "This app no longer matches the resolved folder".into(),
+                    )
+                        .into());
+                }
+                if matches!(intent, OpenIntent::PortableFocus { .. }) {
+                    return Ok(json!({"name": name, "folder_key": folder_key}));
+                }
+                latest
             }
-            if focus_only {
-                return Ok(json!({"name": name, "folder_key": folder_key}));
-            }
-            latest
-        } else {
-            self.latest(name).await?
         };
         if !self.owner.is_local_ipc() {
             return Err(content_unreachable().into());
@@ -628,21 +655,20 @@ mod tests {
         };
         let name = resolved["name"].as_str().unwrap();
         let key = resolved["folder_key"].as_str().unwrap();
-        assert!(
-            apps.open_at(name, None, Some(("owner-a", key, true)))
-                .await
-                .is_ok()
-        );
+        let focus = OpenIntent::PortableFocus {
+            instance: "owner-a".into(),
+            folder_key: key.into(),
+        };
+        assert!(apps.open_at(name, None, &focus).await.is_ok());
         apps.owner.folder_moved.store(true, Ordering::SeqCst);
-        for focus_only in [true, false] {
+        let open = OpenIntent::PortableOpen {
+            instance: "owner-a".into(),
+            folder_key: key.into(),
+        };
+        for intent in [focus, open] {
             // Invalid values also witness that folder refusal precedes launch preparation.
-            let Err(LaunchFail(code, _, _)) = apps
-                .open_at(
-                    name,
-                    Some(&json!(false)),
-                    Some(("owner-a", key, focus_only)),
-                )
-                .await
+            let Err(LaunchFail(code, _, _)) =
+                apps.open_at(name, Some(&json!(false)), &intent).await
             else {
                 panic!("a moved registration was admitted");
             };

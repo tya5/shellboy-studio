@@ -8,6 +8,7 @@
 //! fill: at most `SESSION_IN_FLIGHT + SESSION_QUEUE` calls can be outstanding.
 use crate::{
     allowlist::{Access, access},
+    apps::OpenIntent,
     envelope::{BridgeError, ClientFrame, OwnerState, PathBrowse, ServerFrame},
     hub::SessionGuard,
     owner::Owner,
@@ -493,7 +494,7 @@ fn handle_frame<O: Owner>(
         ClientFrame::Call {
             id,
             command,
-            args,
+            mut args,
             operation_id,
             selected_instance,
         } => {
@@ -511,11 +512,16 @@ fn handle_frame<O: Owner>(
                     command.as_str(),
                     "layer.add" | "layer.update" | "layer.remove"
                 );
+            let open = if command == "apps.open" {
+                match decode_app_open(args.take(), selected_instance.as_deref()) {
+                    Ok(open) => Some(open),
+                    Err(error) => return Some(result_error(id, error)),
+                }
+            } else {
+                None
+            };
             let portable_app = command == "apps.link.resolve"
-                || (command == "apps.open"
-                    && args.as_ref().is_some_and(|a| {
-                        a.get("folder_key").is_some() || a.get("focus_only").is_some()
-                    }));
+                || open.as_ref().is_some_and(|open| open.intent.is_portable());
             let selected_required = portable_app
                 || docs
                 || picker_write
@@ -525,7 +531,8 @@ fn handle_frame<O: Owner>(
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
-                    || !(portable_app || docs
+                    || !(portable_app
+                        || docs
                         || instruction
                         || attachment_maintenance
                         || index_maintenance
@@ -719,7 +726,7 @@ fn handle_frame<O: Owner>(
                 return apps_call(
                     name,
                     id,
-                    (args, selected_instance),
+                    (args, selected_instance, open),
                     state,
                     results_tx,
                     tasks,
@@ -884,11 +891,57 @@ fn handle_frame<O: Owner>(
     }
 }
 
+#[derive(Debug)]
+struct AppOpen {
+    name: String,
+    params: Option<Value>,
+    intent: OpenIntent,
+}
+
+fn decode_app_open(args: Option<Value>, selected: Option<&str>) -> Result<AppOpen, BridgeError> {
+    let malformed = || BridgeError::new("invalid_args", "Invalid app open intent");
+    let mut args = match args {
+        Some(Value::Object(args)) => args,
+        _ => return Err(malformed()),
+    };
+    let nonempty = |value| match value {
+        Value::String(text) if !text.is_empty() => Ok(text),
+        _ => Err(malformed()),
+    };
+    let name = nonempty(args.remove("name").ok_or_else(malformed)?)?;
+    let folder_key = args.remove("folder_key");
+    let focus_only = args.remove("focus_only");
+    let intent = match (selected, folder_key, focus_only) {
+        (None, None, None) => OpenIntent::Ordinary,
+        (Some(instance), Some(key), focus) if !instance.is_empty() => {
+            let instance = instance.to_owned();
+            let folder_key = nonempty(key)?;
+            match focus {
+                None | Some(Value::Bool(false)) => OpenIntent::PortableOpen {
+                    instance,
+                    folder_key,
+                },
+                Some(Value::Bool(true)) => OpenIntent::PortableFocus {
+                    instance,
+                    folder_key,
+                },
+                _ => return Err(malformed()),
+            }
+        }
+        _ => return Err(malformed()),
+    };
+    Ok(AppOpen {
+        name,
+        params: args.remove("params"),
+        intent,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apps_call<O: Owner>(
     name: &str,
     id: u64,
-    (args, selected_instance): (Option<Value>, Option<String>),
+    (args, selected_instance, open): (Option<Value>, Option<String>, Option<AppOpen>),
     state: &AppState<O>,
     results_tx: &mpsc::Sender<ServerFrame>,
     tasks: &mut JoinSet<()>,
@@ -904,11 +957,8 @@ fn apps_call<O: Owner>(
     let (name, tx) = (name.to_owned(), results_tx.clone());
     let handle = tasks.spawn(async move {
         let text = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let result = if name == "open" {
-            let key = text("folder_key");
-            let focus_only = args.as_ref().and_then(|a| a.get("focus_only")).and_then(Value::as_bool).unwrap_or(false);
-            let portable = selected_instance.as_deref().map(|instance| (instance, key.as_str(), focus_only));
-            apps.open_at(&text("name"), args.as_ref().and_then(|a| a.get("params")), portable).await
+        let result = if let Some(open) = open {
+            apps.open_at(&open.name, open.params.as_ref(), &open.intent).await
         } else if name == "link.resolve" {
             apps.resolve_link(selected_instance.as_deref().expect("selected app lookup"), &text("folder")).await
         } else { (match name.as_str() {
@@ -940,6 +990,40 @@ fn apps_call<O: Owner>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_open_ingress_cannot_turn_malformed_focus_into_open() {
+        let decode = |args| decode_app_open(Some(args), Some("selected"));
+        for invalid in [json!("true"), json!(null), json!(1), json!({})] {
+            let error =
+                decode(json!({"name":"board", "folder_key":"folder", "focus_only":invalid}))
+                    .unwrap_err();
+            assert_eq!(error.code, "invalid_args");
+        }
+        assert!(decode(json!({"name":"board", "focus_only":true})).is_err());
+        assert!(decode(json!({"name":"board", "folder_key":""})).is_err());
+        assert!(
+            decode_app_open(Some(json!({"name":"board", "folder_key":"folder"})), None).is_err()
+        );
+        assert!(matches!(
+            decode(json!({"name":"board", "folder_key":"folder", "focus_only":true}))
+                .unwrap()
+                .intent,
+            OpenIntent::PortableFocus { .. }
+        ));
+        assert!(matches!(
+            decode(json!({"name":"board", "folder_key":"folder"}))
+                .unwrap()
+                .intent,
+            OpenIntent::PortableOpen { .. }
+        ));
+        assert!(matches!(
+            decode_app_open(Some(json!({"name":"board"})), None)
+                .unwrap()
+                .intent,
+            OpenIntent::Ordinary
+        ));
+    }
 
     #[test]
     fn a_decode_error_never_repeats_a_credential() {
