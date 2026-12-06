@@ -47,8 +47,8 @@ export function MessageFileAction({ path, available, busy, activate, noBase, rev
     {error ? <span role="alert" class="caption"> {error}</span> : null}</>;
 }
 
-export function MessageFileNotice({ status, outcome }: { status?: string; outcome?: string }) {
-  return <div role="status" data-file-outcome={outcome} class={status ? "message-file-toast" : undefined}>{status}</div>;
+export function MessageFileNotice({ status, outcome, path }: { status?: string; outcome?: string; path?: string }) {
+  return <div role="status" data-file-outcome={outcome} class={status ? "message-file-toast" : undefined}>{status}{path ? <div dir="auto">{path}</div> : null}</div>;
 }
 
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {

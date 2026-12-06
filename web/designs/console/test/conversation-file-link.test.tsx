@@ -43,6 +43,7 @@ it("binds accepted history to file intents and publishes one current success", a
     await click(pathButton("/home/me/dev/shellboy/plan.md"));
     expect(save).toHaveBeenCalledWith(file, "plan.md");
     expect(outcome()).toBe("open_failed_download");
+    expect(host.querySelector("[data-file-outcome]")?.textContent).toContain("/home/me/dev/shellboy/plan.md");
     expect(host.querySelectorAll("[data-file-outcome]")).toHaveLength(1);
     await click(pathButton("/missing.md"));
     expect(pathButton("/missing.md").parentElement?.querySelector("[role=alert]")?.textContent?.trim()).toBe(f.model.t.peek()("fileLink.missing_file"));
