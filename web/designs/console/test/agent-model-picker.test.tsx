@@ -18,8 +18,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const onCommitId = vi.fn<Props["onCommitId"]>();
   const t = translator("en");
   const catalogue = signal<Props["picker"]["catalogue"]>([]);
+  const qualified = signal(true);
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
-  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, catalogue: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
+  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: qualified.value, catalogue: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={() => {}} onThreadSettings={() => {}} />;
   document.body.append(host);
@@ -64,6 +65,21 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("custom-local")).toBeDefined();
   expect(row("custom-local / ")).toBeUndefined();
   expect(row("claude-local / Haiku")).toBeDefined();
+  const retained = row("team-api / Example")!;
+  act(() => { retained.focus(); qualified.value = false; });
+  expect(retained.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(retained);
+  act(() => retained.click());
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(search.disabled).toBe(false);
+  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onCommitId).not.toHaveBeenCalled();
+  act(() => { catalogue.value = catalogue.value.map(entry => ({ ...entry })); qualified.value = true; });
+  expect(row("team-api / Example")).toBe(retained);
+  expect(document.activeElement).toBe(retained);
+  expect(retained.getAttribute("aria-disabled")).toBeNull();
+  expect(search.disabled).toBe(false);
+  act(() => search.focus());
   filter("sonnet");
   expect(row("team-api / Example")).toBeUndefined();
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });

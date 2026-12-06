@@ -190,8 +190,12 @@ export class ConfigEditor {
   readonly changedElsewhere = signal<string | undefined>(undefined);
   private confirmation?: { field: string; expected: string; instance: string | undefined; observed?: string; saved?: SavedSetting; onConfirmed?: () => void };
 
+  private readonly connectionGeneration = signal(0);
+  private connectionPublished = -1;
+
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
+    this.connectionGeneration.value++;
     this.agentAction.value = undefined;
     this.retireUnsentReply();
     if (this.shown) void this.refresh();
@@ -354,9 +358,13 @@ export class ConfigEditor {
     this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" };
   }
 
-  loadedConnections(instance: string): unknown {
+  loadedConnections(instance: string): { definitions: unknown; qualified: boolean } {
     const read = this.read.value;
-    return instance === this.acceptedInstance && !read.error ? read.value?.loaded.values?.connections : undefined;
+    const current = this.connectionGeneration.value;
+    return {
+      definitions: instance === this.acceptedInstance ? read.value?.loaded.values?.connections : undefined,
+      qualified: instance === this.acceptedInstance && !read.error && this.connectionPublished === current,
+    };
   }
 
   /** Settings and the Conversation model picker share one snapshot and read lifetime. */
@@ -393,9 +401,12 @@ export class ConfigEditor {
       this.readAgain = false;
       this.read.value = { ...this.read.peek(), loading: true };
       const instance = this.configInstance;
+      const generation = this.connectionGeneration.peek();
       const out = await this.ops.configGet({ cancel });
       if (cancel.cancelled) return;
+      if (generation !== this.connectionGeneration.peek()) continue;
       if (out.ok) {
+        this.connectionPublished = generation;
         const value = readConfigFacts(out.value);
         this.acceptedInstance = instance;
         const hash = value.file.contentHash;

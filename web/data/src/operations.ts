@@ -882,8 +882,8 @@ export class Operations {
     return this.run("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), {});
   }
   /** Update only model settings for this Thread; owner validates values. */
-  setThreadModel(threadId: string, changes: { model?: string; connection?: string; effort?: string; agents?: string; auto_compact_at?: string; max_tokens?: string }): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), {});
+  setThreadModel(threadId: string, changes: { model?: string; connection?: string; effort?: string; agents?: string; auto_compact_at?: string; max_tokens?: string }, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.run("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), { dispatch });
   }
   /** One page of a Thread's family: ancestors, then breadth first. */
   threadBranches(args: ThreadBranchesArgs, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
