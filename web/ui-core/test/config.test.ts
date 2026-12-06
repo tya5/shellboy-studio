@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flush, settle } from "../../data/test/harness";
+import { ConfigEditor } from "../src/config";
+import type { DispatchHooks, Outcome } from "../../data/src";
 import { fieldOf, isHidden } from "../src";
 import { fixtureModel } from "./fixture";
 
@@ -182,22 +184,63 @@ describe("config editing", () => {
   });
 
   it("tests and clears a saved connection without sending a credential", async () => {
-    const made = await open(undefined, ["connection.setup"]);
-    const cfg = got();
-    made.setRead(got({ loaded: { ...cfg.loaded, credential_source: { proxy: "stored" } } }));
-    made.t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
-    await settle(made.t, made.db);
-    const before = made.db.answer;
-    made.db.answer = (c) => c.command === "connection.test" ? { ok: true, result: { ok: true, models: [] } }
-      : c.command === "credentials.clear" ? { ok: true, result: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null } } : before(c);
-    void made.model.config.testConnection(made.model.config.connectionAdmission("check", "proxy").intent!);
-    await settle(made.t, made.db);
-    expect(made.t.calls("connection.test").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "ok" });
-    void made.model.config.clearCredential(made.model.config.connectionAdmission("clear", "proxy").intent!);
-    await settle(made.t, made.db);
-    expect(made.t.calls("credentials.clear").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
+    const seen: unknown[] = [];
+    const read = got({ loaded: { ...got().loaded, credential_source: { proxy: "stored" } } });
+    const publication: Outcome<Record<string, unknown>> = { ok: true, value: read };
+    const pending = Promise.resolve(publication);
+    const send = (args: unknown, hooks?: Partial<DispatchHooks>) => {
+      expect(hooks?.selectedInstance).toBe("A");
+      expect(hooks?.canSend?.()).toBe(true);
+      hooks?.onSent?.();
+      seen.push(args);
+    };
+    const config = new ConfigEditor({ configGet: () => pending, configSet: async () => { throw new Error("no config write"); },
+      connectionTest: async (target, hooks) => {
+        send(target, hooks);
+        return { ok: true, value: { ok: true, models: [], httpStatus: undefined, env: undefined, failure: undefined } };
+      }, credentialsClear: async (name, _id, hooks) => {
+        send(name, hooks);
+        return { ok: false, error: { kind: "unconfirmed", message: "Receipt lost" } };
+      } });
+    config.observeInstance("A", true, true);
+    config.ensure();
+    await pending;
+    await config.testConnection(config.connectionAdmission("check", "proxy").intent!);
+    expect(config.getConnectionFeedback("proxy")).toEqual({ name: "proxy", state: "ok" });
+    await config.clearCredential(config.connectionAdmission("clear", "proxy").intent!);
+    expect(config.getConnectionFeedback("proxy")).toEqual({ name: "proxy", state: "unconfirmed" });
+    expect(seen).toEqual([{ connection: "proxy" }, "proxy"]);
+  });
+
+  it("expires a queued removal whose file basis retired, even if the original file returns", async () => {
+    function held<T>() {
+      let reply!: (value: T) => void;
+      const promise = new Promise<T>(resolve => { reply = resolve; });
+      return { promise, reply };
+    }
+    let read = held<Outcome<Record<string, unknown>>>();
+    const mutation = held<Outcome<Record<string, unknown>>>();
+    let dispatch: DispatchHooks | undefined;
+    const unexpected = async () => { throw new Error("no connection check or credential write"); };
+    const config = new ConfigEditor({ configGet: () => read.promise, configSet: (_hash, _changes, _id, options) => {
+      dispatch = options; return mutation.promise;
+    }, credentialsClear: unexpected, connectionTest: unexpected });
+    config.observeInstance("A", true, true);
+    config.ensure();
+    const publish = async (hash: string) => {
+      read.reply({ ok: true, value: got({ file: { ...got().file, content_hash: hash } }) });
+      await read.promise;
+    };
+    await publish(HASH);
+    const intent = config.connectionAdmission("remove", "my.other").intent!;
+    const result = config.removeConnection(intent);
+    expect(dispatch?.canSend()).toBe(true);
+    expect(config.removeConnection(intent)).toBeUndefined();
+    read = held(); config.configChanged(); await publish("replacement");
+    read = held(); config.configChanged(); await publish(HASH);
+    expect(dispatch?.canSend()).toBe(false);
+    mutation.reply({ ok: false, error: { kind: "cancelled", message: "Write cancelled before dispatch" } });
+    expect(await result).toBe("expired");
   });
 
   it("does not write when the configuration read failed", async () => {

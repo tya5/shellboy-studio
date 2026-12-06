@@ -221,7 +221,7 @@ type ConnectionSetting = ReturnType<typeof connectionSettings>[number];
 
 type ConnectionDetailModel = Pick<AppModel, "t" | "lang" | "config">;
 
-export function ConnectionDetail({ model, facts = model.config.read.value.value, name, settings, onRemove, toolbar }: { model: ConnectionDetailModel; facts?: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (intent: ConnectionIntent, opener: HTMLElement) => void; toolbar?: ComponentChildren }) {
+export function ConnectionDetail({ model, facts = model.config.read.value.value, name, settings, onRemove, toolbar, getSurvivingFocusTarget }: { model: ConnectionDetailModel; facts?: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (intent: ConnectionIntent, opener: HTMLElement) => void; toolbar?: ComponentChildren; getSurvivingFocusTarget?: () => HTMLElement | null }) {
   const t = model.t.value;
   if (!facts) return null;
   const editable = facts.file.valid;
@@ -243,19 +243,20 @@ export function ConnectionDetail({ model, facts = model.config.read.value.value,
       ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
       : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
-  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} toolbar={toolbar} onRemove={onRemove} />;
+  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} toolbar={toolbar} onRemove={onRemove} getSurvivingFocusTarget={getSurvivingFocusTarget} />;
 }
 
-function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
+function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove, getSurvivingFocusTarget }: {
   model: ConnectionDetailModel; name: string; facts: ConfigFacts; rows: {main: Fact[]; advanced: Fact[]}; toolbar?: ComponentChildren;
   onRemove(intent: ConnectionIntent, opener: HTMLElement): void;
+  getSurvivingFocusTarget?: () => HTMLElement | null;
 }) {
   const t = model.t.value;
   const [confirmation, setConfirmation] = useState<{ opener: HTMLElement; intent: ConnectionIntent; expired?: boolean }>();
   const checkButton = useRef<HTMLButtonElement>(null);
   const focusConfirm = useCallback((button: HTMLButtonElement | null) => button?.focus(), []);
   const config = model.config;
-  const action = config.connectionAction.value;
+  const action = config.getConnectionFeedback(name);
   const busy = action?.state === "testing" || action?.state === "clearing";
   const source = facts.loaded.credentialSource?.[name];
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
@@ -265,7 +266,7 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
   const confirmationState = confirmation ? config.connectionConfirmation(confirmation.intent) : undefined;
   const expired = !!(confirmation?.expired || confirmationState?.expired);
   const closeClear = () => {
-    (visibleFocusTarget(confirmation?.opener) ?? visibleFocusTarget(checkButton.current))?.focus();
+    (visibleFocusTarget(confirmation?.opener) ?? (!checkDecision.reason ? visibleFocusTarget(checkButton.current) : null) ?? getSurvivingFocusTarget?.())?.focus();
     setConfirmation(undefined);
   };
   useLayoutEffect(() => {
@@ -294,7 +295,7 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
     : t(check ? `config.action.${check.state}` : "config.checkIdle");
   const checkError = check?.state === "failed" || check?.state === "testUnavailable";
   return <>
-    <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} /> : undefined} />
+    <PageHeader title={name} toolbar={toolbar} titleAction={<DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} getRetiredFocusTarget={getSurvivingFocusTarget} />} />
     <div>
       {rows.main.map(row => <SettingRow key={row.settingId ?? row.label} settingId={row.settingId} label={row.label} description={row.note}
         control={row.control ?? (row.value === undefined ? t("common.notReadable") : row.mono ? <code>{row.value}</code> : row.value)} />)}
@@ -304,16 +305,15 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
       <SettingRow label={t("config.apiKey")} control={<span>{t(`config.keyValue.${credential}`)}</span>}
         feedback={<><div>{confirmation && <><Notice tone={expired ? "bad" : "wait"}>{t(expired ? "config.connectionExpired" : "config.clearKeyWarning")}</Notice>
           {!expired && <Button buttonRef={focusConfirm} variant="ghost" disabled={!!confirmationState?.reason} disabledReason={confirmationState?.reason && t(confirmationState.reason)} onClick={() => {
-            if (!config.establishConnectionIntent(confirmation.intent)) return;
-            closeClear();
-            void config.clearCredential(confirmation.intent);
+            if (config.clearCredential(confirmation.intent)) closeClear();
           }}>{t("config.confirmClear")}</Button>}
           <Button buttonRef={expired ? focusConfirm : undefined} variant="ghost" onClick={closeClear}>{t("common.close")}</Button></>}</div>
           {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
         </>} />
       <SettingRow label={t("config.connectionCheck")}
         control={<Button variant="ghost" buttonRef={checkButton} disabled={!checkDecision.intent} disabledReason={checkDecision.reason && t(checkDecision.reason)} onClick={() => { if (checkDecision.intent) void config.testConnection(checkDecision.intent); }}>{t("config.check")}</Button>}
-        feedback={checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{check ? checkFeedback : checkDecision.reason ? t(checkDecision.reason) : checkFeedback}</span>} />
+        feedback={<>{checkError && <Notice tone="bad">{checkFeedback}</Notice>}
+          {!checkError || checkDecision.reason ? <span role="status" aria-label={t("config.connectionCheck")}>{checkDecision.reason && checkDecision.reason !== "activity.actionPending" ? t(checkDecision.reason) : checkFeedback}</span> : null}</>} />
     </div>
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
       <FactList missing={t("common.notReadable")} facts={rows.advanced} />
@@ -321,8 +321,25 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove }: {
   </>;
 }
 
+/** Keep confirmations mounted independently of the owner-driven detail. */
+export function ConnectionsDetailBinding({ model, name, settings, toolbar, getSurvivingFocusTarget, removalOpen, children }: {
+  model: ConnectionDetailModel; name?: string; settings: ConnectionSetting[]; toolbar?: ComponentChildren;
+  getSurvivingFocusTarget: () => HTMLElement | null; removalOpen?: { current: boolean }; children(detail: ComponentChildren): ComponentChildren;
+}) {
+  const [removal, setRemoval] = useState<{ intent: ConnectionIntent; opener: HTMLElement }>();
+  useLayoutEffect(() => {
+    if (!removalOpen) return;
+    removalOpen.current = !!removal;
+    return () => { removalOpen.current = false; };
+  }, [removal, removalOpen]);
+  const detail = name ? <ConnectionDetail key={name} model={model} name={name} settings={settings} toolbar={toolbar}
+    onRemove={(intent, opener) => setRemoval({ intent, opener })} getSurvivingFocusTarget={getSurvivingFocusTarget} /> : null;
+  return <>{children(detail)}{removal && <ConnectionRemovalDialog model={model} {...removal} getSurvivingFocusTarget={getSurvivingFocusTarget}
+    onClose={() => setRemoval(current => current === removal ? undefined : current)} />}</>;
+}
+
 /** The modal has its own lifetime, independent of the owner-driven row. */
-export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSurvivingFocusTarget }: { model: AppModel; intent: ConnectionIntent; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
+export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSurvivingFocusTarget }: { model: ConnectionDetailModel; intent: ConnectionIntent; opener: HTMLElement; onClose: () => void; getSurvivingFocusTarget: () => HTMLElement | null }) {
   const t = model.t.value;
   const { name } = intent;
   const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed" | "unconfirmed" | "expired">("confirm");
@@ -335,9 +352,10 @@ export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSur
     : phase === "failed" ? "config.removeConnectionFailed"
     : phase === "unconfirmed" ? "config.removeConnectionUnconfirmed" : undefined;
   const remove = async () => {
-    if (!model.config.establishConnectionIntent(intent)) return;
+    const submitted = model.config.removeConnection(intent);
+    if (!submitted) return;
     setPhase("pending");
-    const result = await model.config.removeConnection(intent);
+    const result = await submitted;
     if (result === "removed") {
       removed.current = true;
       onClose();

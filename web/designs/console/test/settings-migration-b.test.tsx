@@ -3,15 +3,12 @@ import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { ShellboyData, WebSocketTransport } from "../../../data/src";
-import { RetainedBudget } from "../../../data/src/retained-budget";
-import { idleScheduler } from "../../../test-support/manual-scheduler";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
-import { AppModel, noPending, translator } from "../../../ui-core/src";
+import { translator, type AppModel } from "../../../ui-core/src";
 import { ConfigEditor, readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
+import { ConnectionsDetailBinding, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { modelCatalogView, transitionModelCatalog } from "../screens/settings-model-state";
@@ -34,84 +31,118 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   cleanup();
 }
 
-function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void) {
-  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Connection detail must not connect"); } });
-  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
-  const model = new AppModel({ data, lang, pending: noPending, scheduler: idleScheduler });
-  try { test(model); } finally { model.dispose(); data.stop(); }
-}
-
-const configReply = (hash: string, source: "stored" | "env" | "none" = "stored") => {
-  const values = { connections: { proxy: { base_url: "https://example.invalid" } } };
-  return { loaded: { content_hash: hash, values, credential_source: { proxy: source } }, file: { valid: true, content_hash: hash, values } };
+const configReply = (hash: string, { valid = true, endpoint = hash, source = "stored" } = {}) => {
+  const values = { connections: { proxy: { base_url: `https://${endpoint}.invalid` } } };
+  return { loaded: { values, credential_source: { proxy: source } }, file: { valid, content_hash: hash, values } };
 };
 
-it.each(["en", "ja"] as const)("reports expired confirmation and admits only the accepted replacement owner (%s)", language => mount(async (host, draw) => {
-  const tr = translator(language);
-  const requests: Array<{ instance: string | undefined; reply(value: Outcome<Record<string, unknown>>): void }> = [];
+function connectionsHarness(language: "en" | "ja" = "en") {
+  type Get = Outcome<Record<string, unknown>>;
+  type Check = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["connectionTest"]>>;
+  const reads = new Map<string, (result: Get) => Promise<Get>>();
   const unexpected = () => { throw new Error("No destructive command should be sent"); };
-  const check = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["connectionTest"]>(async () => ({ ok: true, value: { ok: true, models: [], httpStatus: undefined, env: undefined, failure: undefined } }));
-  const config = new ConfigEditor({ configGet: options => new Promise(resolve => requests.push({ instance: options?.selectedInstance, reply: resolve })),
-    configSet: unexpected, credentialsClear: unexpected, connectionTest: check });
+  let answerCheck!: (result: Check) => void;
+  let pendingCheck!: Promise<Check>;
+  const check = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["connectionTest"]>((_target, options) => {
+    if (!options?.canSend?.()) throw new Error("Check should be admitted");
+    options.onSent?.();
+    return pendingCheck = new Promise(resolve => { answerCheck = resolve; });
+  });
+  const config = new ConfigEditor({ configGet: options => {
+    let answer!: (result: Get) => void;
+    const pending = new Promise<Get>(resolve => { answer = resolve; });
+    reads.set(options!.selectedInstance!, result => { answer(result); return pending; });
+    return pending;
+  }, configSet: unexpected, credentialsClear: unexpected, connectionTest: check });
+  const tr = translator(language);
   const model = { config, t: signal(tr), lang: signal(language) };
-  const publish = async (index: number, hash: string, source?: "stored" | "env" | "none") => {
-    const arrived = signalArrival(() => config.read.value.value?.file.contentHash === hash ? true : undefined);
-    requests[index]!.reply({ ok: true, value: configReply(hash, source) });
+  const owner = (instance: string, canCheck = true) => act(() => config.observeInstance(instance, true, canCheck));
+  const publish = async (instance: string, hash: string, facts?: Parameters<typeof configReply>[1]) => {
+    await reads.get(instance)!({ ok: true, value: configReply(hash, facts) });
+    act(nothing);
+  };
+  const finish = async (result: Check) => {
+    const arrived = signalArrival(() => config.connectionAdmission("check", "proxy").reason !== "activity.actionPending" ? true : undefined);
+    answerCheck(result);
+    await pendingCheck;
     await arrived.promise;
     act(nothing);
   };
-  const trigger = () => button(host, tr("config.connectionActions", { name: "proxy" }));
-  const checkButton = () => button(host, tr("config.check"));
-  const checkStatus = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
-  config.observeInstance("A", true, true);
+  const ok = { ok: true, value: { ok: true, models: [], httpStatus: undefined, env: undefined, failure: undefined } } as const;
+  owner("A");
   config.ensure();
-  await publish(0, "a");
-  draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={unexpected} />);
-  click(trigger());
-  click(button(host, tr("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, tr("config.confirmClear")));
-  click(trigger());
-  expect(button(host, tr("config.clearKey"))).toBeUndefined();
-  expect(button(host, tr("config.removeConnection"))).toBeDefined();
-  click(trigger());
-  act(() => { config.configChanged(); config.observeInstance("B", true, true); });
-  expect(requests.map(request => request.instance)).toEqual(["A", "A", "B"]);
-  expect(checkStatus()?.textContent).toBe(tr("config.connectionWaiting"));
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
-  expect(button(host, tr("config.confirmClear"))).toBeUndefined();
+  return { tr, model, config, owner, publish, check, finish, ok };
+}
+
+it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on the same-name owner swap", surface => mount(async (host, draw) => {
+  const h = connectionsHarness(surface === "menu" ? "ja" : "en");
+  const { tr, check, config } = h;
+  const menuButton = () => button(host, tr("config.connectionActions", { name: "proxy" }));
+  const checkButton = () => button(host, tr("config.check"));
+  const status = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
+  const back = () => button(host, tr("panel.backToTab", { tab: tr("set.section.connections") }));
+  await h.publish("A", "a");
+  draw(<ConnectionsDetailBinding model={h.model} name="proxy" settings={[]} getSurvivingFocusTarget={back}
+    toolbar={<button>{tr("panel.backToTab", { tab: tr("set.section.connections") })}</button>}>{detail => detail}</ConnectionsDetailBinding>);
+  click(menuButton());
+  const removal = () => button(host, tr("config.removeConnection"));
+  if (surface === "sheet") click(removal());
+  if (surface === "key") click(button(host, tr("config.clearKey")));
+  if (surface === "sheet") expect(sheet(host)).toBeDefined();
+  config.configChanged();
+  h.owner("B", surface === "sheet");
+  expect(status()?.textContent).toBe(tr(surface === "sheet" ? "config.connectionWaiting" : "config.action.testUnavailable"));
+  if (surface === "menu") {
+    expect(removal().getAttribute("aria-disabled")).toBe("true");
+    click(removal());
+    expect(sheet(host)).toBeNull();
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+  } else {
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
+    expect(button(host, tr("config.confirmClear"))).toBeUndefined();
+  }
   click(checkButton());
   expect(check).not.toHaveBeenCalled();
-  requests[1]!.reply({ ok: true, value: configReply("late-a") });
-  await Promise.resolve();
-  act(nothing);
-  expect(checkStatus()?.textContent).toBe(tr("config.connectionWaiting"));
-  await publish(2, "b", "env");
-  expect(host.textContent).toContain(tr("config.keyValue.env"));
-  expect(checkStatus()?.textContent).toBe(tr("config.checkIdle"));
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
-  click(button(host, tr("common.close")));
-  expect(document.activeElement).toBe(trigger());
-  const checked = signalArrival(() => config.connectionAction.value?.state === "ok" ? true : undefined);
-  click(checkButton());
-  expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" }, expect.objectContaining({ selectedInstance: "B" }));
-  await checked.promise;
-  act(nothing);
-  expect(checkStatus()?.textContent).toBe(tr("config.action.ok"));
+  await h.publish("A", "late-a");
+  expect(config.read.value.value?.file.contentHash).toBe("a");
+  await h.publish("B", "b", { source: "env", valid: surface === "sheet" });
+  if (surface === "menu") {
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(back());
+  } else if (surface === "key") {
+    click(button(host, tr("common.close")));
+    expect(document.activeElement).toBe(back());
+  } else {
+    expect(status()?.textContent).toBe(tr("config.checkIdle"));
+    expect(sheet(host).textContent).toContain(tr("config.connectionExpired"));
+    click(button(sheet(host), tr("common.close")));
+    click(checkButton());
+    expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" }, expect.objectContaining({ selectedInstance: "B" }));
+    await h.finish({ ok: true, value: { ...h.ok.value, models: [] } });
+    expect(status()?.textContent).toBe(tr("config.action.ok"));
+  }
   config.leave();
 }));
 
-it("treats failed and unavailable Check results as errors in the Check row", () => mount((host, draw) => withDisconnectedModel("en", model => {
-  draw(<ConnectionDetail model={model} facts={readConfigFacts({})} name="proxy" settings={[]} onRemove={nothing} />);
+it("shows the Check refusal but retires same-name results on endpoint replacement", () => mount(async (host, draw) => {
+  const h = connectionsHarness();
+  await h.publish("A", "a");
+  draw(<ConnectionsDetailBinding model={h.model} name="proxy" settings={[]} getSurvivingFocusTarget={() => null}>{detail => detail}</ConnectionsDetailBinding>);
+  const check = () => button(host, t("config.check"));
   const alert = () => host.querySelector('[role="alert"]');
   const status = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === t("config.connectionCheck"));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "testUnavailable" }; });
-  expect(alert()?.textContent).toBe(t("config.action.testUnavailable"));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "failed", failure: "other", status: 500 }; });
+  click(check());
+  await h.finish({ ok: true, value: { ...h.ok.value, models: [], ok: false, httpStatus: 500, failure: { kind: "other", message: undefined } } });
   expect(alert()?.textContent).toContain(t("setup.test.fail.other", { status: t("setup.status", { n: 500 }) }));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "ok" }; });
+  click(check());
+  h.config.configChanged();
+  await h.publish("A", "changed");
+  await h.finish({ ok: true, value: { ...h.ok.value, models: [] } });
   expect(alert()).toBeNull();
-  expect(status()?.textContent).toBe(t("config.action.ok"));
-})));
+  expect(status()?.textContent).toBe(t("config.checkIdle"));
+  h.owner("A", false);
+  expect(status()?.textContent).toBe(t("config.action.testUnavailable"));
+}));
 
 const current = { connection: "first", model: "saved" };
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);

@@ -6,7 +6,7 @@ import { tabStops } from "../../focus";
 import { Menu, type MenuEntry } from "../Menu";
 
 type RowMenuOptions = { label: string; entries: MenuEntry[] };
-export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; trigger: ComponentChildren; menu: ComponentChildren } {
+export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean; close(): void; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; trigger: ComponentChildren; menu: ComponentChildren } {
   const [open, setOpen] = useState(false);
   const [openMethod, setOpenMethod] = useState<"pointer" | "keyboard">("pointer");
   const [pointerPosition, setPointerPosition] = useState<{ x: number; y: number } | null>(null);
@@ -34,6 +34,7 @@ export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean
   };
   return {
     open,
+    close: () => setOpen(false),
     rowHandlers,
     trigger: options ? <span class="row-menu-trigger"><Button variant="ghost" icon label={options.label} id={triggerId} aria-controls={menuId} aria-haspopup="menu" aria-expanded={open} onClick={(event) => {
       if (open) setOpen(false);

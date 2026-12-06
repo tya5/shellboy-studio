@@ -25,3 +25,5 @@ References: Radix `dropdown-menu`/`menu` and `context-menu` source, shadcn/ui
 `SidebarMenuAction`, and WAI-ARIA APG Menu Button/Menu patterns.
 
 Styles: style.css in this directory
+
+A caller whose whole menu retires may use `close()` to clear the open state without restoring a removed trigger. The caller owns any fallback focus target.

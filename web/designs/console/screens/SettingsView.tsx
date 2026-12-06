@@ -1,6 +1,5 @@
 import { Instructions } from "./Instructions";
 import { SettingsLocations } from "./SettingsLocations";
-import type { ConnectionIntent } from "../../../ui-core/src/config";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
@@ -23,7 +22,7 @@ import { LoginStartup } from "./LoginStartup";
 import { ListRow } from "../system/components/ListRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
-import { connectionSettings, ConnectionDetail, ConnectionRemovalDialog, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
+import { connectionSettings, ConnectionsDetailBinding, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
@@ -53,13 +52,12 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [returnToConversation]);
-  const [connectionRemoval, setConnectionRemoval] = useState<{ intent: ConnectionIntent; opener: HTMLElement }>();
+  const connectionRemoval = useRef(false);
   useEffect(() => {
     if (section === "connections") return;
     origin.current = undefined;
     selectConnection(undefined);
     setShareOpen(false);
-    setConnectionRemoval(undefined);
   }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const facts = model.config.read.value.value;
@@ -104,7 +102,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     const target = origin.current;
     if (!target) return;
     origin.current = undefined;
-    if (connectionRemoval) return;
+    if (connectionRemoval.current) return;
     scroller.scrollTop = target.scrollTop;
     const row = connectionRows.current.get(target.name) ?? addConnection.current;
     row?.scrollIntoView?.({ block: "nearest" });
@@ -157,10 +155,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const share = search("connections.share", "share.title", ["share.intro"]);
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
-        const detail = activeConnection && facts ? <ConnectionDetail key={activeConnection} model={model} name={activeConnection} settings={settings}
+        return <ConnectionsDetailBinding model={model} name={activeConnection} settings={settings} removalOpen={connectionRemoval}
           toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
-          onRemove={(intent, opener) => setConnectionRemoval({ intent, opener })} /> : null;
-        return <>
+          getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}>{detail => <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
@@ -181,9 +178,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
               }} />;
           }) : facts && !model.config.read.value.error && canEdit ? <Notice>{t("config.noConnections")}</Notice> : null}</ConfigPanel></div>
           {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close"), placement: "compact-footer" }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} /></WorkSheet> : null}
-          {connectionRemoval ? <ConnectionRemovalDialog model={model} {...connectionRemoval} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
-            onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
-        </>;
+        </>}</ConnectionsDetailBinding>;
       }
       case "storage":
         return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[

@@ -541,7 +541,6 @@ function guideReceiptSource(raw: unknown, name: string): { name: string; path: s
 }
 
 export interface ReadOptions {
-  canSend?: () => boolean;
   selectedInstance?: string;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
@@ -607,7 +606,7 @@ export class Operations {
     args: unknown,
     decode: (raw: unknown) => Outcome<T>,
     mutation?: { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks },
-    read?: ReadOptions,
+    read?: ReadOptions & Pick<Partial<DispatchHooks>, "canSend">,
   ): Promise<Outcome<T>> {
     const { retain, cancel, ...options } = read ?? {};
     if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
@@ -1011,7 +1010,7 @@ export class Operations {
     return out;
   }
   /** One model-list GET against a saved connection or a candidate. Needs the `connection.setup` capability. */
-  connectionTest(target: TestTarget, read?: ReadOptions): Promise<Outcome<TestFacts>> {
+  connectionTest(target: TestTarget, read?: ReadOptions & Partial<DispatchHooks>): Promise<Outcome<TestFacts>> {
     return this.run("connection.test", encodeTest(target), outcomeDecoder(decodeTest), undefined, read);
   }
   /** Write-only. The value is sent once and never returned. */
