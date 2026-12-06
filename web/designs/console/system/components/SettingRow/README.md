@@ -21,3 +21,5 @@ Connection detail uses one list for the Default model link (default connection o
 For instruction rows (#372), use `layout="actions"`: the name and wrapping source stay together at the start, with the independent switch and overflow aligned at the end. Do not use it for wide inputs or editors.
 
 Use a description with the Appearance external-image switch (#385) to explain that the browser contacts the hosting site directly. The row belongs after Language in full Settings, not in Quick Settings.
+
+For an owner-declared read-only setting, use `read` for the accepted value, `description` for the reason, and `control={null}`; do not leave a disabled edit action in the row (External agent cwd, Studio #388).

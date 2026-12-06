@@ -34,7 +34,7 @@ export function Setup({ context }: { context: DesignContext }) {
   const available = model.data.capabilities.value.includes(CAPABILITY_CONNECTION_SETUP);
 
   const head = (
-    <PageHeader title={t("setup.title")} description={t("setup.intro")} />
+    <PageHeader title={t(external ? "view.setup" : "setup.title")} description={t(external ? "agentConnection.setupIntro" : "setup.intro")} />
   );
   if (!available)
     return (
@@ -113,7 +113,7 @@ export function Setup({ context }: { context: DesignContext }) {
 
   return (
     <div class="mon"><div class="setup">{head}
-      <Section title={t("setup.connectionDetails")} actions={saving ? undefined : <a class="nav-link" href={formatRoute({ view: "setup", step: "share" })}>{t("share.importAction")}</a>}>
+      <Section title={t(external ? "agentConnection.provider" : "setup.connectionDetails")} actions={saving ? undefined : <a class="nav-link" href={formatRoute({ view: "setup", step: "share" })}>{t("share.importAction")}</a>}>
         <fieldset class="setup-fields" disabled={saving}>
         <Field as="select" label={t("setup.svc.label")} value={external ? "external" : service?.id ?? ""} onSelectChange={(id) => {
           setExternal(id === "external");

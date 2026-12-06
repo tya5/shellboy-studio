@@ -15,6 +15,7 @@ const templates = {
   custom: ["", ""],
 } as const;
 export type Template = keyof typeof templates;
+const suggestedNames: Record<Template, string> = { claude: "claude-local", codex: "codex-local", gemini: "gemini-local", custom: "" };
 
 // This is the renderer's input, not an IPC response. The owner adapter will
 // supply facts and retire stale results when the connection generation changes.
@@ -112,13 +113,17 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
       if (adding) setSubmitted(result.hash);
     }
   };
-  return <>
+  return <div class="stack">
     <AgentConnectionFields t={t} template={template} command={raw} disabled={!writable || busy}
-      onTemplate={(choice, text) => { setTemplate(choice); setDraft({hash, value: text}); }} onCommand={value => setDraft({hash, value})} />
+      onTemplate={(choice, text) => {
+        setTemplate(choice);
+        setDraft({ hash, value: text });
+        if (adding) setNewName(previous => previous || suggestedNames[choice]);
+      }} onCommand={value => setDraft({hash, value})} />
     {adding && <Field label={t("setup.name.label")} value={newName} disabled={!writable || busy}
       onInput={event => setNewName(event.currentTarget.value)} />}
     {error?.field === field && <Notice tone="bad">{error.reason}</Notice>}
-    <Button variant="primary" disabled={!writable || busy || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}
-      onClick={() => void save()}>{t("setup.save.run")}</Button>
-  </>;
+    <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}
+      onClick={() => void save()}>{t("setup.save.run")}</Button></div>
+  </div>;
 }
