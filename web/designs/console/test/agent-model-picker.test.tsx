@@ -18,7 +18,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const onCommitId = vi.fn<Props["onCommitId"]>();
   const t = translator("en");
   const catalogue = signal<Props["picker"]["catalogue"]>([]);
-  const status = signal<Props["picker"]["configStatus"]>("ready");
+  const status = signal<Props["picker"]["configStatus"]>("unavailable");
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
   const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, catalogue: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
@@ -35,6 +35,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("team-api")).toBeUndefined();
   const info = [...host.querySelectorAll<HTMLElement>("[role=group] span")].find(el => el.textContent === "team-api")!;
   expect(info.tabIndex).toBe(-1);
+  const refusal = () => [...host.querySelectorAll("p, div")].find(el => el.textContent === t("model.configUnavailable") && !el.closest('[role="group"]'));
+  expect(refusal()).toBeDefined();
+  expect(host.textContent).not.toContain(t("common.loading"));
   act(() => info.click());
   filter("team-api");
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
@@ -44,8 +47,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("team-api / Example")).toBeUndefined();
   expect(row("custom-local")).toBeUndefined();
   expect(hasEffort()).toBe(false);
-  act(() => { kinds.value = new Map([["team-api", "http"], ["claude-local", "agent"], ["custom-local", "agent"]]); });
+  act(() => { status.value = "ready"; kinds.value = new Map([["team-api", "http"], ["claude-local", "agent"], ["custom-local", "agent"]]); });
   expect(hasEffort()).toBe(true);
+  expect(refusal()).toBeUndefined();
   filter("manual-id");
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).toHaveBeenCalledWith("manual-id", undefined);
@@ -74,9 +78,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(search.disabled).toBe(false);
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
-  expect(retained.parentElement?.textContent).toContain(t("common.loading"));
+  expect(document.getElementById(retained.getAttribute("aria-describedby")!)?.textContent).toBe(t("common.loading"));
   act(() => { status.value = "unavailable"; });
-  expect(retained.parentElement?.textContent).toContain(t("model.configUnavailable"));
+  expect(refusal()).toBeDefined();
   expect(retained.parentElement?.textContent).not.toContain(t("common.loading"));
   expect(retained.getAttribute("aria-disabled")).toBe("true");
   expect(document.activeElement).toBe(retained);
@@ -98,6 +102,11 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
   expect(hasEffort()).toBe(false);
   expect(host.querySelector(`input[aria-label="${t("model.search")}"]`)).toBe(search);
+  filter("no-match");
+  expect(host.querySelector('[role="group"] [role="status"]')?.textContent).toBe(t("model.empty"));
+  expect(host.textContent).not.toContain(t("model.emptyManual"));
+  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onCommitId).not.toHaveBeenCalled();
   filter("custom");
   const emptyAgent = row("custom-local")!;
   expect(emptyAgent.tabIndex).toBe(0);
