@@ -528,6 +528,130 @@ impl<O: Owner> Apps<O> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shellboy::protocol::{ApiError, ErrorCode, Origin, Response as OwnerResponse};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Default)]
+    struct SelectedOwner {
+        replace_on_tail: bool,
+        replaced: AtomicBool,
+        folder_moved: AtomicBool,
+    }
+
+    fn board(folder: &str) -> Value {
+        let path = std::env::temp_dir().join(folder);
+        json!({
+            "artifact_id": "board", "thread_id": "thread",
+            "latest": { "title": "Board", "version": 1, "uri": format!("shellboy-app:{}", path.display()) },
+        })
+    }
+
+    impl Owner for SelectedOwner {
+        fn is_local_ipc(&self) -> bool {
+            true
+        }
+
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            panic!("portable app operations must not read an unselected owner");
+        }
+
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            _: Option<String>,
+            _: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            assert_eq!(instance, "owner-a");
+            let result = match command {
+                Command::ArtifactList(args) if args.cursor.as_deref() == Some("a-tail") => {
+                    self.replaced.store(true, Ordering::SeqCst);
+                    return Err(ApiError::new(
+                        ErrorCode::InvalidState,
+                        "selected Core replaced",
+                    ));
+                }
+                Command::ArtifactList(args) => {
+                    assert!(args.cursor.is_none());
+                    assert!(args.thread_id.is_none());
+                    assert_eq!(args.scheme.as_deref(), Some("shellboy-app"));
+                    json!({ "items": [board("board")], "next_cursor": self.replace_on_tail.then_some("a-tail") })
+                }
+                Command::ArtifactGet(args) => {
+                    assert_eq!(args.artifact_id, "board");
+                    assert!(args.version.is_none());
+                    board(if self.folder_moved.load(Ordering::SeqCst) {
+                        "moved"
+                    } else {
+                        "board"
+                    })
+                }
+                _ => panic!("unexpected selected owner request"),
+            };
+            Ok(OwnerResponse::success("test".into(), result))
+        }
+    }
+
+    fn apps(owner: SelectedOwner) -> Arc<Apps<SelectedOwner>> {
+        Apps::new(
+            Arc::new(owner),
+            Hub::new(),
+            Arc::new(Semaphore::new(1)),
+            CancellationToken::new(),
+        )
+    }
+
+    #[tokio::test]
+    async fn owner_replacement_between_pages_cannot_publish_the_first_pages_match() {
+        let apps = apps(SelectedOwner {
+            replace_on_tail: true,
+            ..SelectedOwner::default()
+        });
+        let Err(LaunchFail(code, _, details)) = apps.resolve_link("owner-a", "board").await else {
+            panic!("a partial catalogue walk published a match");
+        };
+        assert!(apps.owner.replaced.load(Ordering::SeqCst));
+        assert_eq!(code, "owner_failed");
+        assert!(details.is_none());
+    }
+
+    #[tokio::test]
+    async fn moved_latest_folder_refuses_focus_and_open_before_admission() {
+        let apps = apps(SelectedOwner::default());
+        let Ok(resolved) = apps.resolve_link("owner-a", "board").await else {
+            panic!("the original catalogue entry did not resolve");
+        };
+        let name = resolved["name"].as_str().unwrap();
+        let key = resolved["folder_key"].as_str().unwrap();
+        assert!(
+            apps.open_at(name, None, Some(("owner-a", key, true)))
+                .await
+                .is_ok()
+        );
+        apps.owner.folder_moved.store(true, Ordering::SeqCst);
+        for focus_only in [true, false] {
+            // Invalid values also witness that folder refusal precedes launch preparation.
+            let Err(LaunchFail(code, _, _)) = apps
+                .open_at(
+                    name,
+                    Some(&json!(false)),
+                    Some(("owner-a", key, focus_only)),
+                )
+                .await
+            else {
+                panic!("a moved registration was admitted");
+            };
+            assert_eq!(code, "app_link_expired");
+        }
+        assert!(apps.hosts.lock().await.is_empty());
+        assert!(apps.sessions.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn a_url_is_a_path_so_any_host_or_tunnel_carries_it() {
         assert_eq!(
