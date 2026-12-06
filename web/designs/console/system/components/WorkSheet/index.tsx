@@ -41,14 +41,17 @@ type CloseControl = {
   focus?: "initial" | { transition: string } | undefined;
 };
 
-type WorkSheetProps = { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; pickerLayout?: boolean; previewLayout?: boolean; footerNote?: ComponentChildren; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
+type Confirmation = { label: string; visible: boolean; pending: boolean; activate: () => void };
+
+type WorkSheetProps = { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; confirmation?: Confirmation; pickerLayout?: boolean; previewLayout?: boolean; footerNote?: ComponentChildren; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 
 export function WorkSheet(props: WorkSheetProps) {
   return <ModalSurface><WorkSheetDialog {...props} /></ModalSurface>;
 }
 
-function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, pickerLayout, previewLayout, footerNote, getReturnFocusTarget, committedReturn, onKeyDown, keyShortcuts }: WorkSheetProps) {
+function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog", dismissOnOutside = true, describedBy, footerActions, confirmation, pickerLayout, previewLayout, footerNote, getReturnFocusTarget, committedReturn, onKeyDown, keyShortcuts }: WorkSheetProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const titleId = `work-sheet-title-${useId()}`;
   const bodyId = `work-sheet-body-${useId()}`;
   const { label, placement = "header", focus } = close;
@@ -58,14 +61,25 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
   useLayoutEffect(() => {
     if (open && focusRequested) closeButton.current?.focus();
   }, [open, focusRequested, transition]);
+  const showConfirmation = confirmation?.visible === true;
+  useLayoutEffect(() => {
+    const button = confirmButton.current;
+    if (!button) return;
+    // Move owned focus before hiding the retiring action; leave other focus alone.
+    if (!showConfirmation && document.activeElement === button) closeButton.current?.focus({ preventScroll: true });
+    button.hidden = !showConfirmation;
+  }, [showConfirmation]);
+  const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant="stop-confirm"
+    aria-disabled={confirmation.pending || !showConfirmation || undefined}
+    onClick={() => { if (showConfirmation && !confirmation.pending) confirmation.activate(); }}>{confirmation.label}</Button> : null;
   const props = { buttonRef: closeButton, onClick: onClose };
   const inFooter = placement !== "header";
   const closeAction = inFooter || role === "alertdialog" ? <Button {...props} variant={close.variant}>{label}</Button>
     : <IconButton {...props} glyph="settings.close" label={label} />;
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>
-    <div id={bodyId} class="work-sheet-body" data-sheet-body="">{children}{inFooter && !pickerLayout ? <div class="work-sheet-actions">{closeAction}{footerActions}</div> : null}</div>
-    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}</div></footer> : null}
+    <div id={bodyId} class="work-sheet-body" data-sheet-body="">{children}{inFooter && !pickerLayout ? <div class="work-sheet-actions">{closeAction}{footerActions}{confirmationAction}</div> : null}</div>
+    {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}{confirmationAction}</div></footer> : null}
     <ModalOverlaySlot />
   </dialog>;
 }
