@@ -1,0 +1,51 @@
+# Studio v0.11.0
+
+[日本語](#日本語)
+
+## English
+
+Draft: Studio v0.11.0 is planned to pair with Core v0.25.0. Required native Core IPC protocol: **TODO**. The desktop bundle's exact Core and Shellboy Services versions and pins are **TODO**. A Core with a different IPC protocol will not connect. See the [readiness record](development/release-v0.11.0-readiness.md) for verification status.
+
+### Changes since v0.10.0
+
+- **Manage Instructions in Settings and Thread settings (#372).** Settings lists global instructions in Core's order and lets you preview, add, edit, enable, or remove them. Thread settings shows which instructions are applied, pending the next reply, or off, and offers controls for that Thread where supported. Global instructions are edited in Settings. The former Agent settings pages are gone; Docs remains separate.
+- **Find editable settings, safer Connections actions, and folders more easily (#369, #370, #378).** Editable picker values have a chevron; read-only values do not. Connections keeps the connection test separate from removal actions, which retain their confirmations. The shared folder picker shows a breadcrumb and an Up button, with path suggestions while typing.
+- **Launch apps with parameters and open them outside the Studio frame (#375, #377).** Apps can declare text, folder, and choice fields. Different parameter values open separate tabs; a bookmark can reopen the same values. Studio does not save parameter recents or restore those tabs after restart. **Open standalone** opens the same app full-window in a browser tab. On supported phones, a Home Screen shortcut starts the app without saved launch values; it does not work offline.
+- **Open app and file links from Conversation (#382, #386).** An app link looks up the registered folder name when clicked, then opens or focuses the matching tab. If there are duplicate names, choose the app before opening it. Explicit Markdown file links use the saved message working directory when present, otherwise the current Thread working directory. On supported local desktops, open the file or show it in its folder; downloading is available for supported files when native opening is unavailable. A remote Core's local files are not opened or downloaded by Studio.
+- **See images inline in Conversation (#385, pending landing).** Local PNG, JPEG, GIF, and WebP files up to 8 MiB can display when the selected Core is local. Failed local images offer the ordinary file-link action. HTTPS images load directly from their sites without a referrer; turn off external images in **Settings > Appearance** to see a link instead, without loading the image. Remote Core file images do not load.
+- **Review Storage cleanup and run supported maintenance (#379 partial, #383).** Analytics > Storage puts reviews for reclaimable storage and individual Index sources next to the usage figures, with confirmation and an option to ask a Thread for advice. It does not include a largest-Threads view or bulk history cleanup. On supported desktops where Studio manages Core, it can stop Core, clear logs or shrink the database file, show the result, and restart Core. For an attached Core, Studio shows CLI instructions instead.
+- **See where Core stores its files (#384).** Settings > General shows Core's reported configuration file and data folder. Copy either path, or use **Show in folder** when local access is supported.
+- **Use more screen space on phones (#387).** Apps, Settings, and Analytics put the section opener in the first toolbar instead of giving it a row of its own. Desktop and tablet layouts are unchanged.
+- **Reliability and release checks (#381).** Studio handles refreshed Thread and resource facts without discarding accepted data unnecessarily. Analytics groups usage and resources, including memory and storage, and token summaries show compact figures with exact values available. Candidate workflow syntax is checked before release preparation; that check does not qualify packages for release.
+
+### Upgrade
+
+Quit Studio and let Core finish shutting down before upgrading. If you manage Core yourself, shut it down separately and use the exact supported Core release (**TODO: final verified pairing**). Back up the entire Core data directory and any configuration stored outside it before starting the new Core. Replacing the binary does not undo a data migration.
+
+### Verification and notices
+
+Release qualification is pending. CLI archives and desktop bundles are intended to carry the Studio, Core, and Services third-party license notices. The [notice requirements](development/third-party-notices.md) describe how the files are generated and verified.
+
+## 日本語
+
+ドラフト：Studio v0.11.0 は Core v0.25.0 との組み合わせを予定しています。必要なネイティブ Core IPC プロトコルは **TODO** です。デスクトップ版に同梱する Core と Shellboy Services の正確なバージョンと固定先は **TODO** です。IPC プロトコルが異なる Core には接続できません。検証の状況は[リリース準備記録](development/release-v0.11.0-readiness.md)を参照してください。
+
+### v0.10.0 からの変更
+
+- **設定と Thread 設定で指示を管理できます（#372）。** 設定では、グローバル指示を Core の適用順に表示し、プレビュー、追加、編集、オン・オフ、削除ができます。Thread 設定では「適用済み」「次の応答から」「オフ」を確認でき、対象の Thread で変更できるものを切り替えられます。グローバル指示の編集は設定で行います。従来の「エージェント」設定は廃止し、Docs は独立した機能として残ります。
+- **変更できる設定やフォルダを見つけやすくし、接続の削除操作を分けました（#369、#370、#378）。** 選択して変更できる値には矢印が付き、読み取り専用の値には付きません。接続テストと削除操作の表示を分け、削除前の確認は維持しました。共通のフォルダ選択画面にパンくずと親フォルダへ移動するボタンがあり、入力中には候補が表示されます。
+- **起動パラメータ付きでアプリを開き、Studio の枠なしでも使えます（#375、#377）。** アプリはテキスト、フォルダ、選択肢を入力項目として指定できます。値が異なれば別のタブで開き、ブックマークから同じ値で開き直せます。Studio は最近使ったパラメータを保存せず、再起動後にアプリのタブを復元することもありません。単独で開く操作は、新しいブラウザタブの全体にアプリを表示します。対応するスマートフォンではホーム画面に追加できますが、そのショートカットは保存済みの起動値を使わず、オフラインでは利用できません。
+- **会話からアプリやファイルを開けます（#382、#386）。** アプリリンクを押すと登録済みのフォルダ名を検索し、該当するアプリを開くか、そのタブに切り替えます。同名の候補が複数ある場合は、開く前に選択します。Markdown の明示的なファイルリンクの相対パスは、メッセージに記録された作業フォルダがあればそこを、なければ現在の Thread の作業フォルダを基準に解決します。対応するローカルのデスクトップでは、ファイルを開くかフォルダで表示できます。ネイティブで開けない場合は、対応ファイルをダウンロードできます。リモート Core のローカルファイルは Studio から開いたりダウンロードしたりできません。
+- **会話内に画像を表示できます（#385、メインへの反映待ち）。** 選択中の Core がローカルなら、8 MiB 以下の PNG、JPEG、GIF、WebP を表示できます。表示できない場合は通常のファイルリンクを利用できます。HTTPS 画像はリファラーを送らず配信元から直接読み込みます。**設定 > 外観** で外部画像をオフにすると、読み込みを行わずリンクを表示します。リモート Core 上のファイル画像は読み込みません。
+- **ストレージの整理内容を確認し、対応するメンテナンスを実行できます（#379 の一部、#383）。** 分析のストレージ画面では、使用量の近くで回収可能な領域や個別のインデックスソースの整理内容を確認でき、確認を経て実行したり、Thread に相談したりできます。サイズ順の Thread 一覧や履歴の一括整理は含まれません。Studio が Core を管理する対応デスクトップでは、Core を停止し、ログの削除やデータベースファイルの縮小を実行して結果を表示し、Core を再起動できます。別途起動した Core には CLI の手順を表示します。
+- **Core のファイルの場所を確認できます（#384）。** **設定 > 一般** に Core が報告した設定ファイルとデータフォルダを表示します。パスをコピーでき、ローカルでの操作に対応している場合は **フォルダで表示** を使えます。
+- **スマートフォンで表示領域が広がります（#387）。** アプリ、設定、分析のセクション切り替えボタンを、専用の行ではなく最初のツールバーに配置しました。デスクトップとタブレットの配置は変わりません。
+- **信頼性とリリースチェックを改善しました（#381）。** Thread やリソースの情報を更新するときに、取得済みの結果を不必要に破棄しません。分析では使用量とメモリ・ストレージなどのリソースをまとめて表示し、トークン数は簡潔な表記と正確な値を確認できます。リリース準備前に候補ビルドのワークフロー構文を検査します。この検査だけで配布物の検証が完了するわけではありません。
+
+### 更新時
+
+更新前に Studio を終了し、Core の終了処理が終わるまで待ってください。Core を別途管理している場合はご自身で終了し、対応する正確な Core リリース（**TODO：検証済みの組み合わせ**）を使用してください。新しい Core の起動前に、データディレクトリ全体と、その外にある設定ファイルをバックアップしてください。バイナリを戻すだけではデータ移行は取り消せません。
+
+### 検証とライセンス通知
+
+リリースの検証は完了していません。CLI アーカイブとデスクトップ版には Studio、Core、Services のサードパーティライセンス通知を同梱する予定です。生成と検証の手順は[ライセンス通知の要件](development/third-party-notices.md)を参照してください。
