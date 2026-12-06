@@ -89,6 +89,7 @@ fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
     let mut router = Router::new()
         .route("/", get(assets::index))
         .route("/standalone/{name}", get(assets::index))
+        .route("/standalone/{name}/", get(assets::index))
         .route(
             "/standalone/{name}/manifest.webmanifest",
             get(move |State(state), Path(name), headers| {
@@ -356,13 +357,7 @@ async fn standalone_manifest<O: Owner>(
     let Some(title) = spec["title"].as_str() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let manifest = serde_json::json!({
-        "id": path, "start_url": path, "scope": "/standalone/", "display": "standalone", "name": title, "short_name": title,
-        "icons": [
-            { "src": "/assets/brand/studio-teal-192.png", "sizes": "192x192", "type": "image/png" },
-            { "src": "/assets/brand/studio-teal-512.png", "sizes": "512x512", "type": "image/png" }
-        ]
-    });
+    let manifest = standalone_manifest_document(&path, title);
     (
         [
             (header::CONTENT_TYPE, "application/manifest+json"),
@@ -372,6 +367,16 @@ async fn standalone_manifest<O: Owner>(
         manifest.to_string(),
     )
         .into_response()
+}
+
+fn standalone_manifest_document(path: &str, title: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": path, "start_url": path, "scope": path, "display": "standalone", "name": title, "short_name": title,
+        "icons": [
+            { "src": "/assets/brand/studio-teal-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/assets/brand/studio-teal-512.png", "sizes": "512x512", "type": "image/png" }
+        ]
+    })
 }
 
 fn standalone_manifest_path(name: &str) -> Option<String> {
@@ -392,6 +397,8 @@ fn standalone_manifest_path(name: &str) -> Option<String> {
             write!(&mut path, "%{byte:02X}").expect("writing into String cannot fail");
         }
     }
+    // Manifest scope uses path prefixes, so end the app ID segment before setting it.
+    path.push('/');
     Some(path)
 }
 
@@ -619,16 +626,31 @@ async fn run_bridge<O: Owner>(
 
 #[cfg(test)]
 mod standalone_tests {
-    use super::standalone_manifest_path;
+    use super::{standalone_manifest_document, standalone_manifest_path};
 
     #[test]
     fn manifest_start_path_has_only_one_encoded_app_segment() {
         assert_eq!(
             standalone_manifest_path("Field notes #1").as_deref(),
-            Some("/standalone/Field%20notes%20%231")
+            Some("/standalone/Field%20notes%20%231/")
         );
         for invalid in ["", ".", "..", "../other", "a\\b", "line\nbreak"] {
             assert!(standalone_manifest_path(invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn manifest_scope_admits_its_app_but_not_a_prefix_sibling() {
+        let board = standalone_manifest_path("board").unwrap();
+        let sibling = standalone_manifest_path("board-next").unwrap();
+        for (path, other) in [(&board, &sibling), (&sibling, &board)] {
+            let manifest = standalone_manifest_document(path, "Board");
+            let scope = manifest["scope"].as_str().unwrap();
+            assert_eq!(manifest["id"], path.as_str());
+            assert_eq!(manifest["start_url"], path.as_str());
+            assert!(path.starts_with(scope));
+            assert!(!other.starts_with(scope));
+            assert!(!"/".starts_with(scope));
         }
     }
 }
