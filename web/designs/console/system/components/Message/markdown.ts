@@ -15,11 +15,67 @@ function destinationKind(url: unknown): DestinationKind {
   return fileDestination(href) === undefined ? "rejected" : "file";
 }
 
+function hasImageDestination(token: Token): boolean {
+  const src = token.attrGet("src");
+  const kind = destinationKind(src);
+  return kind === "file" || (kind === "web" && typeof src === "string" && /^https:\/\//i.test(src));
+}
+
 const ALT_ONLY = Object.freeze({});
 
-export function createRenderer(): (text: string) => string {
+export function createRenderer(): (text: string, externalImages?: boolean) => string {
   const md = new MarkdownIt({ html: false, linkify: false, breaks: false });
   md.validateLink = (url) => destinationKind(url) !== "rejected";
+  // Move actionable images outside links, balancing emphasis across each split.
+  md.core.ruler.push("image_destinations", state => {
+    for (const block of state.tokens) {
+      const inline = block.children;
+      if (!inline?.some(token => token.type === "image" && hasImageDestination(token))) continue;
+      const result: Token[] = [];
+      for (let i = 0; i < inline.length; i++) {
+        const open = inline[i]!;
+        if (open.type !== "link_open") { result.push(open); continue; }
+        const end = inline.findIndex((token, index) => index > i && token.type === "link_close" && token.level === open.level);
+        if (end < 0) { result.push(open); continue; }
+        const content = inline.slice(i + 1, end);
+        const close = inline[end]!;
+        const clone = (token: Token) => Object.assign(new state.Token(token.type, token.tag, token.nesting), token);
+        let span: Token[] = [];
+        const formats: Token[] = [];
+        const flush = () => {
+          if (span.some(token => token.nesting === 0 && (token.type !== "text" || token.content.trim()))) {
+            result.push(clone(open), ...span);
+            for (const token of [...formats].reverse()) {
+              result.push(new state.Token(token.type.replace(/_open$/, "_close"), token.tag, -1));
+            }
+            result.push(clone(close));
+          } else {
+            result.push(...span.filter(token => token.nesting === 0));
+          }
+        };
+        let nestedLink = 0;
+        let split = false;
+        for (const token of content) {
+          if (token.type === "image" && !nestedLink && hasImageDestination(token)) {
+            flush();
+            result.push(token);
+            span = [...formats];
+            split = true;
+            continue;
+          }
+          if (token.type === "link_open") nestedLink++;
+          if (token.type === "link_close") nestedLink--;
+          if (token.nesting === 1) formats.push(token);
+          if (token.nesting === -1) formats.pop();
+          span.push(token);
+        }
+        if (split) flush();
+        else result.push(open, ...content, close);
+        i = end;
+      }
+      block.children = result;
+    }
+  });
   const escape = md.utils.escapeHtml;
   md.renderer.rules.fence = (tokens, i) =>
     `<div class="message-code" data-copy><pre><code>${escape(tokens[i]!.content)}</code></pre></div>`;
@@ -57,11 +113,21 @@ export function createRenderer(): (text: string) => string {
   const webImage = md.renderer.rules.image!;
   md.renderer.rules.image = (tokens, i, options, env, self) => {
     const token = tokens[i]!;
-    if (env !== ALT_ONLY && destinationKind(token.attrGet("src")) === "web") {
-      return webImage(tokens, i, options, env, self);
+    const src = token.attrGet("src");
+    const alt = () => self.renderInline(token.children ?? [], options, ALT_ONLY);
+    if (env === ALT_ONLY || typeof src !== "string") return alt();
+    const kind = destinationKind(src);
+    if (!hasImageDestination(token)) return alt();
+    if (kind === "file") {
+      const plain = self.renderInlineAsText(token.children ?? [], options, ALT_ONLY);
+      const title = token.attrGet("title");
+      return `<span data-studio-local-image="${escape(src)}" data-alt="${escape(plain)}"${typeof title === "string" ? ` title="${escape(title)}"` : ""}>${alt()}</span>`;
     }
-    // Keep inline formatting, but don't turn alt content into controls or fetches.
-    return self.renderInline(token.children ?? [], options, ALT_ONLY);
+    const wrap = (html: string) => `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${html}</a>`;
+    if (env?.externalImages === false) return wrap(alt() || escape(src));
+    token.attrSet("loading", "lazy");
+    token.attrSet("referrerpolicy", "no-referrer");
+    return wrap(webImage(tokens, i, options, env, self));
   };
-  return (text) => md.render(text);
+  return (text, externalImages = true) => md.render(text, { externalImages });
 }

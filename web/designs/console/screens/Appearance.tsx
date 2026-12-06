@@ -1,23 +1,27 @@
 import { settingSearch } from "./setting-search";
 import { LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
+import { Switch } from "../system/components/Switch";
+import { SettingRow } from "../system/components/SettingRow";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
   theme: { id: "appearance.theme", label: "settings.theme" },
   design: { id: "appearance.design", label: "settings.design" },
   language: { id: "appearance.language", label: "settings.language" },
+  externalImages: { id: "appearance.externalImages", label: "settings.externalImages" },
 } as const;
 
 export function appearanceSearchRows(context: DesignContext) {
   const t = context.model.t.value;
-  return [APPEARANCE.theme, ...(context.designs.length > 1 ? [APPEARANCE.design] : []), APPEARANCE.language].map(({ id, label }) => settingSearch(t, id, label));
+  return [APPEARANCE.theme, ...(context.designs.length > 1 ? [APPEARANCE.design] : []), APPEARANCE.language, APPEARANCE.externalImages].map(({ id, label }) => settingSearch(t, id, label));
 }
 
 /** Theme is available in full Settings only; design and language also appear in quick settings. */
 export function AppearanceChoices({ context, showLanguage = true, showTheme = true, searchable }: { context: DesignContext; showLanguage?: boolean; showTheme?: boolean; searchable?: boolean }) {
   const { model, prefs, designs, setPrefs } = context;
   const t = model.t.value;
+  const externalImages = prefs.value.externalImages !== false;
   const current = designs.find((d) => d.name === prefs.value.design);
   return (
     <>
@@ -51,6 +55,11 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           </Button>
         ))}
       </ButtonGroup></> : null}
+      {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
+        description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
+        control={<Switch label={t("settings.externalImages")} describedBy="appearance-image-description"
+          checked={externalImages} stateLabel={t(externalImages ? "instructions.on" : "instructions.off")}
+          onChange={externalImages => setPrefs({ externalImages })} />} /> : null}
     </>
   );
 }

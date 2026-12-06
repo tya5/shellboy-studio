@@ -19,3 +19,5 @@ Read-only values have no chevron or interactive styling. Keep the explicit Chang
 
 Connection detail uses one list for the Default model link (default connection only), the API key source reported by Core, and the Connection check. Keep Check progress and results in that row, with error treatment for failed or unavailable checks. Put destructive entry points in the detail title menu; saved-key confirmation stays in the API key row.
 For instruction rows (#372), use `layout="actions"`: the name and wrapping source stay together at the start, with the independent switch and overflow aligned at the end. Do not use it for wide inputs or editors.
+
+Use a description with the Appearance external-image switch (#385) to explain that the browser contacts the hosting site directly. The row belongs after Language in full Settings, not in Quick Settings.

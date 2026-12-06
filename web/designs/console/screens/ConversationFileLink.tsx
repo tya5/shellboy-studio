@@ -1,7 +1,8 @@
+import type { ReadonlySignal } from "@preact/signals-core";
 import { createContext, type ComponentChildren } from "preact";
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { openFileLink, saveFileLinkDownload, type FileLinkIntent, type FileLinkReason, type FileLinkResult } from "../../../data/src/file-links";
-import type { HistoryItem } from "../../../data/src";
+import type { HistoryItem, ThreadHandle } from "../../../data/src";
 import type { AppModel } from "../../../ui-core/src";
 import { MessageFileAction, MessageFileLinks, MessageFileNotice } from "../system/components/Message";
 import { fileDestination, resolveFileDestination } from "../system/components/Message/file-destination";
@@ -77,24 +78,53 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
   </FileFeedback.Provider>;
 }
 
+type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
+  handle: ReadonlySignal<Pick<ThreadHandle, "threadId"> | undefined>;
+  data: Pick<AppModel["data"], "owner" | "pathBrowse">;
+};
+
 export function ConversationFileLinks({ model, node, children }: {
-  model: LinkModel; node: Pick<HistoryItem, "cwd">; children: ComponentChildren;
+  model: NodeLinkModel; node: Pick<HistoryItem, "cwd">; children: ComponentChildren;
 }) {
   const cwd = node.cwd;
-  const render = useCallback((href: string, label: ComponentChildren) =>
-    <ConversationFileLink model={model} cwd={cwd} href={href}>{label}</ConversationFileLink>, [model, cwd]);
-  return <MessageFileLinks.Provider value={render}>{children}</MessageFileLinks.Provider>;
+  const owner = model.data.owner.value;
+  const thread = model.selectedId.value;
+  const details = model.details.value;
+  const t = model.t.value;
+  const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+  const epoch = owner.state === "connected" ? owner.info.operation_epoch : undefined;
+  const local = model.connection.value === "connected" && model.data.pathBrowse.value === "available" && model.handle.value?.threadId === thread;
+  const context = useMemo(() => {
+    const bind = (href: string) => bindFileLink(href, { cwd }, thread, details, instance);
+    const action = (bound: ReturnType<typeof bindFileLink>, label: ComponentChildren) =>
+      <ConversationFileLink model={model} bound={bound} boundOwner={owner} boundThread={thread}>{label}</ConversationFileLink>;
+    return {
+      render: (href: string, label: ComponentChildren) => action(bind(href), label),
+      image: (href: string) => {
+        const bound = bind(href);
+        const target = bound.target;
+        if (!local || !epoch || !thread || !target) return undefined;
+        const path = target.path;
+        const url = `/markdown-image/${[target.instance, epoch, path].map(encodeURIComponent).join("/")}`;
+        return { key: JSON.stringify([thread, url]), url, fallback: action(bound, <code>{path}</code>) };
+      },
+      unavailable: t("convo.imageUnavailable"),
+      inertImageReason: t(local ? "convo.imageUnavailable" : "convo.imageLocalOnly"),
+    };
+  }, [model, cwd, owner, thread, details, instance, epoch, local, t]);
+  return <MessageFileLinks.Provider value={context}>{children}</MessageFileLinks.Provider>;
 }
 
-function ConversationFileLink({ model, cwd, href, children }: {
-  model: LinkModel; cwd: string | undefined; href: string; children: ComponentChildren;
+function ConversationFileLink({ model, bound, boundOwner, boundThread, children }: {
+  model: LinkModel; bound: ReturnType<typeof bindFileLink>; boundOwner: LinkModel["data"]["owner"]["value"];
+  boundThread: string | undefined; children: ComponentChildren;
 }) {
   const feedback = useContext(FileFeedback);
   const t = model.t.value;
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
-  const instance = owner.state === "connected" ? owner.info.instance_id : null;
-  const { path, target } = bindFileLink(href, { cwd }, thread, model.details.value, instance);
+  const { path } = bound;
+  const target = boundOwner === owner && boundThread === thread ? bound.target : undefined;
   const active = useRef<AbortController>();
   const [action, setAction] = useState<{ owner: typeof owner; thread: typeof thread; path: string; error: FileLinkReason }>();
   const error = action?.owner === owner && action.thread === thread && action.path === path ? action.error : undefined;

@@ -7,8 +7,10 @@ import { memo } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { CopyButton } from "../CopyButton";
+import { fileDestination } from "./file-destination";
 
-type Create = () => (text: string) => string;
+type Create = () => (text: string, externalImages?: boolean) => string;
+export const MessageExternalImages = createContext(true);
 let loaded: Create | undefined;
 let loading: Promise<Create> | undefined;
 const loadRenderer = (): Promise<Create> => (loading ??= import("./markdown").then((m) => (loaded = m.createRenderer)));
@@ -35,7 +37,12 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
 
 type AppLinkRenderer = (destination: string, children: ComponentChildren) => ComponentChild;
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
-export const MessageFileLinks = createContext<AppLinkRenderer | undefined>(undefined);
+export const MessageFileLinks = createContext<{
+  render: AppLinkRenderer;
+  image: (destination: string) => { key: string; url: string; fallback: ComponentChildren } | undefined;
+  unavailable: string;
+  inertImageReason: string;
+} | undefined>(undefined);
 
 export function MessageFileAction({ path, available, busy, activate, noBase, error, children }: {
   path?: string; available: boolean; busy: boolean; activate: () => void; noBase: string;
@@ -66,7 +73,28 @@ export function MessageFileNotice({ status, path, reveal }: {
   </div>;
 }
 
-function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {
+function FileMarkdownLink({ destination, children }: { destination: string; children: ComponentChildren }) {
+  const links = useContext(MessageFileLinks);
+  return <>{links ? links.render(destination, children) : children}</>;
+}
+
+function LocalMarkdownImage({ destination, alt, title, children }: { destination: string; alt: string; title?: string; children: ComponentChildren }) {
+  const links = useContext(MessageFileLinks);
+  const target = links?.image(destination);
+  if (!target) return <span>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</span>;
+  return <NativeLocalImage key={target.key} url={target.url} alt={alt} title={title}
+    fallback={<>{links?.unavailable} {target.fallback}</>} />;
+}
+
+function NativeLocalImage({ url, alt, title, fallback }: { url: string; alt: string; title?: string; fallback: ComponentChildren }) {
+  const [failed, fail] = useState(false);
+  if (failed) return <span>{fallback}</span>;
+  return <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+    <img src={url} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" onError={() => fail(true)} />
+  </a>;
+}
+
+function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {
   const template = document.createElement("template");
   template.innerHTML = html;
   const convert = (node: Node): ComponentChild => {
@@ -75,8 +103,10 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     const props: Record<string, string> = {};
     for (const attribute of [...node.attributes]) props[attribute.name === "class" ? "className" : attribute.name] = attribute.value;
     const children = [...node.childNodes].map(convert);
-    if (node.tagName === "SPAN" && props["data-studio-file"]) return fileLink?.(props["data-studio-file"], children) ?? children;
+    if (node.tagName === "SPAN" && props["data-studio-file"]) return <FileMarkdownLink destination={props["data-studio-file"]}>{children}</FileMarkdownLink>;
     if (node.tagName === "SPAN" && props["data-studio-app"]) return appLink?.(props["data-studio-app"], children) ?? children;
+    if (node.tagName === "SPAN" && props["data-studio-local-image"]) return <LocalMarkdownImage
+      destination={props["data-studio-local-image"]} alt={props["data-alt"] ?? ""} title={props.title}>{children}</LocalMarkdownImage>;
     if (node.matches("div.message-code[data-copy]")) {
       const code = node.querySelector("pre > code");
       if (code) children.unshift(<span class="message-code-copy"><CopyButton text={code.textContent ?? ""} label={copyLabel} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span>);
@@ -88,8 +118,8 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
 
 export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create }) {
   const appLink = useContext(MessageAppLinks);
-  const fileLink = useContext(MessageFileLinks);
-  const children = useMemo(() => htmlNodes(create()(text), copyLabel, copiedLabel, copyFailedLabel, appLink, fileLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, fileLink]);
+  const externalImages = useContext(MessageExternalImages);
+  const children = useMemo(() => htmlNodes(create()(text, externalImages), copyLabel, copiedLabel, copyFailedLabel, appLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, externalImages]);
   return <>{children}</>;
 });
 
