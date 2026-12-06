@@ -1,7 +1,7 @@
 import { handOffDownload } from "./file-links";
 
 type Target = { instance: string; epoch: string; thread_id: string };
-export type ThreadExportOutcome = "saved" | "handedOff" | "cancelled" | "failed";
+export type ThreadExportOutcome = "saved" | "handedOff" | "cancelled" | "failed" | "notFound";
 type Picker = (options: { suggestedName: string }) => Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
 const mediaType = "application/x-ndjson";
 
@@ -27,6 +27,11 @@ export async function exportThread(target: Target, signal: AbortSignal, browser 
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(target),
     });
+    if (response.status === 404 && response.headers.get("Content-Type") === "application/json") {
+      const error: unknown = await response.json();
+      return typeof error === "object" && error !== null && "code" in error && error.code === "thread_not_found"
+        ? "notFound" : "failed";
+    }
     if (!response.ok || !response.body || response.headers.get("Content-Type") !== mediaType) {
       await response.body?.cancel();
       return "failed";

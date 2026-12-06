@@ -93,8 +93,15 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     exportReview.retire();
     setAction("delete");
   };
+  const missing = (id: string, message: string) => {
+    if (!current() || !review.rows.peek().has(id)) return;
+    review.error.value = message;
+    dismiss();
+    review.remove(id);
+  };
   const doExport = () => target && exportReview.start(exportThread, { instance, epoch, thread_id: target.thread_id },
-    () => current() && review.rows.peek().has(target.thread_id));
+    () => current() && review.rows.peek().has(target.thread_id),
+    outcome => { if (outcome === "notFound") missing(target.thread_id, t("thread.trimExport.notFound")); });
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
   if (target) {
     const size = sizes.get(target.thread_id);
@@ -112,7 +119,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
       {actionRow("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
       {actionRow("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
       {action === "delete" && <ThreadDeleteDialog model={model} actions={actions} target={{ threadIds: [target.thread_id], session: actions.selection.value.session, titleOf: () => target.title }}
-        onClose={dismiss} onAccepted={ids => ids.forEach(id => review.remove(id))} getReturnFocusTarget={returnFocus} />}
+        onClose={dismiss} onMissing={missing} onAccepted={ids => ids.forEach(id => review.remove(id))} getReturnFocusTarget={returnFocus} />}
       {(action === "export" || action === "archive") && <WorkSheet open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
           onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
         {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {

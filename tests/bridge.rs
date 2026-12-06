@@ -2071,7 +2071,17 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         server::{ServerConfig, Shared, serve},
     };
     for no_auth in [false, true] {
-        let (owner, events_tx) = mock(list_handler);
+        let (owner, events_tx) = mock(|command| match command {
+            shellboy::protocol::Command::ThreadList(args) if args.limit == 50 => {
+                Some(if args.cursor.is_none() {
+                    json!({"items":[],"next_cursor":"next"})
+                } else {
+                    assert_eq!(args.cursor.as_deref(), Some("next"));
+                    json!({"items":[]})
+                })
+            }
+            _ => list_handler(command),
+        });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let dir = SyntheticDir::new();
@@ -2106,6 +2116,36 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             .send(events("inst1", "ok", 0, &[], false))
             .unwrap();
         next_t(&mut ws, "owner").await;
+        for (cursor, next_cursor) in [(None, Some("next")), (Some("next"), None)] {
+            let mut args = json!({"archived":"include","order":"created","limit":50});
+            if let Some(cursor) = cursor {
+                args["cursor"] = json!(cursor);
+            }
+            put(&mut ws, json!({"t":"call","id":2,"command":"thread.list","selected_instance":"inst1","args":args})).await;
+            let frame = next_t(&mut ws, "result").await;
+            if no_auth {
+                assert_eq!(frame["error"]["code"], "not_allowed");
+            } else {
+                assert_eq!(frame["response"]["ok"], true);
+                assert_eq!(
+                    frame["response"]["result"]["next_cursor"],
+                    json!(next_cursor)
+                );
+            }
+        }
+        put(&mut ws, json!({"t":"call","id":3,"command":"thread.list","selected_instance":"other","args":{"limit":50}})).await;
+        let refused = next_t(&mut ws, "result").await;
+        assert_eq!(
+            refused["error"]["code"],
+            if no_auth {
+                "not_allowed"
+            } else {
+                "owner_call_failed"
+            }
+        );
+        let pages = owner.other_calls.lock().unwrap().iter().filter(|command|
+            matches!(command, shellboy::protocol::Command::ThreadList(args) if args.limit == 50)).count();
+        assert_eq!(pages, if no_auth { 0 } else { 2 });
         let id = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09180";
         for mut request in [
             json!({"command":"thread.size","operation_id":id,"args":{"thread_id":"t"}}),

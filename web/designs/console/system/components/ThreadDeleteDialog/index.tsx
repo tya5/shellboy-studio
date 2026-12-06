@@ -14,12 +14,12 @@ function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetPr
 }
 
 type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined };
-export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose, onAccepted }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void; onAccepted?: (ids: readonly string[]) => void }) {
-  if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} onAccepted={onAccepted} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
+export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose, onAccepted, onMissing }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void; onAccepted?: (ids: readonly string[]) => void; onMissing?: (id: string, message: string) => void }) {
+  if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} onAccepted={onAccepted} onMissing={onMissing} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
   return <SingleDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
 }
 
-function SetDeleteDialog({ target, onAccepted, ...sheet }: SheetProps & { target: SetTarget; onAccepted?: ((ids: readonly string[]) => void) | undefined }) {
+function SetDeleteDialog({ target, onAccepted, onMissing, ...sheet }: SheetProps & { target: SetTarget; onAccepted?: ((ids: readonly string[]) => void) | undefined; onMissing?: ((id: string, message: string) => void) | undefined }) {
   const { model, onClose, actions } = sheet;
   const t = model.t.value;
   const ids = [...target.threadIds].sort();
@@ -51,7 +51,10 @@ function SetDeleteDialog({ target, onAccepted, ...sheet }: SheetProps & { target
         if (dirty) { refresh(); return; }
         if (!sameSelection() || model.connection.peek() !== "connected") return;
         if (out.ok) { ready.current = out.value; setPreview(out.value); }
-        else setError(out.error.message);
+        else {
+          setError(out.error.message);
+          if (ids.length === 1 && out.error.kind === "owner" && out.error.code === "thread_not_found") onMissing?.(ids[0]!, out.error.message);
+        }
       });
     };
     resume.current = refresh;
@@ -85,7 +88,8 @@ function SetDeleteDialog({ target, onAccepted, ...sheet }: SheetProps & { target
         setPending(false);
         if (out.error.kind === "owner" && ["preview_stale", "invalid_state", "thread_not_found"].includes(out.error.code)) {
           setError(out.error.message);
-          resume.current?.();
+          if (ids.length === 1 && out.error.code === "thread_not_found" && onMissing) onMissing(ids[0]!, out.error.message);
+          else resume.current?.();
         } else {
           // An unconfirmed mutation is not permission to send a second delete.
           setPreview(undefined);
