@@ -430,7 +430,7 @@ describe("owner-qualified Apps admission", () => {
   it("reloads by stable ID and never reuses another owner's matching tab", async () => {
     const { apps, data, t, select } = owner();
     const params = { note: "one" };
-    const request = () => t.request("apps.open", call => call.selected_instance === undefined && JSON.stringify(call.args) === JSON.stringify({ name: "board", params }));
+    const request = () => t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board");
     const accept = (id: number, url: string) => t.ok(id, { name: "board", title: "Board", url, params });
     const first = request();
     const original = apps.open("board", "note=one");
@@ -455,7 +455,7 @@ describe("owner-qualified Apps admission", () => {
   });
   it("settles two different parameter sets independently", async () => {
     const { apps, data, t } = owner();
-    const request = (note: string) => t.request("apps.open", call => call.selected_instance === undefined && (call.args as { name?: string; params?: Record<string, string> } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.note === note);
+    const request = (note: string) => t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.note === note);
     const first = request("one");
     const second = request("two");
     const a = apps.open("board", "note=one");

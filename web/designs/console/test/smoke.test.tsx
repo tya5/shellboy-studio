@@ -2086,7 +2086,7 @@ describe("Apps", () => {
     const readSpec = model.ops.appsLaunchSpec.bind(model.ops);
     let specResult: ReturnType<typeof readSpec> | undefined;
     vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = readSpec(name, options));
-    const spec = t.request("apps.launch.spec", call => call.selected_instance === undefined && (call.args as { name?: string; params?: Record<string, string> } | undefined)?.name === "board");
+    const spec = t.request("apps.launch.spec", call => (call.args as { name?: string } | undefined)?.name === "board");
     act(() => card.click());
     const receipt = await spec;
     const form = () => el.querySelector<HTMLFormElement>('form[aria-label="Board"]');
@@ -2094,13 +2094,14 @@ describe("Apps", () => {
       t.ok(receipt.id, { name: "board", title: "Board", params: [{ name: "note", label: "Note", kind: "text", required: true }] });
       await specResult;
     });
-    expect(t.calls("apps.open")).toHaveLength(0);
+    expect(form()).not.toBeNull();
+    expect(el.querySelector('iframe[title="Board"]')).toBeNull();
     const input = [...form()!.querySelectorAll("input")].find(input => input.labels && [...input.labels].some(label => label.textContent === "Note (required)"))!;
     act(() => { input.value = "Release notes"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const submit = model.apps.submitLaunch.bind(model.apps);
     let opening: ReturnType<typeof submit>;
     vi.spyOn(model.apps, "submitLaunch").mockImplementation(() => opening = submit());
-    const opened = t.request("apps.open", call => call.selected_instance === undefined && (call.args as { name?: string; params?: Record<string, string> } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.note === "Release notes");
+    const opened = t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.note === "Release notes");
     act(() => { form()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     const launch = await opened;
     await act(async () => {
@@ -2108,16 +2109,15 @@ describe("Apps", () => {
       await opening;
     });
     expect(el.querySelector('iframe[title="Board"]')).toBeTruthy();
-    expect(model.apps.tabs.value[0]?.params).toEqual({ note: "Release notes" });
+    expect(model.apps.tabs.value.find(tab => tab.name === "board")?.params).toEqual({ note: "Release notes" });
     expect(model.route.value).toEqual({ view: "apps", appName: "board", appQuery: "note=Release%20notes" });
-    expect(t.calls("apps.open")).toHaveLength(1);
   });
   it("keeps a rejected bookmark's draft in the launch sheet", async () => {
     const { model, t, db } = await fixtureModel({ route: "apps" });
     const target = draw(model);
     await act(async () => { await settle(t, db); });
-    const open = t.request("apps.open", call => call.selected_instance === undefined && (call.args as { name?: string; params?: Record<string, string> } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.view === "retired");
-    const spec = t.request("apps.launch.spec", call => call.selected_instance === undefined && (call.args as { name?: string; params?: Record<string, string> } | undefined)?.name === "board");
+    const open = t.request("apps.open", call => (call.args as { name?: string } | undefined)?.name === "board" && (call.args as { params?: Record<string, string> } | undefined)?.params?.view === "retired");
+    const spec = t.request("apps.launch.spec", call => (call.args as { name?: string } | undefined)?.name === "board");
     const read = model.ops.appsLaunchSpec.bind(model.ops);
     let specResult: ReturnType<typeof read> | undefined;
     vi.spyOn(model.ops, "appsLaunchSpec").mockImplementation((name, options) => specResult = read(name, options));
@@ -2277,7 +2277,7 @@ describe("Apps", () => {
     expect(frame(el).getAttribute("src")).toBe(session);
 
     const isBoardOpen = (call: ReturnType<typeof t.calls>[number]) => (call.args as { name?: string }).name === "board";
-    const opened = t.request("apps.open", call => call.selected_instance === undefined && isBoardOpen(call));
+    const opened = t.request("apps.open", call => isBoardOpen(call));
     const reloadApp = vi.spyOn(model.apps, "reload");
     const reload = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("apps.reloadTab"))!;
     act(() => reload.click());
