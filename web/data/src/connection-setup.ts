@@ -33,8 +33,21 @@ type Decoded<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+export type AgentLaunchFailure = { kind: "not_found" } | { kind: "not_executable" }
+  | { kind: "exited"; code?: number; signal?: number };
+
+function launchFailure(value: unknown): AgentLaunchFailure | undefined {
+  if (!isObject(value)) return;
+  if (value.kind === "not_found" || value.kind === "not_executable") return { kind: value.kind };
+  if (value.kind !== "exited") return;
+  const status = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= -2147483648 && n <= 2147483647 ? n : undefined;
+  if ((value.code != null && status(value.code) === undefined) || (value.signal != null && status(value.signal) === undefined)) return;
+  return { kind: "exited", code: status(value.code), signal: status(value.signal) };
+}
+
 export interface AgentCheckFacts {
   launchable: boolean;
+  launchFailure?: AgentLaunchFailure;
   protocolSupported: boolean;
   auth: "signedIn" | "notSignedIn" | "unknown";
   resume: boolean;
@@ -51,6 +64,11 @@ export function decodeAgentReply(v: unknown): Decoded<AgentReplyResult> {
 }
 
 export function decodeAgentCheck(v: unknown): Decoded<AgentCheckFacts> {
+  if (isObject(v) && v.stage === "handshake" && v.disposition === "unavailable" && v.launchable === false) {
+    const reason = launchFailure(v.launch_failure);
+    if (reason) return { ok: true, value: { launchable: false, launchFailure: reason, protocolSupported: false,
+      auth: "unknown", resume: false, cwdChange: false } };
+  }
   if (isObject(v) && v.stage === "handshake" && v.disposition === "reported" && typeof v.launchable === "boolean" && typeof v.protocol_supported === "boolean"
     && (v.auth === "signed_in" || v.auth === "not_signed_in" || v.auth === "unknown")
     && isObject(v.capabilities) && typeof v.capabilities.resume === "boolean" && typeof v.capabilities.cwd_change === "boolean") {

@@ -15,7 +15,7 @@ export function ModelPicker({ model, details, onThreadSettings }: { model: AppMo
   const canEdit = model.data.capabilities.value.includes("thread.settings");
   const disabled = picker.saving || !canEdit;
   const disabledReason = t(picker.saving ? "activity.actionPending" : "thread.readOnly");
-  return <ModelPickerView t={t} picker={picker} details={details} disabled={disabled} disabledReason={disabledReason}
+  return <ModelPickerView t={t} picker={picker} details={details} agents={model.pickerAgents} disabled={disabled} disabledReason={disabledReason}
     onToggle={() => picker.open ? model.closeModelPicker() : model.openModelPicker()} onClose={() => model.closeModelPicker()}
     onSelect={choice => void model.selectPickerModel(choice)} onCommitId={(id, connection) => void model.commitPickerModelId(id, connection)}
     onEffort={effort => void model.selectPickerEffort(effort)} onThreadSettings={onThreadSettings} />;
