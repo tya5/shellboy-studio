@@ -316,7 +316,8 @@ async fn reveal<O: Owner, R: RevealRunner>(
 async fn reveal_response(runner: &impl RevealRunner, platform: Platform, path: &Path) -> Response {
     match run_reveal(runner, platform, path).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(()) => reveal_error(StatusCode::BAD_GATEWAY, "reveal_failed"),
+        Err(RevealError::Busy) => reveal_error(StatusCode::SERVICE_UNAVAILABLE, "busy"),
+        Err(RevealError::Failed) => reveal_error(StatusCode::BAD_GATEWAY, "reveal_failed"),
     }
 }
 
@@ -378,11 +379,21 @@ impl RevealRunner for SystemRunner {
     }
 }
 
+// Bound concurrent file-manager launches across all reveal callers.
+static REVEAL_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+#[derive(Debug)]
+pub(crate) enum RevealError {
+    Busy,
+    Failed,
+}
+
 pub(crate) async fn run_reveal(
     runner: &impl RevealRunner,
     platform: Platform,
     path: &Path,
-) -> Result<(), ()> {
+) -> Result<(), RevealError> {
+    let _permit = REVEAL_SLOTS.try_acquire().map_err(|_| RevealError::Busy)?;
     let (program, args) = match platform {
         Platform::Mac => (
             PathBuf::from("/usr/bin/open"),
@@ -395,13 +406,13 @@ pub(crate) async fn run_reveal(
                 runner
                     .explorer_path()
                     .filter(|path| path.is_absolute())
-                    .ok_or(())?,
+                    .ok_or(RevealError::Failed)?,
                 vec![selection],
             )
         }
         Platform::Linux => (
             PathBuf::from("/usr/bin/xdg-open"),
-            vec![path.parent().ok_or(())?.into()],
+            vec![path.parent().ok_or(RevealError::Failed)?.into()],
         ),
     };
     let status = tokio::time::timeout(
@@ -409,12 +420,12 @@ pub(crate) async fn run_reveal(
         runner.run(&program, &args),
     )
     .await
-    .map_err(|_| ())?
-    .map_err(|_| ())?;
+    .map_err(|_| RevealError::Failed)?
+    .map_err(|_| RevealError::Failed)?;
     // Explorer can return 1 after successfully opening the requested location.
-    (matches!(platform, Platform::Windows) || status.success())
+    (status.success() || (matches!(platform, Platform::Windows) && status.code() == Some(1)))
         .then_some(())
-        .ok_or(())
+        .ok_or(RevealError::Failed)
 }
 
 pub(crate) struct OpenFile {
@@ -759,11 +770,11 @@ mod reveal_tests {
     }
 
     #[tokio::test]
-    async fn reveal_windows_ignores_exit_code_but_not_spawn_error() {
+    async fn reveal_windows_accepts_only_success_and_explorer_handoff() {
         use axum::body::to_bytes;
 
         #[derive(Clone)]
-        struct Runner(bool);
+        struct Runner(Option<u8>);
         impl RevealRunner for Runner {
             fn explorer_path(&self) -> Option<PathBuf> {
                 Some(std::env::temp_dir().join("explorer.exe"))
@@ -774,8 +785,8 @@ mod reveal_tests {
                 _: &Path,
                 _: &[OsString],
             ) -> std::io::Result<std::process::ExitStatus> {
-                if self.0 {
-                    Ok(exit_status(1))
+                if let Some(code) = self.0 {
+                    Ok(exit_status(code))
                 } else {
                     Err(std::io::ErrorKind::NotFound.into())
                 }
@@ -783,15 +794,16 @@ mod reveal_tests {
         }
         let path = Path::new("/fixture/report.txt");
         assert_eq!(
-            reveal_response(&Runner(true), Platform::Windows, path)
+            reveal_response(&Runner(Some(1)), Platform::Windows, path)
                 .await
                 .status(),
             StatusCode::NO_CONTENT
         );
         for (runner, platform) in [
-            (Runner(false), Platform::Windows),
-            (Runner(true), Platform::Mac),
-            (Runner(true), Platform::Linux),
+            (Runner(None), Platform::Windows),
+            (Runner(Some(2)), Platform::Windows),
+            (Runner(Some(1)), Platform::Mac),
+            (Runner(Some(1)), Platform::Linux),
         ] {
             let response = reveal_response(&runner, platform, path).await;
             assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
