@@ -21,6 +21,19 @@ describe("Markdown", () => {
     expect(ok).toContain('href="https://example.com"');
     expect(ok).toContain('rel="noopener noreferrer"');
   });
+  it("recognizes portable destinations only in explicit Markdown links", () => {
+    const app = render('[**Open**](<#/apps/board?view=checks> "Board")');
+    expect(app).toContain('data-studio-app="#/apps/board?view=checks"');
+    expect(app).toContain("<strong>Open</strong>");
+    expect(app).not.toContain("href");
+    expect(render("[<https://example.com>](#/apps/board)")).not.toContain("href");
+    for (const source of ["#/apps/board", "<#/apps/board>", "![Open](#/apps/board)", "`[Open](#/apps/board)`", '<a href="#/apps/board">Open</a>']) {
+      const html = render(source);
+      expect(html).not.toContain("data-studio-app");
+      expect(html).not.toContain("<img");
+      expect(html).not.toContain("<a ");
+    }
+  });
   it("code blocks escape their text and carry a copy button", () => {
     const html = render("```sh\necho '<b>'\n```");
     expect(html).toContain("&lt;b&gt;");

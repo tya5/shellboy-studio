@@ -386,7 +386,7 @@ impl<O: Owner> Apps<O> {
             ));
         }
         Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "folder_key": latest.folder_key()}),
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params}),
         )
     }
 

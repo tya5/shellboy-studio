@@ -11,12 +11,13 @@ import { ConversationAppLinkBinding } from "../screens/ConversationAppLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 
-it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus"] as const)("settles a saved Conversation app action: %s", mode => {
+it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus", "candidate-changed", "candidate-survives"] as const)("settles a saved Conversation app action: %s", mode => {
   const host = document.body.appendChild(document.createElement("div"));
   const owner: AppLinkOwner = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } };
   const chosen = { name: "new-board", folderKey: "new-folder" };
   const other = { name: "old-board", folderKey: "old-folder" };
   let activated = false;
+  let lookups = 0;
   let selected: AppLinkTarget | undefined;
   let settle!: (result: LaunchSettlement) => void;
   let resolve!: (result: AppLinkResolution) => void;
@@ -28,6 +29,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     resolve(folder, _cancel, accept) {
       expect(activated).toBe(true);
       expect(folder).toBe("repo-board");
+      lookups++;
       resolve = accept;
     },
     launch(resolvedOwner, target, values, _cancel, accept) {
@@ -49,6 +51,9 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     const candidate = () => [...host.querySelectorAll("button")].find(item => item.textContent?.includes("Preferred candidate"));
     activated = true;
     act(() => opener.click());
+    expect(opener.getAttribute("aria-disabled")).toBe("true");
+    act(() => opener.click());
+    expect(lookups).toBe(1);
     act(() => resolve(mode === "missing" ? { kind: "missing" } : mode === "unique" ? { kind: "unique", target: chosen, owner }
       : { kind: "duplicate", owner, candidates: [
         { ...other, title: "First candidate", thread: "elsewhere" }, { ...chosen, title: "Preferred candidate", thread: "lead" },
@@ -57,6 +62,19 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       expect(host.querySelector('[role="status"]')).not.toBeNull();
       expect(selected).toBeUndefined();
       expect(route.value.view).toBe("conversation");
+      return;
+    }
+    if (mode === "candidate-changed" || mode === "candidate-survives") {
+      const focused = candidate()!;
+      act(() => opener.click());
+      expect(opener.getAttribute("aria-disabled")).toBe("true");
+      focused.focus();
+      act(() => resolve({ kind: "duplicate", owner, candidates: [
+        { ...chosen, folderKey: mode === "candidate-changed" ? "moved" : chosen.folderKey, title: "Preferred candidate", thread: "lead" },
+        { ...other, title: "First candidate", thread: "elsewhere" },
+      ] }));
+      expect(document.activeElement).toBe(mode === "candidate-changed" ? opener : focused);
+      expect(selected).toBeUndefined();
       return;
     }
     if (mode !== "unique") {

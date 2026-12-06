@@ -59,7 +59,6 @@ export interface OpenApp {
   launchRefusal?: LaunchRefusal;
   owner: OwnerFact;
   name: string;
-  folderKey?: string;
   query?: string;
   title: string;
   params: LaunchValues;
@@ -287,24 +286,20 @@ export class AppsModel {
     const admission = { owner, cancel };
     this.opening.set(key, admission);
     try {
-      if (portable && tab?.folderKey === portable.folderKey) {
+      if (portable && tab) {
         const checked = await this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, { ...portable, focusOnly: true });
         if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
         if (!checked.ok) return this.launchFailure(checked.error);
         if (checked.value.name !== name || checked.value.folder_key !== portable.folderKey) return refused("Studio returned invalid folder validation");
         const existing = find(query);
-        return existing?.id === tab.id && existing.folderKey === portable.folderKey ? { kind: "accepted", tab: existing } : retired;
+        return existing?.id === tab.id ? { kind: "accepted", tab: existing } : retired;
       }
-      const settled = await this.mint(owner, name, values, cancel, tab?.id ?? ++this.nextTabId, portable);
+      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId, portable);
       if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
       if (settled.kind !== "accepted") return settled;
       const existing = find(settled.tab.query ?? "");
-      if (tab) {
-        if (existing?.id !== tab.id) return retired;
-        this.cancelCalls(key);
-        this.tabs.value = this.tabs.peek().map(candidate => candidate.id === tab.id ? settled.tab : candidate);
-      } else if (existing) return { kind: "accepted", tab: existing };
-      else this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
+      if (existing) return { kind: "accepted", tab: existing };
+      this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
       return settled;
     } finally {
       if (this.opening.get(key) === admission) this.opening.delete(key);
@@ -330,7 +325,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { id, owner, name, folderKey: str(out.value.folder_key), title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
