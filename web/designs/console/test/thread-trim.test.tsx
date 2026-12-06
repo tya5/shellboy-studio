@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { signal } from "@preact/signals";
+import type { AppModel } from "../../../ui-core/src";
+import type { ThreadExportOutcome } from "../../../data/src/thread-export";
+import { domPublication } from "../../../test-support/dom-publication";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -6,7 +10,7 @@ import { render } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { guideDestinationKey } from "../../../ui-core/src/guide-sources";
 import { translator } from "../../../ui-core/src/i18n";
-import { TrimExtractionDisclosure } from "../screens/ThreadTrim";
+import { ThreadTrim, TrimExtractionDisclosure } from "../screens/ThreadTrim";
 import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 
 it.each([true, false])("retiring the confirmation respects focus ownership: %s", async ownsFocus => {
@@ -91,6 +95,64 @@ it.each(["ask", "picker", "other"] as const)("hands off retiring extraction focu
     expect(document.activeElement).toBe(cause === "other" ? other : cancel);
   } finally {
     await act(async () => render(null, host));
+    host.remove();
+  }
+});
+
+it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("keeps Trim independent of export settlement: %s", async outcome => {
+  const host = document.body.appendChild(document.createElement("div"));
+  let settle!: (result: ThreadExportOutcome) => void;
+  const held = new Promise<ThreadExportOutcome>(resolve => { settle = resolve; });
+  const run = vi.fn<NonNullable<Parameters<typeof ThreadTrim>[0]["runExport"]>>(() => held);
+  const preview = { sourceIds: ["original"], marker: "reviewed", logicalBytes: 12, summaries: 1, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0 };
+  const confirm = vi.fn(async () => ({ ok: true, value: { gcJobId: "job" } }));
+  const owner = signal({ state: "connected", info: { instance_id: "owner", operation_epoch: "epoch" } });
+  const model = {
+    selectedId: signal("thread"), route: signal({ view: "conversation" }), t: signal(t),
+    data: { owner, trimReviewChange: signal({}) }, guideSources: { owner: () => owner.value.info.instance_id },
+    ops: { previewThreadTrim: async () => ({ ok: true, value: preview }), confirmThreadTrim: confirm },
+  } as unknown as AppModel;
+  const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(b => b.textContent?.trim() === label);
+  const trim = () => button(t("thread.trimConfirm"));
+  const exporter = () => button(t("thread.trimExport"));
+  const show = domPublication(host, () => !!trim() && !!exporter());
+  try {
+    act(() => render(<OverlayHost><ThreadTrim model={model} threadId="thread" instance="owner" onClose={() => {}}
+      getReturnFocusTarget={() => null} runExport={run} /></OverlayHost>, host));
+    await show.promise;
+    const action = exporter()!;
+    const confirmation = trim()!;
+    const pending = domPublication(host, () => confirmation.getAttribute("aria-disabled") === "true");
+    act(() => { action.focus(); action.click(); });
+    await pending.promise;
+    const [target, abort] = run.mock.calls[0]!;
+    expect(target).toEqual({ instance: "owner", epoch: "epoch", thread_id: "thread" });
+    expect(trim()).toBe(confirmation);
+    expect(document.activeElement).toBe(action);
+    act(() => confirmation.click());
+    expect(confirm).not.toHaveBeenCalled();
+    if (outcome === "retired") {
+      act(() => { owner.value = { state: "connected", info: { instance_id: "different", operation_epoch: "new" } }; });
+      expect(abort.aborted).toBe(true);
+      settle("saved");
+      await held;
+      expect(host.textContent).not.toContain(t("thread.trimExport.saved"));
+      act(() => confirmation.click());
+      expect(confirm).not.toHaveBeenCalled();
+    } else {
+      const published = domPublication(host, () => confirmation.getAttribute("aria-disabled") !== "true");
+      settle(outcome);
+      await published.promise;
+      expect(confirm).not.toHaveBeenCalled();
+      if (outcome === "failed") expect(host.querySelector('[role="alert"]')).not.toBeNull();
+      if (outcome === "saved" || outcome === "handedOff") expect(host.textContent).toContain(t(`thread.trimExport.${outcome}`));
+      if (outcome !== "saved") expect(host.textContent).not.toContain(t("thread.trimExport.saved"));
+      act(() => confirmation.click());
+      expect(confirm).toHaveBeenCalledWith(preview, expect.objectContaining({ selectedInstance: "owner" }));
+    }
+  } finally {
+    show.dispose();
+    act(() => render(null, host));
     host.remove();
   }
 });

@@ -28,10 +28,15 @@ export async function openFileLink(instance: string, path: string, intent: FileL
 
 export function saveFileLinkDownload(file: Blob, name: string): void {
   const href = URL.createObjectURL(file);
+  try { handOffDownload(href, name); }
+  finally { setTimeout(() => URL.revokeObjectURL(href), 0); }
+}
+
+export function handOffDownload(href: string, name: string): void {
   const link = document.createElement("a");
   link.href = href;
   link.download = name;
   document.body.append(link);
   try { link.click(); }
-  finally { link.remove(); setTimeout(() => URL.revokeObjectURL(href), 0); }
+  finally { link.remove(); }
 }

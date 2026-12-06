@@ -40,22 +40,16 @@ it("aborts a chosen file on truncated transport rather than closing it", async (
   expect(download).not.toHaveBeenCalled();
 });
 
-it("hands a complete fallback to the browser without claiming a save", async () => {
-  const download = vi.fn<(file: Blob, name: string) => void>();
-  const result = await exportThread(target, new AbortController().signal, { pick: undefined, request: async () => respond("record\n"), download });
-  expect(result).toBe("handedOff");
-  expect(await download.mock.calls[0]?.[0].text()).toBe("record\n");
-  expect(download.mock.calls[0]?.[1]).toBe("shellboy-thread-exact-thread.jsonl");
-});
-
-it("cancels a fallback exceeding the byte budget without delivering a partial file", async () => {
+it("hands the stream URL to the browser without a JS fetch or a save claim", async () => {
   const download = vi.fn();
-  const cancel = vi.fn();
-  const chunk = new Uint8Array(1024 * 1024);
-  const reply = new ReadableStream<Uint8Array>({ pull(controller) { controller.enqueue(chunk); }, cancel });
-  expect(await exportThread(target, new AbortController().signal, { pick: undefined, request: async () => respond(reply), download })).toBe("tooLarge");
-  expect(cancel).toHaveBeenCalled();
-  expect(download).not.toHaveBeenCalled();
+  const request = vi.fn();
+  expect(await exportThread(target, new AbortController().signal, { pick: undefined, request, download })).toBe("handedOff");
+  expect(request).not.toHaveBeenCalled();
+  const [href, name] = download.mock.calls[0]!;
+  const url = new URL(href, "http://studio.test");
+  expect(url.pathname).toBe("/file-link");
+  expect(Object.fromEntries(url.searchParams)).toEqual(target);
+  expect(name).toBe("shellboy-thread-exact-thread.jsonl");
 });
 
 it("does not request an export when the picker is dismissed or the scope is retired during it", async () => {
