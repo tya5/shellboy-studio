@@ -79,7 +79,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     return <>
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
-      {actionRow("trim", t("thread.trim"), t("thread.trimEffect"))}
+      {actionRow("trim", t("thread.trim"), t("largeThreads.trimNote"))}
       {!target.archived_at && actionRow("archive", t("action.archive"), t("largeThreads.archiveNote"))}
       {actionRow("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
       {actionRow("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
@@ -114,7 +114,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
       </div>
       {review.error.value && <Notice tone="bad">{review.error.value}</Notice>}
       <div>{ranked.map(row => <SettingRow key={row.thread_id} layout="actions" label={<Check disabled={!!pending} checked={selected.has(row.thread_id)} onChange={checked => review.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>}
-        description={sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : t("largeThreads.unmeasured")}
+        description={pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : t("largeThreads.unmeasured")}
         control={back(() => setTarget(row),t("largeThreads.review"))} />)}</div>
       {review.loading.value ? <p role="status">{t("common.loading")}</p> : !pending && review.more.value ? back(() => void review.page(),t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
