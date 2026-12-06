@@ -11,10 +11,12 @@ export class LargeThreadReview {
   readonly stale = signal(false);
   readonly unreadable = signal<ReadonlySet<string>>(new Set());
   readonly sizes = signal<ReadonlyMap<string, ThreadSize>>(new Map());
-  readonly selected = signal<ReadonlySet<string>>(new Set());
+  private readonly selectionIntent = signal<ReadonlySet<string>>(new Set());
+  readonly selected = computed(() => new Set([...this.selectionIntent.value].filter(id => this.rows.value.has(id))));
   readonly pending = signal<{ threadId?: string; name?: string; stopping?: boolean; finishBeforeStop?: boolean }>();
   readonly error = signal<string>();
   private readonly loaded = signal(false);
+  readonly hasSnapshot: ReadonlySignal<boolean> = this.loaded;
   readonly complete = computed(() => this.loaded.value && !this.cursor.value && !this.stale.value && this.rows.value.size === this.sizes.value.size);
   private awaitingRefresh = new Map<string, ThreadSize>();
   private removedDuringPage?: Set<string>;
@@ -49,9 +51,9 @@ export class LargeThreadReview {
   }
   select(id: string, checked: boolean) {
     if (!this.rows.peek().has(id)) return;
-    const ids = new Set(this.selected.peek());
+    const ids = new Set(this.selectionIntent.peek());
     if (checked) ids.add(id); else ids.delete(id);
-    this.selected.value = ids;
+    this.selectionIntent.value = ids;
   }
   remove(id: string) {
     if (!this.live()) return;
@@ -64,9 +66,24 @@ export class LargeThreadReview {
       if (sizes.delete(id)) this.sizes.value = sizes;
       const unreadable = new Set(this.unreadable.peek());
       if (unreadable.delete(id)) this.unreadable.value = unreadable;
-      const selected = new Set(this.selected.peek());
-      if (selected.delete(id)) this.selected.value = selected;
+      const selected = new Set(this.selectionIntent.peek());
+      if (selected.delete(id)) this.selectionIntent.value = selected;
     });
+  }
+
+  archived(id: string) {
+    if (!this.live()) return;
+    const row = this.rows.peek().get(id);
+    if (row && !row.archived) this.rows.value = new Map(this.rows.peek()).set(id, { ...row, archived: true });
+  }
+
+  consultFacts() {
+    if (!this.live() || !this.loaded.peek()) return;
+    const sizes = this.sizes.peek(), unreadable = this.unreadable.peek();
+    return {
+      stale: this.stale.peek(), complete: this.complete.peek(), more: !!this.cursor.peek(),
+      rows: [...this.rows.peek().keys()].map(id => ({ id, observation: sizes.get(id), unreadable: unreadable.has(id) })),
+    };
   }
 
   refresh() { if (!this.pending.peek()) return this.page(true); }
@@ -113,8 +130,8 @@ export class LargeThreadReview {
         this.sizes.value = sizes;
         this.cursor.value = next;
         this.loaded.value = true;
+        if (!next) this.selectionIntent.value = new Set([...this.selectionIntent.peek()].filter(id => rows.has(id)));
         if (first) {
-          this.selected.value = new Set([...this.selected.peek()].filter(id => rows.has(id)));
           this.unreadable.value = new Set();
           this.stale.value = startedAt !== this.hint.peek();
         }

@@ -2080,6 +2080,11 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
                     json!({"items":[]})
                 })
             }
+            shellboy::protocol::Command::ThreadArchive(args) => {
+                assert_eq!(args.thread_ids, ["exact"]);
+                assert!(!args.descendants);
+                Some(json!({"archived":["exact"]}))
+            }
             _ => list_handler(command),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2146,6 +2151,19 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         let pages = owner.other_calls.lock().unwrap().iter().filter(|command|
             matches!(command, shellboy::protocol::Command::ThreadList(args) if args.limit == 50)).count();
         assert_eq!(pages, if no_auth { 0 } else { 2 });
+        for (args, admitted) in [
+            (json!({"thread_ids":["exact"]}), !no_auth),
+            (json!({"thread_ids":["exact","other"]}), false),
+            (json!({"thread_ids":["exact"],"descendants":true}), false),
+        ] {
+            put(&mut ws, json!({"t":"call","id":4,"command":"thread.archive","selected_instance":"inst1","args":args})).await;
+            let frame = next_t(&mut ws, "result").await;
+            if admitted {
+                assert_eq!(frame["response"]["result"]["archived"], json!(["exact"]));
+            } else {
+                assert_eq!(frame["error"]["code"], "not_allowed");
+            }
+        }
         let id = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09180";
         for mut request in [
             json!({"command":"thread.size","operation_id":id,"args":{"thread_id":"t"}}),

@@ -660,6 +660,16 @@ fn handle_frame<O: Owner>(
             } else {
                 None
             };
+            let selected_single_archive = command == "thread.archive"
+                && selected_instance.is_some()
+                && args.as_ref().is_some_and(|args| {
+                    args.get("thread_ids")
+                        .and_then(Value::as_array)
+                        .is_some_and(|ids| ids.len() == 1)
+                        && args
+                            .get("descendants")
+                            .is_none_or(|value| value.as_bool() == Some(false))
+                });
             let selected_thread_list = command == "thread.list" && selected_instance.is_some();
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
@@ -688,6 +698,7 @@ fn handle_frame<O: Owner>(
                         || thread_trim
                         || thread_ask
                         || selected_thread_list
+                        || selected_single_archive
                         || matches!(
                             command.as_str(),
                             "attachment.add"

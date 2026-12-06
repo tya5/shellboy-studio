@@ -244,22 +244,31 @@ export function startStorageConsult(owner: Pick<AppModel["storageConsult"], "cre
   return owner.create(text);
 }
 
+export function StorageConsultForm({ t, enabled, scope, submit }: {
+  t: Translate; enabled: boolean; scope: object; submit(goal: string): Promise<string | undefined>;
+}) {
+  const [goal, setGoal] = useState("");
+  const [error, setError] = useState<{ scope: object; text: string }>();
+  return <form onSubmit={event => {
+    event.preventDefault();
+    if (!enabled) return;
+    setError(undefined);
+    void submit(goal).then(text => { if (text) setError({ scope, text }); });
+  }}>
+    <Field label={t("storage.cleanupGoal")} value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} />
+    <Button type="submit" variant="ghost" disabled={!enabled}>{t("storage.cleanupConsult")}</Button>
+    {error?.scope === scope && <Notice tone="bad">{error.text}</Notice>}
+  </form>;
+}
+
 export function StorageConsult({ model }: { model: AppModel }) {
   const t = model.t.value;
   const { owner, instance, canSend } = useCleanupOwner(model);
-  const [goal, setGoal] = useState("");
-  const [error, setError] = useState<{ owner: typeof owner; text: string }>();
   const state = model.storageConsult.view.value;
   const facts = qualifiedResource(model.insights.storage.value);
-  const submit = async () => {
+  return <StorageConsultForm t={t} scope={owner} enabled={!!instance && !!facts && state === "ready"} submit={async goal => {
     if (!canSend() || model.storageConsult.view.peek() !== "ready" || !facts || qualifiedResource(model.insights.storage.peek()) !== facts) return;
-    setError(undefined);
     const out = await startStorageConsult(model.storageConsult, t, storageConsultDraft(facts, goal));
-    if ("message" in out && canSend()) setError({ owner, text: out.message });
-  };
-  return <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <Field label={t("storage.cleanupGoal")} value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} />
-    <Button type="submit" variant="ghost" disabled={!instance || !facts || state !== "ready"}>{t("storage.cleanupConsult")}</Button>
-    {error?.owner === owner && <Notice tone="bad">{error.text}</Notice>}
-  </form>;
+    if ("message" in out && canSend()) return out.message;
+  }} />;
 }

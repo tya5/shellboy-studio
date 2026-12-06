@@ -1710,10 +1710,20 @@ export class AppModel {
     this.report("action.retry", await this.ops.runRetry(runId));
   }
 
-  async archive(threadId: string) {
-    const result = await this.ops.threadArchive([threadId]);
+  async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<"missing" | "archived" | undefined> {
+    const owner = this.data.owner.peek();
+    const current = () => !target || (this.data.owner.peek() === owner && owner.state === "connected"
+      && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
+      && this.connection.peek() === "connected" && this.data.coreManagement.peek() && this.data.rescue.peek() === null);
+    if (!current()) return;
+    const result = await this.ops.threadArchive([threadId], {}, undefined, target ? {
+      selectedInstance: target.instance, canSend: current, onSent() {},
+    } : undefined);
+    if (!current()) return;
     this.report("action.archive", result);
-    return result;
+    if (!result.ok) return result.error.kind === "owner" && result.error.code === "thread_not_found" ? "missing" : undefined;
+    const { archived, already } = result.value;
+    if ((Array.isArray(archived) && archived.includes(threadId)) || (Array.isArray(already) && already.includes(threadId))) return "archived";
   }
 
   async createThread(): Promise<void> {
