@@ -199,3 +199,46 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
     review.retire();
   }
 });
+
+
+it("retires an unsent Trim on epoch roll without overwriting the fresh review", async () => {
+  const owner = signal(connected("first"));
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const before = cut("before");
+  const fresh = cut("fresh");
+  let preview = before;
+  const sends: ThreadTrimPreview[] = [];
+  const review = new ThreadTrimReview({
+    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async askThread() { throw new Error("Unexpected Ask"); },
+    async confirmThreadTrim(cut, dispatch) {
+      entered.settle(undefined);
+      await release.result;
+      if (!dispatch.canSend()) {
+        return { ok: false, error: { kind: "cancelled", message: "fixture pre-send cancellation" } };
+      }
+      sends.push(cut);
+      dispatch.onSent();
+      return { ok: true, value: { gcJobId: "job" } };
+    },
+  }, "core", "thread", () => true, () => () => {});
+  review.observeOwner(owner);
+  try {
+    await review.preview();
+    const confirming = review.confirm(before);
+    await entered.result;
+    expect(review.confirmation.kind).toBe("confirming");
+    owner.value = connected("replacement");
+    expect(review.view.value.kind).toBe("stale");
+    expect(review.confirmation.kind).toBe("hidden");
+    preview = fresh;
+    await review.preview();
+    release.settle(undefined);
+    await confirming;
+    expect(sends).toEqual([]);
+    expect(review.confirmation).toEqual({ kind: "ready", preview: fresh });
+  } finally {
+    review.retire();
+  }
+});

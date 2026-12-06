@@ -3,7 +3,8 @@ import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, type GuideSource, type OpError, type Operations, type OwnerView, type ThreadTrimPreview } from "../../data/src";
 
 export type TrimReviewState =
-  | { kind: "idle" | "reading" | "stale" | "confirming" }
+  | { kind: "idle" | "reading" | "stale" }
+  | { kind: "confirming"; sent: boolean }
   | { kind: "ready"; preview: ThreadTrimPreview }
   | { kind: "failed"; error: OpError }
   | { kind: "queued"; jobId: string };
@@ -59,8 +60,8 @@ export class ThreadTrimReview {
         this.ownerScope.value = { selected, epoch };
         if (prior) {
           this.retireExport();
-          // An epoch roll fences unsent work, but a sent Trim still owns its receipt.
-          if (!selected && this.state.peek().kind === "confirming") this.state.value = { kind: "stale" };
+          const state = this.state.peek();
+          if (state.kind === "confirming" && (!selected || !state.sent)) this.state.value = { kind: "stale" };
           this.invalidate();
         }
       });
@@ -153,13 +154,13 @@ export class ThreadTrimReview {
   async confirm(accepted: ThreadTrimPreview): Promise<void> {
     const decision = this.confirmation;
     if (decision.kind !== "ready" || decision.preview !== accepted) return;
-    const committing: TrimReviewState = { kind: "confirming" };
+    const committing: TrimReviewState = { kind: "confirming", sent: false };
     const generation = this.generation;
     this.state.value = committing;
     const result = await this.ops.confirmThreadTrim(accepted, {
       selectedInstance: this.instance,
       canSend: () => this.current() && this.generation === generation && this.state.peek() === committing,
-      onSent() {},
+      onSent: () => { if (this.state.peek() === committing) committing.sent = true; },
     });
     if (!this.current() || this.state.peek() !== committing) return;
     this.state.value = result.ok ? { kind: "queued", jobId: result.value.gcJobId }
