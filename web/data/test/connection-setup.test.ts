@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest } from "../src";
+import { decodeAgentCheck, decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest } from "../src";
 
 describe("connection setup wire adapter", () => {
   it("encodes a saved connection or a candidate, and only the fields given", () => {
@@ -20,4 +20,19 @@ describe("connection setup wire adapter", () => {
     expect(decodeTest({ failure: "brand_new" })).toMatchObject({ value: { failure: { kind: "other" } } });
     expect(decodeTest([])).toMatchObject({ ok: false });
   });
+});
+
+const unavailable = (launch_failure: unknown) => ({ stage: "handshake", disposition: "unavailable", launchable: false, launch_failure });
+
+it.each([{ kind: "not_found" }, { kind: "not_executable" }, { kind: "exited", code: 0 }, { kind: "exited", signal: 15 }])(
+  "preserves published launch reason without qualifying a reply check: %j", reason => {
+    expect(decodeAgentCheck(unavailable(reason))).toMatchObject({ ok: true, value: {
+      launchable: false, protocolSupported: false, launchFailure: reason,
+    } });
+  },
+);
+
+it("does not infer a launch reason from an unknown variant or an invalid exit status", () => {
+  expect(decodeAgentCheck(unavailable({ kind: "future_variant" }))).toMatchObject({ ok: false });
+  expect(decodeAgentCheck(unavailable({ kind: "exited", code: "126" }))).toMatchObject({ ok: false });
 });

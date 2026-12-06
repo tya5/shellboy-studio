@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
 import { Cancel, type Operations, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
-import { CAPABILITY_CONFIG, type ConfigEditor } from "./config";
+import { CAPABILITY_CONFIG, valueAt, type ConfigEditor } from "./config";
 import type { Route } from "./route";
 import type { ReadonlySignal } from "@preact/signals-core";
 
@@ -59,6 +59,14 @@ type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { oper
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   readonly view = computed(() => this.state.value.view);
+  readonly agents = computed(() => {
+    const values = this.config.read.value.value?.loaded.values;
+    const connections = values?.connections;
+    const names = connections && typeof connections === "object" ? Object.keys(connections) : [];
+    const rows = this.view.value.models;
+    return new Map(names.filter(name => valueAt(values, ["connections", name, "kind"]) === "agent")
+      .map(name => [name, rows.filter(row => row.connection === name && row.model).map(row => row.model)] as const));
+  });
   private readonly session = computed(() => this.state.value.session);
   private observation?: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
   private readonly stop: () => void;
@@ -111,13 +119,17 @@ export class ModelPicker {
     const cancel = new Cancel();
     void Promise.all(connections.map(async connection => {
       const out = await this.data.operations.modelList({ thread_id: state.view.thread, connection }, { cancel });
-      return out.ok ? { models: [...new Set(out.value.models)].sort().map(model => ({ connection, model })) }
-        : { models: [], error: `${connection}: ${out.error.message}` };
+      if (!out.ok) return { models: [], error: `${connection}: ${out.error.message}` };
+      if (out.value.connection !== connection) return { models: [], error: `${connection}: invalid model catalog connection` };
+      const ids = [...new Set(out.value.models)].sort();
+      return { models: (out.value.api === "agent" && !ids.length ? [""] : ids).map(model => ({ connection, model })) };
     })).then(results => this.advance({ type: "listed", receipt, scope: this.scope(),
       models: results.flatMap(result => result.models), errors: results.flatMap(result => result.error ? [result.error] : []) }));
     return () => cancel.cancel();
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
+    if ((choice.kind === "typed" && choice.connection && this.agents.peek().has(choice.connection))
+      || (choice.kind === "effort" && this.agents.peek().has(this.observation?.value.connection ?? ""))) return;
     const { write } = this.advance({ type: "write", scope: this.scope(), permitted: this.data.capabilities.peek().includes("thread.settings"), choice });
     if (!write) return;
     const out = await this.data.operations.setThreadModel(write.thread, write.changes);
