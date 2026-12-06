@@ -1675,7 +1675,6 @@ mod tests {
         }
         let config = dir.0.join("core.toml");
         fs::write(&config, "").unwrap();
-        crate::guide_preference::set_enabled(&dir.0, false).unwrap();
         let (send, requests) = mpsc::channel(1);
         let (state, mut observed) = watch::channel(State::starting());
         let (diagnostic, receiver) = watch::channel(None);
@@ -1703,7 +1702,6 @@ mod tests {
             rescue: None,
             owner: ManagedOwner {
                 bundled: dir.0.join("bin/absent"),
-                studio_config: dir.0.clone(),
                 config,
                 cwd: dir.0.clone(),
                 log: dir.0.join("owner.log"),

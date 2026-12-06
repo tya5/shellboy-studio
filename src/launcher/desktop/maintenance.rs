@@ -45,7 +45,7 @@ async fn capture(
         }
         use std::sync::atomic::Ordering::Relaxed;
         let available = remaining
-            .fetch_update(Relaxed, Relaxed, |old| Some(old.saturating_sub(n)))
+            .try_update(Relaxed, Relaxed, |old| Some(old.saturating_sub(n)))
             .expect("always update");
         let take = n.min(available);
         output.extend_from_slice(&chunk[..take]);
