@@ -439,6 +439,27 @@ mod tests {
         sync::{Arc, Mutex},
     };
 
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Self {
+            let path =
+                std::env::temp_dir().join(format!("studio-file-link-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     struct TestOwner(bool);
     impl Owner for TestOwner {
         fn is_local_ipc(&self) -> bool {
@@ -539,7 +560,7 @@ mod tests {
     async fn document_opens_but_open_failure_downloads_the_same_bytes() {
         let (state, headers) = setup(true, "localhost:8751");
         let peer = Some("127.0.0.1:50000".parse().unwrap());
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("field notes.txt");
         tokio::fs::write(&path, b"Atlas").await.unwrap();
         let runner = Runner::default();
@@ -578,7 +599,7 @@ mod tests {
 
     #[tokio::test]
     async fn executable_documents_and_sources_only_reveal_but_plain_folders_open() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         for (name, mode, expected) in [
             ("file.txt", 0o755, Native::Reveal),
             ("file.ts", 0o644, Native::Reveal),
@@ -619,7 +640,7 @@ mod tests {
     async fn download_only_admission_cannot_launch_and_missing_is_typed() {
         let (state, headers) = setup(true, "example.test:8751");
         let runner = Runner::default();
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let file = dir.path().join("field.txt");
         let mut no_origin = headers.clone();
         no_origin.remove(header::ORIGIN);
