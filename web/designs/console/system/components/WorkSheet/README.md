@@ -66,4 +66,4 @@ A caller may pass a dialog-scoped `onKeyDown` with the matching `keyShortcuts` a
 
 For the Trim alert dialog, the shared confirmation control holds its node and focus while the action is pending. When the accepted preview retires, it hands focus to Cancel before hiding only if the confirmation control still owns focus.
 
-The extraction disclosure moves focus from its retiring opener to the Docs picker only when the opener owns focus. When an admitted Ask retires its control, the sheet moves owned focus to Cancel before removing the control. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
+The extraction disclosure moves focus from its retiring opener to the Docs picker only when the opener owns focus. When dispatch or an external change retires the preview, the sheet moves owned focus from anywhere in the extraction disclosure to Cancel before hiding the region. Focus elsewhere stays put. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.
