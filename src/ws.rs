@@ -891,6 +891,8 @@ fn apps_call<O: Owner>(
         let text = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
         let result = if name == "open" {
             apps.open_with_params(&text("name"), args.as_ref().and_then(|a| a.get("params"))).await
+        } else if name == "link.resolve" {
+            apps.resolve_link(&text("folder")).await
         } else { (match name.as_str() {
             "list" => {
                 let cursor = args.as_ref().and_then(|a| a.get("cursor")).and_then(Value::as_str);

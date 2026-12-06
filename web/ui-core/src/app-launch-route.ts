@@ -28,3 +28,14 @@ export function formatLaunchQuery(order: readonly string[], values: LaunchValues
   return order.filter(key => Object.hasOwn(values, key))
     .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(values[key]!)}`).join("&");
 }
+
+export function parsePortableAppLink(href: string): { folder: string; values: LaunchValues } | undefined {
+  const match = /^#\/apps\/([^/?#]+)(?:\?([^#]*))?$/.exec(href);
+  if (!match?.[1]) return undefined;
+  try {
+    const folder = decodeURIComponent(match[1]);
+    if (!folder || /[/\\\u0000-\u001f]/.test(folder) || folder === "." || folder === "..") return undefined;
+    const parsed = parseLaunchQuery(match[2] ?? "");
+    return parsed.ok ? { folder, values: parsed.values } : undefined;
+  } catch { return undefined; }
+}
