@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import type { OwnerState, ThreadDetails } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
+import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "../../../test/mounted-render";
 import { ConversationFileLinks } from "../screens/ConversationFileLink";
 import { Markdown } from "../system/components/Message";
@@ -40,9 +41,15 @@ it.each(["recorded", "legacy", "missing"] as const)("binds an explicit saved fil
       expect(JSON.parse(String(init?.body))).toEqual({ instance: "selected", path, intent: "open" });
       return Response.json({ kind: "revealed" });
     });
-    await act(async () => link!.click());
-    expect(fetchFile).toHaveBeenCalledTimes(1);
-    expect(host.querySelector("[role=status]")?.textContent).toBe(model.t.peek()("fileLink.revealed"));
+    const status = () => host.querySelector("[role=status]")?.textContent;
+    const label = model.t.peek()("fileLink.revealed");
+    const published = domPublication(host, () => status() === label);
+    try {
+      await act(async () => link!.click());
+      await published.promise;
+      expect(fetchFile).toHaveBeenCalledTimes(1);
+      expect(status()).toBe(label);
+    } finally { published.dispose(); }
   } finally {
     act(() => render(null, host));
     host.remove();
