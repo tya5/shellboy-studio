@@ -10,22 +10,22 @@ describe("standalone launch URLs", () => {
   });
 
   it("uses the shared canonical launch codec", () => {
-    const launch = parseStandaloneLaunch("/standalone/board", "#?view=day&project=North%20Hall");
+    const launch = parseStandaloneLaunch("/standalone/board/", "#?view=day&project=North%20Hall");
     expect(launch && standalonePath(launch)).toBe("/standalone/board/#?project=North%20Hall&view=day");
   });
 
-  it("preserves sibling identities and accepts the older slashless bookmark", () => {
+  it("preserves sibling identities on canonical routes", () => {
     for (const name of ["board", "board-next"]) {
       const path = `/standalone/${name}/`;
       expect(standalonePath({ name })).toBe(path);
       expect(parseStandaloneLaunch(path, "")?.name).toBe(name);
-      expect(parseStandaloneLaunch(path.slice(0, -1), "")?.name).toBe(name);
     }
   });
 
   it.each([
-    ["/standalone/board/extra", ""], ["/standalone/%2F", ""], ["/standalone/%ZZ", ""],
-    ["/standalone/board", "#token=not-a-launch"], ["/standalone/board", "#?x=1&x=2"],
+    ["/standalone/board", ""], ["/standalone/board/extra/", ""],
+    ["/standalone/%2F/", ""], ["/standalone/%ZZ/", ""],
+    ["/standalone/board/", "#token=not-a-launch"], ["/standalone/board/", "#?x=1&x=2"],
   ])("rejects invalid routes: %s %s", (path, hash) => {
     expect(parseStandaloneLaunch(path, hash)).toBeUndefined();
   });

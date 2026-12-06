@@ -88,7 +88,6 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
 fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
     let mut router = Router::new()
         .route("/", get(assets::index))
-        .route("/standalone/{name}", get(assets::index))
         .route("/standalone/{name}/", get(assets::index))
         .route(
             "/standalone/{name}/manifest.webmanifest",
