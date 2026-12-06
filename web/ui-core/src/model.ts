@@ -43,7 +43,7 @@ import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
 import { EmbeddingSetup } from "./embedding";
-import { ConnectionSetup } from "./setup";
+import { CAPABILITY_CONNECTION_SETUP, ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
@@ -447,7 +447,9 @@ export class AppModel {
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-      if (instance) this.config.observeInstance(instance);
+      const capabilities = this.data.capabilities.value;
+      const open = this.data.connection.value === "open";
+      untracked(() => this.config.observeInstance(open ? instance ?? undefined : undefined, capabilities.includes(CAPABILITY_CONFIG), capabilities.includes(CAPABILITY_CONNECTION_SETUP)));
     }));
     this.disposers.push(effect(() => {
       if (this.data.configChanged.value > 0 && this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) {

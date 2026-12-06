@@ -69,7 +69,8 @@ it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal whe
  let held: ReturnType<typeof m.t.calls>[number] | undefined;
  if (valid) {
   const saving = m.t.request('config.set', call => (call.args as { changes: { field: string; value: unknown }[] }).changes.some(change => change.field === fieldOf(['connections', name, 'max_tokens']) && change.value === 8192));
-  save = m.model.config.saveField(['connections', name, 'max_tokens'], '8192', 'int');
+  const path = ['connections', name, 'max_tokens'];
+  save = m.model.config.saveField(path, '8192', 'int', m.model.config.connectionAdmission('edit', name, path).intent);
   held = await saving;
   m.db.answered.add(held.id);
  }
@@ -101,12 +102,12 @@ it.each(['responses','chat_completions','anthropic_messages'])('saves only max_t
  }} });
  dispose=()=>m.model.dispose();await settle(m.t,m.db);
  const c=m.model.config;
- void c.saveField(['connections','proxy','max_tokens'],'4096','int');await settle(m.t,m.db);
+ void c.saveField(['connections','proxy','max_tokens'],'4096','int',c.connectionAdmission('edit','proxy',['connections','proxy','max_tokens']).intent);await settle(m.t,m.db);
  void c.configChanged();await settle(m.t,m.db);
  expect(m.t.calls('config.set')).toHaveLength(1);expect(c.read.value.value?.file.values).toEqual(values());
  m.model.navigate({view:'inbox'});m.model.navigate({view:'settings',section:'connections'});await settle(m.t,m.db);
  expect((c.read.value.value?.file.values?.connections as ReturnType<typeof values>['connections']).proxy.max_tokens).toBe(4096);
- void c.saveField(['connections','proxy','max_tokens'],'','int');await settle(m.t,m.db);
+ void c.saveField(['connections','proxy','max_tokens'],'','int',c.connectionAdmission('edit','proxy',['connections','proxy','max_tokens']).intent);await settle(m.t,m.db);
  void c.configChanged();await settle(m.t,m.db);
  expect(m.t.calls('config.set')).toHaveLength(2);expect(value).toBeUndefined();expect(values().connections.proxy.extra_body).toEqual(extra);
  expect(m.t.calls('connection.test')).toHaveLength(0);
@@ -118,8 +119,8 @@ it('retains owner validation and refuses malformed integers without automatic wr
   if(c.command==='config.set')return {ok:false,code:'invalid_request',message:'Owner rejected maximum output tokens'};
   return before(c);
  }} });dispose=()=>m.model.dispose();await settle(m.t,m.db);
- const c=m.model.config;await c.saveField(['connections','proxy','max_tokens'],'1.5','int');expect(m.t.calls('config.set')).toHaveLength(0);
- void c.saveField(['connections','proxy','max_tokens'],'32','int');await settle(m.t,m.db);
+ const c=m.model.config;await c.saveField(['connections','proxy','max_tokens'],'1.5','int',c.connectionAdmission('edit','proxy',['connections','proxy','max_tokens']).intent);expect(m.t.calls('config.set')).toHaveLength(0);
+ void c.saveField(['connections','proxy','max_tokens'],'32','int',c.connectionAdmission('edit','proxy',['connections','proxy','max_tokens']).intent);await settle(m.t,m.db);
  expect(c.fieldError.value?.reason).toBe('Owner rejected maximum output tokens');expect(m.t.calls('config.set')).toHaveLength(1);
  expect(m.t.calls('message.reply')).toHaveLength(0);expect(m.t.calls('thread.send')).toHaveLength(0);
 });

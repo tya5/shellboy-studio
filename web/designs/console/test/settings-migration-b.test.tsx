@@ -8,8 +8,9 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
 import { AppModel, noPending, translator } from "../../../ui-core/src";
-import { readConfigFacts } from "../../../ui-core/src/config";
+import { ConfigEditor, readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
@@ -40,55 +41,64 @@ function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => voi
   try { test(model); } finally { model.dispose(); data.stop(); }
 }
 
-it.each(["en", "ja"] as const)("shows loaded API-key source and keeps Check visible (%s)", language => mount((host, draw) => withDisconnectedModel(language, model => {
-  const tr = model.t.value;
-  const testConnection = vi.spyOn(model.config, "testConnection").mockResolvedValue(undefined);
-  for (const source of ["stored", "env", "none"] as const) {
-    const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } });
-    draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
-    expect(host.textContent).toContain(tr(`config.keyValue.${source}`));
-    const opener = button(host, tr("config.connectionActions", { name: "proxy" }));
-    click(opener);
-    expect(Boolean(button(host, tr("config.clearKey")))).toBe(source === "stored");
-    click(opener);
-    click(button(host, tr("config.check")));
-    expect(testConnection).toHaveBeenLastCalledWith("proxy");
-  }
-})));
+const configReply = (hash: string, source: "stored" | "env" | "none" = "stored") => {
+  const values = { connections: { proxy: { base_url: "https://example.invalid" } } };
+  return { loaded: { content_hash: hash, values, credential_source: { proxy: source } }, file: { valid: true, content_hash: hash, values } };
+};
 
-it("retires saved-key confirmation and returns focus to the surviving menu", () => mount((host, draw) => withDisconnectedModel("en", model => {
-  const show = (source: "stored" | "env") => draw(<ConnectionDetail model={model}
-    facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })}
-    name="proxy" settings={[]} onRemove={nothing} />);
-  const trigger = () => button(host, t("config.connectionActions", { name: "proxy" }));
-  show("stored");
-  const check = button(host, t("config.check"));
-  const opener = trigger();
-  click(opener);
-  click(button(host, t("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
-  const clear = vi.spyOn(model.config, "clearCredential").mockResolvedValue(undefined);
-  const confirm = button(host, t("config.confirmClear"));
-  click(opener);
-  expect(button(host, t("config.clearKey"))).toBeUndefined();
-  expect(button(host, t("config.removeConnection"))).toBeDefined();
-  expect(button(host, t("config.confirmClear"))).toBe(confirm);
-  click(opener);
-  click(button(host, t("common.close")));
-  expect(document.activeElement).toBe(opener);
-  expect(clear).not.toHaveBeenCalled();
-  click(opener);
-  click(button(host, t("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
-  show("env");
-  expect(host.textContent).toContain(t("config.keyValue.env"));
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-  expect(button(host, t("config.check"))).toBe(check);
-  expect(trigger()).toBe(opener);
-  expect(document.activeElement).toBe(opener);
-  show("stored");
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-})));
+it.each(["en", "ja"] as const)("reports expired confirmation and admits only the accepted replacement owner (%s)", language => mount(async (host, draw) => {
+  const tr = translator(language);
+  const requests: Array<{ instance: string | undefined; reply(value: Outcome<Record<string, unknown>>): void }> = [];
+  const unexpected = () => { throw new Error("No destructive command should be sent"); };
+  const check = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["connectionTest"]>(async () => ({ ok: true, value: { ok: true, models: [], httpStatus: undefined, env: undefined, failure: undefined } }));
+  const config = new ConfigEditor({ configGet: options => new Promise(resolve => requests.push({ instance: options?.selectedInstance, reply: resolve })),
+    configSet: unexpected, credentialsClear: unexpected, connectionTest: check });
+  const model = { config, t: signal(tr), lang: signal(language) };
+  const publish = async (index: number, hash: string, source?: "stored" | "env" | "none") => {
+    const arrived = signalArrival(() => config.read.value.value?.file.contentHash === hash ? true : undefined);
+    requests[index]!.reply({ ok: true, value: configReply(hash, source) });
+    await arrived.promise;
+    act(nothing);
+  };
+  const trigger = () => button(host, tr("config.connectionActions", { name: "proxy" }));
+  const checkButton = () => button(host, tr("config.check"));
+  const checkStatus = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
+  config.observeInstance("A", true, true);
+  config.ensure();
+  await publish(0, "a");
+  draw(<ConnectionDetail model={model} name="proxy" settings={[]} onRemove={unexpected} />);
+  click(trigger());
+  click(button(host, tr("config.clearKey")));
+  expect(document.activeElement).toBe(button(host, tr("config.confirmClear")));
+  click(trigger());
+  expect(button(host, tr("config.clearKey"))).toBeUndefined();
+  expect(button(host, tr("config.removeConnection"))).toBeDefined();
+  click(trigger());
+  act(() => { config.configChanged(); config.observeInstance("B", true, true); });
+  expect(requests.map(request => request.instance)).toEqual(["A", "A", "B"]);
+  expect(checkStatus()?.textContent).toBe(tr("config.connectionWaiting"));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
+  expect(button(host, tr("config.confirmClear"))).toBeUndefined();
+  click(checkButton());
+  expect(check).not.toHaveBeenCalled();
+  requests[1]!.reply({ ok: true, value: configReply("late-a") });
+  await Promise.resolve();
+  act(nothing);
+  expect(checkStatus()?.textContent).toBe(tr("config.connectionWaiting"));
+  await publish(2, "b", "env");
+  expect(host.textContent).toContain(tr("config.keyValue.env"));
+  expect(checkStatus()?.textContent).toBe(tr("config.checkIdle"));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
+  click(button(host, tr("common.close")));
+  expect(document.activeElement).toBe(trigger());
+  const checked = signalArrival(() => config.connectionAction.value?.state === "ok" ? true : undefined);
+  click(checkButton());
+  expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" }, expect.objectContaining({ selectedInstance: "B" }));
+  await checked.promise;
+  act(nothing);
+  expect(checkStatus()?.textContent).toBe(tr("config.action.ok"));
+  config.leave();
+}));
 
 it("treats failed and unavailable Check results as errors in the Check row", () => mount((host, draw) => withDisconnectedModel("en", model => {
   draw(<ConnectionDetail model={model} facts={readConfigFacts({})} name="proxy" settings={[]} onRemove={nothing} />);

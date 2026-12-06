@@ -541,6 +541,7 @@ function guideReceiptSource(raw: unknown, name: string): { name: string; path: s
 }
 
 export interface ReadOptions {
+  canSend?: () => boolean;
   selectedInstance?: string;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
@@ -1003,9 +1004,9 @@ export class Operations {
   }
   onConfigWrite?: (fields: readonly string[]) => ((result: Record<string, unknown>) => void) | undefined;
   /** Not cancellable: a started write finishes and is reported. A missing `value` removes the key. */
-  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string): Promise<Outcome<Record<string, unknown>>> {
+  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
     const settle = this.onConfigWrite?.(changes.map(change => change.field));
-    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId });
+    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId, dispatch });
     if (out.ok) settle?.(out.value);
     return out;
   }
@@ -1017,8 +1018,8 @@ export class Operations {
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {
     return this.run("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
   }
-  credentialsClear(connection: string, operationId?: string): Promise<Outcome<CredentialsClearResult>> {
-    return this.run("credentials.clear", encodeCredentialsClear(connection), outcomeDecoder(decodeCredentialsClear), { operationId });
+  credentialsClear(connection: string, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<CredentialsClearResult>> {
+    return this.run("credentials.clear", encodeCredentialsClear(connection), outcomeDecoder(decodeCredentialsClear), { operationId, dispatch });
   }
   threadSetTitle(threadId: string, title: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
     return this.run("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });

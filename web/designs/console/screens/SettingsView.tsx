@@ -1,5 +1,6 @@
 import { Instructions } from "./Instructions";
 import { SettingsLocations } from "./SettingsLocations";
+import type { ConnectionIntent } from "../../../ui-core/src/config";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
@@ -52,7 +53,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [returnToConversation]);
-  const [connectionRemoval, setConnectionRemoval] = useState<{ name: string; opener: HTMLElement }>();
+  const [connectionRemoval, setConnectionRemoval] = useState<{ intent: ConnectionIntent; opener: HTMLElement }>();
   useEffect(() => {
     if (section === "connections") return;
     origin.current = undefined;
@@ -131,11 +132,12 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     const missing = t("common.notReadable");
     const defaultConnection = valueAt(facts?.file.values, ["default_connection"]);
     const effortPath = typeof defaultConnection === "string" ? ["connections", defaultConnection, "default_effort"] : undefined;
+    const effortAdmission = effortPath && typeof defaultConnection === "string" ? model.config.connectionAdmission("edit", defaultConnection, effortPath) : undefined;
     const effortLabel = t("set.models.defaultEffort");
     const effortValue = effortPath ? valueAt(facts?.file.values, effortPath) : undefined;
     const effortProps = section === "general" ? search("default-effort", "set.models.defaultEffort", ["set.models.effortNote"]) : { label: effortLabel };
     const effort: Fact = effortPath && editable
-      ? { ...effortProps, note: t("set.models.effortNote"), control: <div class="stack"><EffortControl revealOther label={effortLabel} value={typeof effortValue === "string" ? effortValue : ""} reset={model.config.fieldError.value?.field === fieldOf(effortPath) ? model.config.fieldError.value : undefined} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onSelect={(value) => void model.config.saveField(effortPath, value, "text")} onCommit={(value) => void model.config.saveField(effortPath, value, "text")} /><SettingFeedback model={model} paths={[effortPath]} /></div> }
+      ? { ...effortProps, note: t("set.models.effortNote"), control: <div class="stack"><EffortControl key={model.config.connectionScopeRevision} revealOther label={effortLabel} value={typeof effortValue === "string" ? effortValue : ""} reset={model.config.fieldError.value?.field === fieldOf(effortPath) ? model.config.fieldError.value : undefined} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={!effortAdmission?.intent} disabledReason={t(effortAdmission?.reason ?? "activity.actionPending")} onSelect={(value) => void model.config.saveField(effortPath, value, "text", effortAdmission?.intent)} onCommit={(value) => void model.config.saveField(effortPath, value, "text", effortAdmission?.intent)} /><SettingFeedback model={model} paths={[effortPath]} /></div> }
       : { ...effortProps, ...(effortPath && facts ? { value: configRowValue(t, facts, effortPath) } : {}) };
 
     switch (section) {
@@ -155,9 +157,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const share = search("connections.share", "share.title", ["share.intro"]);
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
-        const detail = activeConnection && facts ? <ConnectionDetail key={activeConnection} model={model} facts={facts} name={activeConnection} settings={settings}
+        const detail = activeConnection && facts ? <ConnectionDetail key={activeConnection} model={model} name={activeConnection} settings={settings}
           toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
-          onRemove={(name, opener) => setConnectionRemoval({ name, opener })} /> : null;
+          onRemove={(intent, opener) => setConnectionRemoval({ intent, opener })} /> : null;
         return <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>

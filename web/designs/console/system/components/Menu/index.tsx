@@ -5,7 +5,7 @@ import { Popover } from "../Popover";
 import { Button } from "../Button";
 import { Icon, type IconRole } from "../Icon";
 
-type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
+type Item = { key: string; label: string; onSelect?: (focusReturn: HTMLElement | null, placementAnchor: HTMLElement | null) => void; destructive?: boolean; focusAfterSelect?: (opener: HTMLElement | null) => void; modalHandoff?: boolean; admitFocus?: (opener: HTMLElement | null) => boolean; disabled?: boolean; disabledReason?: string; keepOpen?: boolean };
 export type ActionMenuItem = Item & { icon: IconRole; checked?: never; href?: string };
 export type MenuItem = ActionMenuItem | (Item & { checked: boolean; icon?: never; href?: never });
 export type MenuEntry = MenuItem | { key: string; separator: true };
@@ -70,6 +70,10 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
         if (entry.href) return <a key={entry.key} role="menuitem" tabIndex={-1} class={className} href={entry.href} onClick={close}>{content}</a>;
         const role = entry.checked === undefined ? "menuitem" : "menuitemcheckbox";
         const select = () => {
+          if (entry.admitFocus) {
+            if (entry.admitFocus(returnFocusTo ?? anchor)) onClose();
+            return;
+          }
           if (entry.modalHandoff) onClose();
           entry.onSelect?.(returnFocusTo ?? anchor, anchor);
           if (!entry.keepOpen && !entry.modalHandoff) {

@@ -61,3 +61,5 @@ Menu lays out links and command Buttons as full-width, start-aligned rows. Its c
 Use modalHandoff only for a command that opens an editor or Picker. It closes the menu without restoring focus ahead of the receiving dialog.
 
 For an action that stays in the same surface but changes the focus destination, pass `focusAfterSelect`. Menu closes and invokes this handoff instead of focusing the trigger. Escape and outside dismissal keep the normal return target. Do not use `modalHandoff` for this case.
+
+Use `admitFocus` when the receiving action may be refused at selection time. Its callback returns true only after establishing the destination; Menu closes without restoring the trigger only then. A refusal leaves the menu and its current focus in place. Existing unconditional modal and Picker handoffs do not use this callback.

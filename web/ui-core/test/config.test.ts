@@ -21,8 +21,8 @@ const got = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function open(answer?: (args: Record<string, unknown>) => unknown) {
-  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
+async function open(answer?: (args: Record<string, unknown>) => unknown, extraCapabilities: string[] = []) {
+  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit", ...extraCapabilities] });
   const before = made.db.answer;
   let read = got();
   made.db.answer = (c) => {
@@ -146,7 +146,7 @@ describe("config editing", () => {
   it("parses each committed value without retaining a draft", async () => {
     const { model, t, db } = await open();
     const commit = async (path: string[], value: string, kind: Parameters<typeof model.config.saveField>[2]) => {
-      void model.config.saveField(path, value, kind);
+      void model.config.saveField(path, value, kind, path[0] === "connections" ? model.config.connectionAdmission("edit", path[1]!, path).intent : undefined);
       await settle(t, db);
       void model.config.configChanged();
       await settle(t, db);
@@ -182,15 +182,19 @@ describe("config editing", () => {
   });
 
   it("tests and clears a saved connection without sending a credential", async () => {
-    const made = await open();
+    const made = await open(undefined, ["connection.setup"]);
+    const cfg = got();
+    made.setRead(got({ loaded: { ...cfg.loaded, credential_source: { proxy: "stored" } } }));
+    made.t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+    await settle(made.t, made.db);
     const before = made.db.answer;
     made.db.answer = (c) => c.command === "connection.test" ? { ok: true, result: { ok: true, models: [] } }
       : c.command === "credentials.clear" ? { ok: true, result: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null } } : before(c);
-    void made.model.config.testConnection("proxy");
+    void made.model.config.testConnection(made.model.config.connectionAdmission("check", "proxy").intent!);
     await settle(made.t, made.db);
     expect(made.t.calls("connection.test").at(-1)!.args).toEqual({ connection: "proxy" });
     expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "ok" });
-    void made.model.config.clearCredential("proxy");
+    void made.model.config.clearCredential(made.model.config.connectionAdmission("clear", "proxy").intent!);
     await settle(made.t, made.db);
     expect(made.t.calls("credentials.clear").at(-1)!.args).toEqual({ connection: "proxy" });
     expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
