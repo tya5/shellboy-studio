@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Task-only Core #598 pin for Trim; release pins are unchanged.
+# Frozen Core v0.25.0 candidate (Core main 5692d5a) for Studio #389.
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "5692d5ae9a818d8815693bc82e4f8a23876853d8" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "5692d5ae9a818d8815693bc82e4f8a23876853d8" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
