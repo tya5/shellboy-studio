@@ -224,6 +224,8 @@ pub fn access(command: &Command) -> Access {
         | Command::ContextRemove(..)
         | Command::DraftList(..)
         | Command::OperationCancel(..)
+        | Command::AgentProcessIssue(..)
+        | Command::AgentProcessRetire(..)
         | Command::AgentTurnWait(..)
         | Command::AgentTurnAppend(..)
         | Command::AgentTurnFinish(..)
