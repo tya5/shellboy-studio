@@ -2,7 +2,7 @@ import { useThreadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
-import { useEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
 import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
@@ -31,6 +31,14 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const status = selected?.status;
   const trimInstance = trimModel?.guideSources.owner();
   const [trim, setTrim] = useState<{ threadId: string; instance: string; scope: number; opener: HTMLElement | null }>();
+  const request = trimModel?.pendingTrimReview.value;
+  useLayoutEffect(() => {
+    if (!request || !trimModel) return;
+    trimModel.pendingTrimReview.value = undefined;
+    const owner = trimModel.data.owner.peek();
+    if (request.threadId === id && request.instance === trimInstance && owner.state === "connected" && owner.info.operation_epoch === request.epoch)
+      setTrim({ threadId: request.threadId, instance: request.instance, scope: actions.scope.key, opener: null });
+  }, [request, trimModel, id, trimInstance, actions.scope.key]);
   const trimOpen = trim && trimInstance === trim.instance && id === trim.threadId && actions.scope.key === trim.scope;
   useEffect(() => { if (trim && !trimOpen) setTrim(undefined); }, [trim, trimOpen]);
   const titleButton = useRef<HTMLButtonElement>(null);

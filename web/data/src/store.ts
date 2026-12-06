@@ -678,6 +678,33 @@ export class ShellboyData {
     }
   }
 
+  pinMeasurementRows(ids: readonly string[]): () => void {
+    const release = ids.map(id => this.retainedRows.pin(id));
+    return () => { for (const unpin of release) unpin(); };
+  }
+
+  /** Borrow one creation-order page for the explicit size walk; titles live in the shared row cache. */
+  async readMeasurementPage(cursor: string | undefined, cancel: Cancel): Promise<Outcome<Page<string>>> {
+    const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
+    const hint = this.listHint.peek(), exact = this.deletionHint.peek();
+    const lease = new ReadLease(true);
+    const off = cancel.add(() => lease.close());
+    try {
+      const result = await this.operations.threadList({ archived: "include", order: "created", limit: PAGE_LIMIT,
+        ...(cursor ? { cursor } : {}) }, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+      if (cancel.cancelled || epoch !== this.readQualificationEpoch || generation !== this.listFactGeneration
+        || hint !== this.listHint.peek() || exact !== this.deletionHint.peek())
+        return { ok: false, error: { kind: "cancelled", message: "Thread list changed during the read" } };
+      if (!result.ok) return result;
+      const ids = result.value.items.map(row => row.thread_id);
+      const unpin = this.pinMeasurementRows(ids);
+      try {
+        this.admitRows(result.value.items, generation);
+        return { ok: true, value: { items: ids, next_cursor: result.value.next_cursor } };
+      } finally { unpin(); }
+    } finally { off(); lease.close(); }
+  }
+
   /** Whether "show more" can do anything: more exist, and the bound isn't reached. */
   canLoadMoreThreads(): boolean {
     return canLoadMore(this.listPages);

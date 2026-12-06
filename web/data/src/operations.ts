@@ -594,7 +594,7 @@ export interface ReadOptions {
   waits?: boolean;
 }
 
-export type ThreadSize = { history: number; total: number };
+export type ThreadSize = { history: number; total: number; measuredAt: string };
 function decodeThreadSize(threadId: string, raw: unknown): Decoded<ThreadSize | null> {
   const invalid = { ok: false, reason: "Invalid Thread size result" } as const;
   if (!isObject(raw) || raw.thread_id !== threadId) return invalid;
@@ -607,7 +607,7 @@ function decodeThreadSize(threadId: string, raw: unknown): Decoded<ThreadSize | 
     return own + shared;
   });
   const total = amounts.reduce((a, b) => a + b, 0);
-  return Number.isSafeInteger(total) ? { ok: true, value: { total, history: amounts[0]! } } : invalid;
+  return Number.isSafeInteger(total) ? { ok: true, value: { total, history: amounts[0]!, measuredAt: raw.measured_at } } : invalid;
 }
 
 /** Cancels whatever registered with it. Later registrations run at once. */
@@ -700,8 +700,21 @@ export class Operations {
   threadList(args: ThreadListArgs = {}, read?: ReadOptions): Promise<Outcome<Page<ThreadSummary, ThreadListFilters>>> {
     return this.run("thread.list", args, outcomeDecoder(decodeThreadPage), undefined, read);
   }
-  threadSize(threadId: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<ThreadSize | null>> {
-    return this.run("thread.size", { thread_id: threadId }, outcomeDecoder(raw => decodeThreadSize(threadId, raw)), undefined, { selectedInstance, cancel });
+  threadSize(threadId: string, selectedInstance: string, epoch: string, lifetime: Cancel) {
+    const operationId = `${epoch}:${this.newId()}`;
+    let sent = false;
+    const handle = this.link.call("thread.size", { thread_id: threadId }, {
+      selectedInstance, operationId, mutation: false, onSent: () => { sent = true; },
+    });
+    const forget = lifetime.add(() => handle.cancel());
+    const promise = handle.promise.then((result): Outcome<ThreadSize | null> => {
+      forget();
+      return result.ok ? unwrap(result.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : result;
+    });
+    return { promise, stop: () => {
+      if (!sent) { handle.cancel(); return; }
+      return this.run("operation.cancel", { operation_id: operationId }, outcomeDecoder(decodeRecord), undefined, { selectedInstance, waits: true });
+    } };
   }
   /** Distinct tag names in byte order. Names only: the owner reports no counts. Needs `thread.tags`. */
   threadTags(args: NamesArgs = {}, read?: ReadOptions): Promise<Outcome<Page<string, NameListFilters>>> {
