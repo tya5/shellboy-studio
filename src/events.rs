@@ -303,10 +303,11 @@ mod tests {
 
     type Reply = Result<(Welcome, Response<Value>), ApiError>;
     type StatusReply = (Reply, oneshot::Sender<()>);
-    struct ScriptedOwner(
-        Mutex<mpsc::UnboundedReceiver<Reply>>,
-        Option<Mutex<mpsc::UnboundedReceiver<StatusReply>>>,
+    type StatusScript = (
+        mpsc::UnboundedSender<()>,
+        Mutex<mpsc::UnboundedReceiver<StatusReply>>,
     );
+    struct ScriptedOwner(Mutex<mpsc::UnboundedReceiver<Reply>>, Option<StatusScript>);
 
     impl Owner for ScriptedOwner {
         async fn call_with_welcome(
@@ -317,7 +318,8 @@ mod tests {
         ) -> Reply {
             if matches!(command, Command::Status(_)) {
                 return match &self.1 {
-                    Some(status) => {
+                    Some((entered, status)) => {
+                        entered.send(()).unwrap();
                         let (reply, received) = status.lock().await.recv().await.unwrap();
                         let _ = received.send(());
                         reply
@@ -348,6 +350,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let (replies, script) = mpsc::unbounded_channel();
         let (status_replies, status_script) = mpsc::unbounded_channel();
+        let (entered, mut reads) = mpsc::unbounded_channel();
         let welcome = || Welcome {
             protocol_version: shellboy::protocol::PROTOCOL_VERSION,
             instance_id: "replacement".into(),
@@ -406,6 +409,7 @@ mod tests {
                 if info.owner_version.as_deref() == Some("fixture owner build")
                     && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION
                     && info.locations.is_none()));
+            reads.recv().await.unwrap(); // Hold the first read across a same-epoch resync.
             replies.send(cut("resync_required")).unwrap();
             tab.wake.notified().await;
             let (pending, owner) = hub.take(&tab);
@@ -419,6 +423,7 @@ mod tests {
                 ))
                 .unwrap();
             refused.await.unwrap();
+            reads.recv().await.unwrap(); // No additional Events cut has been supplied.
             let (received, _) = oneshot::channel();
             status_replies
                 .send((
@@ -440,7 +445,7 @@ mod tests {
         let observer = run_with_data_dir(
             Arc::new(ScriptedOwner(
                 Mutex::new(script),
-                Some(Mutex::new(status_script)),
+                Some((entered, Mutex::new(status_script))),
             )),
             hub.clone(),
             PollConfig::default(),

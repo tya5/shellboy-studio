@@ -91,8 +91,6 @@ it("publishes current Locations without retiring the qualification of an existin
   const selected = owner("core-a");
   selected.info.operation_epoch = "current";
   const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: selected } }).state;
-  const marker = { thread_count: 1, ids_hash: "a".repeat(64) };
-  const preview = { marker, epoch: initial.readEpoch };
   const locations = { data_dir: "/owner/data", config_path: null };
   const facts = { t: "owner_locations", instance_id: "core-a", operation_epoch: "retired", locations } as const;
   expect(after(initial, { kind: "frame", frame: facts })).toBe(initial);
@@ -100,7 +98,6 @@ it("publishes current Locations without retiring the qualification of an existin
   expect(result.command).toBeUndefined();
   expect(result.state.locations).toBe(locations);
   expect(result.state.owner).toBe(selected);
-  const dispatch = (state: SessionState) => shouldRequalifyRead(state, preview.epoch, true) ? undefined
-    : { thread_ids: ["thread-a"], preview_marker: preview.marker };
-  expect(dispatch(result.state)).toEqual({ thread_ids: ["thread-a"], preview_marker: marker });
+  expect(result.state.readEpoch).toBe(initial.readEpoch);
+  expect(shouldRequalifyRead(result.state, initial.readEpoch, true)).toBe(false);
 });
