@@ -64,7 +64,7 @@ export function decodeReleaseTag(value: unknown): string | undefined {
 export interface ReleaseNoticeState { enabled: boolean; version: string | null }
 
 export type MaintenanceAction = "clear_logs" | "vacuum";
-const maintenancePhases = ["stopping", "running", "starting", "ready", "attached", "start_failed", "not_restarted"] as const;
+const maintenancePhases = ["stopping", "running", "starting", "ready", "attached", "start_failed", "not_restarted", "exit_unconfirmed"] as const;
 const noMaintenanceReport = ["not_run", "stop_unconfirmed", "spawn_failed", "unknown"] as const;
 export type MaintenanceReport = { kind: "logs"; removed: string[]; failures: { path: string; reason: string }[] }
   | { kind: "vacuum"; bytes_freed: number; db_file_bytes_before: number; db_file_bytes_after: number; quick_check: string | null };
@@ -73,7 +73,7 @@ export type MaintenanceState = { action: MaintenanceAction; phase: typeof mainte
     | { kind: "exited"; success: boolean; status: string; report: MaintenanceReport | null; error: string | null; stderr: string } };
 
 export function maintenanceActive(state: MaintenanceState | null | undefined): boolean {
-  return state?.phase === "stopping" || state?.phase === "running" || state?.phase === "starting";
+  return state?.phase === "stopping" || state?.phase === "running" || state?.phase === "starting" || state?.phase === "exit_unconfirmed";
 }
 
 function validMaintenance(value: unknown): boolean {
@@ -109,7 +109,7 @@ export interface LauncherState {
   failure: { kind: Exclude<typeof launcherFailures[number], "protocol_mismatch">; message: string }
     | { kind: "protocol_mismatch"; message: ProtocolRefusal } | null;
 }
-export type LauncherAction = "start" | "stop" | "restart" | "exit" | MaintenanceAction;
+export type LauncherAction = "start" | "stop" | "restart" | "exit";
 
 export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
 export type StudioStorageGroup = typeof studioStorageGroups[number];

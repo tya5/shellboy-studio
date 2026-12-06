@@ -16,6 +16,7 @@ pub enum MaintenancePhase {
     Attached,
     StartFailed,
     NotRestarted,
+    ExitUnconfirmed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -29,7 +30,10 @@ impl Maintenance {
     pub fn active(&self) -> bool {
         matches!(
             self.phase,
-            MaintenancePhase::Stopping | MaintenancePhase::Running | MaintenancePhase::Starting
+            MaintenancePhase::Stopping
+                | MaintenancePhase::Running
+                | MaintenancePhase::Starting
+                | MaintenancePhase::ExitUnconfirmed
         )
     }
 }

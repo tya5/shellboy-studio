@@ -260,9 +260,9 @@ pub async fn session<O: Owner>(
                     continue;
                 }
                 if let ClientFrame::Call { id, command, .. } = &frame
-                    && command == "bridge.studio_storage" && !has_origin
+                    && matches!(command.as_str(), "bridge.studio_storage" | "bridge.managed_maintenance") && !has_origin
                 {
-                    if !send(&mut socket, &result_error(*id, BridgeError::new("not_allowed", "Studio storage requires a trusted origin"))).await { break; }
+                    if !send(&mut socket, &result_error(*id, BridgeError::new("not_allowed", "This desktop command requires a trusted origin"))).await { break; }
                     continue;
                 }
                 let reply = handle_frame(
@@ -475,14 +475,6 @@ fn handle_frame<O: Owner>(
                             && instance_id == info.instance_id
                             && instance_id == lifecycle.instance_id
                     }
-                    (OwnerState::Connected { info }, action, Phase::Running)
-                        if action.maintenance().is_some() =>
-                    {
-                        state.rescue_thread.is_none()
-                            && instance_id.is_some()
-                            && instance_id == info.instance_id
-                            && instance_id == lifecycle.instance_id
-                    }
                     _ => false,
                 };
                 if !allowed {
@@ -493,7 +485,7 @@ fn handle_frame<O: Owner>(
                 }
                 if control
                     .requests
-                    .try_send(crate::launcher::Request {
+                    .try_send(crate::launcher::Request::Lifecycle {
                         action,
                         instance_id,
                     })
@@ -522,6 +514,74 @@ fn handle_frame<O: Owner>(
             operation_id,
             selected_instance,
         } => {
+            if command == "bridge.managed_maintenance" {
+                let error = |code, text| Some(result_error(id, BridgeError::new(code, text)));
+                let Some(control) = state
+                    .launcher
+                    .as_ref()
+                    .filter(|_| !state.auth.is_disabled() && state.rescue_thread.is_none())
+                else {
+                    return error(
+                        "not_allowed",
+                        "Managed maintenance requires desktop authentication",
+                    );
+                };
+                let Ok(action) = serde_json::from_value::<
+                    crate::launcher::maintenance::MaintenanceAction,
+                >(args.unwrap_or_default()) else {
+                    return error("invalid_argument", "Unknown maintenance action");
+                };
+                let Some(instance_id) = selected_instance.filter(|id| !id.is_empty()) else {
+                    return error(
+                        "invalid_state",
+                        "Maintenance requires the exact selected Core",
+                    );
+                };
+                if operation_id.is_some() || handles.contains_key(&id) {
+                    return error("invalid_call", "Invalid maintenance call identity");
+                }
+                let lifecycle = control.state.borrow();
+                if lifecycle
+                    .maintenance
+                    .as_ref()
+                    .is_some_and(|operation| operation.active())
+                    || outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE
+                {
+                    return error("busy", "Managed maintenance is busy");
+                }
+                if lifecycle.phase != crate::launcher::Phase::Running
+                    || lifecycle.instance_id.as_deref() != Some(instance_id.as_str())
+                    || !matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance_id.as_str()))
+                {
+                    return error("invalid_state", "Studio does not own the selected Core");
+                }
+                let (admitted, receipt) = tokio::sync::oneshot::channel();
+                if control
+                    .requests
+                    .try_send(crate::launcher::Request::Maintenance {
+                        action,
+                        instance_id,
+                        admitted,
+                    })
+                    .is_err()
+                {
+                    return error("busy", "Launcher action already queued");
+                }
+                outstanding.fetch_add(1, Ordering::SeqCst);
+                let slot = Outstanding(outstanding.clone());
+                let tx = results_tx.clone();
+                let handle = tasks.spawn(async move {
+                    let _slot = slot;
+                    let frame = match receipt.await {
+                        Ok(true) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true}})), error: None },
+                        Ok(false) => result_error(id, BridgeError::new("invalid_state", "The launcher no longer owns an eligible Core")),
+                        Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm admission")),
+                    };
+                    let _ = tx.send(frame).await;
+                });
+                handles.insert(id, handle);
+                return None;
+            }
             let picker_write = command == "attachment.add";
             let docs = matches!(
                 command.as_str(),
@@ -630,7 +690,13 @@ fn handle_frame<O: Owner>(
                         && (!matches!(
                             control.state.borrow().phase,
                             Phase::Starting | Phase::Failed | Phase::Exited
-                        ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. }))
+                        ) || matches!(state.hub.owner_state(), OwnerState::Connected { .. })
+                            || control
+                                .state
+                                .borrow()
+                                .maintenance
+                                .as_ref()
+                                .is_some_and(|operation| operation.active()))
                     {
                         return error(
                             "invalid_state",

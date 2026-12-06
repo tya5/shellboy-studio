@@ -180,6 +180,8 @@ Open the global **Analytics** screen and choose a **Period**. Under **By Thread*
 - **Tokens**: Check recorded input, output, and cached input for the period. Use the table for exact values.
 - **Compaction**: Inspect when summaries were made, their reported cost in tokens, and the before/after input where available.
 - **Storage**: See how logical usage and container overhead make up the database file. Warning and limit thresholds apply only to logical usage. WAL, logs and managed files are outside the database, and the free-space minimum is shown separately. Recent cleanup receipts remain below the breakdown.
+
+In **Analytics > Storage**, desktop Studio can clear rotated Core logs or shrink the database file when it owns the selected running Core. Review the action in its row before confirming: Studio drains Core, runs the paired standalone command on the same profile, and attempts one restart. The command result and restart result are separate; inspect them before retrying. For logs, Core reports removed and failed paths but not freed bytes. For vacuum, the reported freed bytes are the change in the database file, not a prediction of free disk space. Attached Core and rollback backups use the CLI guidance instead. If Studio quits during maintenance, it does not replay the cleanup on the next launch.
 - **Memory**: Check the reported Core and Studio server memory and cache information. Unavailable readings are not zero.
 - **Index**: Check indexing spaces and job counts, including held or failed jobs. Use **Settings > Indexing** to change indexing settings.
 

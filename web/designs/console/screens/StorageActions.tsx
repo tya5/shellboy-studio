@@ -16,11 +16,11 @@ function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
 }
 
-export function StorageReview({ label, children, forceOpen = false }: { label: string; children: ComponentChildren; forceOpen?: boolean }) {
+export function StorageReview({ label, children, forceOpen = false, onToggle }: { label: string; children: ComponentChildren; forceOpen?: boolean; onToggle?: (open: boolean) => void }) {
   const [choice, setOpen] = useState<boolean>();
   const open = choice ?? forceOpen;
   const id = useId();
-  return <><Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{label}</Button>
+  return <><Button variant="ghost" aria-expanded={open} aria-controls={id} onClick={() => { onToggle?.(!open); setOpen(!open); }}>{label}</Button>
     <div id={id} hidden={!open}>{open ? children : null}</div></>;
 }
 

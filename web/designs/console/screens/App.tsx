@@ -351,6 +351,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const launcher = model.data.launcher.value;
   const managedDesktop = desktop && model.data.coreManagement.value;
   const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
+  const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
   const statusFooter = <AppConnectionFooter view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />;
 
   const rescue = model.data.rescue.value;
@@ -464,7 +465,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   );
   return <div class="app" ref={appRef}>
     <ThreadInstructionsBinding scope={instructionsScope}>
-      <AppRescuePlacement startupVisible={!!chrome.startup} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+      <AppRescuePlacement startupVisible={!!chrome.startup && !keepStorage} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
     </ThreadInstructionsBinding>
   </div>;
 }

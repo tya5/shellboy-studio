@@ -10,23 +10,19 @@ pub enum Action {
     Start,
     Stop,
     Exit,
-    ClearLogs,
-    Vacuum,
-}
-impl Action {
-    pub fn maintenance(self) -> Option<maintenance::MaintenanceAction> {
-        match self {
-            Self::ClearLogs => Some(maintenance::MaintenanceAction::ClearLogs),
-            Self::Vacuum => Some(maintenance::MaintenanceAction::Vacuum),
-            _ => None,
-        }
-    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Request {
-    pub action: Action,
-    pub instance_id: Option<String>,
+#[derive(Debug)]
+pub enum Request {
+    Lifecycle {
+        action: Action,
+        instance_id: Option<String>,
+    },
+    Maintenance {
+        action: maintenance::MaintenanceAction,
+        instance_id: String,
+        admitted: tokio::sync::oneshot::Sender<bool>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]

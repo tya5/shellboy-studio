@@ -1726,12 +1726,43 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             next_t(&mut ws, "error").await["error"]["code"],
             "invalid_state"
         );
+        let maintenance = |id, selected: &str| json!({"t":"call","id":id,"command":"bridge.managed_maintenance","selected_instance":selected,"args":"vacuum"});
+        if instance == "attached" {
+            put(&mut ws, maintenance(24, instance)).await;
+            assert_eq!(
+                next_t(&mut ws, "result").await["error"]["code"],
+                "invalid_state"
+            );
+            assert!(requests.try_recv().is_err());
+        }
         if instance == "spawned" {
             state_tx.send_replace(State {
                 phase: Phase::Running,
                 instance_id: Some(instance.to_owned()),
                 ..State::starting()
             });
+            put(&mut ws, maintenance(25, instance)).await;
+            let request = tokio::time::timeout(Duration::from_secs(2), requests.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            let Request::Maintenance {
+                action,
+                instance_id,
+                admitted,
+            } = request
+            else {
+                panic!("expected maintenance admission")
+            };
+            assert_eq!(
+                action,
+                shellboy_studio::launcher::maintenance::MaintenanceAction::Vacuum
+            );
+            assert_eq!(instance_id, instance);
+            admitted.send(false).unwrap();
+            let refused = next_t(&mut ws, "result").await;
+            assert_eq!(refused["id"], 25);
+            assert_eq!(refused["error"]["code"], "invalid_state");
             put(
                 &mut ws,
                 json!({"t":"launcher","action":"restart","instance_id":"attached"}),
@@ -1746,15 +1777,12 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
                 json!({"t":"launcher","action":"restart","instance_id":instance}),
             )
             .await;
-            assert_eq!(
+            assert!(matches!(
                 tokio::time::timeout(Duration::from_secs(2), requests.recv())
                     .await
                     .unwrap(),
-                Some(Request {
-                    action: Action::Restart,
-                    instance_id: Some(instance.to_owned())
-                })
-            );
+                Some(Request::Lifecycle { action: Action::Restart, instance_id: Some(actual) }) if actual == instance
+            ));
         }
         state_tx.send_replace(State {
             phase: Phase::Exited,
@@ -1764,15 +1792,15 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
         let down = next_t(&mut ws, "owner").await;
         assert_eq!(down["owner"], json!({"state":"unreachable"}));
         put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
-        assert_eq!(
+        assert!(matches!(
             tokio::time::timeout(Duration::from_secs(2), requests.recv())
                 .await
                 .unwrap(),
-            Some(Request {
+            Some(Request::Lifecycle {
                 action: Action::Restart,
                 instance_id: None
             })
-        );
+        ));
     }
     put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
     tokio::time::timeout(Duration::from_secs(2), exit_requested.cancelled())

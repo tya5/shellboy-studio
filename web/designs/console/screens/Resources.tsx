@@ -50,6 +50,7 @@ export function StoragePane({ model }: { model: AppModel }) {
   const receipts = i.receipts.value;
   const missing = t("common.notReported");
   const s = storage.value;
+  const operation = model.data.launcher.value?.maintenance;
   const bytes = (n: number | undefined) => (n !== undefined ? { value: formatBytes(n), mono: true } : {});
   const coherent = s && s.dbBytes !== undefined && s.liveBytes !== undefined && s.dbBytes >= s.liveBytes
     && s.categories.every(c => c.bytes !== undefined && c.bytes >= 0)
@@ -67,9 +68,7 @@ export function StoragePane({ model }: { model: AppModel }) {
         {storage.error ? <Notice tone="bad"><ReadDiagnostic t={t} error={storage.error} ownerOperationId={storage.ownerOperationId} /></Notice> : null}
         {storage.loading && !s ? <LoadingRows label={t("common.loading")} /> : null}
         {s?.limitReached ? <Notice tone="bad">{t("res.storageLimit")}</Notice> : s?.warning ? <Notice tone="wait">{t("res.storageWarning")}</Notice> : null}
-        {s ? (
-          <>
-            <SectionBody>
+        {s && <SectionBody>
               <StorageConsult model={model} />
               <h4>{t("res.db")} <span class="mono">{s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing}</span></h4>
               {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => ({ key: c.name, value: c.bytes! }))} /> : null}
@@ -91,35 +90,33 @@ export function StoragePane({ model }: { model: AppModel }) {
                 <span>{t("res.thresholdLimit")}: <span class="mono">{s.limitBytes !== undefined ? formatBytes(s.limitBytes) : missing}</span></span>
                 <Button href={storageHref} variant="ghost">{t("res.openStorageSettings")}</Button>
               </CompositionThresholdFacts>
-            </SectionBody>
-            <SectionBody>
+            </SectionBody>}
+            {(s || operation?.action === "clear_logs") && <SectionBody>
               <h4>{t("res.outsideFiles")}</h4>
               <FactList missing={missing} facts={[
-                { label: t("res.wal"), ...bytes(s.walBytes) },
-                { label: t("res.logs"), ...bytes(s.logBytes), note: <ManagedMaintenance model={model} action="clear_logs" label={t("storage.cleanupLogs")}
+                ...(s ? [{ label: t("res.wal"), ...bytes(s.walBytes) }] : []),
+                { label: t("res.logs"), ...bytes(s?.logBytes), note: <ManagedMaintenance model={model} action="clear_logs" label={t("storage.cleanupLogs")}
                   fallback={<StorageCommands model={model} commands={["storage clear --logs"]} />}>
-                  <p>{t("storage.cleanupReported", { amount: s.rotatedLogBytes === undefined ? t("storage.cleanupUnknown") : formatBytes(s.rotatedLogBytes) })}</p>
+                  <p>{t("storage.cleanupReported", { amount: s?.rotatedLogBytes === undefined ? t("storage.cleanupUnknown") : formatBytes(s.rotatedLogBytes) })}</p>
                   <p>{t("storage.cleanupLogsEffect")}</p>
                 </ManagedMaintenance> },
-                ...scratchGroups.map(group => ({ label: t(`storage.cleanupGroup.${group}`), ...bytes(s.scratch[group].bytes), note: <StorageReview label={t(`storage.cleanupReview.${group}`)}>
+                ...(s ? [...scratchGroups.map(group => ({ label: t(`storage.cleanupGroup.${group}`), ...bytes(s.scratch[group].bytes), note: <StorageReview label={t(`storage.cleanupReview.${group}`)}>
                   <p>{t("storage.cleanupScratchCounts", { count: s.scratch[group].count ?? t("storage.cleanupUnknown"), failures: s.scratch[group].failures ?? t("storage.cleanupUnknown") })}</p>
                   <p>{t("storage.cleanupScratchOmitted", { items: s.scratch[group].omittedItems ?? t("storage.cleanupUnknown"), failures: s.scratch[group].omittedFailures ?? t("storage.cleanupUnknown") })}</p>
                   {group === "rollbacks" ? <><p>{t("storage.cleanupScratchEffect")}</p>
                     <StorageCommands model={model} commands={["storage clear rollbacks"]} /></>
                     : <p>{t(`storage.cleanupScratch.${group}`)}{" "}<a href={storageReference}>{t("storage.cleanupCliReference")}</a></p>}
                 </StorageReview> })),
-                { label: t("res.files"), ...bytes(s.managedFileBytes), note: <StorageCollectionReview model={model} category="managed" /> },
+                { label: t("res.files"), ...bytes(s.managedFileBytes), note: <StorageCollectionReview model={model} category="managed" /> }] : []),
               ]} />
-            </SectionBody>
-            <SectionBody>
+            </SectionBody>}
+            {s && <SectionBody>
               <h4 id="storage-disk-headroom">{t("res.diskHeadroom")}</h4>
               <FactList missing={missing} facts={[
                 { label: t("res.free"), ...bytes(s.freeBytes), note: s.freeBytes === undefined ? t("res.freeMissing") : undefined },
                 { label: t("res.minimumFree"), ...bytes(s.diskMinimumBytes) },
               ]} />
-            </SectionBody>
-          </>
-        ) : null}
+            </SectionBody>}
       </Section>
 
       {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null ? <StudioStorage model={model} /> : null}
@@ -132,7 +129,7 @@ export function StoragePane({ model }: { model: AppModel }) {
         ) : null}
       </Section>
 
-      {(s || model.data.launcher.value?.maintenance?.action === "vacuum") && <Section title={t("storage.cleanupShrink")}><SectionBody>
+      {(s || operation?.action === "vacuum") && <Section title={t("storage.cleanupShrink")}><SectionBody>
         <ManagedMaintenance model={model} action="vacuum" label={t("storage.cleanupShrinkReview")}
           fallback={<StorageCommands model={model} before={t("storage.cleanupShrinkStop")} commands={["storage vacuum --dry-run", "storage vacuum"]}
             after={<p>{t("storage.cleanupShrinkVerify")} <code>quick_check</code> / <code>db_file_bytes_after</code></p>} />}>
