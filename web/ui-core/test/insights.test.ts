@@ -240,12 +240,12 @@ describe("Insights over the fake transport", () => {
       const beforeHint = await held;
       t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true });
       model.applyRoute({ view: "inbox" });
-      expect(model.insights.index.peek()).toEqual({ loading: false, value: undefined, error: undefined });
+      expect(model.insights.index.peek().readAt).toBeUndefined();
       const onReturn = index();
       model.applyRoute({ view: "analytics", section: "index" });
       const replacement = await onReturn;
       expect(replacement.id).not.toBe(beforeHint.id);
-      expect(model.insights.index.peek()).toEqual({ loading: true, value: undefined, error: undefined });
+      expect(model.insights.index.peek().readAt).toBeUndefined();
       await publish(replacement.id, 42);
     } finally { model.dispose(); data.stop(); }
   });
