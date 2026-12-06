@@ -31,7 +31,7 @@ import { AppRequests } from "./app-request";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
 import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
@@ -191,6 +191,8 @@ export class AppModel {
   readonly pendingTrimReview = signal<{ threadId: string; instance: string; epoch: string }>();
 
   openThreadTrim(threadId: string, instance: string, epoch: string): void {
+    const owner = this.data.owner.peek();
+    if (!this.data.coreManagement.peek() || owner.state !== "connected" || owner.info.instance_id !== instance || owner.info.operation_epoch !== epoch) return;
     batch(() => {
       this.navigate({ view: "conversation", threadId });
       if (this.route.peek().view === "conversation" && this.selectedId.peek() === threadId)
@@ -1710,7 +1712,7 @@ export class AppModel {
     this.report("action.retry", await this.ops.runRetry(runId));
   }
 
-  async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<"missing" | "archived" | undefined> {
+  async archive(threadId: string, target?: { instance: string; epoch: string }): Promise<Outcome<ArchiveResult> | undefined> {
     const owner = this.data.owner.peek();
     const current = () => !target || (this.data.owner.peek() === owner && owner.state === "connected"
       && owner.info.instance_id === target.instance && owner.info.operation_epoch === target.epoch
@@ -1720,10 +1722,8 @@ export class AppModel {
       selectedInstance: target.instance, canSend: current, onSent() {},
     } : undefined);
     if (!current()) return;
-    this.report("action.archive", result);
-    if (!result.ok) return result.error.kind === "owner" && result.error.code === "thread_not_found" ? "missing" : undefined;
-    const { archived, already } = result.value;
-    if ((Array.isArray(archived) && archived.includes(threadId)) || (Array.isArray(already) && already.includes(threadId))) return "archived";
+    if (!target || result.ok) this.report("action.archive", result);
+    return result;
   }
 
   async createThread(): Promise<void> {
