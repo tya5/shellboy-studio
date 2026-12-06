@@ -152,7 +152,6 @@ impl Worker {
         };
         let mut owner = ManagedOwner {
             bundled: self.bundled.clone(),
-            studio_config: self.root.clone(),
             config: self.config.clone(),
             cwd: self.cwd.clone(),
             log: data.join("owner.log"),
