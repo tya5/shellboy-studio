@@ -4,7 +4,7 @@ import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useContext, useEffect, useMemo, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { CopyButton } from "../CopyButton";
 
@@ -47,11 +47,22 @@ export function MessageFileAction({ path, available, busy, activate, noBase, err
 }
 
 export function MessageFileNotice({ status, path, reveal }: {
-  status?: string; path?: string; reveal?: { label: string; activate: () => void };
+  status?: string; path?: string; reveal?: { label: string; activate: (handoff: () => void) => void };
 }) {
+  const target = useRef<HTMLDivElement>(null);
+  const retiring = useRef<HTMLButtonElement>();
+  useLayoutEffect(() => {
+    const button = retiring.current;
+    retiring.current = undefined;
+    const active = document.activeElement;
+    if (button && !reveal && (active === button || active === document.body)) target.current?.focus({ preventScroll: true });
+  }, [reveal, status]);
   return <div class={status ? "message-file-toast" : undefined}>
-    <div role="status">{status}{path ? <div dir="auto">{path}</div> : null}</div>
-    {reveal ? <Button variant="ghost" onClick={reveal.activate}>{reveal.label}</Button> : null}
+    <div role="status" ref={target} tabIndex={status ? -1 : undefined}>{status}{path ? <div dir="auto">{path}</div> : null}</div>
+    {reveal ? <Button variant="ghost" onClick={event => {
+      const button = event.currentTarget;
+      reveal.activate(() => { if (document.activeElement === button) retiring.current = button; });
+    }}>{reveal.label}</Button> : null}
   </div>;
 }
 
