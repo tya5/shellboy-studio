@@ -56,6 +56,11 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
     act(draw);
     expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
     expect(host.textContent).not.toContain(t("storage.maintenanceResult.unknown"));
+    receipts[1]!(undefined);
+    await Promise.resolve();
+    act(draw);
+    expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
+    expect(host.textContent).not.toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: nextIntent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {

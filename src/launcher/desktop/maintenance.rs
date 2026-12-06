@@ -118,16 +118,67 @@ pub(super) async fn run(
         |(bytes, _)| String::from_utf8_lossy(&bytes).into_owned(),
     );
     (
-        MaintenanceOutcome::Exited {
-            success: status.success(),
-            status: status.to_string(),
+        retained_exit(
+            status.success(),
+            status.to_string(),
             report,
             error,
             stderr,
             truncated,
-        },
+        ),
         true,
     )
+}
+
+fn retained_exit(
+    success: bool,
+    status: String,
+    report: Option<MaintenanceReport>,
+    error: Option<String>,
+    stderr: String,
+    truncated: bool,
+) -> MaintenanceOutcome {
+    let mut outcome = MaintenanceOutcome::Exited {
+        success,
+        status,
+        report,
+        error,
+        stderr,
+        truncated,
+    };
+    if serialized_len(&outcome) > MAINTENANCE_OUTPUT_BYTES {
+        let MaintenanceOutcome::Exited {
+            stderr, truncated, ..
+        } = &mut outcome
+        else {
+            unreachable!()
+        };
+        stderr.clear();
+        *truncated = true;
+    }
+    if serialized_len(&outcome) > MAINTENANCE_OUTPUT_BYTES {
+        let MaintenanceOutcome::Exited { report, error, .. } = &mut outcome else {
+            unreachable!()
+        };
+        *error = None;
+        *report = None;
+    }
+    outcome
+}
+
+fn serialized_len(outcome: &MaintenanceOutcome) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, outcome).map_or(usize::MAX, |()| count.0)
 }
 
 impl ManagedOwner {
@@ -149,6 +200,44 @@ mod tests {
             matches!(report, Some(MaintenanceReport::Logs { removed, failures }) if removed == ["owner.log.1"] && failures[0].path == "owner.log.2")
         );
         assert_eq!(decode(MaintenanceAction::Vacuum, raw, false).0, None);
+    }
+
+    #[test]
+    fn retained_report_budget_includes_utf8_replacement_and_json_escaping() {
+        let stderr =
+            String::from_utf8_lossy(&vec![0xff; MAINTENANCE_OUTPUT_BYTES / 2]).into_owned();
+        let outcome = retained_exit(true, "exit status: 0".into(), None, None, stderr, false);
+        assert!(serialized_len(&outcome) <= MAINTENANCE_OUTPUT_BYTES);
+        assert!(matches!(
+            outcome,
+            MaintenanceOutcome::Exited {
+                success: true,
+                truncated: true,
+                ..
+            }
+        ));
+        let report = MaintenanceReport::Logs {
+            removed: vec!["\u{0}".repeat(MAINTENANCE_OUTPUT_BYTES / 5)],
+            failures: vec![],
+        };
+        let outcome = retained_exit(
+            false,
+            "exit status: 1".into(),
+            Some(report),
+            None,
+            String::new(),
+            false,
+        );
+        assert!(serialized_len(&outcome) <= MAINTENANCE_OUTPUT_BYTES);
+        assert!(matches!(
+            outcome,
+            MaintenanceOutcome::Exited {
+                success: false,
+                truncated: true,
+                report: None,
+                ..
+            }
+        ));
     }
 
     #[tokio::test]
