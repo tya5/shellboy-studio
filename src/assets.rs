@@ -151,12 +151,26 @@ mod tests {
     }
 
     #[test]
-    fn nothing_external_is_allowed() {
-        assert!(!CSP.contains("http"));
+    fn only_images_allow_external_https() {
+        let mut directives = CSP.split(';').map(str::trim).collect::<Vec<_>>();
+        directives.sort_unstable();
         // Apps are framed from this same port.
-        assert!(CSP.contains("frame-src 'self'"));
-        assert!(CSP.contains("default-src 'none'"));
-        assert!(CSP.contains("manifest-src 'self'"));
+        assert_eq!(
+            directives,
+            [
+                "base-uri 'none'",
+                "connect-src 'self'",
+                "default-src 'none'",
+                "font-src 'self'",
+                "form-action 'none'",
+                "frame-ancestors 'none'",
+                "frame-src 'self'",
+                "img-src 'self' data: blob: https:",
+                "manifest-src 'self'",
+                "script-src 'self'",
+                "style-src 'self'",
+            ]
+        );
     }
 
     #[tokio::test]
