@@ -132,10 +132,19 @@ pub fn access(command: &Command) -> Access {
         | Command::ShellBackground(..) => Access::Mutation,
         Command::ThreadDeletePreview(args) if !args.thread_id.is_empty() && !args.descendants && args.preview_marker.is_none() => Access::Read,
         Command::ThreadDelete(args) if !args.thread_id.is_empty() && !args.descendants && args.preview_marker.as_ref().is_some_and(|m| m.thread_count == 1 && m.ids_hash.len() == 64 && m.ids_hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())) => Access::Mutation,
+        Command::ThreadPrune(args) if args.thread_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+            && args.before_node_id.is_none() => match (args.dry_run, args.preview_marker.as_deref()) {
+                (true, None) => Access::Read,
+                (false, Some(marker)) if marker.len() == 64 && marker.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) => Access::Mutation,
+                _ => Access::Denied,
+            },
+        Command::ThreadPrune(..) => Access::Denied,
         Command::ThreadDeleteSetPreview(..) => Access::Read,
         Command::ThreadDeleteSet(args) if args.preview_marker.thread_count as usize == args.thread_ids.len() && args.preview_marker.ids_hash.len() == 64 && args.preview_marker.ids_hash.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) => Access::Mutation,
         Command::ThreadDeleteSet(..) => Access::Denied,
         // Core's id.resolve is CLI-only; the browser never receives this identity lookup.
+        Command::MessageAsk(args) if args.thread_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+            && args.to.is_none() && args.answer_schema.is_none() && args.deliver == Deliver::Next => Access::Mutation,
         Command::MessageAsk(..)
         | Command::MessagePending(..)
         | Command::MessageIgnore(..)
@@ -150,7 +159,6 @@ pub fn access(command: &Command) -> Access {
         | Command::OwnerShutdown(..)
         | Command::ThreadDelete(..)
         | Command::ThreadDeletePreview(..)
-        | Command::ThreadPrune(..)
         | Command::ThreadSet(..)
         | Command::Wait(..)
         | Command::EventsWait(..)

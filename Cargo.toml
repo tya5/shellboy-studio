@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core v0.24.0 (IPC 95), paired with the Services release in tools/services-pin.toml.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "8a70e5e45eb1a3b760f620104a7597bc060afa0e" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "8a70e5e45eb1a3b760f620104a7597bc060afa0e" }
+# Task-only Core #598 pin for Trim; release pins are unchanged.
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "e3157129a658944f9a5d000b1498b77ba2f67a8c" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "e3157129a658944f9a5d000b1498b77ba2f67a8c" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }

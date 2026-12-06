@@ -65,6 +65,44 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 type Decoded<T> = { ok: true; value: T } | { ok: false; reason: string };
 type Decoder<T> = (v: unknown) => Decoded<T>;
 
+export type ThreadTrimPreview = {
+  threadId: string;
+  marker: string;
+  sourceIds: readonly string[];
+  logicalBytes: number;
+  summaries: number;
+  spills: number;
+  protectedSources: number;
+  sharedSummaries: number;
+  sharedSpills: number;
+  spillRetrievalLost: boolean;
+};
+
+const trimCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+function decodeTrimPreview(threadId: string, v: unknown): Decoded<ThreadTrimPreview> {
+  const invalid = { ok: false, reason: "Invalid Thread trim preview" } as const;
+  if (!isObject(v) || v.thread_id !== threadId || v.before_node_id !== null || v.dry_run !== true || v.gc_job_id !== null
+    || typeof v.preview_marker !== "string" || !/^[a-f0-9]{64}$/.test(v.preview_marker)
+    || !trimCount(v.releasable_payload_bytes) || !trimCount(v.protected_source_nodes_kept)
+    || typeof v.spill_retrieval_lost !== "boolean" || !isObject(v.replacements)
+    || !trimCount(v.replacements.summaries) || !trimCount(v.replacements.spills)
+    || !isObject(v.shared_replacements_kept) || !trimCount(v.shared_replacements_kept.summaries)
+    || !trimCount(v.shared_replacements_kept.spills) || !Array.isArray(v.source_node_ids)) return invalid;
+  const sourceIds: string[] = [];
+  for (const id of v.source_node_ids) {
+    if (typeof id !== "string" || !id) return invalid;
+    sourceIds.push(id);
+  }
+  if (v.source_nodes !== sourceIds.length || new Set(sourceIds).size !== sourceIds.length) return invalid;
+  return { ok: true, value: { threadId, marker: v.preview_marker, sourceIds,
+    logicalBytes: v.releasable_payload_bytes, summaries: v.replacements.summaries,
+    spills: v.replacements.spills, protectedSources: v.protected_source_nodes_kept,
+    sharedSummaries: v.shared_replacements_kept.summaries, sharedSpills: v.shared_replacements_kept.spills,
+    spillRetrievalLost: v.spill_retrieval_lost } };
+}
+
 export type CleanupResult =
   | { kind: "raw"; bytes: number; nodes: number; deferred: boolean }
   | { kind: "managed"; deleted: number; failures: number; refusals: readonly string[]; deferred: boolean; truncated: boolean }
@@ -660,6 +698,18 @@ export class Operations {
   collectRawStorage(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
     return this.run("storage.collect", { category: "raw" }, outcomeDecoder(raw => decodeCollection("raw", raw)), { dispatch });
   }
+  previewThreadTrim(threadId: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<ThreadTrimPreview>> {
+    return this.run("thread.prune", { thread_id: threadId, dry_run: true },
+      outcomeDecoder(raw => decodeTrimPreview(threadId, raw)), undefined, { selectedInstance, cancel });
+  }
+  confirmThreadTrim(preview: ThreadTrimPreview, dispatch: DispatchHooks): Promise<Outcome<{ gcJobId: string }>> {
+    return this.run("thread.prune", { thread_id: preview.threadId, preview_marker: preview.marker },
+      outcomeDecoder(raw => isObject(raw) && raw.thread_id === preview.threadId && raw.before_node_id === null
+        && raw.preview_marker === preview.marker && raw.dry_run === false
+        && typeof raw.gc_job_id === "string" && raw.gc_job_id.length > 0
+        ? { ok: true, value: { gcJobId: raw.gc_job_id } }
+        : { ok: false, reason: "Invalid Thread trim confirmation" }), { dispatch });
+  }
   previewIndexRemoval(space_id: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
     return this.run("index.remove", { space_id, dry_run: true }, outcomeDecoder(raw =>
       isObject(raw) && raw.space_id === space_id && raw.dry_run === true && typeof raw.removable === "boolean"
@@ -931,6 +981,15 @@ export class Operations {
   }
   submitAttachmentDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
     return this.run("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
+  }
+  askThread(thread_id: string, text: string, dispatch: DispatchHooks): Promise<Outcome<MessageAccepted>> {
+    return this.run("message.ask", { thread_id, text }, outcomeDecoder(decodeSendFor(thread_id)), { dispatch });
+  }
+  askReplyBody(nodeId: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<HistoryBody>> {
+    return this.run("history.read", { node_id: nodeId, limit_bytes: 16_384 }, outcomeDecoder(raw => {
+      const body = decodeBody(raw);
+      return !body.ok || body.value.node_id === nodeId ? body : { ok: false, reason: "Unexpected Ask reply node" };
+    }), undefined, { selectedInstance, cancel });
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
     return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Link } from "../src/link";
-import { memoryReadIssue, Operations, type ArchiveResult } from "../src/operations";
+import { Cancel, memoryReadIssue, Operations, type ArchiveResult } from "../src/operations";
 import { details, FakeTransport, FakeOwnerDb, flush, summary } from "./harness";
 
 function setup() {
@@ -15,6 +15,36 @@ function setup() {
 }
 
 describe("Operations", () => {
+  it("qualifies Trim facts and settles only the confirmed Thread and marker", async () => {
+    const { t, ops } = setup();
+    const marker = "b".repeat(64);
+    const previewCall = t.request("thread.prune", packet => {
+      const args = packet.args as { thread_id: string; dry_run?: boolean };
+      return packet.selected_instance === "i1" && args.thread_id === "trim-target" && args.dry_run === true;
+    });
+    const pending = ops.previewThreadTrim("trim-target", "i1", new Cancel());
+    const facts = { thread_id: "trim-target", before_node_id: null, dry_run: true,
+      preview_marker: marker, gc_job_id: null, source_nodes: 2, source_node_ids: ["node-a", "node-b"],
+      releasable_payload_bytes: 321, replacements: { summaries: 1, spills: 1 },
+      shared_replacements_kept: { summaries: 1, spills: 0 }, protected_source_nodes_kept: 3,
+      spill_retrieval_lost: true };
+    t.ok((await previewCall).id, facts);
+    const accepted = await pending;
+    expect(accepted).toMatchObject({ ok: true, value: { threadId: "trim-target", marker,
+      sourceIds: ["node-a", "node-b"], logicalBytes: 321, spills: 1, protectedSources: 3, spillRetrievalLost: true } });
+    if (!accepted.ok) throw new Error(accepted.error.message);
+    t.onCall = call => { if (call.command === "thread.prune") t.announce(call.id, "i1:trim"); };
+    for (const [returned, valid] of [["c".repeat(64), false], [marker, true]] as const) {
+      const confirmCall = t.request("thread.prune", packet => {
+        const args = packet.args as { thread_id: string; preview_marker?: string };
+        return packet.selected_instance === "i1" && args.thread_id === "trim-target" && args.preview_marker === marker;
+      });
+      const settled = ops.confirmThreadTrim(accepted.value, { selectedInstance: "i1", canSend: () => true, onSent() {} });
+      t.ok((await confirmCall).id, { ...facts, dry_run: false, preview_marker: returned, gc_job_id: "gc-fixture" });
+      await expect(settled).resolves.toMatchObject(valid ? { ok: true, value: { gcJobId: "gc-fixture" } } : { ok: false, error: { kind: "invalid_response" } });
+    }
+  });
+
   it.each([
     ["run", { accepted: true, state: "started" }, { accepted: true, state: "reverting", target_space: "retained" }],
     ["revert", { accepted: true, state: "reverting", target_space: "retained" }, { accepted: true, state: "running" }],
