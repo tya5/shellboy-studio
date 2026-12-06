@@ -21,17 +21,22 @@ describe("Markdown", () => {
     expect(ok).toContain('href="https://example.com"');
     expect(ok).toContain('rel="noopener noreferrer"');
   });
-  it("recognizes portable destinations only in explicit Markdown links", () => {
+  it("emits no anchor for portable destinations", () => {
     const app = render('[**Open**](<#/apps/board?view=checks> "Board")');
     expect(app).toContain("<strong>Open</strong>");
     expect(app).not.toContain("href");
     expect(render("[<https://example.com>](#/apps/board)")).not.toContain("href");
-    for (const source of ["#/apps/board", "<#/apps/board>", "![Open](#/apps/board)", "`[Open](#/apps/board)`", '<a href="#/apps/board">Open</a>']) {
+    for (const source of ["#/apps/board", "<#/apps/board>", "`[Open](#/apps/board)`", '<a href="#/apps/board">Open</a>']) {
       const html = render(source);
       expect(html).toContain("#/apps/board");
       expect(html).not.toContain("<img");
       expect(html).not.toContain("<a ");
     }
+  });
+  it("renders a portable destination in an image as an ordinary image", () => {
+    const html = render("![Cover](#/apps/board)");
+    expect(html).toContain('<img src="#/apps/board" alt="Cover">');
+    expect(html).not.toContain("<a ");
   });
   it("code blocks escape their text and carry a copy button", () => {
     const html = render("```sh\necho '<b>'\n```");
