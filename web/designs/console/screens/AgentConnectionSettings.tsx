@@ -64,7 +64,7 @@ export function AgentConnectionCheck({ t, state, disabled, onCheck, onTryReply }
   const busy = state.kind === "checking" || reply === "pending";
   const checkLabel = t("agentConnection.check");
   return <>
-    <SettingRow label={t("config.connectionCheck")} description={t("agentConnection.checkHelp")}
+    <SettingRow layout="check" label={t("config.connectionCheck")} description={t("agentConnection.checkHelp")}
       control={<Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button>}
       feedback={state.kind === "checking" ? <span role="status">{t("agentConnection.checking")}</span> :
         launch?.kind === "cannotStart" ? <Notice tone="bad">{t("agentConnection.cannotStart", { explanation: launch.explanation })}</Notice> :
@@ -75,9 +75,12 @@ export function AgentConnectionCheck({ t, state, disabled, onCheck, onTryReply }
           ...(launch.cwdChange === false ? [{ label: t("threadSettings.cwd"), value: t("agentConnection.cwdUnsupported") }] : []),
           ...(launch.canResume ? [{ label: t("agentConnection.capabilities"), value: t("agentConnection.resume") }] : []),
         ]} /></div> : undefined} />
-    {launch?.kind === "ready" && onTryReply && <SettingRow label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
+    {launch?.kind === "ready" && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
       control={<Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}
-      feedback={reply ? <span role="status">{t(`agentConnection.reply.${reply}`)}</span> : undefined} />}
+      feedback={reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
+        : reply ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
+          { label: t("agentConnection.reply.fact"), value: t(`agentConnection.reply.${reply}`), tone: reply === "received" ? undefined : "bad" },
+        ]} /></div> : undefined} />}
   </>;
 }
 

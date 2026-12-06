@@ -8,3 +8,5 @@
 @container app (max-width:899px){
   .fact-list-row{grid-template-columns:minmax(0,1fr)}
 }
+
+.fact-list-row dd[data-tone="bad"]{color:var(--bad)}

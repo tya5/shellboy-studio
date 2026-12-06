@@ -7,3 +7,5 @@ Use these controls for an External agent connection only. Templates replace the 
 Pending in #388: declared picker models await Core. Synthetic component fixtures are not an IPC compatibility proof.
 
 Studio #388 task checkpoint: a saved agent uses only its published stage-one owner facts. The primary check never sends a prompt. After a successful handshake, the separate reply action sends one explicit check; it never retries automatically. Closed or replaced owner contexts cannot display old check receipts.
+
+Both check rows keep their action before feedback in reading order. Reply results are plain facts, with failure emphasis and no frame. Core ad07c1f supplies no typed reply-failure reason; show only the reported disposition until a reason is published.
