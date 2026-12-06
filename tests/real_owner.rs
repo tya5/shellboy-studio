@@ -650,8 +650,6 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio-desktop"), &desktop_bin).unwrap();
         std::fs::copy(&core, root.join("shellboy.exe")).unwrap();
         let settings = home.join("appdata/shellboy-studio");
-        // The exact pinned binary predates serve launch inputs. Argv is covered by the synthetic managed child.
-        shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
         shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
         let mut desktop = Desktop(
             isolated_command(&desktop_bin, &home)
@@ -758,7 +756,8 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     std::fs::create_dir_all(&home).unwrap();
     let config = root.join("config.toml");
     let data = root.join("data");
-    let pointer = data.join("studio/agent-pointer.md");
+    let pointer = root.join("manual-pointer.md");
+    std::fs::write(&pointer, "# Independently managed instructions\n").unwrap();
     let docs = data.join("studio/docs");
     std::fs::create_dir_all(&docs).unwrap();
     // This pin stores an independently configured Docs source in the user's TOML.
@@ -776,8 +775,6 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     std::fs::copy(&core, &core_bin).unwrap();
 
     let settings = home.join("Library/Application Support/shellboy-studio");
-    // Keep this runtime witness on the exact pin, which predates launch inputs.
-    shellboy_studio::guide_preference::set_enabled(&settings, false).unwrap();
     shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
     let start = || async {
         let mut command = isolated_command(&desktop_bin, &home);
