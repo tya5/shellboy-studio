@@ -11,12 +11,13 @@ import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 
-export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget }: {
+export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget, isCurrent }: {
   model: AppModel; threadId: string; instance: string; onClose: () => void;
   getReturnFocusTarget: () => HTMLElement | null;
+  isCurrent?: () => boolean;
 }) {
   const [review] = useState(() => new ThreadTrimReview(model.ops, instance, threadId, () =>
-    model.selectedId.peek() === threadId && model.route.peek().view === "conversation" && model.guideSources.owner() === instance,
+    (isCurrent?.() ?? (model.selectedId.peek() === threadId && model.route.peek().view === "conversation")) && model.guideSources.owner() === instance,
     (id, settle) => model.observeTrimAsk(instance, threadId, id, settle), exportThread));
   const [extracting, setExtracting] = useState(false);
   const ready = review.view.value.kind === "ready";
