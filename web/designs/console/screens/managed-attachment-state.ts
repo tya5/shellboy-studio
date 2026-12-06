@@ -2,7 +2,7 @@ import type { OpError, Outcome } from "../../../data/src";
 
 export type ManagedFacts = { instance?: string | null; allowed: boolean; bytes?: number; loading: boolean; error?: string };
 type Attempt = { id: number; instance: string };
-type Report = { instance: string; error?: OpError; refusals?: string[]; deferred?: boolean; truncated?: boolean; count?: number };
+type Report = { instance: string; error?: OpError; refusals?: string[]; deferred?: boolean; truncated?: boolean; count?: number; removed?: number };
 export type ManagedState = { sequence: number; selected?: string; request?: Attempt; report?: Report };
 export type ManagedIntent = { type: "select" | "close" | "reclaim" };
 export type ManagedEvent = ManagedIntent | { type: "result"; request: Attempt; result: Outcome<Record<string, unknown>> };
@@ -27,7 +27,7 @@ export function transitionManagedStorage(state: ManagedState, facts: ManagedFact
       const refusals = Array.isArray(value.managed_failures) ? value.managed_failures.flatMap(row =>
         Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "string" ? [`${row[0]}: ${row[1]}`] : []) : [];
       return { ...next, report: { instance: request.instance, refusals, count: typeof value.managed_failure_count === "number" ? value.managed_failure_count : undefined,
-        deferred: value.deferred === true, truncated: value.managed_details_truncated === true } };
+        removed: typeof value.managed_deleted_count === "number" ? value.managed_deleted_count : undefined, deferred: value.deferred === true, truncated: value.managed_details_truncated === true } };
     }
   }
 }

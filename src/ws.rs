@@ -503,10 +503,12 @@ fn handle_frame<O: Owner>(
             );
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
+            let index_maintenance = command == "index.remove";
             let instruction_read = command == "layer.read";
             let selected_required = docs
                 || picker_write
                 || attachment_maintenance
+                || index_maintenance
                 || instruction_read
                 || selected_instance.is_some();
             if selected_required
@@ -514,9 +516,10 @@ fn handle_frame<O: Owner>(
                     || !(docs
                         || instruction_read
                         || attachment_maintenance
+                        || index_maintenance
                         || matches!(
                             command.as_str(),
-                            "attachment.add" | "message.send" | "draft.submit"
+                            "attachment.add" | "message.send" | "draft.submit" | "thread.create"
                         ))
                     || ((attachment_maintenance || instruction_read) && operation_id.is_some())
                     || state.rescue_thread.is_some()
@@ -1050,6 +1053,29 @@ mod tests {
     }
 
     #[test]
+    fn classifies_narrow_storage_cleanup_operations() {
+        for category in ["raw", "managed_images"] {
+            let command =
+                build_command("storage.collect", Some(json!({"category": category}))).unwrap();
+            assert_eq!(access(&command), Access::Mutation);
+        }
+        for (dry_run, expected) in [(true, Access::Read), (false, Access::Mutation)] {
+            let command = build_command(
+                "index.remove",
+                Some(json!({"space_id":"retained", "dry_run":dry_run})),
+            )
+            .unwrap();
+            assert_eq!(access(&command), expected);
+        }
+        assert_eq!(
+            build_command("index.remove", Some(json!({"space_id":" "})))
+                .unwrap_err()
+                .code,
+            "not_allowed"
+        );
+    }
+
+    #[test]
     fn analytics_and_settings_reads_are_allowed_and_their_mutations_are_not() {
         for (command, args) in [
             (
@@ -1067,7 +1093,7 @@ mod tests {
         }
         // Nothing here has a preview in the pinned owner, or it stays on its Thread.
         for (command, args) in [
-            ("storage.collect", json!({"category":"raw"})),
+            ("storage.collect", json!({"category":"all"})),
             ("index.probe", json!({})),
             ("index.rebuild", json!({})),
             ("index.backfill", json!({})),

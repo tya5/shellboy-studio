@@ -283,6 +283,7 @@ export class AppModel {
   readonly sendState: Signal<SendState> = signal({ kind: "idle" });
   readonly threadOpenError = computed(() => this.selection.value.error);
   readonly actionError: Signal<ActionNotice | undefined> = signal(undefined);
+  readonly storageConsult: AppRequests;
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
@@ -412,6 +413,7 @@ export class AppModel {
     this.pairingTool = new Pairing(this.nowMs);
     this.pairing = this.pairingTool.view;
     this.appRequests = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
+    this.storageConsult = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.appRequestState = this.appRequests.view;
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
     this.marks = computed(() => {

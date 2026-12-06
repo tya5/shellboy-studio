@@ -4,7 +4,7 @@ import { ShellboyData, WebSocketTransport, type CacheFact } from "../../../data/
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { AppModel, noPending } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
@@ -220,4 +220,72 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
   expect(host.textContent).toContain(`${t("res.thresholdLimit")}: 20 KiB`);
   expect(fact(t("res.minimumFree"))).toBe("4 KiB");
  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it("confirms raw cleanup in place and shows the accepted collection result", async () => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => call.command !== "storage.collect" && call.command !== "storage.status" });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
+ const storage = () => t.request("storage.status", call => call.selected_instance === undefined);
+ try {
+  const initial = storage();
+  model.insights.refreshRead("storage");
+  const read = await initial;
+  const accepted = signalArrival(() => model.insights.storage.value.value?.reclaimableBytes);
+  try { await act(async () => {
+   t.ok(read.id, { db_bytes: 8192, logical_raw_bytes: 4096, reclaimable_bytes: 2048, reclaimable_is_lower_bound: true });
+   await accepted.promise;
+   render(<StoragePane model={model} />, host);
+  }); } finally { accepted.dispose(); }
+  const confirm = "Collect expired output";
+  expect(button(confirm)).toBeUndefined();
+  act(() => button("Review expired output").click());
+  expect(host.textContent).toContain("Amount Core reports as reclaimable (lower bound): 2 KiB");
+  const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === "raw");
+  const refresh = storage();
+  act(() => button(confirm).click());
+  expect(button(confirm).disabled).toBe(true);
+  const receipt = await collect;
+  await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, deferred: true }); await refresh; });
+  expect(host.textContent).toContain("Raw output Core collected: 1 KiB");
+  expect(host.textContent).toContain("Core deferred some reclamation work.");
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
+
+it("consults through an ordinary message to the new Thread using accepted storage facts", async () => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => !["storage.status", "thread.create", "message.send"].includes(call.command) });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ const start = model.storageConsult.create.bind(model.storageConsult);
+ let settlement: ReturnType<typeof start> | undefined;
+ vi.spyOn(model.storageConsult, "create").mockImplementation(text => settlement = start(text));
+ try {
+  const read = t.request("storage.status", call => call.selected_instance === undefined);
+  model.insights.refreshRead("storage");
+  const receipt = await read;
+  const accepted = signalArrival(() => model.insights.storage.value.value?.dbBytes);
+  try { await act(async () => {
+   t.ok(receipt.id, { db_bytes: 8192, logical_raw_bytes: 1024 });
+   await accepted.promise;
+   render(<StoragePane model={model} />, host);
+  }); } finally { accepted.dispose(); }
+  const input = host.querySelector("input")!;
+  act(() => { input.value = "Free disk space"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const created = t.request("thread.create", call => call.selected_instance === "i1" && !(call.args as { parent_thread_id?: string }).parent_thread_id);
+  const sent = t.request("message.send", call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "consult");
+  const form = input.form!;
+  act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const create = await created;
+  await act(async () => { t.ok(create.id, { ...f.db.details.lead, thread_id: "consult" }); await sent; });
+  const message = await sent;
+  const { text } = message.args as { text: string };
+  expect(text).toContain("Free disk space");
+  expect(text).toContain(`${model.t.value("res.cat.raw")}: 1024 B`);
+  expect(text).toContain("Per-Thread sizes: unknown; none measured.");
+  expect(text).toContain("ask me before anything destructive");
+  await act(async () => { t.ok(message.id, { thread_id: "consult", message_id: "consult-message" }); await settlement; });
+  expect(model.route.value).toMatchObject({ view: "conversation", threadId: "consult" });
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });

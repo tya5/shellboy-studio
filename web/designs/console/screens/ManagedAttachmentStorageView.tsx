@@ -9,11 +9,12 @@ import { SettingRow } from "../system/components/SettingRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
-export function ManagedAttachmentStorageView({ view, onIntent, opener, description, returnFocus }: {
+export function ManagedAttachmentStorageView({ view, onIntent, opener, description, returnFocus, inline }: {
   view: { state: ManagedState; facts: ManagedFacts; t: Translate };
   onIntent(intent: ManagedIntent): void;
   opener?: Ref<HTMLButtonElement>;
   description: string;
+  inline?: boolean;
   returnFocus(): HTMLElement | null;
 }) {
   const { state, facts, t } = view;
@@ -31,9 +32,16 @@ export function ManagedAttachmentStorageView({ view, onIntent, opener, descripti
     {!!report?.count && <Notice tone="bad" title={t("storage.reclaimFailures", { count: String(report.count) })}>
       {report.refusals?.map((reason, index) => <p key={index}>{reason}</p>)}
     </Notice>}
+    {inline && report?.removed !== undefined && <p role="status">{t("storage.cleanupManagedResult", { count: report.removed })}</p>}
     {report?.deferred && <Notice tone="wait">{t("storage.reclaimDeferred")}</Notice>}
     {report?.truncated && <Notice tone="wait">{t("storage.reclaimTruncated")}</Notice>}
-    {allowed && selected && instance === selected && <WorkSheet open role="alertdialog" title={t("storage.reclaimNow")} describedBy={description}
+    {inline && allowed && selected && instance === selected && <div aria-label={t("storage.reclaimNow")}>
+      <p>{t("storage.cleanupManagedReported", { amount: bytes === undefined ? t("storage.cleanupUnknown") : formatBytes(bytes) })}</p>
+      <p>{t("storage.reclaimConfirm")}</p>
+      <Button variant="ghost" disabled={pending} onClick={() => { onIntent({ type: "close" }); returnFocus()?.focus(); }}>{t("common.close")}</Button>
+      <Button variant="stop-confirm" disabled={pending} onClick={() => onIntent({ type: "reclaim" })}>{t("storage.reclaimNow")}</Button>
+    </div>}
+    {!inline && allowed && selected && instance === selected && <WorkSheet open role="alertdialog" title={t("storage.reclaimNow")} describedBy={description}
       close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }} dismissOnOutside={false}
       onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={returnFocus}
       footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => onIntent({ type: "reclaim" })}>{t("storage.reclaimNow")}</Button>}>
