@@ -3,19 +3,6 @@ import { Cancel, type ArchiveResult, type Operations, type Outcome, type ThreadS
 
 export type LargeThreadRow = { thread_id: string; title: string; archived: boolean };
 
-export function largeThreadArchivePublication(rows: ReadonlyMap<string, LargeThreadRow>, id: string, result: Outcome<ArchiveResult>) {
-  const row = rows.get(id);
-  if (!result.ok) {
-    const missing = result.error.kind === "owner" && result.error.code === "thread_not_found";
-    const next = missing ? new Map(rows) : undefined;
-    next?.delete(id);
-    return { rows: next ?? rows, error: result.error.message, missing, archived: false };
-  }
-  const { archived, already } = result.value;
-  if (!(Array.isArray(archived) && archived.includes(id)) && !(Array.isArray(already) && already.includes(id))) return;
-  return { rows: !row || row.archived ? rows : new Map(rows).set(id, { ...row, archived: true }), error: undefined, missing: false, archived: true };
-}
-
 export class LargeThreadReview {
   readonly rows = signal<ReadonlyMap<string, LargeThreadRow>>(new Map());
   readonly cursor = signal<string>();
@@ -68,43 +55,54 @@ export class LargeThreadReview {
     if (checked) ids.add(id); else ids.delete(id);
     this.selectionIntent.value = ids;
   }
-  remove(id: string, publishedRows?: ReadonlyMap<string, LargeThreadRow>) {
-    if (!this.live()) return;
-    this.awaitingRefresh.delete(id);
-    this.actionsDuringPage?.set(id, "missing");
-    batch(() => {
-      if (publishedRows) this.rows.value = publishedRows;
-      else if (this.rows.peek().has(id)) {
-        const rows = new Map(this.rows.peek());
-        rows.delete(id);
-        this.rows.value = rows;
-      }
-      const sizes = new Map(this.sizes.peek());
-      if (sizes.delete(id)) this.sizes.value = sizes;
-      const unreadable = new Set(this.unreadable.peek());
-      if (unreadable.delete(id)) this.unreadable.value = unreadable;
-      const selected = new Set(this.selectionIntent.peek());
-      if (selected.delete(id)) this.selectionIntent.value = selected;
-    });
+  get snapshot() {
+    return { rows: this.rows.value, sizes: this.sizes.value, unreadable: this.unreadable.value,
+      selected: this.selected.value, pending: this.pending.value, loading: this.loading.value,
+      complete: this.complete.value, stale: this.stale.value, cursor: this.cursor.value,
+      error: this.error.value, listError: this.listError.value };
+  }
+
+  remove(id: string) {
+    if (this.live()) batch(() => this.setMembership(id, "missing"));
   }
 
   settleArchive(id: string, result: Outcome<ArchiveResult>) {
     if (!this.live()) return;
-    const publication = largeThreadArchivePublication(this.rows.peek(), id, result);
-    if (!publication) return;
+    if (!result.ok) {
+      batch(() => {
+        this.error.value = result.error.message;
+        if (result.error.kind === "owner" && result.error.code === "thread_not_found") this.setMembership(id, "missing");
+      });
+      return;
+    }
+    const { archived, already } = result.value;
+    if (!(Array.isArray(archived) && archived.includes(id)) && !(Array.isArray(already) && already.includes(id))) return;
     batch(() => {
-      this.error.value = publication.error;
-      if (publication.missing) this.remove(id, publication.rows);
-      else if (publication.archived) this.archived(id, publication.rows);
+      this.error.value = undefined;
+      this.setMembership(id, "archived");
     });
   }
 
-  archived(id: string, publishedRows?: ReadonlyMap<string, LargeThreadRow>) {
-    if (!this.live()) return;
-    if (this.actionsDuringPage?.get(id) !== "missing") this.actionsDuringPage?.set(id, "archived");
+  private setMembership(id: string, disposition: "missing" | "archived") {
+    if (disposition === "archived" && this.actionsDuringPage?.get(id) === "missing") return;
+    this.actionsDuringPage?.set(id, disposition);
     const row = this.rows.peek().get(id);
-    if (publishedRows) this.rows.value = publishedRows;
-    else if (row && !row.archived) this.rows.value = new Map(this.rows.peek()).set(id, { ...row, archived: true });
+    if (disposition === "archived") {
+      if (row && !row.archived) this.rows.value = new Map(this.rows.peek()).set(id, { ...row, archived: true });
+      return;
+    }
+    this.awaitingRefresh.delete(id);
+    if (row) {
+      const rows = new Map(this.rows.peek());
+      rows.delete(id);
+      this.rows.value = rows;
+    }
+    const sizes = new Map(this.sizes.peek());
+    if (sizes.delete(id)) this.sizes.value = sizes;
+    const unreadable = new Set(this.unreadable.peek());
+    if (unreadable.delete(id)) this.unreadable.value = unreadable;
+    const selected = new Set(this.selectionIntent.peek());
+    if (selected.delete(id)) this.selectionIntent.value = selected;
   }
 
   consultFacts() {

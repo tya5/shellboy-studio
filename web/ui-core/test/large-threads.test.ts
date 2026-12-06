@@ -188,13 +188,23 @@ it("does not let a held page undo an exact Archive or removal", async () => {
   const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["archive", "deleted"], "next")).mockReturnValueOnce(held);
   const review = new LargeThreadReview({ threadList, threadSize: measurement }, signal(0), "owner", "epoch", () => true);
   await review.refresh(); review.select("deleted", true);
+  await review.measure(false);
+  expect(review.sizes.value.has("deleted")).toBe(true);
   const more = review.more();
-  review.archived("archive"); review.remove("deleted");
+  review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "io_failed", message: "refused" } });
+  expect(review.snapshot).toMatchObject({ error: "refused" });
+  expect(review.rows.value.has("deleted")).toBe(true);
+  expect(review.selected.value.has("deleted")).toBe(true);
+  expect(review.sizes.value.has("deleted")).toBe(true);
+  review.settleArchive("archive", { ok: true, value: { archived: ["archive"] } });
+  review.settleArchive("deleted", { ok: false, error: { kind: "owner", code: "thread_not_found", message: "gone" } });
   publish(page(["archive", "deleted"]));
   await more;
   expect(review.rows.value.get("archive")?.archived).toBe(true);
   expect(review.rows.value.has("deleted")).toBe(false);
   expect(review.selected.value.has("deleted")).toBe(false);
+  expect(review.sizes.value.has("deleted")).toBe(false);
+  expect(review.error.value).toBe("gone");
   review.retire();
 });
 

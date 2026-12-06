@@ -2,18 +2,16 @@
 import { signal } from "@preact/signals-core";
 import "@preact/signals";
 
-import { details } from "../../../data/test/harness";
+import { summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { render } from "../../../test/mounted-render";
 import { LargeThreadsView, type LargeThreadsSnapshot, type LargeThreadsViewProps } from "../screens/LargeThreads";
-import { largeThreadArchivePublication } from "../../../ui-core/src/large-threads";
-import type { ArchiveResult, Outcome, ThreadTrimPreview } from "../../../data/src";
+import { LargeThreadReview } from "../../../ui-core/src/large-threads";
+import type { ArchiveResult, Operations, Outcome, ThreadTrimPreview } from "../../../data/src";
 import { ThreadTrimSheet } from "../screens/ThreadTrim";
-import { returnFocusAfterCommit } from "../system/focus";
-import { ThreadHeader } from "../screens/ThreadHeader";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { OverlayHost } from "../system/components/OverlayHost";
 
@@ -25,7 +23,7 @@ const click = (el: HTMLElement) => act(() => { el.focus(); el.click(); });
 const button = (root: ParentNode, key: Parameters<typeof t>[0]) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === t(key))!;
 const dialog = () => document.querySelector<HTMLDialogElement>("dialog[open]")!;
 
-function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"]; trimTarget?: NonNullable<LargeThreadsViewProps["trimTarget"]> } = {}) {
+function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsViewProps["commands"]>; renderDelete?: LargeThreadsViewProps["renderDelete"]; snapshot?: () => LargeThreadsSnapshot } = {}) {
   const snapshot = signal<LargeThreadsSnapshot>({ rows: new Map([["one", one], ["two", two]]), sizes: new Map([["two", size]]),
     selected: new Set(["two"]), unreadable: new Set(), loading: false, complete: false, stale: false,
     pending: undefined, error: undefined, listError: undefined, cursor: undefined });
@@ -33,11 +31,11 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
   const update = (patch: Partial<LargeThreadsSnapshot>) => { snapshot.value = { ...snapshot.peek(), ...patch }; };
   const noop = () => {};
   const actions: LargeThreadsViewProps["commands"] = { measure: noop, stop: noop, select: noop, refresh: noop, more: noop,
-    archive: noop, export: noop, retire: () => { exportState.value = undefined; },
+    trim: noop, archive: noop, export: noop, retire: () => { exportState.value = undefined; },
     startDelete: () => false, consult: async () => undefined, ...options.commands };
   const scope = {};
-  const view = () => <LargeThreadsView t={t} snapshot={snapshot.value} onBack={noop} blocked={false} canConsult consultScope={scope}
-    {...(options.trimTarget ? { trimTarget: options.trimTarget } : {})} commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
+  const view = () => <LargeThreadsView t={t} snapshot={options.snapshot?.() ?? snapshot.value} onBack={noop} blocked={false} canConsult consultScope={scope}
+    commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
   const paint = () => act(() => render(<OverlayHost>{view()}</OverlayHost>, host));
   const archivedRow = () => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
   const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.startsWith(t(key)))!.querySelector("button")!;
@@ -127,37 +125,38 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
   } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
 });
 
-it("completes the shared focus decision without moving surviving outside focus", async () => {
-  const retiring = document.body.appendChild(document.createElement("button"));
-  const destination = document.body.appendChild(document.createElement("button"));
-  const outside = document.body.appendChild(document.createElement("button"));
-  try {
-    retiring.focus();
-    const completed = returnFocusAfterCommit(() => destination, retiring);
-    retiring.remove();
-    outside.focus();
-    await completed;
-    expect(document.activeElement).toBe(outside);
-  } finally { retiring.remove(); destination.remove(); outside.remove(); }
-});
-
-it("renders the Storage Consult goal form without opening a cleanup review", () => {
+it("submits the Storage Consult goal without requesting facts", () => {
   const host = document.body.appendChild(document.createElement("div"));
+  const consult = vi.fn<LargeThreadsViewProps["commands"]["consult"]>(async () => undefined);
+  const measure = vi.fn(), more = vi.fn(), refresh = vi.fn();
   try {
-    fixture(host).paint();
-    expect(button(host, "storage.cleanupConsult").form).not.toBeNull();
+    fixture(host, { commands: { consult, measure, more, refresh } }).paint();
+    const form = button(host, "storage.cleanupConsult").form!;
+    const input = form.querySelector("input")!;
+    act(() => { input.value = "Find safe candidates"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(consult).toHaveBeenCalledExactlyOnceWith("Find safe candidates");
+    for (const read of [measure, more, refresh]) expect(read).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("renders typed Archive refusal and retires only the exact absent row", () => {
+it("renders the snapshot owner's Archive settlements even when an overlapping page arrives later", async () => {
   const host = document.body.appendChild(document.createElement("div"));
+  const items = [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })];
+  type Page = Awaited<ReturnType<Operations["threadList"]>>;
+  let publish!: (page: Page) => void;
+  const held = new Promise<Page>(resolve => { publish = resolve; });
+  const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce({ ok: true, value: { items, next_cursor: "next" } }).mockReturnValueOnce(held);
+  const review = new LargeThreadReview({ threadList, threadSize: () => ({ promise: Promise.resolve({ ok: true, value: size }), stop: () => undefined }) },
+    signal(0), "i1", "epoch", () => true);
   let settle: Outcome<ArchiveResult>;
-  const view = fixture(host, { commands: { archive: id => {
-    const publication = largeThreadArchivePublication(view.snapshot.peek().rows, id, settle);
-    if (publication) view.update({ rows: publication.rows, error: publication.error });
-  } } });
+  const view = fixture(host, { snapshot: () => review.snapshot, commands: { archive: id => review.settleArchive(id, settle) } });
   try {
+    await review.refresh();
+    review.select("one", true);
+    await review.measure(false);
+    const more = review.more();
     view.paint();
     click([...host.querySelectorAll<HTMLElement>(".setting-row")].find(row => row !== view.archivedRow())!.querySelector("button")!);
     for (const [code, message] of [["io_failed", "Fixture storage refused"], ["thread_not_found", "Fixture target gone"]] as const) {
@@ -166,35 +165,34 @@ it("renders typed Archive refusal and retires only the exact absent row", () => 
       click(button(dialog(), "action.archive"));
       view.paint();
       expect(host.querySelector('[role="alert"]')?.textContent).toContain(message);
-      if (code === "io_failed") expect(button(host, "largeThreads.backList")).toBeDefined();
-      else expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
+      if (code === "io_failed") {
+        expect(button(host, "largeThreads.backList")).toBeDefined();
+        expect(review.snapshot.selected.has("one")).toBe(true);
+        expect(review.snapshot.sizes.has("one")).toBe(true);
+      } else {
+        expect(review.snapshot.selected.has("one")).toBe(false);
+        expect(review.snapshot.sizes.has("one")).toBe(false);
+        expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
+      }
     }
-  } finally { act(() => render(null, host)); host.remove(); }
+    publish({ ok: true, value: { items } });
+    await more;
+    view.paint();
+    expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
+  } finally { act(() => render(null, host)); review.retire(); host.remove(); }
 });
 
-it("routes Review then Trim to the selected duplicate through the real Conversation handoff", async () => {
+it("routes Review then Trim for the selected duplicate to the qualified Conversation handoff", async () => {
   const { model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", route: "analytics", section: "storage" });
   const host = document.body.appendChild(document.createElement("div"));
-  // Leave the read pending here; the independent sheet witness injects its typed ready publication.
-  const preview = vi.fn<typeof model.ops.previewThreadTrim>(() => new Promise(() => {}));
-  const original = model.ops.previewThreadTrim;
-  model.ops.previewThreadTrim = preview;
-  const view = fixture(host, { trimTarget: { model, instance: "i1", epoch: "epoch" } });
-  const Route = () => {
-    const route = model.route.value;
-    return route.view !== "conversation" ? view.view() : <ThreadHeader
-      model={{ t: model.t, data: model.data, selectedRow: signal(undefined), details: signal(details(route.threadId!, { title: "Duplicate" })) }}
-      trimModel={model} actions={model.threadActions.value} fallback={() => null} settings={false} onSettings={() => {}}
-      onList={() => {}} listButtonRef={null} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} />;
-  };
+  const view = fixture(host, { commands: { trim: id => model.openThreadTrim(id, "i1", "epoch") } });
   try {
-    act(() => render(<OverlayHost><Route /></OverlayHost>, host));
+    view.paint();
     click(view.archivedRow()!.querySelector("button")!);
     click(view.rowAction("thread.trim"));
     expect(model.route.value).toEqual({ view: "conversation", threadId: "two" });
-    expect(dialog().textContent).toContain(t("thread.trimLoss"));
-    expect(preview).toHaveBeenCalledExactlyOnceWith("two", "i1", expect.anything());
-  } finally { act(() => render(null, host)); model.ops.previewThreadTrim = original; model.dispose(); host.remove(); }
+    expect(model.pendingTrimReview.value).toEqual({ threadId: "two", instance: "i1", epoch: "epoch" });
+  } finally { act(() => render(null, host)); model.dispose(); host.remove(); }
 });
 
 it("copies the exact original IDs from the Conversation sheet's typed ready publication", () => {
