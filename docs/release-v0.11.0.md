@@ -4,7 +4,7 @@
 
 ## English
 
-Draft. Core version and release pin: **TODO**. Shellboy Services version and release pin: **TODO**. Required native Core IPC protocol: **TODO**. A Core with a different IPC protocol will not connect. See the [readiness record](development/release-v0.11.0-readiness.md) for verification status.
+Core pairing: **v0.25.0** (tag commit `f97f064a3dc1417df0604fc059f4ed1a32d2082b`, native IPC **100**). Shellboy Services version and release pin: **TODO**. A Core with a different IPC protocol will not connect. See the [readiness record](development/release-v0.11.0-readiness.md) for verification status.
 
 ### Changes since v0.10.0
 
@@ -19,9 +19,13 @@ Draft. Core version and release pin: **TODO**. Shellboy Services version and rel
 - **Use more screen space on phones (#387).** Apps, Settings, and Analytics put the section opener in the first toolbar instead of giving it a row of its own. Desktop and tablet layouts are unchanged.
 - **Reliability and release checks (#381).** Studio handles refreshed Thread and resource facts without discarding accepted data unnecessarily. Analytics groups usage and resources, including memory and storage. Token summaries show compact figures with exact values available. Compaction tables distinguish pending or unreadable input from missing input; Conversation panels use a compact empty state. Candidate workflow syntax is checked before release preparation; that check does not qualify packages for release.
 
+- **Trim one Thread after review (#379).** Preview eligible originals before confirming Trim. You can export retained history as JSONL first. With a save picker, Studio reports Saved only after the file closes; with an ordinary download, it reports handoff to the browser, not a verified save. Export never confirms Trim. Import creates a new Thread, subject to Core's import limits.
+- **Keep local actions available in no-auth mode (#373, #390).** Direct same-origin loopback browser requests can use the supported local folder and file actions. Cross-site requests stay refused; extra allowed hosts do not gain native local access.
+- **Clearer Connections and app controls (#371, #374).** Connection key state uses consistent labels, and the old named-instance action is gone. External-agent settings and picker controls landed as groundwork (#388); this pairing does not ship Core agent delegation.
+
 ### Upgrade
 
-Quit Studio and let Core finish shutting down before upgrading. If you manage Core yourself, shut it down separately and use the exact supported Core release (**TODO: final verified pairing**). Back up the entire Core data directory and any configuration stored outside it before starting the new Core. Replacing the binary does not undo a data migration.
+Quit Studio and let Core finish shutting down before upgrading. If you manage Core yourself, shut it down separately and use the exact supported Core release (**v0.25.0**, native IPC 100). Back up the entire Core data directory and any configuration stored outside it before starting the new Core. Replacing the binary does not undo a data migration.
 
 ### Verification and notices
 
@@ -29,7 +33,7 @@ Release qualification is pending. CLI archives and desktop bundles are intended 
 
 ## 日本語
 
-ドラフト。Core のバージョンと固定先は **TODO**、Shellboy Services のバージョンと固定先は **TODO**、必要なネイティブ Core IPC プロトコルは **TODO** です。IPC プロトコルが異なる Core には接続できません。検証の状況は[リリース準備記録](development/release-v0.11.0-readiness.md)を参照してください。
+Core の組み合わせは **v0.25.0**（タグのコミット `f97f064a3dc1417df0604fc059f4ed1a32d2082b`、ネイティブ IPC **100**）です。Shellboy Services のバージョンと固定先は **TODO** です。IPC プロトコルが異なる Core には接続できません。検証の状況は[リリース準備記録](development/release-v0.11.0-readiness.md)を参照してください。
 
 ### v0.10.0 からの変更
 
@@ -44,9 +48,13 @@ Release qualification is pending. CLI archives and desktop bundles are intended 
 - **スマートフォンで表示領域が広がります（#387）。** アプリ、設定、分析のセクション切り替えボタンを、専用の行ではなく最初のツールバーに配置しました。デスクトップとタブレットの配置は変わりません。
 - **信頼性とリリースチェックを改善しました（#381）。** Thread やリソースの情報を更新するときに、取得済みの結果を不必要に破棄しません。分析では使用量とメモリ・ストレージなどのリソースをまとめて表示します。トークン数は簡潔な表記と正確な値を確認できます。圧縮の一覧では入力待ち、読み取れない入力、入力なしを区別し、会話パネルの空欄表示は簡潔になりました。リリース準備前に候補ビルドのワークフロー構文を検査します。この検査だけで配布物の検証が完了するわけではありません。
 
+- **確認してから個別の Thread の履歴を整理できます（#379）。** 対象となる原文をプレビューしてから確定します。先に保持されている履歴を JSONL でエクスポートできます。保存先を選べる場合はファイルが閉じられた後に保存済みと表示し、通常のダウンロードではブラウザーに引き渡したことだけを表示します。エクスポートで履歴整理が確定することはありません。インポートでは Core の制限内で新しい Thread が作成されます。
+- **認証なしでもローカル操作を利用できます（#373、#390）。** 同一オリジンのループバック接続では、対応するローカルのフォルダやファイルの操作が利用できます。別オリジンからの要求は引き続き拒否し、追加で許可したホストにローカル操作の権限は付与しません。
+- **接続とアプリの操作を整理しました（#371、#374）。** 接続のキー状態の表示を統一し、名前付きインスタンスの操作を削除しました。外部エージェントの設定と選択 UI の準備も入りましたが（#388）、この組み合わせには Core のエージェント委任は含まれません。
+
 ### 更新時
 
-更新前に Studio を終了し、Core の終了処理が終わるまで待ってください。Core を別途管理している場合はご自身で終了し、対応する正確な Core リリース（**TODO：検証済みの組み合わせ**）を使用してください。新しい Core の起動前に、データディレクトリ全体と、その外にある設定ファイルをバックアップしてください。バイナリを戻すだけではデータ移行は取り消せません。
+更新前に Studio を終了し、Core の終了処理が終わるまで待ってください。Core を別途管理している場合はご自身で終了し、対応する正確な Core リリース（**v0.25.0**、ネイティブ IPC 100）を使用してください。新しい Core の起動前に、データディレクトリ全体と、その外にある設定ファイルをバックアップしてください。バイナリを戻すだけではデータ移行は取り消せません。
 
 ### 検証とライセンス通知
 
