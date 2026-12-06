@@ -92,8 +92,25 @@ async fn observe<O, F, Read>(
                 + Send,
         >,
     >;
-    let mut locations_read: Option<LocationRead> = None;
-    let mut locations_published = false;
+    enum LocationPublication {
+        Unread,
+        Reading {
+            read: LocationRead,
+            newer_demand: bool,
+        },
+        Published,
+    }
+    let start_locations = |instance: String, epoch: String| {
+        let owner = owner.clone();
+        LocationPublication::Reading {
+            newer_demand: false,
+            read: Box::pin(async move {
+                let paths = crate::locations::observe(owner.as_ref(), &instance, &epoch).await;
+                (instance, epoch, paths)
+            }),
+        }
+    };
+    let mut publication = LocationPublication::Unread;
     let mut cursor: Option<String> = None;
     let mut more = false;
     let mut connected_now = false;
@@ -110,12 +127,18 @@ async fn observe<O, F, Read>(
                 biased;
                 _ = cancel.cancelled() => return,
                 outcome = &mut wait => break outcome,
-                (instance, epoch, locations) = async { locations_read.as_mut().unwrap().await }, if locations_read.is_some() => {
-                    locations_read = None;
-                    if let Some(locations) = locations {
-                        locations_published = hub.publish_locations(&instance, &epoch, locations);
-                    }
+                (instance, epoch, locations, newer) = async {
+                    let LocationPublication::Reading { read, newer_demand } = &mut publication else { unreachable!() };
+                    let (instance, epoch, locations) = read.await;
+                    (instance, epoch, locations, *newer_demand)
+                }, if matches!(publication, LocationPublication::Reading { .. }) => {
+                    publication = match locations {
+                        Some(locations) if hub.publish_locations(&instance, &epoch, locations.clone()) => LocationPublication::Published,
+                        None if newer => start_locations(instance, epoch),
+                        _ => LocationPublication::Unread,
+                    };
                 }
+
             }
         };
         // "Local IPC work capacity is busy": nothing was applied. Routine for a looping client:
@@ -161,8 +184,7 @@ async fn observe<O, F, Read>(
                     None
                 };
                 connected_now = false;
-                locations_read = None;
-                locations_published = false;
+                publication = LocationPublication::Unread;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
@@ -222,11 +244,8 @@ async fn observe<O, F, Read>(
             .then_some(result.changes.as_slice())
             .unwrap_or_default();
         let owner_changed = owner_transition.is_some();
-        if owner_changed || reset {
-            locations_read = None;
-        }
         if owner_changed {
-            locations_published = false;
+            publication = LocationPublication::Unread;
         }
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
@@ -244,16 +263,14 @@ async fn observe<O, F, Read>(
                 shell_placements: result.shell_placement_changes,
             },
         );
-        // A refusal leaves the publication unread. An owner change or new event cut
-        // can qualify another read; timeout replies from events.wait never do.
-        if status_demand && !locations_published && locations_read.is_none() {
-            let owner = owner.clone();
-            let instance = welcome.instance_id;
-            let epoch = last_epoch.clone();
-            locations_read = Some(Box::pin(async move {
-                let paths = crate::locations::observe(owner.as_ref(), &instance, &epoch).await;
-                (instance, epoch, paths)
-            }));
+        if status_demand {
+            match &mut publication {
+                LocationPublication::Unread => {
+                    publication = start_locations(welcome.instance_id, last_epoch.clone())
+                }
+                LocationPublication::Reading { newer_demand, .. } => *newer_demand = true,
+                LocationPublication::Published => {}
+            }
         }
     }
 }
@@ -389,6 +406,11 @@ mod tests {
                 if info.owner_version.as_deref() == Some("fixture owner build")
                     && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION
                     && info.locations.is_none()));
+            replies.send(cut("resync_required")).unwrap();
+            tab.wake.notified().await;
+            let (pending, owner) = hub.take(&tab);
+            assert!(pending.resync);
+            assert!(matches!(owner, OwnerState::Connected { info } if info.locations.is_none()));
             let (received, refused) = oneshot::channel();
             status_replies
                 .send((
@@ -397,11 +419,6 @@ mod tests {
                 ))
                 .unwrap();
             refused.await.unwrap();
-            replies.send(cut("resync_required")).unwrap();
-            tab.wake.notified().await;
-            let (pending, owner) = hub.take(&tab);
-            assert!(pending.resync);
-            assert!(matches!(owner, OwnerState::Connected { info } if info.locations.is_none()));
             let (received, _) = oneshot::channel();
             status_replies
                 .send((
