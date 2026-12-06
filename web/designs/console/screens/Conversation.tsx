@@ -263,11 +263,11 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
           // Own-send local rows are not entries in the accepted plan.
           const livePresence = displayEntry?.item.source === item.source ? presentation?.livePresence : assistantTextMembership(item) === "live-presence";
-          return <div data-live-overlay={livePresence ? "" : undefined}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
+          return <div data-live-overlay={livePresence ? "" : undefined}><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
             {record ? <LiveRecordChrome model={model} record={record} /> : null}
-          </Message></div>;
+          </Message></ConversationFileLinks></div>;
         }
-        if (!node) return <Markdown text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={!item.source.nodeId && item.source.kind === "text" && item.source.textComplete === false} />;
+        if (!node) return <ConversationFileLinks model={model}><Markdown text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={!item.source.nodeId && item.source.kind === "text" && item.source.textComplete === false} /></ConversationFileLinks>;
         const nodeAuthoritative = allProseNode(node);
         const firstProseItem = node.items?.find(item => item.kind === "text")?.item_identity;
         const primaryProse = nodeAuthoritative && item.source.itemIdentity === firstProseItem;

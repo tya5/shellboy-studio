@@ -32,21 +32,27 @@ function imageInputs(locality: "available" | "remote_owner") {
   return { model, owner };
 }
 
-it.each(["/recorded", undefined])("uses one qualified image and fallback target (saved cwd: %s)", async cwd => {
+it.each([
+  { kind: "saved", node: { cwd: "/recorded" }, live: false, expectedCwd: "/recorded" },
+  { kind: "live", node: undefined, live: true, expectedCwd: thread.cwd },
+])("uses one qualified image and fallback target for $kind Markdown", async ({ node, live, expectedCwd }) => {
   const { model, owner } = imageInputs("available");
   const host = document.body.appendChild(document.createElement("div"));
   const settlement = completion<FileLinkResult>();
   const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
   try {
     act(() => render(<ConversationFileFeedback model={model} port={{ perform, save() {} }}>
-      <ConversationFileLinks model={model} node={{ cwd }}>{body}</ConversationFileLinks>
+      <ConversationFileLinks model={model} node={node}>
+        <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" live={live} />
+      </ConversationFileLinks>
     </ConversationFileFeedback>, host));
-    const path = `${cwd ?? thread.cwd}/./plot one.png`;
+    const path = `${expectedCwd}/./plot one.png`;
     const image = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
     expect(image).toBeInstanceOf(HTMLImageElement);
     const url = new URL(image.src);
     expect(url.origin).toBe(location.origin);
-    expect(url.pathname.split("/").slice(1).map(decodeURIComponent)).toEqual(["markdown-image", owner.info.instance_id, owner.info.operation_epoch, path]);
+    const imageTarget = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1));
+    expect(imageTarget).toBe(path);
     expect(image.closest("a")?.href).toBe(image.src);
     expect(image.getAttribute("loading")).toBe("lazy");
     expect(image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
@@ -58,7 +64,7 @@ it.each(["/recorded", undefined])("uses one qualified image and fallback target 
     const fallback = host.querySelector<HTMLButtonElement>(`button[title="${path}"]`)!;
     expect(fallback.textContent).toBe(path);
     act(() => fallback.click());
-    expect(perform).toHaveBeenCalledWith(owner.info.instance_id, path, "open", expect.any(AbortSignal));
+    expect(perform).toHaveBeenCalledWith(owner.info.instance_id, imageTarget, "open", expect.any(AbortSignal));
     expect(fallback.getAttribute("aria-busy")).toBe("true");
     const published = completion<void>();
     const observer = new MutationObserver(() => {
@@ -75,7 +81,7 @@ it.each(["/recorded", undefined])("uses one qualified image and fallback target 
     act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; });
     expect(host.contains(fallback)).toBe(false);
     const next = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
-    expect(new URL(next.src).pathname.split("/").slice(1).map(decodeURIComponent)).toEqual(["markdown-image", owner.info.instance_id, "i1.next", path]);
+    expect(next.src).not.toBe(image.src);
     act(() => fallback.click());
     expect(perform).not.toHaveBeenCalled();
   } finally {

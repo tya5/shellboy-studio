@@ -84,9 +84,9 @@ type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
 };
 
 export function ConversationFileLinks({ model, node, children }: {
-  model: NodeLinkModel; node: Pick<HistoryItem, "cwd">; children: ComponentChildren;
+  model: NodeLinkModel; node?: Pick<HistoryItem, "cwd">; children: ComponentChildren;
 }) {
-  const cwd = node.cwd;
+  const cwd = node?.cwd;
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
   const details = model.details.value;
