@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { ThreadActions } from "../../../ui-core/src/branching";
-import { LargeThreadReview } from "../../../ui-core/src/large-threads";
-import type { ThreadSummary } from "../../../data/src";
+import { LargeThreadReview, type LargeThreadRow } from "../../../ui-core/src/large-threads";
 import { ThreadExportReview } from "../../../ui-core/src/thread-export-review";
 import { exportThread } from "../../../data/src/thread-export";
 import { Check } from "../system/components/Check";
@@ -30,7 +29,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     const owner = model.data.owner.peek();
     return model.data.coreManagement.peek() && owner.state === "connected" && owner.info.instance_id === instance && owner.info.operation_epoch === epoch;
   };
-  const [review] = useState(() => new LargeThreadReview(model.ops, model.data, instance, epoch, current));
+  const [review] = useState(() => new LargeThreadReview(model.ops, model.data.listHint, instance, epoch, current));
   const [actions] = useState(() => new ThreadActions(model.ops, model.threadActions.peek().scope));
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
@@ -45,19 +44,15 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   const returnFocus = () => visibleFocusTarget(opener.current);
   const t = model.t.value;
   useLayoutEffect(() => {
-    void review.list.first();
+    void review.refresh();
     return () => { review.retire(); exportReview.retire(); };
   }, [review, exportReview]);
-  const canonical = model.data.threadRows.value;
-  const pageIds = review.list.ids.value;
+  const snapshot = review.rows.value;
+  const rows = [...snapshot.values()];
   const sizes = review.sizes.value;
   const unreadable = review.unreadable.value;
-  const loading = review.list.loading.value;
-  const rows = pageIds.flatMap(id => {
-    const row = canonical.get(id);
-    return row ? [row] : [];
-  });
-  const target = targetId ? canonical.get(targetId) : undefined;
+  const loading = review.loading.value;
+  const target = targetId ? snapshot.get(targetId) : undefined;
   useLayoutEffect(() => {
     if (!targetId || target) return;
     exportReview.retire();
@@ -86,20 +81,20 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   }, [pending, canMeasure]);
   const ranked = [...rows].sort((a,b) => (sizes.get(b.thread_id)?.total ?? -1) - (sizes.get(a.thread_id)?.total ?? -1));
   const total = [...sizes.values()].reduce((sum, size) => sum + size.total, 0);
-  const partial = !review.complete;
+  const partial = !review.complete.value;
   const back = (click: () => void, label: string) => <Button variant="ghost" onClick={click}>{label}</Button>;
-  const badge = (row: ThreadSummary) => row.archived_at ? <span class="muted caption">{t("largeThreads.archived")}</span> : null;
+  const badge = (row: LargeThreadRow) => row.archived ? <span class="muted caption">{t("largeThreads.archived")}</span> : null;
   const dismiss = () => { exportReview.retire(); setAction(undefined); actions.closeSelection(actions.selection.peek().session); };
   const deleteReview = () => {
     if (!target || !current() || !actions.startSelection()) return;
     const session = actions.selection.peek().session;
-    actions.toggleSelectedThread(session, target.thread_id, target.title, !!target.archived_at);
+    actions.toggleSelectedThread(session, target.thread_id, target.title, target.archived);
     actions.reviewSelectedDelete(session, true);
     exportReview.retire();
     setAction("delete");
   };
   const doExport = () => target && exportReview.start(exportThread, { instance, epoch, thread_id: target.thread_id },
-    () => current() && model.data.threadRows.peek().has(target.thread_id));
+    () => current() && review.rows.peek().has(target.thread_id));
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
   if (target) {
     const size = sizes.get(target.thread_id);
@@ -113,16 +108,18 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {actionRow("trim", t("thread.trim"), t("largeThreads.trimNote"))}
-      {!target.archived_at && actionRow("archive", t("action.archive"), t("largeThreads.archiveNote"))}
+      {!target.archived && actionRow("archive", t("action.archive"), t("largeThreads.archiveNote"))}
       {actionRow("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
       {actionRow("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
       {action === "delete" && <ThreadDeleteDialog model={model} actions={actions} target={{ threadIds: [target.thread_id], session: actions.selection.value.session, titleOf: () => target.title }}
-        onClose={dismiss} getReturnFocusTarget={returnFocus} />}
+        onClose={dismiss} onAccepted={ids => ids.forEach(id => review.remove(id))} getReturnFocusTarget={returnFocus} />}
       {(action === "export" || action === "archive") && <WorkSheet open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
           onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
         {action === "archive" ? <div class="stack"><p>{t("largeThreads.archiveNote")}</p><Button variant="primary" onClick={() => {
           if (!current()) return;
-          dismiss(); void model.archive(target.thread_id);
+          dismiss(); void model.archive(target.thread_id).then(out => {
+            if (out.ok && out.value.not_found?.includes(target.thread_id)) review.remove(target.thread_id);
+          });
         }}>{t("action.archive")}</Button></div> : <div class="stack"><p>{t("thread.trimExport.contents")}</p>
           {exportState === "pending" ? <p role="status">{exportText}</p> : <Button variant="ghost" onClick={() => void doExport()}>{t("thread.trimExport")}</Button>}
           {exportText && exportState !== "pending" && <Notice tone={exportState === "failed" ? "bad" : undefined}>{exportText}</Notice>}
@@ -139,7 +136,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={back(onBack,t("largeThreads.backStorage"))} />
     <div class="stack">
       <div class="band">
-        {canMeasure && rows.length ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
+        {canMeasure && (rows.length || review.cursor.value) ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
         {canMeasure && rows.some(row => selected.has(row.thread_id)) ? measure(false) : <span class="muted caption">{t("largeThreads.selected")}</span>}
         {pending && !pending.stopping ? <Button variant="ghost" buttonRef={stopButton} onClick={event => {
           if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: focus.current?.returnTo ?? "all", waitUntilIdle: true };
@@ -147,16 +144,19 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
         }}>{t("largeThreads.stop")}</Button> : <span class="muted caption">{t("largeThreads.stop")}</span>}
       </div>
       <div ref={progress} role="status" tabIndex={-1}>
-        {t("largeThreads.progress", { measured: sizes.size, count: pageIds.length, amount: sizes.size ? formatBytes(total) : t("largeThreads.unmeasured") })}
+        {t("largeThreads.progress", { measured: sizes.size, count: rows.length, amount: sizes.size ? formatBytes(total) : t("largeThreads.unmeasured") })}
         {blocked && !pending && <div>{t("largeThreads.settlementUnknown")}</div>}
         {partial && <div>{t("largeThreads.partial")}</div>}
         {pending?.name && <div>{t(pending.finishBeforeStop ? "largeThreads.finishBeforeStop" : pending.stopping ? "largeThreads.stopping" : "largeThreads.measuring", { name: pending.name })}</div>}
       </div>
+      {review.stale.value && <p role="status">{t("largeThreads.stale")}</p>}
+      {review.listError.value && <Notice tone="bad">{t("largeThreads.listFailed", { reason: review.listError.value })}</Notice>}
+      {(review.stale.value || review.listError.value) && !pending && !loading && back(() => void review.refresh(), t("common.refresh"))}
       {review.error.value && <Notice tone="bad">{review.error.value}</Notice>}
       <div>{ranked.map(row => <SettingRow key={row.thread_id} layout="actions" label={<Check checked={selected.has(row.thread_id)} onChange={checked => review.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>}
         description={pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : unreadable.has(row.thread_id) ? t("largeThreads.unreadable") : t("largeThreads.unmeasured")}
         control={back(() => setTarget(row.thread_id),t("largeThreads.review"))} />)}</div>
-      {loading ? <p role="status">{t("common.loading")}</p> : !pending && review.list.cursor.value ? back(() => void review.list.more(),t("threads.more")) : null}
+      {loading ? <p role="status">{t("common.loading")}</p> : !pending && review.cursor.value ? back(() => void review.more(),t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
     </div>
   </>;

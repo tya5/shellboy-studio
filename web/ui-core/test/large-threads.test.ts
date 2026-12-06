@@ -1,22 +1,14 @@
 import { signal } from "@preact/signals-core";
 import { expect, it, vi } from "vitest";
 import { summary } from "../../data/test/harness";
-import { Cancel, type Operations, type ShellboyData } from "../../data/src";
+import { Cancel, type Operations } from "../../data/src";
 import { LargeThreadReview } from "../src/large-threads";
 import { fixtureModel } from "./fixture";
 
-function listFixture(read: ReturnType<ShellboyData["trackMeasurementList"]>["walk"]) {
-  return () => {
-    const ids = signal<readonly string[]>([]);
-    return { ids, revision: signal(0), deleted: signal<readonly string[]>([]), loading: signal(false), cursor: signal<string>(),
-      first: async () => {}, more: async () => {}, close: () => {},
-      walk: async (...args: Parameters<typeof read>) => {
-        const out = await read(...args);
-        if (out.ok) ids.value = [...new Set([...ids.peek(), ...out.value.items])];
-        return out;
-      } };
-  };
-}
+const size = { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
+const measurement = (id: string) => ({ promise: Promise.resolve({ ok: true, value: { ...size, total: id.length } } as const), stop: () => undefined });
+
+const page = (ids: string[], next_cursor?: string) => ({ ok: true, value: { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) } } as const);
 
 it.each([false, true])("stops without starting a successor (cancellation refused: %s)", async refused => {
   let finish!: (value: Awaited<ReturnType<Operations["threadSize"]>["promise"]>) => void;
@@ -29,9 +21,9 @@ it.each([false, true])("stops without starting a successor (cancellation refused
     started();
     return { promise: held, stop };
   });
-  const threadRows = signal(new Map([["first", summary("first")], ["second", summary("second")]]));
-  const review = new LargeThreadReview({ threadSize }, { threadRows, trackMeasurementList: listFixture(async () => ({ ok: true, value: { items: ["first", "second"] } })) }, "owner", "epoch", () => true);
-  await review.list.first();
+  const threadList: Operations["threadList"] = async () => page(["first", "second"]);
+  const review = new LargeThreadReview({ threadSize, threadList }, signal(0), "owner", "epoch", () => true);
+  await review.refresh();
   expect(threadSize).not.toHaveBeenCalled();
   const attempt = review.measure(true);
   await dispatch;
@@ -48,19 +40,36 @@ it.each([false, true])("stops without starting a successor (cancellation refused
   expect(review.pending.value).toBeUndefined();
 });
 
-it("walks every page with exact IDs even if titles are not retained", async () => {
-  const threadSize = vi.fn<Operations["threadSize"]>(() => ({
-    promise: Promise.resolve({ ok: true, value: { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" } }), stop: () => {},
-  }));
-  const threadRows = signal(new Map([["first", summary("first")]]));
-  const review = new LargeThreadReview({ threadSize }, { threadRows, trackMeasurementList: listFixture(async cursor => ({ ok: true, value:
-    cursor ? { items: ["second"] } : { items: ["first"], next_cursor: "second-page" } })) }, "owner", "epoch", () => true);
-  await review.list.first();
-  await review.measure(true);
-  expect(threadSize.mock.calls.map(([thread]) => thread)).toEqual(["first", "second"]);
-  expect(review.sizes.value.get("second")?.measuredAt).toBe("2026-12-06T12:00:00Z");
-  expect(review.list.ids.value).toEqual(["first", "second"]);
-  expect(review.complete).toBe(true);
+it.each([false, true])("has one continuation for Measure all and Show more (stop during page: %s)", async stopping => {
+  let admit!: (value: ReturnType<typeof page>) => void;
+  let sent!: () => void;
+  const requested = new Promise<void>(resolve => { sent = resolve; });
+  const held = new Promise<ReturnType<typeof page>>(resolve => { admit = resolve; });
+  const threadList = vi.fn<Operations["threadList"]>(async args => {
+    if (!args?.cursor) return page(["first"], "second");
+    if (args.cursor === "second") { sent(); return held; }
+    return page(["third"]);
+  });
+  const threadSize = vi.fn<Operations["threadSize"]>(measurement);
+  const review = new LargeThreadReview({ threadSize, threadList }, signal(0), "owner", "epoch", () => true);
+  await review.refresh();
+  review.select("first", true);
+  const all = review.measure(true);
+  await requested;
+  if (stopping) review.stop();
+  admit(page(["second"], "third"));
+  await all;
+  if (stopping) {
+    expect(review.cursor.value).toBe("third");
+    expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["first"]);
+    await review.more();
+    expect(review.selected.value.has("first")).toBe(true);
+  } else expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["first", "second", "third"]);
+  expect([...review.rows.value.keys()]).toEqual(["first", "second", "third"]);
+  expect(review.complete.value).toBe(!stopping);
+  expect(review.cursor.value).toBeUndefined();
+  await review.more();
+  expect(threadList.mock.calls.map(([args]) => args?.cursor)).toEqual([undefined, "second", "third"]);
 });
 
 it("correlates Stop to the exact wire operation and awaits its cancelled result", async () => {
@@ -80,52 +89,59 @@ it("correlates Stop to the exact wire operation and awaits its cancelled result"
   model.dispose();
 });
 
-it("rejects an overtaken measurement list page and projects accepted archive and delete facts", async () => {
+it("marks a missed deletion on resync without reading until Refresh, then restores sizes only for re-admitted IDs", async () => {
   const { t, data, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
-  const old = summary("stale-row"), next = summary("next-row");
-  const review = new LargeThreadReview(model.ops, data, "i1", "epoch", () => true);
-  const view = review.list;
-  const pageCall = (cursor?: string) => t.request("thread.list", call => {
+  const threadSize = vi.fn<Operations["threadSize"]>(measurement);
+  const review = new LargeThreadReview({ threadList: model.ops.threadList.bind(model.ops), threadSize }, data.listHint, "i1", "epoch", () => true);
+  const matches = (cursor?: string) => (call: { args?: unknown }) => {
     const args = call.args as { archived?: string; order?: string; cursor?: string };
     return args.archived === "include" && args.order === "created" && args.cursor === cursor;
+  };
+  const first = t.request("thread.list", matches());
+  const opened = review.refresh();
+  const sent = await first;
+  expect(sent.selected_instance).toBe("i1");
+  t.ok(sent.id, page(["gone", "retained"]).value);
+  await opened;
+  expect(threadSize).not.toHaveBeenCalled();
+  await review.measure(true);
+  review.select("gone", true);
+  const before = t.calls("thread.list").filter(matches()).length;
+  const marked = new Promise<void>(resolve => {
+    const unsubscribe = review.stale.subscribe(stale => { if (stale) { unsubscribe(); resolve(); } });
   });
-  const held = pageCall();
-  const read = view.first();
-  const page = await held;
-  const replacement = pageCall();
-  t.push({ t: "changed", config_changed: false, list: true, thread_ids: [] });
-  t.ok(page.id, { items: [summary("overtaken")] });
-  t.ok((await replacement).id, { items: [old], next_cursor: "second" });
-  await read;
-  expect(view.ids.value).toEqual([old.thread_id]);
-  review.select(old.thread_id, true);
-  expect(data.threadRows.peek().has("overtaken")).toBe(false);
-  const second = pageCall("second");
-  const more = view.more();
-  t.ok((await second).id, { items: [next] });
+  t.push({ t: "resync" });
+  await marked;
+  expect(t.calls("thread.list").filter(matches())).toHaveLength(before);
+  expect(review.rows.value.has("gone")).toBe(true);
+  const refresh = t.request("thread.list", matches());
+  const refreshed = review.refresh();
+  t.ok((await refresh).id, page(["new"], "next").value);
+  await refreshed;
+  expect(review.rows.value.has("gone")).toBe(false);
+  expect(review.selected.value.has("gone")).toBe(false);
+  expect(review.sizes.value.size).toBe(0);
+  expect(review.stale.value).toBe(false);
+  const second = t.request("thread.list", matches("next"));
+  const more = review.more();
+  t.ok((await second).id, page(["retained"]).value);
   await more;
-  expect(view.ids.value).toEqual([old.thread_id, next.thread_id]);
-  expect(review.selected.value.has(old.thread_id)).toBe(true);
-
-  for (const items of [[{ ...old, archived_at: "2026-12-06T12:00:00Z" }], []]) {
-    const exact = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.includes(old.thread_id) === true);
-    const published = new Promise<void>(resolve => {
-      const off = data.threadRows.subscribe(rows => {
-        if (rows.get(old.thread_id)?.archived_at === items[0]?.archived_at && (rows.has(old.thread_id) === (items.length > 0))) {
-          queueMicrotask(() => off());
-          resolve();
-        }
-      });
-    });
-    t.push({ t: "changed", config_changed: false, list: false, thread_ids: [old.thread_id] });
-    t.ok((await exact).id, { items });
-    await published;
-  }
-  expect(view.ids.value).toEqual([next.thread_id]);
-  expect(t.calls("thread.size")).toEqual([]);
-  expect(review.selected.value.has(old.thread_id)).toBe(false);
+  expect([...review.sizes.value.keys()]).toEqual(["retained"]);
+  expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["gone", "retained"]);
   review.retire();
   model.dispose();
+});
+
+it("distinguishes an unavailable first page from a successful empty list", async () => {
+  const threadList = vi.fn<Operations["threadList"]>();
+  threadList.mockResolvedValueOnce({ ok: false, error: { kind: "owner", code: "io_failed", message: "List refused" } }).mockResolvedValueOnce(page([]));
+  const review = new LargeThreadReview({ threadSize: measurement, threadList }, signal(0), "owner", "epoch", () => true);
+  await review.refresh();
+  expect(review.listError.value).toBe("List refused");
+  expect(review.complete.value).toBe(false);
+  await review.refresh();
+  expect(review.listError.value).toBeUndefined();
+  expect(review.complete.value).toBe(true);
 });
 
 it("holds the same owner's slot after losing a sent measurement receipt", async () => {

@@ -14,12 +14,12 @@ function DeleteSheet({ model, getReturnFocusTarget, onClose, children }: SheetPr
 }
 
 type SetTarget = { threadIds: readonly string[]; session: object | undefined; titleOf: (id: string) => string | undefined };
-export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void }) {
-  if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
+export function ThreadDeleteDialog({ target, model, actions, getReturnFocusTarget, onClose, onAccepted }: { actions: ThreadActions; target: ThreadDeleteTarget | SetTarget; model: AppModel; getReturnFocusTarget: (id: string) => HTMLElement | null; onClose: () => void; onAccepted?: (ids: readonly string[]) => void }) {
+  if ("threadIds" in target) return <SetDeleteDialog model={model} actions={actions} target={target} onAccepted={onAccepted} getReturnFocusTarget={() => getReturnFocusTarget(target.threadIds[0] ?? "")} onClose={onClose} />;
   return <SingleDeleteDialog model={model} actions={actions} target={target} getReturnFocusTarget={getReturnFocusTarget} onClose={onClose} />;
 }
 
-function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget }) {
+function SetDeleteDialog({ target, onAccepted, ...sheet }: SheetProps & { target: SetTarget; onAccepted?: ((ids: readonly string[]) => void) | undefined }) {
   const { model, onClose, actions } = sheet;
   const t = model.t.value;
   const ids = [...target.threadIds].sort();
@@ -79,7 +79,7 @@ function SetDeleteDialog({ target, ...sheet }: SheetProps & { target: SetTarget 
     void actions.run(ops => ops.threadDeleteSet(ids, observed.preview_marker), out => {
       committing.current = false;
       if (out.ok) {
-        if (settle()) model.onThreadSetDeleted(ids);
+        if (settle()) { model.onThreadSetDeleted(ids); onAccepted?.(ids); }
         publish({ kind: "success", text: t("thread.deleteDone") });
       } else if (alive.current) {
         setPending(false);
