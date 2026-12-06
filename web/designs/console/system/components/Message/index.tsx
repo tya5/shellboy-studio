@@ -37,18 +37,22 @@ type AppLinkRenderer = (destination: string, children: ComponentChildren) => Com
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<AppLinkRenderer | undefined>(undefined);
 
-export function MessageFileAction({ path, available, busy, activate, noBase, reveal, error, children }: {
+export function MessageFileAction({ path, available, busy, activate, noBase, error, children }: {
   path?: string; available: boolean; busy: boolean; activate: () => void; noBase: string;
-  reveal?: { label: string; activate: () => void }; error?: string; children: ComponentChildren;
+  error?: string; children: ComponentChildren;
 }) {
   return <>{path && available ? <button type="button" class="message-file-link" title={path} aria-busy={busy}
     onClick={activate}>{children}</button> : <span title={path ?? noBase}>{children}</span>}
-    {reveal ? <Button variant="ghost" aria-busy={busy} onClick={reveal.activate}>{reveal.label}</Button> : null}
     {error ? <span role="alert" class="caption"> {error}</span> : null}</>;
 }
 
-export function MessageFileNotice({ status, outcome, path }: { status?: string; outcome?: string; path?: string }) {
-  return <div role="status" data-file-outcome={outcome} class={status ? "message-file-toast" : undefined}>{status}{path ? <div dir="auto">{path}</div> : null}</div>;
+export function MessageFileNotice({ status, path, reveal }: {
+  status?: string; path?: string; reveal?: { label: string; activate: () => void };
+}) {
+  return <div class={status ? "message-file-toast" : undefined}>
+    <div role="status">{status}{path ? <div dir="auto">{path}</div> : null}</div>
+    {reveal ? <Button variant="ghost" onClick={reveal.activate}>{reveal.label}</Button> : null}
+  </div>;
 }
 
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {
