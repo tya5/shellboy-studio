@@ -22,7 +22,7 @@ export function StorageReview({ label, children }: { label: string; children: Co
     <div id={id} hidden={!open}>{open ? children : null}</div></>;
 }
 
-export function StorageCommands({ model, commands }: { model: AppModel; commands: readonly string[] }) {
+export function StorageCommands({ model, commands, before, after }: { model: AppModel; commands: readonly string[]; before?: string; after?: ComponentChildren }) {
   const t = model.t.value;
   const path = model.data.dataDir.value;
   const connected = model.data.owner.value.state === "connected";
@@ -31,10 +31,11 @@ export function StorageCommands({ model, commands }: { model: AppModel; commands
   if (!connected || !path || (!posix && !windows) || /[\x00-\x1f\x7f]/.test(path)) return <p>{t("storage.cleanupProfileMissing")}</p>;
   const quoted = posix ? `'${path.replaceAll("'", "'\\''")}'` : `'${path.replaceAll("'", "''")}'`;
   return <><p>{t("storage.cleanupVerifyProfile")} <code>{path}</code> ({posix ? "POSIX shell" : "PowerShell"})</p>
+    {before && <p>{before}</p>}
     {commands.map(args => {
       const command = `shellboy --data-dir ${quoted} ${args}`;
       return <div key={args}><code>{command}</code>{" "}<CopyButton text={command} label={t("output.copyCommand")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></div>;
-    })}</>;
+    })}{after}</>;
 }
 
 function useCleanupOwner(model: AppModel) {

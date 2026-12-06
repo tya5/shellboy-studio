@@ -132,8 +132,8 @@ export function StoragePane({ model }: { model: AppModel }) {
 
       {s && <Section title={t("storage.cleanupShrink")}><SectionBody>
         <StorageReview label={t("storage.cleanupShrinkReview")}><p>{t("storage.cleanupShrinkEffect")}</p>
-          <a href={storageReference}>{t("storage.cleanupCliReference")}</a>
-        </StorageReview>
+          <StorageCommands model={model} before={t("storage.cleanupShrinkStop")} commands={["storage vacuum --dry-run", "storage vacuum"]}
+            after={<p>{t("storage.cleanupShrinkVerify")} <code>quick_check</code> / <code>db_file_bytes_after</code></p>} /></StorageReview>
       </SectionBody></Section>}
 
     </>
