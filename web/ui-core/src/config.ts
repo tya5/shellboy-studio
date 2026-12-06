@@ -188,23 +188,25 @@ export class ConfigEditor {
   private shown = false;
   private session = 0;
   readonly changedElsewhere = signal<string | undefined>(undefined);
-  private confirmation?: { field: string; expected: string; observed?: string; saved?: SavedSetting };
+  private confirmation?: { field: string; expected: string; instance: string | undefined; observed?: string; saved?: SavedSetting; onConfirmed?: () => void };
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
     this.agentAction.value = undefined;
+    this.retireUnsentReply();
     if (this.shown) void this.refresh();
   }
 
   private confirmWrite(): void {
     const pending = this.confirmation;
-    if (!pending?.saved || pending.observed === undefined) return;
+    if (!pending?.saved || pending.observed === undefined || pending.instance !== this.acceptedInstance) return;
     this.confirmation = undefined;
     if (pending.observed === pending.saved.hash && this.read.peek().value?.file.contentHash === pending.saved.hash) {
       this.lastSaved.value = pending.saved;
     } else this.changedElsewhere.value = pending.field;
     this.pendingField.value = undefined;
     this.fieldSaving.value = false;
+    if (this.lastSaved.peek() === pending.saved) pending.onConfirmed?.();
   }
 
   private pendingInstance: string | undefined;
@@ -232,12 +234,24 @@ export class ConfigEditor {
 
   constructor(private readonly ops: Operations) {}
 
-  readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | "refused" | AgentCheckFacts; reply?: "pending" | AgentReplyResult }>();
+  readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | "refused" | AgentCheckFacts }>();
+  readonly agentReply = signal<{ instance: string; name: string; state: "pending" | AgentReplyResult; sent: boolean }>();
+  private retireUnsentReply(): void {
+    const reply = this.agentReply.peek();
+    if (reply?.state === "pending" && !reply.sent) this.agentReply.value = undefined;
+  }
   private readonly agentContext = signal<{ instance: string; epoch: string }>();
   private configInstance: string | undefined;
   private acceptedInstance: string | undefined;
   private observeConfigInstance(instance: string): void {
     if (!instance || instance === this.configInstance) return;
+    this.confirmation = undefined;
+    this.pendingField.value = undefined;
+    this.fieldSaving.value = false;
+    this.lastSaved.value = undefined;
+    this.fieldError.value = undefined;
+    this.changedElsewhere.value = undefined;
+    this.agentReply.value = undefined;
     this.configInstance = instance;
     this.acceptedInstance = undefined;
     this.inFlight?.cancel();
@@ -249,6 +263,7 @@ export class ConfigEditor {
     if (context?.instance === before?.instance && context?.epoch === before?.epoch) return;
     this.agentContext.value = context;
     this.agentAction.value = undefined;
+    this.retireUnsentReply();
   }
   agentDraftOwner(): string | undefined { return this.agentContext.value?.instance; }
   agentNameOccupied(name: string): boolean {
@@ -260,7 +275,7 @@ export class ConfigEditor {
     return !!context && this.acceptedInstance === context.instance && !read.loading && !read.error
       && read.value?.file.valid === true && read.value.file.contentHash === hash;
   }
-  async saveAgent(name: string, argv: string[], hash: string, adding: boolean, owner: string | undefined) {
+  async saveAgent(name: string, argv: string[], hash: string, adding: boolean, owner: string | undefined, onConfirmed?: () => void) {
     if (!owner || owner !== this.agentDraftOwner() || !this.agentWritable(hash) || !/^[A-Za-z0-9_-]+$/.test(name) || isHidden(argv) || looksLikeCredential(name)) return;
     const path = ["connections", name];
     const prior = valueAt(this.read.peek().value?.file.values, path);
@@ -272,7 +287,10 @@ export class ConfigEditor {
     return this.writeSetting(command, changes, false, [command], false, {
       selectedInstance: context.instance,
       canSend: () => this.agentContext.peek() === context && this.agentWritable(hash), onSent: () => {},
-    });
+    }, onConfirmed && (() => {
+      const values = this.read.peek().value?.file.values;
+      if (valueAt(values, [...path, "kind"]) === "agent" && same(valueAt(values, command), argv)) onConfirmed();
+    }));
   }
 
   agentReady(name: string, hash: string): boolean {
@@ -289,7 +307,7 @@ export class ConfigEditor {
       && receipt.state.protocolSupported && this.agentReady(name, receipt.hash) ? receipt.state.cwdChange : undefined;
   }
   async checkAgent(name: string, hash: string): Promise<void> {
-    if (!this.agentReady(name, hash) || (this.agentAction.peek()?.state === "checking" || this.agentAction.peek()?.reply === "pending")) return;
+    if (!this.agentReady(name, hash) || (this.agentAction.peek()?.state === "checking" || this.agentReply.peek()?.state === "pending")) return;
     const context = this.agentContext.peek();
     if (!context) return;
     const pending = { name, hash, state: "checking" as const };
@@ -305,19 +323,18 @@ export class ConfigEditor {
     const handshake = this.agentAction.peek();
     if (!context || !this.agentReady(name, hash) || handshake?.name !== name || handshake.hash !== hash
       || typeof handshake.state !== "object" || !handshake.state.launchable || !handshake.state.protocolSupported
-      || handshake.reply === "pending") return;
-    const pending = { ...handshake, reply: "pending" as const };
-    this.agentAction.value = pending;
-    let sent = false;
+      || this.agentReply.peek()?.state === "pending") return;
+    const pending = { instance: context.instance, name, state: "pending" as const, sent: false };
+    this.agentReply.value = pending;
     const result = await this.ops.agentTryReply(name, {
       selectedInstance: context.instance,
-      canSend: () => this.agentAction.peek() === pending && this.agentReady(name, hash),
-      onSent: () => { sent = true; },
+      canSend: () => this.agentReply.peek() === pending && this.agentAction.peek() === handshake && this.agentReady(name, hash),
+      onSent: () => { pending.sent = true; },
     });
-    if (this.agentAction.peek() !== pending) return;
-    this.agentAction.value = this.agentReady(name, hash) ? { ...pending,
-      reply: result.ok ? result.value : sent && result.error.kind !== "owner" ? "uncertain" : "failed",
-    } : undefined;
+    if (this.agentReply.peek() !== pending) return;
+    this.agentReply.value = { ...pending,
+      state: result.ok ? result.value : pending.sent && result.error.kind !== "owner" ? "uncertain" : "failed",
+    };
   }
 
   async testConnection(name: string): Promise<void> {
@@ -381,7 +398,7 @@ export class ConfigEditor {
         const saved = this.lastSaved.peek();
         if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
         const pending = this.confirmation;
-        if (pending && hash !== pending.expected) {
+        if (pending && pending.instance === instance && hash !== pending.expected) {
           pending.observed = hash;
           this.confirmWrite();
         }
@@ -462,14 +479,14 @@ export class ConfigEditor {
     if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
   }
 
-  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, dispatch?: DispatchHooks): Promise<ConfigWriteOutcome> {
+  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, dispatch?: DispatchHooks, onConfirmed?: () => void): Promise<ConfigWriteOutcome> {
     const file = this.reserveGuardedWrite();
     if (!file) return { kind: "not-submitted" };
     const field = fieldOf(path);
     const previous = paths.map((key) => configWrite(fieldOf(key), valueAt(file.values, key)));
     const undo = undoable && previous.every((change) => !isHidden(change.value)) ? previous : [];
     const session = this.session;
-    const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash };
+    const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash, instance: this.acceptedInstance, onConfirmed };
     this.confirmation = pending;
     this.pendingField.value = field;
     this.lastSaved.value = undefined;
@@ -477,7 +494,7 @@ export class ConfigEditor {
     this.changedElsewhere.value = undefined;
     try {
       const out = await (dispatch ? this.ops.configSet(file.contentHash, changes, undefined, dispatch) : this.ops.configSet(file.contentHash, changes));
-      if (!this.shown || session !== this.session) return { kind: "refused" };
+      if (!this.shown || session !== this.session || this.confirmation !== pending || this.configInstance !== pending.instance) return { kind: "refused" };
       if (!out.ok) {
         if (!reportOutcome) this.fieldError.value = { field, reason: out.error.message };
         return { kind: "refused", error: out.error };

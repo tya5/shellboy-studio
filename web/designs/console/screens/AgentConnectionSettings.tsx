@@ -1,5 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
-import { formatRoute, fieldOf, type AppModel } from "../../../ui-core/src";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { fieldOf, type AppModel } from "../../../ui-core/src";
 import { displayCommand, parseCommand } from "../../../ui-core/src/command-argv";
 import { Button } from "../system/components/Button";
 import { FactList } from "../system/components/FactList";
@@ -26,7 +26,7 @@ export type AgentLaunchCheck =
 
 export type AgentConnectionCheckState =
   | { kind: "idle" | "checking" }
-  | { kind: "result"; launch: AgentLaunchCheck; reply?: "pending" | "received" | "failed" | "uncertain" };
+  | { kind: "result"; launch: AgentLaunchCheck };
 
 export function AgentConnectionFields({ t, template, command, onTemplate, onCommand, disabled }: {
   t: Translate;
@@ -52,15 +52,15 @@ export function AgentConnectionFields({ t, template, command, onTemplate, onComm
   </>;
 }
 
-export function AgentConnectionCheck({ t, state, disabled, onCheck, onTryReply }: {
+export function AgentConnectionCheck({ t, state, reply, disabled, onCheck, onTryReply }: {
   t: Translate;
   state: AgentConnectionCheckState;
+  reply?: "pending" | "received" | "failed" | "uncertain";
   disabled?: boolean;
   onCheck(): void;
   onTryReply?(): void;
 }) {
   const launch = state.kind === "result" ? state.launch : undefined;
-  const reply = state.kind === "result" ? state.reply : undefined;
   const busy = state.kind === "checking" || reply === "pending";
   const checkLabel = t("agentConnection.check");
   return <>
@@ -75,8 +75,8 @@ export function AgentConnectionCheck({ t, state, disabled, onCheck, onTryReply }
           ...(launch.cwdChange === false ? [{ label: t("threadSettings.cwd"), value: t("agentConnection.cwdUnsupported") }] : []),
           ...(launch.canResume ? [{ label: t("agentConnection.capabilities"), value: t("agentConnection.resume") }] : []),
         ]} /></div> : undefined} />
-    {launch?.kind === "ready" && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
-      control={<Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}
+    {(launch?.kind === "ready" || reply) && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
+      control={<Button variant="ghost" disabled={disabled || busy || launch?.kind !== "ready"} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}
       feedback={reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
         : reply ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
           { label: t("agentConnection.reply.fact"), value: t(`agentConnection.reply.${reply}`), tone: reply === "received" ? undefined : "bad" },
@@ -91,10 +91,11 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
   const t = model.t.value;
   const [template, setTemplate] = useState<Template | "">("");
   const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string }>();
-  const [submitted, setSubmitted] = useState<{ owner: string; hash: string; target: string }>();
   const [named, setNamed] = useState<{ owner: string | undefined; value: string }>();
   const owner = model.config.agentDraftOwner();
   const newName = named && named.owner === owner ? named.value : "";
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const adding = name === undefined;
   const target = name ?? newName;
   const current = adding ? "" : displayCommand(accepted);
@@ -105,19 +106,11 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
   const field = fieldOf(["connections", target, "handler", "command"]);
   const error = model.config.fieldError.value;
   const occupied = adding && model.config.agentNameOccupied(target);
-  const saved = model.config.lastSaved.value;
-  useEffect(() => {
-    if (adding && submitted?.owner === owner && submitted?.target === target && saved?.field === field && saved.hash === submitted?.hash && saved.hash === hash && writable) {
-      model.navigate({ view: "settings", section: "connections" });
-    }
-  }, [adding, submitted, owner, target, saved, field, hash, writable, model]);
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
   const save = async () => {
     if (!argv || !owner || occupied) return;
-    const result = await model.config.saveAgent(target, argv, hash, adding, owner);
-    if (result?.kind === "admitted") {
-      if (adding) setSubmitted({ owner, hash: result.hash, target });
-    }
+    await model.config.saveAgent(target, argv, hash, adding, owner, adding
+      ? () => { if (mounted.current) model.navigate({ view: "settings", section: "connections" }); } : undefined);
   };
   return <div class="stack">
     <AgentConnectionFields t={t} template={template} command={raw} disabled={!writable || busy}
