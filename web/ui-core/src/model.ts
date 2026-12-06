@@ -188,6 +188,16 @@ export class AppModel {
   createPairing(host: string): Promise<void> { return this.pairingTool.create(host); }
 
   readonly threadSettings = computed(() => { const details = this.details.value; return details ? readThreadSettings(details) : undefined; });
+  readonly pendingTrimReview = signal<{ threadId: string; instance: string; epoch: string }>();
+
+  openThreadTrim(threadId: string, instance: string, epoch: string): void {
+    batch(() => {
+      this.navigate({ view: "conversation", threadId });
+      if (this.route.peek().view === "conversation" && this.selectedId.peek() === threadId)
+        this.pendingTrimReview.value = { threadId, instance, epoch };
+    });
+  }
+
   readonly pendingSettingFocus = signal<string | undefined>(undefined);
   private readonly picker: ModelPicker;
   readonly modelPicker: ModelPicker["view"];
