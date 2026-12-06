@@ -87,43 +87,47 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
 }) {
   const t = model.t.value;
   const [template, setTemplate] = useState<Template | "">("");
-  const [draft, setDraft] = useState<{ hash: string; value: string }>();
-  const [submitted, setSubmitted] = useState<string>();
-  const [newName, setNewName] = useState("");
+  const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string }>();
+  const [submitted, setSubmitted] = useState<{ owner: string; hash: string; target: string }>();
+  const [named, setNamed] = useState<{ owner: string | undefined; value: string }>();
+  const owner = model.config.agentDraftOwner();
+  const newName = named && named.owner === owner ? named.value : "";
   const adding = name === undefined;
   const target = name ?? newName;
   const current = adding ? "" : displayCommand(accepted);
-  const raw = (draft?.hash === hash ? draft.value : current) ?? "";
+  const raw = (draft && draft.owner === owner && draft.hash === hash ? draft.value : current) ?? "";
   const argv = parseCommand(raw);
   const writable = model.config.agentWritable(hash);
   const busy = model.config.fieldSaving.value;
   const field = fieldOf(["connections", target, "handler", "command"]);
   const error = model.config.fieldError.value;
+  const occupied = adding && model.config.agentNameOccupied(target);
   const saved = model.config.lastSaved.value;
   useEffect(() => {
-    if (adding && submitted && saved?.field === field && saved.hash === submitted && saved.hash === hash) {
+    if (adding && submitted?.owner === owner && submitted?.target === target && saved?.field === field && saved.hash === submitted?.hash && saved.hash === hash && writable) {
       model.navigate({ view: "settings", section: "connections" });
     }
-  }, [adding, submitted, saved, field, hash, model]);
+  }, [adding, submitted, owner, target, saved, field, hash, writable, model]);
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
   const save = async () => {
-    if (!argv) return;
-    const result = await model.config.saveAgent(target, argv, hash, adding);
+    if (!argv || !owner || occupied) return;
+    const result = await model.config.saveAgent(target, argv, hash, adding, owner);
     if (result?.kind === "admitted") {
-      if (adding) setSubmitted(result.hash);
+      if (adding) setSubmitted({ owner, hash: result.hash, target });
     }
   };
   return <div class="stack">
     <AgentConnectionFields t={t} template={template} command={raw} disabled={!writable || busy}
       onTemplate={(choice, text) => {
         setTemplate(choice);
-        setDraft({ hash, value: text });
-        if (adding) setNewName(previous => previous || suggestedNames[choice]);
-      }} onCommand={value => setDraft({hash, value})} />
+        setDraft({ owner, hash, value: text });
+        if (adding) setNamed({ owner, value: newName || suggestedNames[choice] });
+      }} onCommand={value => setDraft({owner, hash, value})} />
     {adding && <Field label={t("setup.name.label")} value={newName} disabled={!writable || busy}
-      onInput={event => setNewName(event.currentTarget.value)} />}
+      onInput={event => setNamed({ owner, value: event.currentTarget.value })} />}
+    {occupied && <Notice tone="bad">{t("agentConnection.nameOccupied")}</Notice>}
     {error?.field === field && <Notice tone="bad">{error.reason}</Notice>}
-    <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}
-      onClick={() => void save()}>{t("setup.save.run")}</Button></div>
+    <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || occupied || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}
+      onClick={() => void save()}>{t("agentConnection.save")}</Button></div>
   </div>;
 }

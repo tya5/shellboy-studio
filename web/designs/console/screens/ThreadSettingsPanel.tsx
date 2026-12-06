@@ -53,7 +53,7 @@ type ThreadSettingsModel = PathPickerModel & {
   handle: { peek(): { threadId: string } | undefined };
 };
 
-export function ThreadSettingsPanel({ model, details, cwdUnsupported, destination, onChangeOwner, instructions }: { model: ThreadSettingsModel; instructions?: ComponentChildren; details: ThreadDetails; cwdUnsupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+export function ThreadSettingsPanel({ model, details, cwdSupported, destination, onChangeOwner, instructions }: { model: ThreadSettingsModel; instructions?: ComponentChildren; details: ThreadDetails; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
@@ -79,13 +79,13 @@ export function ThreadSettingsPanel({ model, details, cwdUnsupported, destinatio
           ? <SettingRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
               read={<span class={field === "model" ? "mono" : undefined}>{(typeof row.own === "string" && row.own) || t(field === "title" ? "threadSettings.automatic" : "config.notSet")}</span>}
               control={<Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
-          : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} cwdUnsupported={field === "cwd" && !!cwdUnsupported} highlighted={highlight === field} />;
+          : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} cwdSupported={field === "cwd" ? cwdSupported : undefined} highlighted={highlight === field} />;
       })}
     </Section>)}
   </div>;
 }
 
-function ThreadSetting({ model, row, details, enabled, cwdUnsupported, highlighted }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; enabled: boolean; cwdUnsupported: boolean; highlighted: boolean }) {
+function ThreadSetting({ model, row, details, enabled, cwdSupported, highlighted }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; enabled: boolean; cwdSupported?: boolean; highlighted: boolean }) {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -97,7 +97,7 @@ function ThreadSetting({ model, row, details, enabled, cwdUnsupported, highlight
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [cwdRefusal, setCwdRefusal] = useState<{ owner: ReturnType<typeof model.data.owner.peek>; connection: typeof details.connection }>();
-  const cwdReadOnly = cwdUnsupported || (cwdRefusal !== undefined && cwdRefusal.owner === model.data.owner.value && cwdRefusal.connection === details.connection);
+  const cwdReadOnly = cwdSupported === false || (cwdSupported === undefined && (cwdRefusal !== undefined && cwdRefusal.owner === model.data.owner.value && cwdRefusal.connection === details.connection));
   const [settle, setSettle] = useState<{ expected: Value; previous: Value; before: ThreadDetails }>();
   const [undo, setUndo] = useState<{ expected: Value; previous: Value }>();
   const lifetime = useRef<object>();

@@ -41,8 +41,17 @@ export interface AgentCheckFacts {
   cwdChange: boolean;
 }
 
+export type AgentReplyResult = "received" | "failed" | "uncertain";
+export function decodeAgentReply(v: unknown): Decoded<AgentReplyResult> {
+  if (isObject(v) && v.stage === "reply") {
+    if (v.disposition === "reported" && typeof v.received_reply === "boolean") return { ok: true, value: v.received_reply ? "received" : "failed" };
+    if (v.disposition === "unavailable" || v.disposition === "uncertain") return { ok: true, value: v.disposition === "uncertain" ? "uncertain" : "failed" };
+  }
+  return { ok: false, reason: "invalid agent reply check result" };
+}
+
 export function decodeAgentCheck(v: unknown): Decoded<AgentCheckFacts> {
-  if (isObject(v) && typeof v.launchable === "boolean" && typeof v.protocol_supported === "boolean"
+  if (isObject(v) && v.stage === "handshake" && v.disposition === "reported" && typeof v.launchable === "boolean" && typeof v.protocol_supported === "boolean"
     && (v.auth === "signed_in" || v.auth === "not_signed_in" || v.auth === "unknown")
     && isObject(v.capabilities) && typeof v.capabilities.resume === "boolean" && typeof v.capabilities.cwd_change === "boolean") {
     return { ok: true, value: { launchable: v.launchable, protocolSupported: v.protocol_supported,

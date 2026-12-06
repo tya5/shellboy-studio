@@ -222,16 +222,16 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, toolb
     const action = model.config.agentAction.value;
     const receipt = ready && action?.name === name && action.hash === hash ? action.state : undefined;
     const state: AgentConnectionCheckState = receipt === "checking" ? { kind: "checking" }
-      : receipt === "unavailable" ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
+      : receipt === "unavailable" || receipt === "refused" ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
       : !receipt ? { kind: "idle" }
       : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") }
         : !receipt.protocolSupported ? { kind: "incompatible" }
-        : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
+        : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange }, reply: action?.reply };
     const command = valueAt(values, ["connections", name, "handler", "command"]);
     return <><PageHeader title={name} toolbar={toolbar} />
       <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} />
-      <AgentConnectionCheck t={t} state={state} disabled={!ready} onCheck={() => void model.config.checkAgent(name, hash)} />
+      <AgentConnectionCheck t={t} state={state} disabled={!ready} onCheck={() => void model.config.checkAgent(name, hash)} onTryReply={() => void model.config.tryAgentReply(name, hash)} />
     </>;
   }
   const rows: Record<ConnectionField["placement"], Fact[]> = { main: [], advanced: [] };
