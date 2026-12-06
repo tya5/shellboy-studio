@@ -8,7 +8,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { readStorage } from "../../../ui-core/src/resources";
 import { ManagedMaintenanceReview } from "../screens/ManagedMaintenance";
 
-it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome separate (%s)", lang => {
+it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome separate (%s)", async lang => {
   const host = document.body.appendChild(document.createElement("div"));
   const elsewhere = document.body.appendChild(document.createElement("button"));
   const t = translator(lang);
@@ -19,9 +19,10 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
   let launcher = initial;
   let storage = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
   const inputs = () => ({ owner, lifecycle: launcher, storage, enabled: true });
+  const receipts: ((result: "refused" | "uncertain" | undefined) => void)[] = [];
   const send = vi.fn((_intent: { action: "vacuum" | "clear_logs"; intent_id: string }, _instance: string, canSend: () => boolean) => {
     expect(canSend()).toBe(true);
-    return new Promise<undefined>(() => {});
+    return new Promise<"refused" | "uncertain" | undefined>(resolve => receipts.push(resolve));
   });
   const draw = () => render(<ManagedMaintenanceReview t={t} action="vacuum" label={label} facts={inputs()}
     current={inputs} start={() => {}} send={send} fallback="CLI">Vacuum</ManagedMaintenanceReview>, host);
@@ -42,12 +43,23 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
     expect(intent.action).toBe("vacuum");
     expect(send).toHaveBeenCalledWith(intent, "i1", expect.any(Function));
     act(() => { launcher = { ...initial, maintenance: { attempt_id: "different-intent", action: "vacuum", phase: "ready", outcome: null } }; draw(); });
+    expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
+    expect(host.textContent).toContain(t("storage.maintenanceUnavailable"));
+    act(() => { launcher = initial; draw(); });
+    act(() => opener.click());
+    act(() => opener.click());
+    act(() => confirm()!.click());
+    const nextIntent = send.mock.calls[1]![0];
+    expect(nextIntent.intent_id).not.toBe(intent.intent_id);
+    receipts[0]!("uncertain");
+    await Promise.resolve();
+    act(draw);
     expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
-    expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
-    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: intent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
+    expect(host.textContent).not.toContain(t("storage.maintenanceResult.unknown"));
+    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: nextIntent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
-      attempt_id: intent.intent_id, action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", truncated: true, report: {
+      attempt_id: nextIntent.intent_id, action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", truncated: true, report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
     } }; draw(); });

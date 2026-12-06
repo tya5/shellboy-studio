@@ -152,10 +152,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn capture_drains_after_its_limit() {
-        let bytes = vec![b'x'; MAINTENANCE_OUTPUT_BYTES + 6];
-        let (output, truncated) = capture(bytes.as_slice()).await.unwrap();
-        assert_eq!(output, &bytes[..MAINTENANCE_OUTPUT_BYTES]);
-        assert!(truncated);
+    async fn both_streams_share_one_budget_and_drain() {
+        let remaining = std::sync::atomic::AtomicUsize::new(MAINTENANCE_OUTPUT_BYTES);
+        let stdout = vec![b'o'; MAINTENANCE_OUTPUT_BYTES / 2];
+        let stderr = vec![b'e'; MAINTENANCE_OUTPUT_BYTES];
+        let (out, err) = tokio::join!(
+            capture(stdout.as_slice(), &remaining),
+            capture(stderr.as_slice(), &remaining)
+        );
+        let (out, out_truncated) = out.unwrap();
+        let (err, err_truncated) = err.unwrap();
+        assert_eq!(out.len() + err.len(), MAINTENANCE_OUTPUT_BYTES);
+        assert!(out_truncated || err_truncated);
     }
 }
