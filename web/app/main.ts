@@ -120,7 +120,8 @@ async function main(): Promise<void> {
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
   if (standalone) {
-    const { mountStandalone } = await import("../designs/console/index");
+    const design = DESIGNS.find(d => d.name === prefs.value.design) ?? DESIGNS[0]!;
+    const { mountStandalone } = await design.load();
     const launch = parseStandaloneLaunch(location.pathname, location.hash);
     addEventListener("hashchange", () => location.reload());
     mountStandalone(root, context, launch);
