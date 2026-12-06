@@ -17,10 +17,10 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
 }) {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
-  const [notice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; kind: Success; path: string }>();
+  const [fileNotice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; kind: Success; path: string }>();
   useLayoutEffect(() => setNotice(undefined), [owner, thread]);
   const publish = useCallback((kind: Success, path: string) => setNotice({ owner, thread, kind, path }), [owner, thread]);
-  const current = notice?.owner === owner && notice.thread === thread ? notice : undefined;
+  const current = fileNotice?.owner === owner && fileNotice.thread === thread ? fileNotice : undefined;
   return <FileFeedback.Provider value={{ port, publish }}>
     {children}<MessageFileNotice status={current ? model.t.value(`fileLink.${current.kind}`) : undefined} outcome={current?.kind} path={current?.path} />
   </FileFeedback.Provider>;
