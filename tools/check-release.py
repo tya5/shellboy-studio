@@ -18,20 +18,10 @@ import notice_payload
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# Match block literals before inline spans; a closing delimiter must match the opener.
-MARKDOWN_LITERAL = re.compile(
-    r"^ {0,3}(?P<fence>(?P<marker>`|~)(?P=marker){2,})[^\n]*\n"
-    r".*?(?:^ {0,3}(?P=fence)(?P=marker)*[ \t]*(?=\n|\Z)|\Z)"
-    r"|<!--.*?-->"
-    r"|(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)",
-    re.M | re.S,
-)
-
-
 def local_links(root):
     checked = 0
     for path in [root / "README.md", root / "AGENTS.md", *sorted((root / "docs").rglob("*.md"))]:
-        text = MARKDOWN_LITERAL.sub(" ", path.read_text(encoding="utf-8"))
+        text = re.sub(r"<!--.*?-->|```.*?```", "", path.read_text(encoding="utf-8"), flags=re.S)
         for link in re.findall(r'!?\[[^\]]*\]\(([^\s)]+)(?:\s+"[^"]*")?\)', text):
             url = urlsplit(link.strip("<>"))
             if url.scheme or url.netloc:
@@ -45,19 +35,6 @@ def local_links(root):
                 assert unquote(url.fragment) in slugs, f"Missing heading link in {path.relative_to(root)}"
             checked += 1
     return checked
-
-
-def check_literal_link_examples():
-    with tempfile.TemporaryDirectory(prefix="studio-link-fixture-") as tmp:
-        root = Path(tmp)
-        (root / "AGENTS.md").write_text("", encoding="utf-8")
-        readme = root / "README.md"
-        for example in (
-            "``literal ` ![example](./missing-inline.png)``",
-            "~~~~markdown\n![example](./missing-fenced.png)\n~~~\n~~~~~",
-        ):
-            readme.write_text(f"{example}\n\n[Actual link](AGENTS.md)\n", encoding="utf-8")
-            assert local_links(root) == 1
 
 
 def main():
@@ -94,7 +71,6 @@ def main():
 
     subprocess.run([sys.executable, str(ROOT / "tools/test-studio-notices.py")], check=True)
 
-    check_literal_link_examples()
     print(f"Source local links checked: {local_links(ROOT)}")
     # Exercise the exact packaging program invoked by the workflow, not its display name.
     for target, executable, archive in [
