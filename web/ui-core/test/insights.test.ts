@@ -1,3 +1,4 @@
+import { qualifiedResource } from "../src/insights";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { describe, expect, it } from "vitest";
 import { connected, flush, settle } from "../../data/test/harness";
@@ -208,10 +209,10 @@ describe("Insights over the fake transport", () => {
       const next = index();
       t.ok(held.id, { ...fixtureIndex, done: 41 });
       const successor = await next;
-      expect(model.insights.index.peek().readAt).toBeUndefined();
+      expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
       published = signalArrival(() => {
         const sample = model.insights.index.value;
-        return sample.readAt && sample.value?.done === 42 ? sample : undefined;
+        return qualifiedResource(sample)?.done === 42 ? sample : undefined;
       });
       t.ok(successor.id, { ...fixtureIndex, done: 42 });
       await published.promise;
@@ -224,7 +225,7 @@ describe("Insights over the fake transport", () => {
     const index = () => t.request("index.status", call => call.selected_instance === undefined);
     const published = (done: number) => signalArrival(() => {
       const sample = model.insights.index.value;
-      return sample.readAt && sample.value?.done === done ? sample : undefined;
+      return qualifiedResource(sample)?.done === done ? sample : undefined;
     });
     const publish = async (id: number, done: number) => {
       const arrival = published(done);
@@ -239,14 +240,14 @@ describe("Insights over the fake transport", () => {
       model.insights.refreshRead("index");
       const beforeHint = await held;
       t.push(cause === "hint" ? { t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true } : { t: "resync" });
-      expect(model.insights.index.peek().readAt).toBeUndefined();
+      expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
       model.applyRoute({ view: "inbox" });
-      expect(model.insights.index.peek().readAt).toBeUndefined();
+      expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
       const onReturn = index();
       model.applyRoute({ view: "analytics", section: "index" });
       const replacement = await onReturn;
       expect(replacement.id).not.toBe(beforeHint.id);
-      expect(model.insights.index.peek().readAt).toBeUndefined();
+      expect(qualifiedResource(model.insights.index.peek())).toBeUndefined();
       await publish(replacement.id, 42);
     } finally { model.dispose(); data.stop(); }
   });

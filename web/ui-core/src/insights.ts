@@ -197,6 +197,11 @@ export interface ReadState<T> {
   readAt?: string;
 }
 
+/** Only the current, completed evidence can authorize a resource action. */
+export function qualifiedResource<T>(read: ReadState<T>): T | undefined {
+  return read.readAt !== undefined && !read.loading && !read.error ? read.value : undefined;
+}
+
 const nothing: ReadState<never> = { loading: false, value: undefined, error: undefined };
 
 /** The newest read of each value: a reply to an older one, cancelled or not, is dropped. */

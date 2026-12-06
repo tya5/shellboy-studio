@@ -14,7 +14,7 @@ import { settle } from "../../../data/test/harness";
 import { startStorageConsult, storageConsultDraft, StorageIndexReviewView, StorageCollectionReviewView } from "../screens/StorageActions";
 import { indexPreview, StorageReviewSession, type Attempt } from "../screens/storage-review-state";
 import { readIndex, readStorage } from "../../../ui-core/src/resources";
-import type { ReadState } from "../../../ui-core/src/insights";
+import { qualifiedResource, type ReadState } from "../../../ui-core/src/insights";
 import { AppRequests } from "../../../ui-core/src/app-request";
 
 const published = <T,>(value: T): ReadState<T> => ({ value, loading: false, error: undefined, readAt: "2026-12-01T00:00:00Z" });
@@ -316,7 +316,7 @@ it("retires Raw confirmation on send, keeps the result, and requires fresh expli
  const host = document.body.appendChild(document.createElement("div"));
  const owner = {}, session = new StorageReviewSession(), t = translator("en");
  const attempts: Attempt[] = [];
- const port = { owner, session, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
+ const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readStorage({ reclaimable_bytes: 2048, reclaimable_is_lower_bound: true }));
  const next = published(readStorage({ reclaimable_bytes: 1024 }));
  const show = (publication = initial) => act(() => render(<StorageCollectionReviewView category="raw" port={port} publication={publication} />, host));
@@ -343,11 +343,49 @@ it("retires Raw confirmation on send, keeps the result, and requires fresh expli
  } finally { act(() => render(null, host)); host.remove(); }
 });
 
+it("rejects an invalidated but retained Index cut at the removal entry", () => {
+ const host = document.body.appendChild(document.createElement("div"));
+ const owner = {}, session = new StorageReviewSession(), t = translator("en");
+ const sent: Attempt[] = [];
+ const first = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
+ const stale = { ...first, readAt: undefined };
+ const replacement = published(readIndex({ spaces: [{ space_id: "newer", retained_remove_with: "index remove newer" }] }));
+ let current = first;
+ const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => current === read && qualifiedResource(read) !== undefined,
+  send: (attempt: Attempt) => { sent.push(attempt); } };
+ const show = () => act(() => render(<StorageIndexReviewView port={port} catalogue={current} />, host));
+ const choose = (space: string) => act(() => named(host, space)!.click());
+ const allowRemoval = (space: string) => {
+  choose(space);
+  const request = session.state.peek().review!.request;
+  expect(request.action).toMatchObject({ kind: "remove", space });
+  act(() => { session.accept({ type: "preview", request, receipt: { ok: true, value: { kind: "remove", removable: true } } }); });
+  return named(host, t("storage.cleanupIndexConfirm"))!;
+ };
+ try {
+  show();
+  act(() => named(host, t("storage.cleanupIndex"))!.click());
+  const confirm = allowRemoval("older");
+  // The owner can invalidate between the last paint and a user intent.
+  current = stale;
+  act(() => confirm.click());
+  expect(sent).toHaveLength(0);
+  show();
+  expect(named(host, "older")).toBeUndefined();
+  expect(named(host, t("storage.cleanupIndexConfirm"))).toBeUndefined();
+  current = replacement;
+  show();
+  const newConfirm = allowRemoval("newer");
+  act(() => newConfirm.click());
+  expect(sent.map(attempt => attempt.action)).toEqual([{ kind: "remove", space: "newer" }]);
+ } finally { act(() => render(null, host)); host.remove(); }
+});
+
 it("retires stale Index confirmation with focus return and localizes shrink and revert evidence", () => {
  const host = document.body.appendChild(document.createElement("div"));
  const owner = {}, session = new StorageReviewSession(), t = translator("ja");
  const attempts: Attempt[] = [];
- const port = { owner, session, t, available: true, send: (attempt: Attempt) => { attempts.push(attempt); } };
+ const port = { owner, session, t, available: true, qualifies: (read: ReadState<unknown>) => qualifiedResource(read) !== undefined, send: (attempt: Attempt) => { attempts.push(attempt); } };
  const initial = published(readIndex({ spaces: [{ space_id: "older", retained_remove_with: "index remove older" }] }));
  const partial = published(readIndex({ spaces: [], spaces_truncated: true }));
  const show = (catalogue = initial) => act(() => render(<StorageIndexReviewView port={port} catalogue={catalogue} />, host));
