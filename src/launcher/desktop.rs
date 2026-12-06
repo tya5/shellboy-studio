@@ -1,3 +1,4 @@
+mod maintenance;
 mod rescue;
 mod storage;
 
@@ -352,7 +353,7 @@ impl Launch {
     }
 
     async fn supervise_main(&mut self, cancel: CancellationToken) {
-        use super::{Action, Phase, State};
+        use super::{Action, Phase, State, maintenance::MaintenancePhase};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
         loop {
@@ -364,7 +365,7 @@ impl Launch {
                         let Some(request) = request else { break };
                         if request.instance_id.is_none() && matches!(request.action, Action::Start | Action::Restart) {
                             restart_state.manual_start();
-                            self.state.send_replace(State::starting());
+                            self.replace_lifecycle(State::starting());
                             self.start().await;
                         }
                     }
@@ -385,7 +386,8 @@ impl Launch {
                     request = self.requests.recv() => {
                         let Some(request) = request else { break None; };
                         // An accepted manual action leaves through a separate branch before exit classification.
-                        if matches!(request.action, Action::Stop | Action::Restart)
+                        if (matches!(request.action, Action::Stop | Action::Restart)
+                            || (ready && request.action.maintenance().is_some()))
                             && request.instance_id == self.owner.instance_id
                             && (request.instance_id.is_some() || request.action == Action::Stop)
                         {
@@ -407,6 +409,11 @@ impl Launch {
                                 self.state.send_modify(|state| {
                                     state.phase = Phase::Running;
                                     state.instance_id = Some(instance_id.clone());
+                                    if let Some(operation) = &mut state.maintenance
+                                        && operation.phase == MaintenancePhase::Starting
+                                    {
+                                        operation.phase = MaintenancePhase::Ready;
+                                    }
                                     state.ready_at_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().and_then(|elapsed| elapsed.as_millis().try_into().ok());
                                 });
                                 self.owner.instance_id = Some(instance_id);
@@ -427,17 +434,30 @@ impl Launch {
                 }
             };
             if let Some(action) = manual {
+                if let Some(action) = action.maintenance() {
+                    if let Some(process) = self.owner.maintenance_command(action)
+                        && self
+                            .owner
+                            .child
+                            .as_mut()
+                            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+                    {
+                        restart_state.manual_start();
+                        self.maintain(action, process, &cancel).await;
+                    }
+                    continue;
+                }
                 self.drain_owner().await;
                 self.owner.instance_id = None;
                 if cancel.is_cancelled() {
                     break;
                 }
                 if restart_state.explicit_exit(action == Action::Restart) {
-                    self.state.send_replace(State::starting());
+                    self.replace_lifecycle(State::starting());
                     self.start().await;
                 } else {
                     let stop_outcome = self.state.borrow().stop_outcome;
-                    self.state.send_replace(State {
+                    self.replace_lifecycle(State {
                         phase: Phase::Stopped,
                         stop_outcome,
                         automatic_restart_available: restart_state.available(),
@@ -477,10 +497,19 @@ impl Launch {
                     .as_ref()
                     .map(|diagnostic| diagnostic.message.clone()),
             );
+            self.state.send_if_modified(|state| {
+                if let Some(operation) = &mut state.maintenance
+                    && operation.phase == MaintenancePhase::Starting
+                {
+                    operation.phase = MaintenancePhase::StartFailed;
+                    return true;
+                }
+                false
+            });
             let decision = restart_state.exited(ready, child_exit);
             match decision {
                 Decision::Stop => {
-                    self.state.send_replace(State {
+                    self.replace_lifecycle(State {
                         phase: Phase::Exited,
                         failure: (!ready)
                             .then(|| super::Failure::ExitedBeforeReady(exit_detail.clone())),
@@ -508,7 +537,7 @@ impl Launch {
                     continue;
                 }
                 Decision::Retry { reason } => {
-                    self.state.send_replace(State {
+                    self.replace_lifecycle(State {
                         automatic_restart_available: false,
                         restarted_after: Some(reason.clone()),
                         ..State::starting()
@@ -523,12 +552,76 @@ impl Launch {
         self.drain_owner().await;
     }
 
-    async fn drain_owner(&mut self) {
-        use super::{Phase, StopOutcome};
-        let Some(child) = self.owner.child.take() else {
-            return;
+    fn replace_lifecycle(&self, mut next: super::State) {
+        self.state.send_modify(|current| {
+            next.maintenance = current.maintenance.take();
+            *current = next;
+        });
+    }
+
+    async fn maintain(
+        &mut self,
+        action: super::maintenance::MaintenanceAction,
+        process: Process,
+        cancel: &CancellationToken,
+    ) {
+        use super::{
+            Phase, State, StopOutcome,
+            maintenance::{Maintenance, MaintenanceOutcome, MaintenancePhase},
         };
-        let mut child = child;
+        if cancel.is_cancelled() {
+            return;
+        }
+        self.state.send_modify(|state| {
+            state.maintenance = Some(Maintenance {
+                action,
+                phase: MaintenancePhase::Stopping,
+                outcome: None,
+            });
+        });
+        let reaped = self.drain_owner().await;
+        self.owner.instance_id = None;
+        let clean = self.state.borrow().stop_outcome == Some(StopOutcome::Clean);
+        let (outcome, may_restart) = if !clean {
+            (MaintenanceOutcome::StopUnconfirmed, reaped)
+        } else if cancel.is_cancelled() {
+            (MaintenanceOutcome::NotRun, false)
+        } else {
+            self.state.send_modify(|state| {
+                state.maintenance.as_mut().expect("reserved").phase = MaintenancePhase::Running
+            });
+            maintenance::run(process, action).await
+        };
+        let restart = may_restart && !cancel.is_cancelled();
+        self.state.send_modify(|state| {
+            let operation = state.maintenance.as_mut().expect("reserved");
+            operation.outcome = Some(outcome);
+            operation.phase = if restart {
+                MaintenancePhase::Starting
+            } else {
+                MaintenancePhase::NotRestarted
+            };
+        });
+        if restart {
+            self.replace_lifecycle(State::starting());
+            self.start().await;
+            self.state.send_if_modified(|state| {
+                let phase = match state.phase {
+                    Phase::External => MaintenancePhase::Attached,
+                    Phase::Failed => MaintenancePhase::StartFailed,
+                    _ => return false,
+                };
+                state.maintenance.as_mut().expect("reserved").phase = phase;
+                true
+            });
+        }
+    }
+
+    async fn drain_owner(&mut self) -> bool {
+        use super::{Phase, StopOutcome};
+        let Some(mut child) = self.owner.child.take() else {
+            return true;
+        };
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
         let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
             Ok(instance) => {
@@ -538,25 +631,34 @@ impl Launch {
                 self.state
                     .send_modify(|state| state.phase = Phase::Stopping);
                 platform::stop_child(
-                    Some(child),
+                    Some(&mut child),
                     &self.owner.data,
                     Some(&instance),
                     self.owner.stop_budget,
                 )
                 .await
             }
-            Err(status) => status.is_ok_and(|status| status.success()),
+            Err(status) => status.ok().map(|status| status.success()),
         };
+        if reaped_successfully.is_none() {
+            self.owner.child = Some(child);
+            self.state
+                .send_modify(|state| state.stop_outcome = Some(StopOutcome::Unconfirmed));
+            return false;
+        }
         self.owner
             .startup_event(crate::startup_attempt::Event::Exited)
             .await;
-        if let Some(output) = self.owner.output.take() {
-            let _ = output.await;
-        }
+        let output_drained = match self.owner.output.take() {
+            Some(output) => output.await.is_ok(),
+            None => false,
+        };
         let reported = self.owner.stopped.borrow();
         let ready = self.owner.ready.borrow();
         let outcome = match reaped_successfully {
-            true if ready.is_some() && *reported == *ready => StopOutcome::Clean,
+            Some(true) if output_drained && ready.is_some() && *reported == *ready => {
+                StopOutcome::Clean
+            }
             _ => StopOutcome::Unconfirmed,
         };
         crate::diagnostics::line(&format!("Managed Core stop: {outcome:?}"));
@@ -566,6 +668,7 @@ impl Launch {
             state.ready_at_ms = None;
             state.stop_outcome = Some(outcome);
         });
+        true
     }
 
     fn publish_crash(&mut self, message: String) {
@@ -913,22 +1016,22 @@ async fn wait_for_ready(
 }
 
 pub(super) async fn stop_owned_child(
-    mut child: Child,
+    child: &mut Child,
     shutdown: impl std::future::Future<Output = bool>,
     budget: Option<Duration>,
-) -> bool {
+) -> Option<bool> {
     if let Ok(Some(status)) = child.try_wait() {
-        return status.success();
+        return Some(status.success());
     }
     if !shutdown.await {
         crate::diagnostics::line(
             "Managed Core did not acknowledge shutdown; observing its actual exit without force.",
         );
-        return child.wait().await.is_ok_and(|status| status.success());
+        return child.wait().await.ok().map(|status| status.success());
     }
     if let Some(budget) = budget {
         match timeout(budget, child.wait()).await {
-            Ok(status) => return status.is_ok_and(|status| status.success()),
+            Ok(status) => return status.ok().map(|status| status.success()),
             Err(_) => crate::diagnostics::line(
                 "Managed Core exceeded its configured shutdown threshold; still waiting without force.",
             ),
@@ -938,7 +1041,7 @@ pub(super) async fn stop_owned_child(
             "Managed Core shutdown threshold unavailable; observing its actual exit without force.",
         );
     }
-    child.wait().await.is_ok_and(|status| status.success())
+    child.wait().await.ok().map(|status| status.success())
 }
 
 async fn bind_loopback(port: u16) -> std::io::Result<TcpListener> {
@@ -1502,7 +1605,7 @@ mod tests {
             let stdin = child.stdin.take().unwrap();
             assert!(
                 stop_owned_child(
-                    child,
+                    &mut child,
                     async move {
                         drop(stdin);
                         acknowledged
@@ -1510,12 +1613,16 @@ mod tests {
                     Some(Duration::from_secs(1))
                 )
                 .await
+                    == Some(true)
             );
         }
         let mut child = child_held_by_stdin();
         drop(child.stdin.take().unwrap());
         assert!(child.wait().await.unwrap().success());
-        assert!(stop_owned_child(child, async { panic!("already reaped") }, None).await);
+        assert_eq!(
+            stop_owned_child(&mut child, async { panic!("already reaped") }, None).await,
+            Some(true)
+        );
     }
 
     #[test]
@@ -1631,7 +1738,7 @@ mod tests {
             .unwrap();
         assert!(owner.child.is_none(), "attached, not owned");
         platform::stop_child(
-            owner.child.take(),
+            owner.child.as_mut(),
             &owner.data,
             owner.instance_id.as_deref(),
             owner.stop_budget,

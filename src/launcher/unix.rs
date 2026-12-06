@@ -30,12 +30,12 @@ pub(super) fn check_directory(_: &Path) -> std::io::Result<()> {
 }
 
 pub(super) async fn stop_child(
-    child: Option<Child>,
+    child: Option<&mut Child>,
     _data_dir: &Path,
     _instance_id: Option<&str>,
     budget: Option<std::time::Duration>,
-) -> bool {
-    let Some(child) = child else { return false };
+) -> Option<bool> {
+    let child = child?;
     let pid = child.id();
     super::desktop::stop_owned_child(
         child,

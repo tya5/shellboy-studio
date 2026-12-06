@@ -63,12 +63,43 @@ export function decodeReleaseTag(value: unknown): string | undefined {
 
 export interface ReleaseNoticeState { enabled: boolean; version: string | null }
 
+export type MaintenanceAction = "clear_logs" | "vacuum";
+const maintenancePhases = ["stopping", "running", "starting", "ready", "attached", "start_failed", "not_restarted"] as const;
+const noMaintenanceReport = ["not_run", "stop_unconfirmed", "spawn_failed", "unknown"] as const;
+export type MaintenanceReport = { kind: "logs"; removed: string[]; failures: { path: string; reason: string }[] }
+  | { kind: "vacuum"; bytes_freed: number; db_file_bytes_before: number; db_file_bytes_after: number; quick_check: string | null };
+export type MaintenanceState = { action: MaintenanceAction; phase: typeof maintenancePhases[number]; outcome:
+  null | { kind: typeof noMaintenanceReport[number] }
+    | { kind: "exited"; success: boolean; status: string; report: MaintenanceReport | null; error: string | null; stderr: string } };
+
+export function maintenanceActive(state: MaintenanceState | null | undefined): boolean {
+  return state?.phase === "stopping" || state?.phase === "running" || state?.phase === "starting";
+}
+
+function validMaintenance(value: unknown): boolean {
+  if (!isObject(value) || (value.action !== "clear_logs" && value.action !== "vacuum")
+    || !maintenancePhases.some(phase => phase === value.phase)) return false;
+  const outcome = value.outcome;
+  if (outcome === null) return value.phase === "stopping" || value.phase === "running";
+  if (!isObject(outcome)) return false;
+  if (noMaintenanceReport.some(kind => kind === outcome.kind)) return true;
+  if (outcome.kind !== "exited" || typeof outcome.success !== "boolean" || typeof outcome.status !== "string"
+    || typeof outcome.stderr !== "string" || !(outcome.error === null || typeof outcome.error === "string")) return false;
+  const report = outcome.report;
+  return report === null || (isObject(report) && (value.action === "clear_logs"
+    ? report.kind === "logs" && Array.isArray(report.removed) && report.removed.every(path => typeof path === "string")
+      && Array.isArray(report.failures) && report.failures.every(row => isObject(row) && typeof row.path === "string" && typeof row.reason === "string")
+    : report.kind === "vacuum" && [report.bytes_freed, report.db_file_bytes_before, report.db_file_bytes_after].every(n => typeof n === "number" && Number.isFinite(n) && n >= 0)
+      && (report.quick_check === null || typeof report.quick_check === "string")));
+}
+
 export interface LauncherState {
   phase: typeof launcherPhases[number];
   instance_id: string | null;
   ready_at_ms: number | null;
   automatic_restart_available: boolean;
   restarted_after: string | null;
+  maintenance?: MaintenanceState | null;
   stop_outcome?: typeof stopOutcomes[number] | null;
   startup_stage?: StartupStage | null;
   startup_diagnostic?: string | null;
@@ -78,7 +109,7 @@ export interface LauncherState {
   failure: { kind: Exclude<typeof launcherFailures[number], "protocol_mismatch">; message: string }
     | { kind: "protocol_mismatch"; message: ProtocolRefusal } | null;
 }
-export type LauncherAction = "start" | "stop" | "restart" | "exit";
+export type LauncherAction = "start" | "stop" | "restart" | "exit" | MaintenanceAction;
 
 export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
 export type StudioStorageGroup = typeof studioStorageGroups[number];
@@ -247,6 +278,7 @@ export function parseServerFrame(text: string): ParsedFrame {
           && launcherFailures.some(kind => isObject(state.failure) && kind === state.failure.kind)
           && (state.failure.kind === "protocol_mismatch" ? validProtocolRefusal(state.failure.message) : typeof state.failure.message === "string")))
         || ![state.startup_diagnostic, state.studio_log, state.core_log, state.setup_warning].every(x => x == null || typeof x === "string")
+        || (state.maintenance != null && !validMaintenance(state.maintenance))
         || (state.stop_outcome != null && !stopOutcomes.some(outcome => outcome === state.stop_outcome))
         || (state.startup_stage != null && !STARTUP_STAGES.some(stage => stage === state.startup_stage))
         || typeof state.automatic_restart_available !== "boolean") return bad("bad fields");

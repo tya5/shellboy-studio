@@ -1,6 +1,8 @@
 //! The bundled launcher's lifecycle; ordinary CLI bridges have no launcher channel.
 use tokio::sync::{mpsc, watch};
 
+pub mod maintenance;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
@@ -8,7 +10,19 @@ pub enum Action {
     Start,
     Stop,
     Exit,
+    ClearLogs,
+    Vacuum,
 }
+impl Action {
+    pub fn maintenance(self) -> Option<maintenance::MaintenanceAction> {
+        match self {
+            Self::ClearLogs => Some(maintenance::MaintenanceAction::ClearLogs),
+            Self::Vacuum => Some(maintenance::MaintenanceAction::Vacuum),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub action: Action,
@@ -43,6 +57,7 @@ pub struct State {
     pub restarted_after: Option<String>,
     pub failure: Option<Failure>,
     pub stop_outcome: Option<StopOutcome>,
+    pub maintenance: Option<maintenance::Maintenance>,
     pub startup_stage: Option<shellboy::shared::startup::StartupStage>,
     pub startup_diagnostic: Option<String>,
     pub studio_log: Option<String>,
@@ -85,6 +100,7 @@ impl State {
             restarted_after: None,
             failure: None,
             stop_outcome: None,
+            maintenance: None,
             startup_stage: None,
             startup_diagnostic: None,
             studio_log: None,
