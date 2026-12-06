@@ -132,6 +132,30 @@ export class Link {
     return this.conn.peek() === "open" && this.transport.send({ t: "launcher", action, ...(instance ? { instance_id: instance } : {}) });
   }
 
+  private readonly measurementSlots = signal(new Set<string>());
+  measurementBlocked(instance: string): boolean { return this.measurementSlots.value.has(instance); }
+
+  measurementCall(threadId: string, instance: string, operationId: string) {
+    if (this.measurementSlots.peek().has(instance)) {
+      const promise = Promise.resolve<CallReply>({ ok: false, error: { kind: "busy", message: "Measurement has not settled" } });
+      return { promise, cancelUnsent: () => {}, wasSent: () => false };
+    }
+    this.measurementSlots.value = new Set(this.measurementSlots.peek()).add(instance);
+    let sent = false;
+    const call = this.call("thread.size", { thread_id: threadId }, {
+      selectedInstance: instance, operationId, mutation: false, onSent: () => { sent = true; },
+    });
+    const promise = call.promise.then(reply => {
+      if (!sent || reply.ok || reply.error.kind !== "connection_lost" && reply.error.kind !== "invalid_response") {
+        const held = new Set(this.measurementSlots.peek());
+        held.delete(instance);
+        this.measurementSlots.value = held;
+      }
+      return reply;
+    });
+    return { promise, cancelUnsent: () => { if (!sent) call.cancel(); }, wasSent: () => sent };
+  }
+
   call(command: string, args: unknown, options: CallOptions = {}): CallHandle {
     const mutation = options.mutation ?? options.operationId !== undefined;
     let resolve!: (r: CallReply) => void;
