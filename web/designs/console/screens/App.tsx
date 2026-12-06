@@ -1,3 +1,4 @@
+import type { InstructionsRequest } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
 import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
@@ -101,7 +102,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const renameThread = useRef<() => void>(null);
-  const [instructionRequest, requestInstructions] = useState<{ instance: string; thread: string; field: "instructions" }>();
+  const [instructionRequest, requestInstructions] = useState<InstructionsRequest>();
   const appRef = useRef<HTMLDivElement>(null);
   const sidebarPane = useClockPane();
   const [phonePanel, setPhonePanel] = useState<string>();

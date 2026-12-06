@@ -12,22 +12,24 @@ it('publishes in Core order with exact scoped status, not an invented Off for an
 });
 
 const row: InstructionLayer = { id: 'lead', owner: 'user', thread: 't', registration: 'original', source: { kind: 'text', text: 'Lead' }, readOnly: false, launch: false, enabled: true, applied: true };
-const writing: WriteState = { kind: 'writing', target: 'lead', hint: 1 };
+const writing: WriteState = { kind: 'writing', target: 'lead' };
 const accepted = { hint: 2, rows: [{ ...row, enabled: false }] };
 const refusal: OpError = { kind: 'invalid_response', message: 'Core refused' };
 
-it('settles changed writes only on a qualifying publication, in either arrival order', () => {
-  const waiting = settleInstruction(writing, { hint: 1, rows: [row] }, 'changed');
+it('settles changed writes only from the dedicated post-receipt read', () => {
+  const unrelated = { kind: 'publication', afterWrite: false, accepted: true } as const;
+  const receipt = { kind: 'receipt', result: 'changed' } as const;
+  const waiting = settleInstruction(writing, receipt);
   expect(waiting.kind).toBe('awaiting');
-  expect(settleInstruction(waiting, accepted).kind).toBe('done');
-  expect(settleInstruction(writing, accepted).kind).toBe('writing');
-  expect(settleInstruction(writing, accepted, 'changed').kind).toBe('done');
-  expect(settleInstruction(waiting, { hint: 2, error: refusal })).toEqual({ kind: 'unavailable', target: 'lead' });
+  expect(settleInstruction(settleInstruction(writing, unrelated), receipt)).toEqual(waiting);
+  expect(settleInstruction(waiting, unrelated)).toEqual(waiting);
+  expect(settleInstruction(waiting, { kind: 'publication', afterWrite: true, accepted: true })).toEqual({ kind: 'done' });
+  expect(settleInstruction(waiting, { kind: 'publication', afterWrite: true, accepted: false })).toEqual({ kind: 'unavailable', target: 'lead' });
 });
 
-it('accepts unchanged without any hint and retains the reason for a failed write', () => {
-  expect(settleInstruction(writing, undefined, 'unchanged')).toEqual({ kind: 'done' });
-  expect(settleInstruction(writing, undefined, refusal)).toEqual({ kind: 'failed', target: 'lead', error: refusal });
+it('accepts unchanged without any read and retains the reason for a failed write', () => {
+  expect(settleInstruction(writing, { kind: 'receipt', result: 'unchanged' })).toEqual({ kind: 'done' });
+  expect(settleInstruction(writing, { kind: 'receipt', result: refusal })).toEqual({ kind: 'failed', target: 'lead', error: refusal });
 });
 
 it('resolves a new publication by identity and registration, not object identity', () => {

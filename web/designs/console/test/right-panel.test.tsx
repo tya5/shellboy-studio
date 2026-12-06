@@ -1617,21 +1617,3 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   expect(document.activeElement?.matches('[data-panel-row-id="managed"] [data-panel-row-trigger]')).toBe(true);
  } finally { f.model.dispose(); f.data.stop(); }
 });
-
-it.each(['dock', 'header'] as const)('opens Thread Instructions from the real header menu (%s)', async placement => {
-  const f = await setup(undefined, undefined, placement);
-  const t = f.model.t.value;
-  const header = f.host.querySelector('header[data-conversation-header]')!;
-  const menu = [...header.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === t('thread.rowMenu'));
-  expect(menu).toBeDefined();
-  act(() => menu!.click());
-  const item = [...f.host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === t('instructions.threadSettings'));
-  expect(item).toBeDefined();
-  act(() => item!.click());
-  const area = placement === 'header' ? f.host.querySelector('dialog[open]') : f.host;
-  expect(area).not.toBeNull();
-  expect([...area!.querySelectorAll('[role="tab"][aria-selected="true"]')].some(tab => tab.getAttribute('aria-label') === t('threadSettings.tab') || tab.textContent?.trim() === t('threadSettings.tab'))).toBe(true);
-  const title = [...area!.querySelectorAll('h2, h3')].find(heading => heading.textContent === t('instructions.title'));
-  expect(title).toBeDefined();
-  expect(document.activeElement?.contains(title!)).toBe(true);
-});

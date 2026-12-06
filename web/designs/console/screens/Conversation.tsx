@@ -1,9 +1,10 @@
+import { useThreadSettingsDestination, type InstructionsRequest } from "./thread-settings-destination";
 import { Instructions } from "./Instructions";
 import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
-import { qualifiedSettingsDestination, transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
+import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
@@ -1172,7 +1173,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, instructionRequest, consumeInstructions, onExpandDockedPanel }: { instructionRequest?: { instance: string; thread: string; field: "instructions" }; onExpandDockedPanel?: () => void; consumeInstructions?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, instructionRequest, consumeInstructions, onExpandDockedPanel }: { instructionRequest?: InstructionsRequest; onExpandDockedPanel?: () => void; consumeInstructions?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1212,35 +1213,14 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
       frame.style.removeProperty(height);
     };
   }, [hasComposer]);
-  const clearDestination = () => dispatch({ type: "destination", destination: undefined });
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
-  const tab = model.panelTab.value;
-  const thread = handle?.threadId;
-  const destination = qualifiedSettingsDestination(requestedDestination, { thread, tab });
-  useLayoutEffect(() => {
-    if (destination !== requestedDestination) dispatch({ type: "scope", thread, tab });
-  }, [destination, requestedDestination, thread, tab]);
-  const openPhonePanelIfHidden = () => {
-    if (panelView.kind === "sheet-closed") panelView.open();
-  };
-  const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
-    if (tab === "settings" && handle) {
-      const request: SettingsDestination = { thread: handle.threadId, field,
-        consume: () => dispatch({ type: "consume", destination: request }) };
-      dispatch({ type: "destination", destination: request });
-    } else clearDestination();
-    model.setPanelTab(tab);
-    openPhonePanelIfHidden();
-    if (panelView.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
-  };
-  useLayoutEffect(() => {
-    if (!instructionRequest) return;
-    const owner = model.data.owner.peek();
-    if (instructionRequest.thread === thread && owner.state === "connected" && owner.info.instance_id === instructionRequest.instance) {
-      openThreadPanel("settings", instructionRequest.field);
-    }
-    consumeInstructions?.();
-  }, [instructionRequest, thread]);
+  const owner = model.data.owner.value;
+  const { destination, clearDestination, openThreadPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
+    request: instructionRequest, consumeRequest: consumeInstructions,
+    instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, thread: handle?.threadId,
+    tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
+    setTab: next => model.setPanelTab(next), onExpandDockedPanel,
+  });
   const changeSettingOwner = (field: RoutedThreadSetting) => {
     // The composer is outside the modal phone panel. Release the modal before its search takes focus.
     if (panelView.kind === "sheet-open") flushSync(panelView.close);

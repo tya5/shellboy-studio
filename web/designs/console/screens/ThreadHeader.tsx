@@ -1,3 +1,4 @@
+import { threadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
@@ -40,7 +41,7 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
   const entries: MenuEntry[] = id ? [
-    { key: "thread-settings", icon: "settings.applicationPanel", label: t("instructions.threadSettings"), onSelect: onThreadSettings },
+    threadSettingsEntry(t, onThreadSettings),
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
