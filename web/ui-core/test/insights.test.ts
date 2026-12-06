@@ -219,6 +219,37 @@ describe("Insights over the fake transport", () => {
     } finally { published?.dispose(); model.dispose(); data.stop(); }
   });
 
+  it("leaves an invalidated Index catalogue unqualified across cancellation and return", async () => {
+    const { t, model, data } = await fixtureModel({ ownerResponds: call => call.command !== "index.status" });
+    const index = () => t.request("index.status", call => call.selected_instance === undefined);
+    const published = (done: number) => signalArrival(() => {
+      const sample = model.insights.index.value;
+      return sample.readAt && sample.value?.done === done ? sample : undefined;
+    });
+    const publish = async (id: number, done: number) => {
+      const arrival = published(done);
+      try { t.ok(id, { ...fixtureIndex, done }); await arrival.promise; }
+      finally { arrival.dispose(); }
+    };
+    try {
+      const first = index();
+      model.applyRoute({ view: "analytics", section: "index" });
+      await publish((await first).id, 40);
+      const held = index();
+      model.insights.refreshRead("index");
+      const beforeHint = await held;
+      t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true });
+      model.applyRoute({ view: "inbox" });
+      expect(model.insights.index.peek()).toEqual({ loading: false, value: undefined, error: undefined });
+      const onReturn = index();
+      model.applyRoute({ view: "analytics", section: "index" });
+      const replacement = await onReturn;
+      expect(replacement.id).not.toBe(beforeHint.id);
+      expect(model.insights.index.peek()).toEqual({ loading: true, value: undefined, error: undefined });
+      await publish(replacement.id, 42);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("each section reads only what it shows, when it opens", async () => {
     const { t, db, model } = await fixtureModel({ route: "analytics", section: "memory" });
     await settle(t, db);
