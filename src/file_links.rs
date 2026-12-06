@@ -139,19 +139,6 @@ fn owner_matches<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
 }
 
-pub(crate) fn export_post_admitted<O: Owner>(
-    state: &AppState<O>,
-    peer: Option<SocketAddr>,
-    headers: &HeaderMap,
-) -> bool {
-    headers.contains_key(header::HOST)
-        && match admit(state, peer, headers, RequestKind::Post) {
-            Some(BrowserAccess::Local) => true,
-            Some(BrowserAccess::Remote) => !state.auth.is_disabled(),
-            None => false,
-        }
-}
-
 async fn export_download<O: Owner>(
     State(state): State<AppState<O>>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -689,8 +676,20 @@ mod tests {
             "opened"
         );
         headers.insert(header::HOST, "example.test:8751".parse().unwrap());
-        headers.insert(header::ORIGIN, "https://example.test:8751".parse().unwrap());
         let remote = Runner::default();
+        for origin in [None, Some("https://unrelated.test:8751")] {
+            headers.remove(header::ORIGIN);
+            if let Some(origin) = origin {
+                headers.insert(header::ORIGIN, origin.parse().unwrap());
+            }
+            assert_eq!(
+                act(&state, false, peer, &headers, link(&path), &remote)
+                    .await
+                    .unwrap_err(),
+                Reason::Forbidden
+            );
+        }
+        headers.insert(header::ORIGIN, "https://example.test:8751".parse().unwrap());
         let response = act(&state, false, peer, &headers, link(&path), &remote)
             .await
             .unwrap();

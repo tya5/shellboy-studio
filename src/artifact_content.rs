@@ -598,50 +598,144 @@ mod reveal_tests {
     use super::*;
     use std::ffi::OsString;
 
-    #[test]
-    fn no_auth_artifact_reveal_requires_a_direct_same_origin_browser() {
-        use crate::{
-            auth::Auth,
-            hub::Hub,
-            owner::IpcOwner,
-            server::{ServerConfig, Shared},
+    use crate::{
+        auth::Auth,
+        hub::Hub,
+        server::{ServerConfig, Shared},
+    };
+    use axum::{Router, body::to_bytes, http::Request};
+    use serde_json::{Value, json};
+    use shellboy::protocol::{ApiError, Origin, Response as OwnerResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tower::ServiceExt;
+
+    struct FakeOwner {
+        local: bool,
+        result: Value,
+        reads: AtomicUsize,
+    }
+    impl Owner for FakeOwner {
+        fn is_local_ipc(&self) -> bool {
+            self.local
+        }
+        async fn call(
+            &self,
+            cmd: Command,
+            operation: Option<String>,
+            origin: Option<Origin>,
+        ) -> Result<OwnerResponse<Value>, ApiError> {
+            let Command::ArtifactGet(args) = cmd else {
+                panic!("expected artifact.get")
+            };
+            assert_eq!(args.artifact_id, "report");
+            assert_eq!(args.version, Some(2));
+            assert!(operation.is_none() && origin.is_none());
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            Ok(OwnerResponse::success("fixture", self.result.clone()))
+        }
+    }
+    #[tokio::test]
+    async fn no_auth_artifact_reveal_routes_require_a_direct_same_origin_browser() {
+        let Some(platform) = Platform::current() else {
+            return;
         };
-        use std::sync::Arc;
-        let listen = "127.0.0.1:8751".parse().unwrap();
-        let peer = "127.0.0.1:50000".parse().unwrap();
-        let state = Shared::new(
-            Arc::new(IpcOwner::new(PathBuf::new())),
-            Hub::new(),
-            Auth::disabled(),
-            ServerConfig {
-                listen,
-                extra_hosts: vec!["tail.test".into()],
-                debug: false,
-                data_dir: PathBuf::new(),
-                config_dir: PathBuf::new(),
-            },
-        );
-        let mut headers = HeaderMap::new();
-        headers.insert(header::HOST, "127.0.0.1:8751".parse().unwrap());
-        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
-        assert_eq!(
-            reveal_platform(&state, peer, &headers, false).is_some(),
-            Platform::current().is_some()
-        );
-        assert!(reveal_platform(&state, peer, &headers, true).is_none());
-        headers.insert(header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap());
-        assert_eq!(
-            reveal_platform(&state, peer, &headers, true).is_some(),
-            Platform::current().is_some()
-        );
-        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
-        assert!(reveal_platform(&state, peer, &headers, false).is_none());
-        assert!(reveal_platform(&state, peer, &headers, true).is_none());
-        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
-        headers.insert(header::HOST, "tail.test".parse().unwrap());
-        headers.insert(header::ORIGIN, "https://tail.test".parse().unwrap());
-        assert!(reveal_platform(&state, peer, &headers, false).is_none());
-        assert!(reveal_platform(&state, peer, &headers, true).is_none());
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let path = root.path().join("report.txt");
+        std::fs::write(&path, "fixture").unwrap();
+        let canonical = std::fs::canonicalize(&path).unwrap();
+        #[cfg(windows)]
+        let canonical = PathBuf::from(canonical.to_str().unwrap().strip_prefix(r"\\?\").unwrap());
+        let uri = canonical.to_str().unwrap();
+        let owner = Arc::new(FakeOwner {
+            local: true,
+            reads: AtomicUsize::new(0),
+            result: json!({"thread_id":"lead", "artifact_id":"report", "created_at":"fixture", "updated_at":"fixture",
+                "version":{"version":2, "uri":uri, "title":"Report", "mime":null, "created_at":"fixture"}}),
+        });
+        #[derive(Clone, Default)]
+        struct Runner(Arc<AtomicUsize>);
+        impl RevealRunner for Runner {
+            fn explorer_path(&self) -> Option<PathBuf> {
+                Some(std::env::temp_dir().join("explorer.exe"))
+            }
+            async fn run(
+                &self,
+                _: &Path,
+                _: &[OsString],
+            ) -> std::io::Result<std::process::ExitStatus> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Ok(exit_status(0))
+            }
+        }
+        let runner = Runner::default();
+        let app = Router::new()
+            .route("/artifact-reveal", reveal_route_with(runner.clone()))
+            .with_state(Shared::new(
+                owner.clone(),
+                Hub::new(),
+                Auth::disabled(),
+                ServerConfig {
+                    listen: "127.0.0.1:8751".parse().unwrap(),
+                    extra_hosts: vec!["tail.test".into()],
+                    debug: false,
+                    data_dir: root.path().into(),
+                    config_dir: root.path().into(),
+                },
+            ));
+        for (host, origin, site, allowed) in [
+            ("127.0.0.1:8751", "https://cross.test", "cross-site", false),
+            ("tail.test", "https://tail.test", "same-origin", false),
+            (
+                "127.0.0.1:8751",
+                "http://127.0.0.1:8751",
+                "same-origin",
+                true,
+            ),
+        ] {
+            let request = |method: &str| {
+                let mut req = Request::builder()
+                    .method(method)
+                    .uri("/artifact-reveal")
+                    .header(header::HOST, host)
+                    .header("sec-fetch-site", site);
+                if method == "POST" {
+                    req = req
+                        .header(header::ORIGIN, origin)
+                        .header(header::CONTENT_TYPE, "application/json");
+                }
+                let mut req = req
+                    .body(Body::from(if method == "POST" {
+                        r#"{"thread_id":"lead","artifact_id":"report","version":2}"#
+                    } else {
+                        ""
+                    }))
+                    .unwrap();
+                req.extensions_mut().insert(ConnectInfo(
+                    "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+                ));
+                req
+            };
+            let cap = app.clone().oneshot(request("GET")).await.unwrap();
+            assert_eq!(cap.status(), StatusCode::OK);
+            let cap =
+                serde_json::from_slice::<Value>(&to_bytes(cap.into_body(), 512).await.unwrap())
+                    .unwrap();
+            assert_eq!(cap, json!({"platform":allowed.then(|| platform.label())}));
+            let reveal = app.clone().oneshot(request("POST")).await.unwrap();
+            assert_eq!(
+                reveal.status(),
+                if allowed {
+                    StatusCode::NO_CONTENT
+                } else {
+                    StatusCode::FORBIDDEN
+                }
+            );
+            assert_eq!(runner.0.load(Ordering::Relaxed), usize::from(allowed));
+            assert_eq!(owner.reads.load(Ordering::Relaxed), usize::from(allowed));
+        }
     }
 
     #[test]
@@ -652,45 +746,6 @@ mod reveal_tests {
 
     #[tokio::test]
     async fn reveal_post_refuses_nonlocal_owner_and_mismatched_results() {
-        use crate::{
-            auth::Auth,
-            hub::Hub,
-            server::{ServerConfig, Shared},
-        };
-        use axum::{Router, body::to_bytes, http::Request};
-        use serde_json::{Value, json};
-        use shellboy::protocol::{ApiError, Origin, Response as OwnerResponse};
-        use std::sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        };
-        use tower::ServiceExt;
-
-        struct FakeOwner {
-            local: bool,
-            result: Value,
-            reads: AtomicUsize,
-        }
-        impl Owner for FakeOwner {
-            fn is_local_ipc(&self) -> bool {
-                self.local
-            }
-            async fn call(
-                &self,
-                cmd: Command,
-                operation: Option<String>,
-                origin: Option<Origin>,
-            ) -> Result<OwnerResponse<Value>, ApiError> {
-                let Command::ArtifactGet(args) = cmd else {
-                    panic!("expected artifact.get")
-                };
-                assert_eq!(args.artifact_id, "report");
-                assert_eq!(args.version, Some(2));
-                assert!(operation.is_none() && origin.is_none());
-                self.reads.fetch_add(1, Ordering::Relaxed);
-                Ok(OwnerResponse::success("fixture", self.result.clone()))
-            }
-        }
         #[derive(Clone)]
         struct NeverRunner;
         impl RevealRunner for NeverRunner {
