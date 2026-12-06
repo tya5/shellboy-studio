@@ -1153,7 +1153,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
       : id === "info" ? (usageThread ? <ThreadAnalytics key={usageKey} model={model} threadId={usageThread} /> : null)
       : id === "possessions" ? <PanelPossessions model={model} platform={artifactPlatform} />
       : <PanelReplies model={model} visible={(phone || panelVisible) && visible} side={id === "reply-needed" ? "owed_by" : "asked_by"} />}
-    renderSettings={() => model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} destination={destination} onChangeOwner={onChangeOwner} instructions={<Instructions model={model} thread={model.details.value.thread_id} turn={model.details.value.turn_id} />} /> : null}
+    renderSettings={() => model.details.value ? <ThreadSettingsPanel key={owner.state === "connected" ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={model.details.value} cwdUnsupported={model.config.agentCwdUnsupported(model.details.value.connection ?? "")} destination={destination} onChangeOwner={onChangeOwner} instructions={<Instructions model={model} thread={model.details.value.thread_id} turn={model.details.value.turn_id} />} /> : null}
     renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={!!(phone || panelVisible)} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
 }
 

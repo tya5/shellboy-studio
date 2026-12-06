@@ -23,3 +23,4 @@ For instruction rows (#372), use `layout="actions"`: the name and wrapping sourc
 Use a description with the Appearance external-image switch (#385) to explain that the browser contacts the hosting site directly. The row belongs after Language in full Settings, not in Quick Settings.
 
 Use `first` when an action group starts immediately after a page header, without a section header or preceding row (#379 per-Thread review).
+For an owner-declared read-only setting, use `read` for the accepted value, `description` for the reason, and `control={null}`; do not leave a disabled edit action in the row (External agent cwd, Studio #388).
