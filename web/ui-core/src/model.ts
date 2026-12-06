@@ -1710,8 +1710,10 @@ export class AppModel {
     this.report("action.retry", await this.ops.runRetry(runId));
   }
 
-  async archive(threadId: string): Promise<void> {
-    this.report("action.archive", await this.ops.threadArchive([threadId]));
+  async archive(threadId: string) {
+    const result = await this.ops.threadArchive([threadId]);
+    this.report("action.archive", result);
+    return result;
   }
 
   async createThread(): Promise<void> {

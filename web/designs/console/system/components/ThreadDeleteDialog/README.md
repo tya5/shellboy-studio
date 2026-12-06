@@ -44,3 +44,5 @@ scheduled-execution lists. IDs use `type-code`.
 Owner lifetime: the accepted-owner transition retires the shared Thread action controller before exposing the replacement. Submit through that controller; any follow-on operation must also be admitted by it. Retirement discards local intent and late receipts, not mutations already sent to Core. The Console remains mounted. If focus was inside the retired action surface, return it to its surviving opener or the Thread list.
 
 Trim uses the same alert-dialog treatment for its exact preview: a descriptive warning, compact-footer Cancel initially focused, and a `stop-confirm` footer action. Cancel returns to the surviving Thread menu opener or Conversation fallback. Trim keeps the Thread, so it shows the accepted cleanup receipt in place; never auto-confirm on refresh, export, or an Ask reply. The exact node IDs are copyable; the displayed time interval is context, not an alternate selector.
+
+A snapshot-based caller may remove its rows with `onAccepted` only after the same set selection settles on an accepted owner receipt. Preview, refusal, and uncertain completion do not remove rows.
