@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import type { GuideSource, Operations, Outcome, ThreadTrimPreview } from "../../data/src";
 import { ThreadTrimReview, type TrimAskSettlement } from "../src/thread-trim";
+import { guideDestinationKey, writableGuideDestination } from "../src/guide-sources";
+
 
 const cut = (marker: string): ThreadTrimPreview => ({
   threadId: "thread", marker, sourceIds: ["original"], timeSpan: null, logicalBytes: 1,
@@ -66,4 +68,41 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
   expect(commits).toEqual(["fresh"]);
   expect(review.view.value.kind).toBe("queued");
   review.retire();
+});
+
+it("rejects a stale or substituted Docs destination before Ask reaches Core", async () => {
+  const preview = cut("accepted");
+  const identity = guideDestinationKey(source);
+  const moved = { ...source, path: "/project/other" };
+  let published: readonly GuideSource[] | undefined = undefined;
+  const qualified = () => writableGuideDestination(published, identity) !== undefined;
+  const error = { kind: "cancelled", message: "Destination changed" } as const;
+  const entered = deferred<Parameters<Operations["askThread"]>[2]>();
+  const proceed = deferred<void>();
+  let requests = 0;
+  const review = new ThreadTrimReview({
+    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async confirmThreadTrim() { throw new Error("Unexpected Trim"); },
+    async askThread(_thread, _text, dispatch) {
+      requests++;
+      entered.settle(dispatch);
+      await proceed.result;
+      expect(dispatch.canSend()).toBe(false);
+      return { ok: false, error };
+    },
+  }, "core", "thread", () => true, () => { throw new Error("Unexpected Ask receipt"); });
+  await review.preview();
+  await review.extract(preview, source, qualified);
+  published = [moved];
+  await review.extract(preview, source, qualified);
+  expect(requests).toBe(0);
+  expect(writableGuideDestination(published, guideDestinationKey(moved))).toBe(moved);
+  published = [{ ...source }];
+  const sending = review.extract(preview, source, qualified);
+  const dispatch = await entered.result;
+  expect(dispatch.canSend()).toBe(true);
+  published = [moved];
+  proceed.settle(undefined);
+  await sending;
+  expect(review.askView.value).toEqual({ kind: "failed", error });
 });
