@@ -205,9 +205,10 @@ describe("Insights over the fake transport", () => {
     };
     await open("storage");
     expect(count("storage.status")).toBe(1);
-    expect(count("index.status")).toBe(0);
-    await open("index");
+    // Storage's index cleanup uses this same publication, not an extra view-local read.
     expect(count("index.status")).toBe(1);
+    await open("index");
+    expect(count("index.status")).toBe(2);
     expect(count("usage.get")).toBe(0);
     await open("overview");
     expect(count("usage.get")).toBe(2);
