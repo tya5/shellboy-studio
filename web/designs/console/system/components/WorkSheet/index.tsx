@@ -20,9 +20,11 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
       const resolve = returnTarget.current;
       owner.retire(dialog);
       dialog.close();
-      if (!committedReturn) resolve()?.focus();
-      else if (focusScope) focusScope.retireSheet(ownedFocus ? active : null, resolve);
-      else if (ownedFocus) void returnFocusAfterCommit(resolve, document.activeElement);
+      if (!committedReturn) { resolve()?.focus(); return; }
+      // Native close can synchronously restore a different element than the opener.
+      const fromClose = ownedFocus ? document.activeElement : null;
+      if (focusScope) focusScope.retireSheet(fromClose, resolve);
+      else if (ownedFocus) void returnFocusAfterCommit(resolve, fromClose);
     };
     if (!open) { close(); return; }
     if (!dialog.open) dialog.showModal();

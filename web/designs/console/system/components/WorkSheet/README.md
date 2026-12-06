@@ -15,7 +15,7 @@ Use `committedReturn` when dismissal can remove or replace the invoking control
 in the same commit (for example, Thread deletion or owner replacement). The
 sheet resolves the getter once against the committed UI, only if the dismissed
 sheet had focus and focus has not already moved elsewhere. The caller supplies
-the visible fallback; the sheet does not infer one. When used with a detail surface that can retire in the same commit, the sheet and detail submit their focus origins and fallbacks to the same committed focus scope. After commit, the scope restores the surviving sheet opener if only the sheet closed, or the list fallback if the detail also retired. Surviving outside focus wins over both destinations.
+the visible fallback; the sheet does not infer one. When used with a detail surface that can retire in the same commit, the sheet and detail submit their focus origins and fallbacks to the same committed focus scope. After commit, the scope restores the surviving sheet opener if only the sheet closed, or the list fallback if the detail also retired. If the sheet owned focus at close, synchronous native restoration is part of that handoff. Focus already outside the sheet or moved elsewhere after close is preserved.
 `showModal()` contains modal focus. The single `html:has(dialog:modal)` rule locks
 document scrolling while the top-layer modal backdrop prevents input from reaching
 the app panes; `.work-sheet-body` remains scrollable and [contains overscroll](https://developer.mozilla.org/en-US/docs/Web/CSS/overscroll-behavior) so scroll gestures stop at the sheet boundary.

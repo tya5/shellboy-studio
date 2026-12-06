@@ -129,19 +129,34 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
   } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
 });
 
-it("returns to the surviving opener when only the sheet closes", async () => {
+it.each(["native restoration", "outside before close", "outside after close"] as const)("settles sheet-only focus after %s", async scenario => {
   const host = document.body.appendChild(document.createElement("div"));
+  const previouslyFocused = document.body.appendChild(document.createElement("button"));
+  const outside = document.body.appendChild(document.createElement("button"));
   const view = fixture(host);
   try {
     view.paint();
     click(view.archivedRow()!.querySelector("button")!);
     const opener = view.rowAction("largeThreads.exportDelete");
-    click(opener);
-    click(dialog().querySelector<HTMLButtonElement>(`button[aria-label="${t("thread.deleteCancel")}"]`)!);
-    expect(await view.focusReturn.completion).toBe("restored");
+    previouslyFocused.focus();
+    act(() => opener.click()); // Open without focusing the trigger.
+    const sheet = dialog();
+    const closeControl = sheet.querySelector<HTMLButtonElement>(`button[aria-label="${t("thread.deleteCancel")}"]`)!;
+    const close = sheet.close.bind(sheet);
+    // Happy DOM does not model native dialog focus restoration.
+    sheet.close = (...args) => {
+      const hadSheetFocus = sheet.contains(document.activeElement);
+      close(...args);
+      if (hadSheetFocus) previouslyFocused.focus();
+    };
+    (scenario === "outside before close" ? outside : closeControl).focus();
+    act(() => closeControl.click());
     expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(opener);
-  } finally { act(() => render(null, host)); host.remove(); }
+    expect(document.activeElement).toBe(scenario === "outside before close" ? outside : previouslyFocused);
+    if (scenario === "outside after close") outside.focus();
+    await view.focusReturn.completion;
+    expect(document.activeElement).toBe(scenario === "native restoration" ? opener : outside);
+  } finally { act(() => render(null, host)); host.remove(); previouslyFocused.remove(); outside.remove(); }
 });
 
 it.each(["sheet first", "detail first"] as const)("chooses the committed list after both surfaces retire (%s)", async order => {
