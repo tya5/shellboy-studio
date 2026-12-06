@@ -3,6 +3,7 @@ import { Operations, type OwnerView } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
 import { FakeTransport } from "../../data/test/harness";
 import { expect, it, vi } from "vitest";
+import { ConfigEditor } from "../src/config";
 import { AppRequests } from "../src/app-request";
 import { translator } from "../src/i18n";
 import { closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
@@ -30,14 +31,15 @@ const model = { connection: "provider", model: "listed" };
 const http = { connection: "provider", ids: ["listed"] };
 const httpKinds = new Map([["provider", "http"]] as const);
 const agentKinds = new Map([["provider", "agent"]] as const);
-const httpDemand = { owner: scope.owner, kinds: httpKinds, definitions: new Map([["provider", {}]]) };
-const agentDemand = { owner: scope.owner, kinds: agentKinds, definitions: new Map([["provider", {}]]) };
+const httpDemand = { owner: scope.owner, qualified: true, kinds: httpKinds, definitions: new Map([["provider", "http-definition"]]) };
+const agentDemand = { owner: scope.owner, qualified: true, kinds: agentKinds, definitions: new Map([["provider", "agent-definition"]]) };
 const catalog = { kind: "catalog", choice: model } as const;
 
 it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
   const loading = picker(opened, { type: "list", scope, demand: httpDemand }).state;
-  const listed = picker(loading, { type: "listed", demand: httpDemand, receipt: loading.list!, scope, catalogue: [http], errors: [] }).state;
+  const receipt = loading.listings!.get("provider")!.receipt;
+  const listed = picker(loading, { type: "listed", demand: httpDemand, receipt, scope, outcome: { ids: ["listed"] } }).state;
   expect(picker(listed, { type: "write", scope, demand: httpDemand, permitted: false, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
   const save = picker(listed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
@@ -45,7 +47,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: "Rejected" }).state;
   expect(refusal.view).toMatchObject({ catalogue: [http], saving: false, error: "Rejected" });
   const again = picker(refusal, { type: "list", scope, demand: httpDemand }).state;
-  const failed = picker(again, { type: "listed", demand: httpDemand, receipt: again.list!, scope, catalogue: [], errors: ["provider: unavailable"] }).state;
+  const failed = picker(again, { type: "listed", demand: httpDemand, receipt, scope, outcome: { error: "provider: unavailable" } }).state;
   expect(failed.view.catalogErrors).toEqual(["provider: unavailable"]);
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const typed = { kind: "typed", id: " typed/model ", connection: "provider" } as const;
@@ -55,7 +57,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: typed }).write)
     .toMatchObject({ thread: "lead", changes: { connection: "provider", model: "typed/model" } });
   const replacement = picker(again, { type: "list", scope, demand: agentDemand }).state;
-  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.list!, scope, catalogue: [{ ...http, ids: [] }], errors: [] }).state;
+  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] } }).state;
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: typed }).write).toBeUndefined();
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "catalog", choice: { connection: "provider", model: "" } } }).write)
@@ -65,9 +67,9 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
 it("keeps a later catalog and picker session safe from late results and owner ABA", () => {
   const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
   const first = picker(opened, { type: "list", scope, demand: httpDemand }).state;
-  const second = picker(first, { type: "list", scope, demand: httpDemand }).state;
-  expect(picker(second, { type: "listed", scope, demand: httpDemand, receipt: first.list!, catalogue: [http], errors: [] }).state.view.catalogue).toEqual([]);
-  const current = picker(second, { type: "listed", scope, demand: httpDemand, receipt: second.list!, catalogue: [http], errors: [] }).state;
+  const second = picker(opened, { type: "list", scope, demand: httpDemand }).state;
+  expect(picker(second, { type: "listed", scope, demand: httpDemand, receipt: first.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state.view.catalogue).toEqual([]);
+  const current = picker(second, { type: "listed", scope, demand: httpDemand, receipt: second.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state;
   const save = picker(current, { type: "write", scope, demand: httpDemand, permitted: true, choice: { kind: "effort", effort: "high" } });
   const other = { ...scope, owner: { state: "unknown" as const } };
   const retired = picker(save.state, { type: "scope", scope: other }).state;
@@ -122,36 +124,59 @@ it("retains panel row selection after Back, rejects hidden cross-panel navigatio
 });
 
 
-it("takes kind from the exact owner config and never writes from a retired binding", async () => {
+it("holds picker writes during a config hint and retires only the replaced definition and receipt", async () => {
   const owner = signal<OwnerView>(connected("a"));
-  const old = deferred<Awaited<ReturnType<Operations["modelList"]>>>();
-  const fresh = deferred<Awaited<ReturnType<Operations["modelList"]>>>();
-  const definition = signal<object>({ provider: { api: "responses" } });
-  const refused = { ok: false, error: { kind: "owner", code: "io_failed", message: "Catalogue refused" } } as const;
-  const modelList = vi.fn<Operations["modelList"]>().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
-  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => refused);
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings"]), operations: { modelList, setThreadModel } },
-    { loadedConnections: instance => instance === "a" ? definition.value : undefined, ensure() {} },
+  type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
+  type Config = Awaited<ReturnType<Operations["configGet"]>>;
+  const initial = deferred<Config>(), unrelated = deferred<Config>(), replacement = deferred<Config>();
+  const publishConfig = (connections: object): Config => ({ ok: true, value: { loaded: { values: { connections } }, file: {} } });
+  const configGet = vi.fn<Operations["configGet"]>().mockReturnValueOnce(initial.promise).mockReturnValueOnce(unrelated.promise).mockReturnValueOnce(replacement.promise);
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
+  config.observeInstance("a");
+  const old = deferred<Catalog>(), fresh = deferred<Catalog>(), stable = deferred<Catalog>();
+  const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });
+  let providerReads = 0;
+  const modelList = vi.fn<Operations["modelList"]>((args) => args?.connection === "stable" ? stable.promise
+    : args?.connection === "provider" ? ++providerReads === 1 ? old.promise : fresh.promise
+    : Promise.resolve(delivered("accepted", "keep")));
+  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
+  const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
+  const effort = { kind: "effort", effort: "high" } as const;
+  const accepted = { kind: "catalog", choice: { connection: "accepted", model: "keep" } } as const;
+  const same = () => ({ provider: { api: "responses" }, stable: { api: "responses" }, accepted: { api: "responses" } });
   try {
     picker.open();
-    expect(modelList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", connection: "provider" }]);
-    definition.value = { provider: { kind: "agent", handler: { command: ["replacement"] } } };
-    expect(modelList).toHaveBeenCalledTimes(2);
-    old.resolve({ ok: true, value: { connection: "provider", api: "responses", models: ["old"] } });
+    expect(modelList).not.toHaveBeenCalled();
+    await publication(picker.view, view => view.catalogue.some(entry => entry.connection === "accepted"), () => initial.resolve(publishConfig(same())));
+    expect(modelList).toHaveBeenCalledTimes(3);
+    config.configChanged();
+    expect(picker.view.value).toMatchObject({ qualified: false, catalogue: [{ connection: "accepted", ids: ["keep"] }] });
+    expect(configGet).toHaveBeenCalledTimes(2);
+    for (const choice of [accepted, manual, effort]) await picker.write(choice);
+    expect(setThreadModel).not.toHaveBeenCalled();
+    await publication(picker.view, view => view.qualified, () => unrelated.resolve(publishConfig(same())));
+    expect(picker.view.value.catalogue).toEqual([{ connection: "accepted", ids: ["keep"] }]);
+    expect(modelList).toHaveBeenCalledTimes(3);
+    config.configChanged();
+    await publication(picker.view, view => view.qualified && view.kinds.get("provider") === "agent", () => replacement.resolve(publishConfig({ ...same(), provider: { kind: "agent", handler: { command: ["replacement"] } } })));
+    expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "accepted", "provider"]);
+    old.resolve(delivered("provider", "old"));
     await old.promise;
-    expect(picker.view.value.catalogue).toEqual([]);
     await picker.write({ kind: "catalog", choice: { connection: "provider", model: "old" } });
-    await publication(picker.view, view => view.catalogue.some(entry => entry.ids.includes("listed")),
-      () => fresh.resolve({ ok: true, value: { connection: "provider", api: "responses", models: ["listed"] } }));
-    await picker.write({ kind: "typed", id: " typed/id ", connection: "provider" });
-    await picker.write({ kind: "effort", effort: "high" });
+    for (const choice of [manual, effort]) await picker.write(choice);
+    expect(setThreadModel).not.toHaveBeenCalled();
+    await publication(picker.view, view => view.catalogue.some(entry => entry.connection === "stable"), () => stable.resolve(delivered("stable", "held")));
+    await publication(picker.view, view => view.catalogue.some(entry => entry.ids.includes("listed")), () => fresh.resolve(delivered("provider", "listed")));
+    expect(picker.view.value.catalogue.flatMap(entry => entry.ids)).toEqual(["keep", "listed", "held"]);
     await picker.write(catalog);
     owner.value = connected("b");
     await picker.write(catalog);
-    expect(setThreadModel.mock.calls).toEqual([["lead", { connection: "provider", model: "listed" }]]);
-  } finally { picker.dispose(); }
+    expect(setThreadModel.mock.calls.map(([thread, changes]) => [thread, changes])).toEqual([["lead", { connection: "provider", model: "listed" }]]);
+    expect(setThreadModel.mock.calls[0]?.[2]?.canSend()).toBe(false);
+  } finally { picker.dispose(); config.leave(); }
 });
 
 it("does not send or navigate when an admitted Create completes after Core replacement", async () => {
