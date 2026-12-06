@@ -25,4 +25,4 @@ Pass the stable view key, not disclosure props. SectionNav reads the shell layou
 
 On phones, SubView forwards the shared SectionNav opener to the selected pane’s first toolbar (#387). The sidebar remains a desktop-only slot; the pane retains its existing section key.
 
-Use `phoneToolbarAtEdge` when the pane renders its header outside inset content (Settings Instructions, #387). The pane starts at the shell edge on phones; `section-pane-content` applies the ordinary pane inset below the row. Desktop pane spacing is unchanged.
+On phones, the `secnav-toolbar` row occupies the full-width toolbar slot. A wrapper containing that slot also stays full width, so PageHeader can sit inside an existing mounted pane without moving its content. Siblings of the row or its enclosing wrappers occupy the inset body slots, including PageHeader descriptions and secondary toolbars. Do not add pane padding to the toolbar path. Desktop pane spacing is unchanged.

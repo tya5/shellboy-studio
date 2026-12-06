@@ -110,7 +110,10 @@ it("keeps the app frame mounted while moving the shared opener between toolbars"
       owner: model.data.owner.peek(), thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
     const open = { view: "apps", appName: "board", appQuery: "" } as const;
     m.show("apps", true, open);
-    expect(host.querySelector(".apps-toolbar")?.firstElementChild?.firstElementChild).toBe(m.toggle(false));
+    const toolbar = host.querySelector(".apps-toolbar")!;
+    const opener = m.toggle(false);
+    expect(toolbar.contains(opener)).toBe(true);
+    expect(opener.compareDocumentPosition(toolbar.querySelector("strong")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const frame = host.querySelector("iframe");
     expect(frame).not.toBeNull();
     m.show("apps", true);
