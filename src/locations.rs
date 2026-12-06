@@ -2,9 +2,9 @@
 use crate::{
     artifact_content::{Platform, RevealError, RevealRunner, SystemRunner, run_reveal},
     envelope::OwnerState,
-    local_browser::direct_browser,
+    local_browser::{BrowserAccess, RequestKind, admit},
     owner::Owner,
-    server::{AppState, authorized},
+    server::AppState,
 };
 use axum::{
     Extension, Json,
@@ -57,11 +57,9 @@ pub(crate) fn available<O: Owner>(
     peer: Option<SocketAddr>,
     headers: &HeaderMap,
 ) -> bool {
-    !state.auth.is_disabled()
-        && state.rescue_thread.is_none()
-        && state.owner.is_local_ipc()
+    state.owner.is_local_ipc()
         && Platform::current().is_some()
-        && direct_browser(state.config.listen, peer, headers, true)
+        && admit(state, peer, headers, RequestKind::Post) == Some(BrowserAccess::Local)
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -120,7 +118,7 @@ async fn reveal_with<O: Owner>(
     request: Request,
     runner: &impl RevealRunner,
 ) -> Response {
-    if !authorized(state, headers) || !available(state, peer, headers) {
+    if !available(state, peer, headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(platform) = Platform::current() else {
@@ -286,6 +284,57 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert!(runner.0.lock().unwrap().is_empty());
+        let no_auth = Shared::new(
+            state.owner.clone(),
+            state.hub.clone(),
+            Auth::disabled(),
+            ServerConfig {
+                listen,
+                extra_hosts: vec!["tail.test".into()],
+                debug: false,
+                data_dir: data.clone(),
+                config_dir: root.path().into(),
+            },
+        );
+        let mut browser = headers.clone();
+        browser.remove(header::COOKIE);
+        for (host, origin) in [
+            ("127.0.0.1:8751", "http://cross.test"),
+            ("tail.test", "https://tail.test"),
+        ] {
+            browser.insert(header::HOST, host.parse().unwrap());
+            browser.insert(header::ORIGIN, origin.parse().unwrap());
+            assert_eq!(
+                reveal_with(
+                    &no_auth,
+                    peer,
+                    &browser,
+                    request(Kind::Configuration, "current"),
+                    &runner
+                )
+                .await
+                .status(),
+                StatusCode::FORBIDDEN
+            );
+            assert!(!available(&no_auth, peer, &browser));
+        }
+        assert!(runner.0.lock().unwrap().is_empty());
+        browser.insert(header::HOST, "127.0.0.1:8751".parse().unwrap());
+        browser.insert(header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap());
+        assert!(available(&no_auth, peer, &browser));
+        assert_eq!(
+            reveal_with(
+                &no_auth,
+                peer,
+                &browser,
+                request(Kind::Configuration, "current"),
+                &runner
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert!(!std::mem::take(&mut *runner.0.lock().unwrap()).is_empty());
         for (kind, target) in [(Kind::Configuration, config), (Kind::Data, data)] {
             assert_eq!(
                 reveal_with(&state, peer, &headers, request(kind, "current"), &runner)

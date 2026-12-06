@@ -2,15 +2,17 @@
 use crate::{
     artifact_content::{ReadFileError, local_path, open_regular},
     envelope::OwnerState,
+    local_browser::{RequestKind, admit},
     owner::Owner,
-    server::{AppState, authorized},
+    server::AppState,
 };
 use axum::{
-    extract::{Path as RoutePath, State},
+    Extension,
+    extract::{ConnectInfo, Path as RoutePath, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use std::{path::Path, time::Duration};
+use std::{net::SocketAddr, path::Path, time::Duration};
 
 struct ImageQuery {
     instance: String,
@@ -96,6 +98,7 @@ const RASTER_FORMATS: &[RasterFormat] = &[
 
 pub(crate) async fn image<O: Owner>(
     State(state): State<AppState<O>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     RoutePath((instance, epoch, path)): RoutePath<(String, String, String)>,
 ) -> Response {
@@ -113,13 +116,14 @@ pub(crate) async fn image<O: Owner>(
             "same-origin",
         ),
     ];
-    if state.auth.is_disabled()
-        || state.rescue_thread.is_some()
-        || !state.owner.is_local_ipc()
-        || !authorized(&state, &headers)
-        || headers
-            .get("sec-fetch-site")
-            .is_some_and(|v| v != "same-origin" && v != "none")
+    if !state.owner.is_local_ipc()
+        || admit(
+            &state,
+            peer.map(|Extension(ConnectInfo(peer))| peer),
+            &headers,
+            RequestKind::Read,
+        )
+        .is_none()
     {
         return (StatusCode::FORBIDDEN, safe_headers).into_response();
     }
@@ -151,6 +155,85 @@ pub(crate) async fn image<O: Owner>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn no_auth_raster_reads_require_direct_loopback_and_safe_fetch_site() {
+        use crate::{
+            auth::Auth,
+            envelope::OwnerEvent,
+            hub::{self, Hub},
+            owner::IpcOwner,
+            server::{ServerConfig, Shared},
+        };
+        use std::sync::Arc;
+        let root = crate::startup_attempt::ProgressTestDir::new();
+        let file = root.path().join("chart.png");
+        let bytes = b"\x89PNG\r\n\x1a\n";
+        std::fs::write(&file, bytes).unwrap();
+        let hub = Hub::new();
+        let mut selected = hub::connected(
+            Some("instance".into()),
+            shellboy::protocol::PROTOCOL_VERSION,
+            None,
+        );
+        let OwnerState::Connected { info } = &mut selected else {
+            unreachable!()
+        };
+        info.operation_epoch = Some("epoch".into());
+        hub.apply_events(
+            Some((selected, OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            Default::default(),
+        );
+        let state = Shared::new(
+            Arc::new(IpcOwner::new(root.path().into())),
+            hub,
+            Auth::disabled(),
+            ServerConfig {
+                listen: "127.0.0.1:8751".parse().unwrap(),
+                extra_hosts: vec!["tail.test".into()],
+                debug: false,
+                data_dir: root.path().into(),
+                config_dir: root.path().into(),
+            },
+        );
+        for (host, site, expected) in [
+            ("localhost:8751", Some("same-origin"), StatusCode::OK),
+            ("localhost:8751", Some("none"), StatusCode::OK),
+            ("localhost:8751", None, StatusCode::FORBIDDEN),
+            ("localhost:8751", Some("cross-site"), StatusCode::FORBIDDEN),
+            ("tail.test", Some("same-origin"), StatusCode::FORBIDDEN),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::HOST, host.parse().unwrap());
+            if let Some(site) = site {
+                headers.insert("sec-fetch-site", site.parse().unwrap());
+            }
+            let response = image(
+                State(state.clone()),
+                Some(Extension(ConnectInfo("127.0.0.1:50000".parse().unwrap()))),
+                headers,
+                RoutePath((
+                    "instance".into(),
+                    "epoch".into(),
+                    file.to_str().unwrap().into(),
+                )),
+            )
+            .await;
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::OK {
+                assert_eq!(
+                    axum::body::to_bytes(response.into_body(), 1024)
+                        .await
+                        .unwrap()
+                        .as_ref(),
+                    bytes
+                );
+            }
+        }
+    }
 
     #[tokio::test]
     async fn replaced_owner_cannot_publish_completed_image_bytes() {
