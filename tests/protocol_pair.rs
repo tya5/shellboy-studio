@@ -29,6 +29,21 @@ fn file_read_is_not_exposed_to_the_browser() {
 }
 
 #[test]
+fn agent_process_commands_are_not_exposed_to_the_browser() {
+    let handler = json!({ "connection": "fixture", "token": "test-only" });
+    let issue: Command = serde_json::from_value(json!({
+        "command": "agent.process.issue", "args": { "handler": handler, "attempt_id": "test-attempt", "launch_id": "test-launch" }
+    }))
+    .unwrap();
+    let retire: Command = serde_json::from_value(json!({
+        "command": "agent.process.retire", "args": { "handler": handler, "launch_id": "test-launch" }
+    }))
+    .unwrap();
+    assert_eq!(access(&issue), Access::Denied);
+    assert_eq!(access(&retire), Access::Denied);
+}
+
+#[test]
 fn thread_list_accepts_created_order_and_cursor() {
     use shellboy::protocol::{ThreadListArgs, ThreadListOrder};
     let args: ThreadListArgs =
