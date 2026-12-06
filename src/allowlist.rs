@@ -192,6 +192,10 @@ pub fn access(command: &Command) -> Access {
         | Command::LayerRemove(..)
         | Command::LayerUpdate(..) => Access::Denied,
         #[cfg(feature = "next-shellboy")]
+        Command::ThreadSize(args) if nonempty(&args.thread_id) => Access::Read,
+        #[cfg(feature = "next-shellboy")]
+        Command::ThreadSize(..) => Access::Denied,
+        #[cfg(feature = "next-shellboy")]
         Command::DraftImage(args) if crate::composer_images::uuid(&args.draft_id)
             && !matches!(args.action, shellboy::protocol::DraftImageAction::Release { .. }) => Access::Mutation,
         #[cfg(feature = "next-shellboy")]
@@ -206,7 +210,6 @@ pub fn access(command: &Command) -> Access {
         | Command::HistoryReceived(..)
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
-        | Command::ThreadSize(..)
         | Command::ServiceAdd(..)
         | Command::ServiceGet(..)
         | Command::ServiceSet(..)

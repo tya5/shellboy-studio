@@ -618,6 +618,7 @@ fn handle_frame<O: Owner>(
                     .and_then(|args| args.get("op"))
                     .and_then(Value::as_str)
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
+            let thread_size = command == "thread.size";
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
             let selected_required = viewer_read
@@ -627,6 +628,7 @@ fn handle_frame<O: Owner>(
                 || attachment_maintenance
                 || index_maintenance
                 || instruction
+                || thread_size
                 || thread_trim
                 || thread_ask
                 || selected_instance.is_some();
@@ -638,6 +640,7 @@ fn handle_frame<O: Owner>(
                         || instruction
                         || attachment_maintenance
                         || index_maintenance
+                        || thread_size
                         || thread_trim
                         || thread_ask
                         || matches!(
@@ -652,7 +655,8 @@ fn handle_frame<O: Owner>(
                     || ((attachment_maintenance
                         || instruction_read
                         || portable_app
-                        || viewer_read)
+                        || viewer_read
+                        || thread_size)
                         && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()

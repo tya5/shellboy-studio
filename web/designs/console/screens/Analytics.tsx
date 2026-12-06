@@ -1,3 +1,4 @@
+import { LargeThreads } from "./LargeThreads";
 import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
@@ -528,6 +529,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
 }
 
 export function Analytics({ context }: { context: DesignContext }) {
+  const [largeThreads, setLargeThreads] = useState(false);
   const model = context.model;
   const t = model.t.value;
   const section = analyticsSection(model.route.value);
@@ -550,7 +552,7 @@ export function Analytics({ context }: { context: DesignContext }) {
       ) : section === "threads" ? (
         <ByThread model={model} weights={context.prefs.value.weights} />
       ) : section === "storage" ? (
-        <StoragePane model={model} />
+        largeThreads ? <LargeThreads model={model} onBack={() => setLargeThreads(false)} /> : <StoragePane model={model} onLargeThreads={() => setLargeThreads(true)} />
       ) : section === "memory" ? (
         <MemoryPane model={model} />
       ) : (
