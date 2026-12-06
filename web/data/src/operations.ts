@@ -63,6 +63,39 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 
 type Decoded<T> = { ok: true; value: T } | { ok: false; reason: string };
 type Decoder<T> = (v: unknown) => Decoded<T>;
+
+export type CleanupResult =
+  | { kind: "raw"; bytes: number; nodes: number; deferred: boolean }
+  | { kind: "managed"; deleted: number; failures: number; refusals: readonly string[]; deferred: boolean; truncated: boolean }
+  | { kind: "remove"; space: string }
+  | { kind: "run" | "revert" | "cancel" };
+
+const invalidCleanup = { ok: false, reason: "Invalid result for the submitted cleanup action" } as const;
+const cleanupCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+function decodeCollection(kind: "raw" | "managed", raw: unknown): Decoded<CleanupResult> {
+  if (!isObject(raw) || typeof raw.deferred !== "boolean") return invalidCleanup;
+  if (kind === "raw") return cleanupCount(raw.raw_bytes_collected) && cleanupCount(raw.nodes_tombstoned)
+    ? { ok: true, value: { kind, bytes: raw.raw_bytes_collected, nodes: raw.nodes_tombstoned, deferred: raw.deferred } }
+    : invalidCleanup;
+  if (!cleanupCount(raw.managed_deleted_count) || !cleanupCount(raw.managed_failure_count)
+    || typeof raw.managed_details_truncated !== "boolean" || !Array.isArray(raw.managed_failures)) return invalidCleanup;
+  const refusals: string[] = [];
+  for (const row of raw.managed_failures) {
+    if (!Array.isArray(row) || typeof row[0] !== "string" || typeof row[1] !== "string") return invalidCleanup;
+    refusals.push(`${row[0]}: ${row[1]}`);
+  }
+  return { ok: true, value: { kind, deleted: raw.managed_deleted_count, failures: raw.managed_failure_count,
+    deferred: raw.deferred, truncated: raw.managed_details_truncated, refusals } };
+}
+
+function decodeShrink(kind: "run" | "revert" | "cancel", raw: unknown): Decoded<CleanupResult> {
+  if (!isObject(raw)) return invalidCleanup;
+  const valid = kind === "cancel" ? raw.cancelled === true && typeof raw.source_space === "string"
+    : raw.accepted === true && (kind === "revert" ? raw.state === "reverting" && typeof raw.target_space === "string"
+      : raw.state === "started" || raw.state === "resumed" || raw.state === "running");
+  return valid ? { ok: true, value: { kind } } : invalidCleanup;
+}
 const outcomeDecoder = <T>(decoder: Decoder<T>) => (raw: unknown): Outcome<T> => {
   try { const value=decoder(raw); return value.ok ? { ok:true, value:value.value } : { ok:false, error:{kind:'invalid_response',message:value.reason} }; }
   catch(error) { return { ok:false, error:{kind:'invalid_response',message:error instanceof InputCaptureError ? error.reason : 'invalid-input'} }; }
@@ -623,29 +656,29 @@ export class Operations {
       isObject(raw) && raw.attachment_id === attachmentId && raw.removed === true
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid attachment removal result" }), { dispatch });
   }
-  collectRawStorage(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("storage.collect", { category: "raw" }, outcomeDecoder(decodeRecord), { dispatch });
+  collectRawStorage(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
+    return this.run("storage.collect", { category: "raw" }, outcomeDecoder(raw => decodeCollection("raw", raw)), { dispatch });
   }
   previewIndexRemoval(space_id: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
     return this.run("index.remove", { space_id, dry_run: true }, outcomeDecoder(raw =>
       isObject(raw) && raw.space_id === space_id && raw.dry_run === true && typeof raw.removable === "boolean"
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal preview" }), undefined, { selectedInstance, cancel });
   }
-  removeIndexSpace(space_id: string, dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("index.remove", { space_id, dry_run: false }, outcomeDecoder(raw =>
+  removeIndexSpace(space_id: string, dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
+    return this.run("index.remove", { space_id, dry_run: false }, outcomeDecoder<CleanupResult>(raw =>
       isObject(raw) && raw.space_id === space_id && raw.removed === true
-        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal result" }), { dispatch });
+        ? { ok: true, value: { kind: "remove", space: space_id } } : invalidCleanup), { dispatch });
   }
   previewIndexShrink(revert: boolean, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
     return this.run("index.shrink", { dry_run: true, revert }, outcomeDecoder(raw =>
       isObject(raw) && raw.dry_run === true && (raw.revert === true) === revert && typeof raw.state === "string"
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid index shrink preview" }), undefined, { selectedInstance, cancel });
   }
-  changeIndexShrink(action: "run" | "revert" | "cancel", dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(decodeRecord), { dispatch });
+  changeIndexShrink(action: "run" | "revert" | "cancel", dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
+    return this.run("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(raw => decodeShrink(action, raw)), { dispatch });
   }
-  collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(decodeRecord), { dispatch });
+  collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
+    return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(raw => decodeCollection("managed", raw)), { dispatch });
   }
   attachmentList(threadId: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
     return this.run("attachment.list", { thread_id: threadId, limit: ATTACHMENT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(attachmentPage(threadId)), undefined, read);

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { CleanupResult } from "../../../data/src";
 import { Cancel } from "../../../data/src/operations";
 import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src";
 import type { ReadState } from "../../../ui-core/src/insights";
@@ -9,7 +10,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Field } from "../system/components/Field";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { Notice } from "../system/components/Notice";
-import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type Receipt, type ReviewAction } from "./storage-review-state";
+import { canConfirm, indexPreview, matchesEvidence, StorageReviewSession, type Attempt, type Evidence, type PreviewRequest, type ReviewAction } from "./storage-review-state";
 
 function amount(t: Translate, n: unknown): string {
   return typeof n === "number" && Number.isFinite(n) && n >= 0 ? formatBytes(n) : t("storage.cleanupUnknown");
@@ -122,9 +123,12 @@ export function StorageCollectionReviewView({ port, publication, category }: { p
     {available && request ? <Button key="confirm" {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
       : available && accepted && !attempt && <Button key="review-again" variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
     {review && !request && <Notice tone="wait">{t("storage.cleanupRawExpired")}</Notice>}
-    {receipt && (managed ? <ManagedCollectionResult t={t} receipt={receipt} /> : receipt.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.raw_bytes_collected) })}{" "}
-      {t("storage.cleanupRawCount", { count: typeof receipt.value.nodes_tombstoned === "number" ? receipt.value.nodes_tombstoned : t("storage.cleanupUnknown") })}
-      {receipt.value.deferred === true ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
+    {receipt && (!receipt.ok && managed ? <Notice tone="bad"><OwnerDiagnostic t={t} message={receipt.error.message}
+      code={"code" in receipt.error ? receipt.error.code : undefined} hint={receipt.error.kind === "owner" ? receipt.error.hint : undefined} /></Notice>
+      : !receipt.ok ? <Notice tone="bad">{receipt.error.message}</Notice>
+      : receipt.value.kind === "managed" ? <ManagedCollectionResult t={t} result={receipt.value} />
+      : receipt.value.kind === "raw" ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.bytes) })}{" "}
+        {t("storage.cleanupRawCount", { count: receipt.value.nodes })}{receipt.value.deferred ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : null)}
   </>}</ReviewDisclosure>;
 }
 
@@ -132,18 +136,14 @@ function acceptedStorage(read: ReadState<StorageFacts>): StorageFacts | undefine
   return read.readAt !== undefined && !read.loading && !read.error ? read.value : undefined;
 }
 
-function ManagedCollectionResult({ t, receipt }: { t: Translate; receipt: Receipt }) {
-  if (!receipt.ok) return <Notice tone="bad"><OwnerDiagnostic t={t} message={receipt.error.message}
-    code={"code" in receipt.error ? receipt.error.code : undefined} hint={receipt.error.kind === "owner" ? receipt.error.hint : undefined} /></Notice>;
-  const value = receipt.value;
-  const refusals = Array.isArray(value.managed_failures) ? value.managed_failures.flatMap(row =>
-    Array.isArray(row) && typeof row[0] === "string" && typeof row[1] === "string" ? [`${row[0]}: ${row[1]}`] : []) : [];
+function ManagedCollectionResult({ t, result }: { t: Translate; result: Extract<CleanupResult, { kind: "managed" }> }) {
   return <>
-    {typeof value.managed_failure_count === "number" && value.managed_failure_count > 0 &&
-      <Notice tone="bad" title={t("storage.reclaimFailures", { count: value.managed_failure_count })}>{refusals.map((reason, index) => <p key={index}>{reason}</p>)}</Notice>}
-    <p role="status">{t("storage.cleanupManagedResult", { count: typeof value.managed_deleted_count === "number" ? value.managed_deleted_count : t("storage.cleanupUnknown") })}</p>
-    {value.deferred === true && <Notice tone="wait">{t("storage.reclaimDeferred")}</Notice>}
-    {value.managed_details_truncated === true && <Notice tone="wait">{t("storage.reclaimTruncated")}</Notice>}
+    {result.failures > 0 && <Notice tone="bad" title={t("storage.reclaimFailures", { count: result.failures })}>
+      {result.refusals.map((reason, index) => <p key={index}>{reason}</p>)}
+    </Notice>}
+    <p role="status">{t("storage.cleanupManagedResult", { count: result.deleted })}</p>
+    {result.deferred && <Notice tone="wait">{t("storage.reclaimDeferred")}</Notice>}
+    {result.truncated && <Notice tone="wait">{t("storage.reclaimTruncated")}</Notice>}
   </>;
 }
 
@@ -208,7 +208,7 @@ export function StorageIndexReviewView({ port, catalogue }: { port: ReviewPort; 
       <Button {...focus} variant="stop-confirm" disabled={!allowed} onClick={() => submit(port, current.request, evidence, "apply")}>{t(v.kind === "remove" ? "storage.cleanupIndexConfirm" : v.kind === "revert" ? "storage.cleanupIndexConfirmRevert" : "storage.cleanupIndexConfirmShrink")}</Button>
       {cancelAllowed && <Button {...focus} variant="stop-confirm" onClick={() => submit(port, current.request, evidence, "cancel")}>{t("storage.cleanupIndexCancel")}</Button>}
     </>}
-    {receipt && (receipt.ok ? <p role="status">{t(receipt.value.removed === true ? "storage.cleanupIndexQueued" : receipt.value.cancelled === true ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
+    {receipt && (receipt.ok ? <p role="status">{t(receipt.value.kind === "remove" ? "storage.cleanupIndexQueued" : receipt.value.kind === "cancel" ? "storage.cleanupIndexCancelled" : "storage.cleanupIndexAccepted")}</p> : <Notice tone="bad">{receipt.error.message}</Notice>)}
   </>}</ReviewDisclosure>;
 }
 

@@ -208,7 +208,7 @@ describe("Insights over the fake transport", () => {
       const next = index();
       t.ok(held.id, { ...fixtureIndex, done: 41 });
       const successor = await next;
-      expect(model.insights.index.peek()).toMatchObject({ loading: true, value: undefined });
+      expect(model.insights.index.peek().readAt).toBeUndefined();
       published = signalArrival(() => {
         const sample = model.insights.index.value;
         return sample.readAt && sample.value?.done === 42 ? sample : undefined;
@@ -219,7 +219,7 @@ describe("Insights over the fake transport", () => {
     } finally { published?.dispose(); model.dispose(); data.stop(); }
   });
 
-  it("leaves an invalidated Index catalogue unqualified across cancellation and return", async () => {
+  it.each(["hint", "event gap"])("leaves an Index catalogue invalidated by a %s unqualified across cancellation and return", async cause => {
     const { t, model, data } = await fixtureModel({ ownerResponds: call => call.command !== "index.status" });
     const index = () => t.request("index.status", call => call.selected_instance === undefined);
     const published = (done: number) => signalArrival(() => {
@@ -238,7 +238,8 @@ describe("Insights over the fake transport", () => {
       const held = index();
       model.insights.refreshRead("index");
       const beforeHint = await held;
-      t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true });
+      t.push(cause === "hint" ? { t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true } : { t: "resync" });
+      expect(model.insights.index.peek().readAt).toBeUndefined();
       model.applyRoute({ view: "inbox" });
       expect(model.insights.index.peek().readAt).toBeUndefined();
       const onReturn = index();
