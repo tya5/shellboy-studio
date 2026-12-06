@@ -21,7 +21,7 @@ export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusO
       owner.retire(dialog);
       dialog.close();
       if (!committedReturn) resolve()?.focus();
-      else if (focusScope) focusScope.request(ownedFocus ? active : null, resolve);
+      else if (focusScope) focusScope.retireSheet(ownedFocus ? active : null, resolve);
       else if (ownedFocus) void returnFocusAfterCommit(resolve, document.activeElement);
     };
     if (!open) { close(); return; }

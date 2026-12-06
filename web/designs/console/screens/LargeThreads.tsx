@@ -109,14 +109,15 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
   const rows = [...snapshot.rows.values()];
   const { sizes, unreadable, loading, pending, selected } = snapshot;
   const target = targetId ? snapshot.rows.get(targetId) : undefined;
-  const retiringFocus = targetId && !target && detail.current?.contains(document.activeElement) ? document.activeElement : null;
+  const retiringDetail = targetId && !target ? detail.current : null;
+  const retiringFocus = retiringDetail?.contains(document.activeElement) ? document.activeElement : null;
   useLayoutEffect(() => {
     if (!targetId || target) return;
-    focusReturn.request(retiringFocus, listFocus);
+    if (retiringDetail) focusReturn.retireDetail(retiringFocus, retiringDetail, listFocus);
     commands.retire();
     setAction(undefined);
     setTarget(undefined);
-  }, [targetId, target, commands, retiringFocus, focusReturn]);
+  }, [targetId, target, commands, retiringDetail, retiringFocus, focusReturn]);
   const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
