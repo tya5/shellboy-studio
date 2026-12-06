@@ -25,7 +25,7 @@ export function ModelPicker({ model, details, onThreadSettings }: { model: AppMo
 /** Accepted catalog readback, independent of the owner-specific dispatch and wire shape. */
 export function ModelPickerView({ t, picker, details, disabled, disabledReason, onToggle, onClose, onSelect, onCommitId, onEffort, onThreadSettings }: {
   t: AppModel["t"]["value"];
-  picker: Pick<AppModel["modelPicker"]["value"], "open" | "catalogue" | "loading" | "catalogErrors" | "error">;
+  picker: Pick<AppModel["modelPicker"]["value"], "open" | "kinds" | "catalogue" | "loading" | "catalogErrors" | "error">;
   details: ConnectionModel & { effort?: string | null };
   disabled: boolean;
   disabledReason: string;
@@ -36,15 +36,15 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
   onEffort(effort: string): void;
   onThreadSettings(): void;
 }) {
-  const selectedHttp = picker.catalogue.some(row => row.connection === details.connection && row.kind === "http");
-  const choices = catalogueChoices(picker.catalogue);
+  const selectedHttp = picker.kinds.get(details.connection) === "http";
+  const choices = catalogueChoices(picker.catalogue, picker.kinds, details.connection);
   const effortText = details.effort || t("model.effort.default");
-  return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={selectedHttp || !picker.open && details.effort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
-    content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{(selectedHttp || !picker.open && details.effort) && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
+  return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={selectedHttp ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
+    content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{selectedHttp && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     controlled={{ open: picker.open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: t("model.change"), focusSearch: true }}>
       <p class="caption muted">{t("model.note")}</p>
       <ConnectionModelList choices={choices} selected={details} searchLabel={t("model.search")} emptyLabel={picker.loading ? t("common.loading") : t("model.empty")} disabled={disabled} disabledReason={disabledReason} onSelect={onSelect}
-        onCommitId={(id, connection) => { if (picker.catalogue.some(row => row.kind === "http" && row.connection === (connection ?? details.connection))) onCommitId(id, connection); }} />
+        onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }} />
       {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{error}</Notice>)}
       {selectedHttp && <EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={disabled} disabledReason={disabledReason} explicitCommit onSelect={onEffort} onCommit={onEffort} />}
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>

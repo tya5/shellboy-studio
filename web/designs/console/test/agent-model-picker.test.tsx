@@ -13,30 +13,43 @@ afterEach(() => { act(() => render(null, host)); host.remove(); });
 it("filters declared agent rows in the shared picker and follows accepted selection", () => {
   type Props = Parameters<typeof ModelPickerView>[0];
   const open = signal(false);
-  const details = signal<Props["details"]>({ connection: "team-api", model: "Example", effort: "high" });
+  const details = signal<Props["details"]>({ connection: "team-api", model: "Example" });
   const onSelect = vi.fn<Props["onSelect"]>();
   const onCommitId = vi.fn<Props["onCommitId"]>();
   const t = translator("en");
   const catalogue = signal<Props["picker"]["catalogue"]>([]);
-  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, catalogue: catalogue.value, loading: !catalogue.value.length, catalogErrors: [] }}
+  const kinds = signal<Props["picker"]["kinds"]>(new Map());
+  const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, catalogue: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={() => {}} onThreadSettings={() => {}} />;
   document.body.append(host);
   act(() => { render(<Picker />, host); });
   const trigger = host.querySelector("button")!;
   act(() => trigger.click());
-  const search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
+  let search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
   expect(document.activeElement).toBe(search);
   const row = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role=group] button")).find(button => button.textContent === label);
   const hasEffort = () => !!host.querySelector(`[aria-label="${t("model.effort")}"]`);
   const filter = (value: string) => act(() => { search.value = value; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(row("team-api")).toBeDefined();
   expect(row("team-api / Example")).toBeUndefined();
   expect(row("custom-local")).toBeUndefined();
   expect(hasEffort()).toBe(false);
+  act(() => { kinds.value = new Map([["team-api", "http"], ["claude-local", "agent"], ["custom-local", "agent"]]); });
+  expect(hasEffort()).toBe(true);
+  filter("manual-id");
+  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onCommitId).toHaveBeenCalledWith("manual-id", undefined);
+  onCommitId.mockClear();
+  filter("");
+  act(() => trigger.click());
+  expect(trigger.textContent).toContain(t("model.effort.default"));
+  act(() => trigger.click());
+  search = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.search")}"]`)!;
   act(() => { catalogue.value = [
-    { connection: "team-api", kind: "http", ids: ["Example"] },
-    { connection: "claude-local", kind: "agent", ids: ["Sonnet", "Haiku"] },
-    { connection: "custom-local", kind: "agent", ids: [] },
+    { connection: "team-api", ids: ["Example"] },
+    { connection: "claude-local", ids: ["Sonnet", "Haiku"] },
+    { connection: "custom-local", ids: [] },
   ]; });
   expect(document.activeElement).toBe(search);
   expect(row("team-api / Example")?.getAttribute("aria-pressed")).toBe("true");
@@ -60,4 +73,5 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(onSelect).toHaveBeenLastCalledWith({ connection: "custom-local", model: "" });
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(document.activeElement).toBe(trigger);
+  expect(trigger.textContent).not.toContain("high");
 });
