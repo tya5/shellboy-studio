@@ -9,3 +9,5 @@ Keyboard focus follows Measure to Stop, then to progress while cancellation sett
 A typed missing Thread from the exact delete review or a picker export before the stream starts removes that snapshot row and keeps the error visible in the list. A browser-managed handoff supplies no receipt and cannot remove a row.
 
 Refresh retains checked IDs as intent until full coverage or exact absence; only presently admitted rows qualify for Measure selected. Consult uses the same goal form and Create/Send owner as Storage and reports the accepted snapshot, observation times, and unknowns without reading or measuring. Archive retains its normal feedback and sends only the typed exact-target disposition to the snapshot.
+
+The snapshot merges exact Archive or absence received while a page is pending before publishing that page. Stale final pages can be displayed but cannot clear selection intent. The mounted projection accepts typed snapshot and action publications; the binding alone owns the Core calls.

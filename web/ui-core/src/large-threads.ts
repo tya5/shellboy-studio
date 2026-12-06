@@ -19,7 +19,7 @@ export class LargeThreadReview {
   readonly hasSnapshot: ReadonlySignal<boolean> = this.loaded;
   readonly complete = computed(() => this.loaded.value && !this.cursor.value && !this.stale.value && this.rows.value.size === this.sizes.value.size);
   private awaitingRefresh = new Map<string, ThreadSize>();
-  private removedDuringPage?: Set<string>;
+  private actionsDuringPage?: Map<string, "missing" | "archived">;
   private readonly visitedCursors = new Set<string>();
   private attempt?: ReturnType<Operations["threadSize"]>;
   private readonly reads = new Cancel();
@@ -58,7 +58,7 @@ export class LargeThreadReview {
   remove(id: string) {
     if (!this.live()) return;
     this.awaitingRefresh.delete(id);
-    this.removedDuringPage?.add(id);
+    this.actionsDuringPage?.set(id, "missing");
     batch(() => {
       const rows = new Map(this.rows.peek());
       if (rows.delete(id)) this.rows.value = rows;
@@ -73,6 +73,7 @@ export class LargeThreadReview {
 
   archived(id: string) {
     if (!this.live()) return;
+    if (this.actionsDuringPage?.get(id) !== "missing") this.actionsDuringPage?.set(id, "archived");
     const row = this.rows.peek().get(id);
     if (row && !row.archived) this.rows.value = new Map(this.rows.peek()).set(id, { ...row, archived: true });
   }
@@ -93,7 +94,7 @@ export class LargeThreadReview {
     if (!this.live() || this.loading.peek()) return;
     const cursor = first ? undefined : this.cursor.peek();
     const startedAt = this.hint.peek();
-    const removed = this.removedDuringPage = new Set();
+    const actions = this.actionsDuringPage = new Map<string, "missing" | "archived">();
     this.loading.value = true;
     this.listError.value = undefined;
     try {
@@ -109,6 +110,7 @@ export class LargeThreadReview {
         this.listError.value = "Core returned a repeated Thread list cursor.";
         return;
       }
+      const stale = startedAt !== this.hint.peek() || !first && this.stale.peek();
       if (first) {
         this.visitedCursors.clear();
         for (const [id, size] of this.sizes.peek()) this.awaitingRefresh.set(id, size);
@@ -118,26 +120,27 @@ export class LargeThreadReview {
       const sizes = first ? new Map<string, ThreadSize>() : new Map(this.sizes.peek());
       const ids: string[] = [];
       for (const item of items) {
-        if (removed.has(item.thread_id)) continue;
+        const action = actions.get(item.thread_id);
+        if (action === "missing") continue;
         if (!rows.has(item.thread_id)) ids.push(item.thread_id);
-        rows.set(item.thread_id, { thread_id: item.thread_id, title: item.title, archived: !!item.archived_at });
+        rows.set(item.thread_id, { thread_id: item.thread_id, title: item.title, archived: action === "archived" || !!item.archived_at });
         const size = this.awaitingRefresh.get(item.thread_id);
         if (size) { sizes.set(item.thread_id, size); this.awaitingRefresh.delete(item.thread_id); }
       }
-      if (!next) this.awaitingRefresh.clear();
+      if (!next && !stale) this.awaitingRefresh.clear();
       batch(() => {
         this.rows.value = rows;
         this.sizes.value = sizes;
         this.cursor.value = next;
         this.loaded.value = true;
-        if (!next) this.selectionIntent.value = new Set([...this.selectionIntent.peek()].filter(id => rows.has(id)));
+        if (!next && !stale) this.selectionIntent.value = new Set([...this.selectionIntent.peek()].filter(id => rows.has(id)));
         if (first) {
           this.unreadable.value = new Set();
-          this.stale.value = startedAt !== this.hint.peek();
+          this.stale.value = stale;
         }
       });
       return ids;
-    } finally { this.removedDuringPage = undefined; this.loading.value = false; }
+    } finally { this.actionsDuringPage = undefined; this.loading.value = false; }
   }
 
   async measure(all: boolean): Promise<void> {

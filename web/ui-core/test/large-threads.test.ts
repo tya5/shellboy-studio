@@ -181,3 +181,59 @@ it("restores later selection only on accepted membership and clears missing inte
   expect([...review.selected.value]).toEqual(["later"]);
   review.retire();
 });
+
+it("does not let a held page undo an exact Archive or removal", async () => {
+  let publish!: (value: ReturnType<typeof page>) => void;
+  const held = new Promise<ReturnType<typeof page>>(resolve => { publish = resolve; });
+  const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["archive", "deleted"], "next")).mockReturnValueOnce(held);
+  const review = new LargeThreadReview({ threadList, threadSize: measurement }, signal(0), "owner", "epoch", () => true);
+  await review.refresh(); review.select("deleted", true);
+  const more = review.more();
+  review.archived("archive"); review.remove("deleted");
+  publish(page(["archive", "deleted"]));
+  await more;
+  expect(review.rows.value.get("archive")?.archived).toBe(true);
+  expect(review.rows.value.has("deleted")).toBe(false);
+  expect(review.selected.value.has("deleted")).toBe(false);
+  review.retire();
+});
+
+it("does not treat an overtaken final page as authoritative absence", async () => {
+  let publish!: (value: ReturnType<typeof page>) => void;
+  const held = new Promise<ReturnType<typeof page>>(resolve => { publish = resolve; });
+  const hint = signal(0);
+  const threadList = vi.fn<Operations["threadList"]>()
+    .mockResolvedValueOnce(page(["selected"], "next")).mockReturnValueOnce(held)
+    .mockResolvedValueOnce(page(["head"], "next")).mockResolvedValueOnce(page(["selected"]))
+    .mockResolvedValueOnce(page(["head"])).mockResolvedValueOnce(page(["selected"]));
+  const review = new LargeThreadReview({ threadList, threadSize: measurement }, hint, "owner", "epoch", () => true);
+  await review.refresh(); review.select("selected", true);
+  // Refresh starts a new sequence where the selected ID is not on the head.
+  const refresh = review.refresh(); hint.value++; publish(page(["head"])); await refresh;
+  expect(review.selected.value.size).toBe(0);
+  await review.refresh(); await review.more();
+  expect([...review.selected.value]).toEqual(["selected"]);
+  await review.refresh(); await review.refresh();
+  expect(review.selected.value.size).toBe(0);
+  review.retire();
+});
+
+it("hands Consult only scoped observations and explicit unknowns without acquiring facts", async () => {
+  const hint = signal(0);
+  const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["known", "unknown", "unreadable"], "next"));
+  const threadSize = vi.fn<Operations["threadSize"]>(id => id === "known" ? measurement(id) : {
+    promise: Promise.resolve({ ok: false, error: { kind: "owner", code: "io_failed", message: "Unavailable" } }), stop() {},
+  });
+  const review = new LargeThreadReview({ threadList, threadSize }, hint, "owner", "epoch", () => true);
+  await review.refresh();
+  review.select("known", true); review.select("unreadable", true); await review.measure(false);
+  hint.value++;
+  expect(review.consultFacts()).toEqual({ stale: true, more: true, complete: false, rows: [
+    { id: "known", observation: { ...size, total: 5 }, unreadable: false },
+    { id: "unknown", observation: undefined, unreadable: false },
+    { id: "unreadable", observation: undefined, unreadable: true },
+  ] });
+  expect(threadList).toHaveBeenCalledOnce();
+  expect(threadSize).toHaveBeenCalledTimes(2);
+  review.retire();
+});
