@@ -4,13 +4,14 @@ use std::net::SocketAddr;
 
 use crate::{
     owner::Owner,
-    server::{AppState, authorized},
+    server::{AppState, authorized, origin_ok},
 };
 
 #[derive(Clone, Copy)]
 pub(crate) enum RequestKind {
     Post,
     TeamPost,
+    ExportPost,
     Read,
     Navigation,
 }
@@ -37,9 +38,19 @@ pub(crate) fn admit<O: Owner>(
     let same_origin = site.is_some_and(|v| v == "same-origin");
     let safe_read = same_origin || site.is_some_and(|v| v == "none");
     let single_site = headers.get_all("sec-fetch-site").iter().count() <= 1;
-    let post = matches!(request, RequestKind::Post | RequestKind::TeamPost);
+    let export = matches!(request, RequestKind::ExportPost);
+    let post = matches!(
+        request,
+        RequestKind::Post | RequestKind::TeamPost | RequestKind::ExportPost
+    );
+    let exact_post_origin = post && (no_auth || export);
+    if exact_post_origin
+        && (headers.get_all(header::HOST).iter().count() != 1 || !origin_ok(headers))
+    {
+        return None;
+    }
     let valid = match request {
-        RequestKind::Post | RequestKind::TeamPost => {
+        RequestKind::Post | RequestKind::TeamPost | RequestKind::ExportPost => {
             headers.get_all(header::ORIGIN).iter().count() == 1
                 && headers
                     .get(header::ORIGIN)
@@ -67,7 +78,7 @@ pub(crate) fn admit<O: Owner>(
         return Some(BrowserAccess::Remote);
     }
     // Only an explicitly configured extra host can retain the no-auth remote file path.
-    if !post || headers.get_all(header::HOST).iter().count() != 1 {
+    if !post || export {
         return None;
     }
     let host = headers

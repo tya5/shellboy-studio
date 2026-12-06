@@ -1,5 +1,10 @@
 //! Explicit, owner-bound export. Studio never opens a destination file.
-use crate::{envelope::OwnerState, owner::Owner, server::AppState};
+use crate::{
+    envelope::OwnerState,
+    local_browser::{RequestKind, admit},
+    owner::Owner,
+    server::AppState,
+};
 use axum::{
     Extension, Json,
     body::{Body, Bytes},
@@ -69,11 +74,14 @@ async fn export<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Response {
-    if !crate::file_links::export_post_admitted(
+    if admit(
         &state,
         peer.map(|Extension(ConnectInfo(peer))| peer),
         &headers,
-    ) {
+        RequestKind::ExportPost,
+    )
+    .is_none()
+    {
         return StatusCode::FORBIDDEN.into_response();
     }
     stream(state, request).await
