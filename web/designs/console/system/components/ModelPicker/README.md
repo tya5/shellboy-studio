@@ -42,3 +42,5 @@ The model and effort labels beside the menu icon follow [Icon alignment](../Icon
 Enter in the model ID and custom effort fields does not commit during IME composition.
 
 Place reasons with the blocked chooser, model choice, or effort buttons using the existing read-only or saving state. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.
+
+For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Hide effort for the selected agent, not for HTTP connections. Keep search, dismissal, the settings link, and accepted selection readback. Owner integration and the wire representation are pending under #388.
