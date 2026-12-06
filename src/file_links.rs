@@ -2,6 +2,7 @@
 use crate::{
     artifact_content::{self, Platform, ReadFileError, RevealRunner, SystemRunner},
     envelope::OwnerState,
+    local_browser::direct_browser,
     owner::Owner,
     server::{AppState, authorized},
 };
@@ -9,7 +10,7 @@ use axum::{
     Extension, Json,
     body::Body,
     extract::{ConnectInfo, DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode, header, uri::Authority},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
@@ -99,34 +100,6 @@ impl From<ReadFileError> for Reason {
     }
 }
 
-fn same_machine(listen: SocketAddr, peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
-    if !listen.ip().is_loopback()
-        || !peer.is_some_and(|p| p.ip().is_loopback())
-        || headers.keys().any(|name| {
-            name.as_str().starts_with("x-forwarded-")
-                || matches!(name.as_str(), "forwarded" | "via" | "x-real-ip")
-        })
-        || headers.get_all(header::HOST).iter().count() != 1
-    {
-        return false;
-    }
-    headers
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<Authority>().ok())
-        .is_some_and(|authority| {
-            authority.port_u16().unwrap_or(80) == listen.port()
-                && headers
-                    .get(header::ORIGIN)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.starts_with("http://"))
-                && matches!(
-                    authority.host().to_ascii_lowercase().as_str(),
-                    "localhost" | "127.0.0.1" | "[::1]"
-                )
-        })
-}
-
 fn owner_matches<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
     !instance.is_empty()
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
@@ -193,7 +166,7 @@ async fn act<O: Owner>(
     if !meta.is_dir() && !meta.is_file() {
         return Err(Reason::Unavailable);
     }
-    let native = (!team && same_machine(state.config.listen, peer, headers))
+    let native = (!team && direct_browser(state.config.listen, peer, headers, true))
         .then(Platform::current)
         .flatten();
     if !owner_matches(state, &link.instance) {
@@ -430,7 +403,7 @@ mod tests {
         hub::{self, EventUpdate, Hub},
         server::{ServerConfig, Shared},
     };
-    use axum::{body::to_bytes, http::HeaderValue};
+    use axum::body::to_bytes;
     use shellboy::protocol::{ApiError, Command, Origin, Response as OwnerReply};
     use std::{
         ffi::OsString,
@@ -534,26 +507,6 @@ mod tests {
             path: path.to_str().unwrap().into(),
             intent: Intent::Open,
         }
-    }
-
-    #[test]
-    fn requires_observed_loopback_and_rejects_proxy_indicators() {
-        let listen = "127.0.0.1:8751".parse().unwrap();
-        let local = Some("127.0.0.1:50000".parse().unwrap());
-        for host in ["localhost:8751", "127.0.0.1:8751", "[::1]:8751"] {
-            let (_, mut headers) = setup(true, host);
-            assert!(same_machine(listen, local, &headers), "{host}");
-            assert!(!same_machine(listen, None, &headers));
-            assert!(!same_machine(
-                listen,
-                Some("192.0.2.9:50000".parse().unwrap()),
-                &headers
-            ));
-            headers.insert("x-forwarded-host", HeaderValue::from_static("example.test"));
-            assert!(!same_machine(listen, local, &headers));
-        }
-        let (_, headers) = setup(true, "example.test:8751");
-        assert!(!same_machine(listen, local, &headers));
     }
 
     #[tokio::test]
