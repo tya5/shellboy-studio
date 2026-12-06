@@ -1,0 +1,7 @@
+# Studio #385: Markdown image mock
+
+Capture-only mock on Studio main `3881dfec351f95c53bce4054dde77d535ba7294e`, using the real Console Appearance and Conversation screens, existing SettingRow and Switch, and synthetic saved History. `*-before.png` uses current rendering and the current image CSP; mock screens use temporary fixture changes. The relative path resolves only to a static synthetic PNG in this mock; Chrome intercepts the example HTTPS URL and serves its synthetic PNG locally. No bridge, preference persistence, actual external site, application build, or physical phone was tested.
+
+Chrome headless: EN and JA at 1440 x 1000 and 390 x 844 CSS pixels. The browser checks exercised Space on desktop and touch on phone emulation, verified the stable name, associated description, checked state and 44 CSS px height; both images fit the message (440 px desktop, about 326 px phone), are lazy, have alt text, and use new-tab links. The intercepted HTTPS request had no Referer. After switching Off, the external image was replaced by alt text and a link, no request was made, and the local mock image remained. The remote-Core example retains alt text, path and explanation without an image element for the local file.
+
+References: [WAI-ARIA APG Switch](https://www.w3.org/WAI/ARIA/apg/patterns/switch/) for the stable accessible name and checked state, and [MDN img](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/img) for alt text, lazy loading and referrer policy. The layout is the existing Console layout.

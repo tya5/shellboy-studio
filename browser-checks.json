@@ -1,0 +1,170 @@
+[
+  {
+    "tag": "en-1440",
+    "setting": {
+      "label": "Show external images",
+      "desc": "Images are fetched directly from the sites that host them.",
+      "width": 76.1875,
+      "height": 44,
+      "x": 1344.90625,
+      "y": 404.6875,
+      "viewport": 1440,
+      "overflow": false
+    },
+    "displays": [
+      {
+        "width": 440,
+        "height": 132,
+        "within": true,
+        "visible": true,
+        "alt": "Search latency before",
+        "src": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "href": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      },
+      {
+        "width": 440,
+        "height": 132,
+        "within": true,
+        "visible": true,
+        "alt": "Search latency after",
+        "src": "https://images.example.invalid/after.png",
+        "href": "https://images.example.invalid/after.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      }
+    ],
+    "externalRequestNoReferer": true
+  },
+  {
+    "tag": "ja-1440",
+    "setting": {
+      "label": "外部の画像を表示",
+      "desc": "画像は外部サイトから直接読み込まれます。",
+      "width": 84,
+      "height": 44,
+      "x": 1341,
+      "y": 404.6875,
+      "viewport": 1440,
+      "overflow": false
+    },
+    "displays": [
+      {
+        "width": 440,
+        "height": 132,
+        "within": true,
+        "visible": true,
+        "alt": "変更前の検索時間",
+        "src": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "href": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      },
+      {
+        "width": 440,
+        "height": 132,
+        "within": true,
+        "visible": true,
+        "alt": "変更後の検索時間",
+        "src": "https://images.example.invalid/after.png",
+        "href": "https://images.example.invalid/after.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      }
+    ],
+    "externalRequestNoReferer": true
+  },
+  {
+    "tag": "en-390",
+    "setting": {
+      "label": "Show external images",
+      "desc": "Images are fetched directly from the sites that host them.",
+      "width": 76.1875,
+      "height": 44,
+      "x": 79.09375,
+      "y": 557.1875,
+      "viewport": 390,
+      "overflow": false
+    },
+    "displays": [
+      {
+        "width": 325.984375,
+        "height": 97.796875,
+        "within": true,
+        "visible": true,
+        "alt": "Search latency before",
+        "src": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "href": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      },
+      {
+        "width": 325.984375,
+        "height": 97.796875,
+        "within": true,
+        "visible": true,
+        "alt": "Search latency after",
+        "src": "https://images.example.invalid/after.png",
+        "href": "https://images.example.invalid/after.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      }
+    ],
+    "externalRequestNoReferer": true
+  },
+  {
+    "tag": "ja-390",
+    "setting": {
+      "label": "外部の画像を表示",
+      "desc": "画像は外部サイトから直接読み込まれます。",
+      "width": 84,
+      "height": 44,
+      "x": 83,
+      "y": 539.1875,
+      "viewport": 390,
+      "overflow": false
+    },
+    "displays": [
+      {
+        "width": 325.984375,
+        "height": 97.796875,
+        "within": true,
+        "visible": true,
+        "alt": "変更前の検索時間",
+        "src": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "href": "http://127.0.0.1:4385/mocks/studio-385/before.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      },
+      {
+        "width": 325.984375,
+        "height": 97.796875,
+        "within": true,
+        "visible": true,
+        "alt": "変更後の検索時間",
+        "src": "https://images.example.invalid/after.png",
+        "href": "https://images.example.invalid/after.png",
+        "target": "_blank",
+        "rel": "noopener noreferrer",
+        "policy": "no-referrer",
+        "loading": "lazy"
+      }
+    ],
+    "externalRequestNoReferer": true
+  }
+]
