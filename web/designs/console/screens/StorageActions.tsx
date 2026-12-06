@@ -119,8 +119,8 @@ export function StorageCollectionReviewView({ port, publication, category }: { p
   return <ReviewDisclosure label={t(managed ? "storage.cleanupManagedReview" : "storage.cleanupRaw")} session={session} confirming={available ? request : undefined} onOpen={available && accepted ? start : undefined}>{focus => <>
     {managed ? <><p>{t("storage.cleanupManagedReported", { amount: amount(t, facts?.managedFileBytes) })}</p><p>{t("storage.cleanupManagedUnknown")}</p></> : facts && <p>{t(facts.reclaimableIsLowerBound ? "storage.cleanupReportedLower" : "storage.cleanupReported", { amount: amount(t, facts.reclaimableBytes) })}</p>}
     <p>{t(managed ? "storage.reclaimConfirm" : "storage.cleanupRawEffect")}</p>
-    {available && request ? <Button {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
-      : available && accepted && !attempt && <Button variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
+    {available && request ? <Button key="confirm" {...focus} variant="stop-confirm" onClick={() => submit(port, request, current, "apply")}>{t(managed ? "storage.reclaimNow" : "storage.cleanupRawConfirm")}</Button>
+      : available && accepted && !attempt && <Button key="review-again" variant="ghost" onClick={start}>{t("storage.cleanupReviewAgain")}</Button>}
     {review && !request && <Notice tone="wait">{t("storage.cleanupRawExpired")}</Notice>}
     {receipt && (managed ? <ManagedCollectionResult t={t} receipt={receipt} /> : receipt.ok ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.raw_bytes_collected) })}{" "}
       {t("storage.cleanupRawCount", { count: typeof receipt.value.nodes_tombstoned === "number" ? receipt.value.nodes_tombstoned : t("storage.cleanupUnknown") })}
