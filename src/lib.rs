@@ -26,6 +26,7 @@ mod markdown_image;
 mod path_picker;
 #[doc(hidden)]
 pub mod startup_attempt;
+mod thread_export;
 
 pub mod live;
 mod login_startup;

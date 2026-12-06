@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
+import { exportThread, type ThreadExportOutcome } from "../../../data/src/thread-export";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { ThreadTrimReview } from "../../../ui-core/src/thread-trim";
@@ -33,14 +34,35 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   const t = model.t.value;
   const state = review.view.value;
   const ask = review.askView.value;
+  const owner = model.data.owner.value;
+  const epoch = owner.state === "connected" && owner.info.instance_id === instance ? owner.info.operation_epoch ?? undefined : undefined;
+  const [exportResult, setExportResult] = useState<ThreadExportOutcome | "pending">();
+  const exportAttempt = useRef<AbortController>();
+  useLayoutEffect(() => {
+    setExportResult(undefined);
+    return () => { exportAttempt.current?.abort(); exportAttempt.current = undefined; };
+  }, [threadId, instance, epoch]);
+  const startExport = async () => {
+    const current = model.data.owner.peek();
+    if (!epoch || exportAttempt.current || review.view.value.kind !== "ready"
+      || current.state !== "connected" || current.info.instance_id !== instance || current.info.operation_epoch !== epoch
+      || model.selectedId.peek() !== threadId || model.route.peek().view !== "conversation") return;
+    const attempt = new AbortController();
+    exportAttempt.current = attempt;
+    setExportResult("pending");
+    const result = await exportThread({ instance, epoch, thread_id: threadId }, attempt.signal);
+    if (exportAttempt.current !== attempt) return;
+    exportAttempt.current = undefined;
+    setExportResult(result);
+  };
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
   const busy = state.kind === "confirming" || ask?.kind === "sending";
   const confirm = state.kind === "ready" && state.preview.sourceIds.length > 0 && !extracting ? state.preview : undefined;
   return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
     close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
     onClose={() => { if (!busy) onClose(); }} getReturnFocusTarget={getReturnFocusTarget}
-    confirmation={{ label: t("thread.trimConfirm"), visible: !!confirm || state.kind === "confirming", pending: state.kind === "confirming",
-      activate: () => { if (confirm) void review.confirm(confirm); } }}>
+    confirmation={{ label: t("thread.trimConfirm"), visible: !!confirm || state.kind === "confirming", pending: state.kind === "confirming" || exportResult === "pending",
+      activate: () => { if (confirm && !exportAttempt.current) void review.confirm(confirm); } }}>
     <div class="stack">
       <p>{t("thread.trimEffect")}</p>
       <p id={description}>{t("thread.trimLoss")}</p>
@@ -62,9 +84,15 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
         {state.preview.sourceIds.length > 0 ? <CopyButton key={state.preview.marker} treatment="text"
           text={state.preview.sourceIds.join("\n")} label={t("thread.trimCopy")} copiedLabel={t("thread.trimCopied")}
           failedLabel={t("thread.trimCopyFailed")} /> : null}
-        <Button variant="ghost" disabled disabledReason={t("thread.trimExportUnavailable")}>{t("thread.trimExport")}</Button>
         {state.preview.spillRetrievalLost ? <Notice tone="bad">{t("thread.trimSpill", { n: state.preview.spills })}</Notice> : null}
       </> : null}
+      <WorkSheetRetiringRegion visible={state.kind === "ready"}>
+        <Button variant="ghost" disabled={!epoch || exportResult === "pending"}
+          disabledReason={t(!epoch ? "thread.trimExportUnavailable" : "activity.actionPending")}
+          onClick={() => void startExport()}>{t("thread.trimExport")}</Button>
+      </WorkSheetRetiringRegion>
+      {exportResult === "failed" || exportResult === "tooLarge" ? <Notice tone="bad">{t(`thread.trimExport.${exportResult}`)}</Notice>
+        : exportResult && exportResult !== "cancelled" ? <p role="status">{t(`thread.trimExport.${exportResult}`)}</p> : null}
       <WorkSheetRetiringRegion visible={state.kind === "ready" && state.preview.sourceIds.length > 0}>
         <TrimExtraction model={model} instance={instance} review={review}
           preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />
