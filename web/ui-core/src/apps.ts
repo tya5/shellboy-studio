@@ -217,6 +217,32 @@ export class AppsModel {
     } else if (this.launch.peek()) this.launch.value = { ...this.launch.peek()!, busy: false };
   }
 
+  async resolveLink(folder: string, cancel: Cancel) {
+    const owner = this.data.owner.peek();
+    if (owner.state !== "connected") return { kind: "disconnected" } as const;
+    const out = await this.ops.appsResolveLink(folder, { cancel });
+    if (cancel.cancelled || owner !== this.data.owner.peek()) return { kind: "retired" } as const;
+    if (out.ok) {
+      const name = str(out.value.name);
+      return name ? { kind: "unique", owner, name } as const : { kind: "failed", message: "Invalid app resolution" } as const;
+    }
+    if (out.error.kind === "owner" && out.error.code === "unknown_app") return { kind: "missing" } as const;
+    if (out.error.kind === "owner" && out.error.code === "duplicate_app") {
+      const details = out.error.details;
+      const rows = details && typeof details === "object" && "candidates" in details ? details.candidates : undefined;
+      if (Array.isArray(rows)) {
+        const candidates = rows.flatMap(row => row && typeof row.name === "string" && typeof row.title === "string" && typeof row.thread === "string"
+          ? [{ name: row.name as string, title: row.title as string, thread: row.thread as string }] : []);
+        if (candidates.length > 1 && candidates.length === rows.length) return { kind: "duplicate", owner, candidates } as const;
+      }
+    }
+    return { kind: "failed", message: out.error.message } as const;
+  }
+
+  openResolvedLink(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
+    return owner === this.data.owner.peek() && !cancel.cancelled ? this.admitOpen(name, values, cancel) : Promise.resolve(retired);
+  }
+
   open(name: string, query?: string): Promise<LaunchSettlement> {
     const parsed = parseLaunchQuery(query ?? "");
     return parsed.ok ? this.admitOpen(name, parsed.values) : Promise.resolve(refused("Invalid launch values"));

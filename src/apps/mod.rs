@@ -223,6 +223,23 @@ impl<O: Owner> Apps<O> {
         Ok(json!({ "name": name, "title": latest.title, "params": params }))
     }
 
+    pub(crate) async fn resolve_link(&self, folder: &str) -> Result<Value, LaunchFail> {
+        let found = catalog::resolve_folder(&|command| self.owner_value(command), folder).await?;
+        if found.len() != 1 {
+            let candidates: Vec<_> = found
+                .iter()
+                .map(|app| json!({"name": app.artifact, "title": app.title, "thread": app.thread}))
+                .collect();
+            return Err(LaunchFail(
+                "duplicate_app",
+                "Several registered apps have that folder name".into(),
+                Some(json!({"candidates": candidates})),
+            ));
+        }
+        let latest = &found[0];
+        Ok(json!({ "name": latest.artifact, "title": latest.title }))
+    }
+
     async fn launch_declarations(
         &self,
         latest: &Latest,

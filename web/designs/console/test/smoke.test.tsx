@@ -2038,6 +2038,56 @@ describe("Apps", () => {
     expect(model.apps.tabs.value).toHaveLength(0);
     model.dispose();
   });
+  it.each(["unique", "missing", "duplicate"] as const)("resolves a Conversation app button on activation: %s", async outcome => {
+    const reply = "[Open checks](#/apps/repo-board?view=checks)";
+    const { model } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], configure(db) {
+      db.history.lead = [{ node_id: "app-reply", kind: "assistant_response", excerpt: reply,
+        items: [{ item_identity: "reply-text", kind: "text", text: reply, text_complete: true }], execution_count: 0,
+        provenance: { created_at: "2026-11-07T10:19:00+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }];
+    } });
+    const resolve = vi.spyOn(model.ops, "appsResolveLink").mockImplementation(async folder => {
+      expect(folder).toBe("repo-board");
+      if (outcome === "missing") return { ok: false, error: { kind: "owner", code: "unknown_app", message: "Missing" } };
+      if (outcome === "duplicate") return { ok: false, error: { kind: "owner", code: "duplicate_app", message: "Duplicate", details: { candidates: [
+        { name: "old-board", thread: "lead", title: "Old board" }, { name: "new-board", thread: "other", title: "New board" },
+      ] } } };
+      return { ok: true, value: { name: "new-board" } };
+    });
+    vi.spyOn(model.ops, "appsOpen").mockImplementation(async (name, values) => {
+      expect(name).toBe("new-board");
+      expect(values?.view).toBe("checks");
+      return { ok: true, value: { name, title: "Board", url: "/a/accepted/index.html", params: { view: "checks" } } };
+    });
+    try {
+      const target = draw(model);
+      const named = (label: string) => [...target.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label);
+      const app = () => named("Open checks (repo-board / view=checks)");
+      const buttonReady = domPublication(target, () => !!app());
+      await buttonReady.promise;
+      expect(app()?.getAttribute("href")).toBeNull();
+      expect(target.querySelector('a[href="#/apps/repo-board?view=checks"]')).toBeNull();
+      expect(resolve).not.toHaveBeenCalled();
+      const choice = () => named("New board (other / new-board)");
+      const frame = () => target.querySelector('iframe[title="Board"]');
+      const shown = domPublication(target, () => outcome === "missing" ? text(target).includes("App not found") : outcome === "duplicate" ? !!choice() : !!frame());
+      act(() => app()?.click());
+      await shown.promise;
+      if (outcome === "missing") {
+        expect(model.route.value.view).toBe("conversation");
+        expect(model.apps.tabs.value).toEqual([]);
+        return;
+      }
+      if (outcome === "duplicate") {
+        expect(model.route.value.view).toBe("conversation");
+        expect(model.apps.tabs.value).toEqual([]);
+        const opened = domPublication(target, () => !!frame());
+        act(() => choice()?.click());
+        await opened.promise;
+      }
+      expect(model.route.value).toMatchObject({ view: "apps", appName: "new-board", appQuery: "view=checks" });
+      expect(frame()?.getAttribute("src")).toBe("/a/accepted/index.html");
+    } finally { model.dispose(); }
+  });
   it("lists apps, each opening by its artifact", async () => {
     const { el } = await open();
     const cards = [...el.querySelectorAll(".card")];
