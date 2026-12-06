@@ -1,4 +1,4 @@
-import { AgentCommandEditor, AgentConnectionCheck, type AgentConnectionCheckState } from "./AgentConnectionSettings";
+import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type AgentConnectionCheckState } from "./AgentConnectionSettings";
 import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -224,18 +224,10 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, toolb
     const receipt = ready && action?.name === name && action.hash === hash ? action.state : undefined;
     const command = valueAt(values, ["connections", name, "handler", "command"]);
     const failure = typeof receipt === "object" ? receipt.launchFailure : undefined;
-    const executable = Array.isArray(command) && typeof command[0] === "string" ? command[0].split(/[\\/]/).at(-1) : undefined;
-    const launchExplanation = failure?.kind === "not_found"
-      ? t(/^shellboy-acp-client(?:\.exe)?$/i.test(executable ?? "") ? "agentConnection.launchMissingServices" : "agentConnection.launchMissing")
-      : failure?.kind === "not_executable" ? t("agentConnection.launchNotExecutable")
-      : failure?.kind === "exited"
-        ? failure.code !== undefined ? t("agentConnection.launchExitCode", { status: failure.code })
-          : failure.signal !== undefined ? t("agentConnection.launchExitSignal", { status: failure.signal }) : t("agentConnection.launchExited")
-        : t("agentConnection.checkUnavailable");
     const state: AgentConnectionCheckState = receipt === "checking" ? { kind: "checking" }
       : receipt === "unavailable" || receipt === "refused" ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
       : !receipt ? { kind: "idle" }
-      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: launchExplanation }
+      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: agentLaunchExplanation(t, command, failure) }
         : !receipt.protocolSupported ? { kind: "incompatible" }
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
     return <><PageHeader title={name} toolbar={toolbar} />

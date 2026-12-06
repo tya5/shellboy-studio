@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import type { Operations } from "../../data/src";
+import { ConfigEditor } from "../src/config";
+import { describe, expect, it, vi } from "vitest";
 import { flush, settle } from "../../data/test/harness";
 import { fieldOf, isHidden } from "../src";
 import { fixtureModel } from "./fixture";
@@ -292,68 +294,94 @@ const agentRead = (hash: string, values = agentValues) => got({
   file: { ...got().file, values, content_hash: hash },
 });
 
-async function agentConfig() {
-  let read = agentRead(HASH);
-  const f = await fixtureModel({ desktop: true, operationEpoch: "epoch-a", route: "settings", section: "connections",
-    capabilities: ["config.edit"], ownerResponds: call => call.command !== "config.set" && !(call.command === "connection.test" && (call.args as { try_reply?: boolean }).try_reply === true),
-    configure(db) {
-      const answer = db.answer.bind(db);
-      db.answer = call => call.command === "config.get" ? { ok: true, result: read }
-        : call.command === "connection.test" ? { ok: true, result: { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true, auth: "unknown", capabilities: { resume: false, cwd_change: false } } }
-        : answer(call);
-    },
-  });
-  await flush();
-  return { ...f, publish(next = read) {
-    read = next;
-    f.t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
-  } };
+function input<T>() {
+  let deliver!: (value: T) => void;
+  const receipt = new Promise<T>(resolve => { deliver = resolve; });
+  return { receipt, deliver };
 }
 
-it("retains a sent reply disposition across an unrelated config hint without sending another prompt", async () => {
-  const { t, model, publish } = await agentConfig();
-  const config = model.config;
+function agentConfig() {
+  const reads: ReturnType<typeof input<Awaited<ReturnType<Operations["configGet"]>>>>[] = [];
+  const writes: ReturnType<typeof input<Awaited<ReturnType<Operations["configSet"]>>>>[] = [];
+  const reply = input<Awaited<ReturnType<Operations["agentTryReply"]>>>();
+  const get = vi.fn<Operations["configGet"]>(() => {
+    const read = input<Awaited<ReturnType<Operations["configGet"]>>>();
+    reads.push(read);
+    return read.receipt;
+  });
+  const set = vi.fn<Operations["configSet"]>(() => {
+    const write = input<Awaited<ReturnType<Operations["configSet"]>>>();
+    writes.push(write);
+    return write.receipt;
+  });
+  const tryReply = vi.fn<Operations["agentTryReply"]>(() => reply.receipt);
+  const check = vi.fn<Operations["agentConnectionTest"]>(async () => ({ ok: true, value: {
+    launchable: true, protocolSupported: true, auth: "unknown", resume: false, cwdChange: false,
+  } }));
+  const config = new ConfigEditor({ configGet: get, configSet: set, agentConnectionTest: check, agentTryReply: tryReply,
+    connectionTest: vi.fn<Operations["connectionTest"]>(), credentialsClear: vi.fn<Operations["credentialsClear"]>() });
+  const owner = (instance: string, epoch: string) => { config.observeInstance(instance); config.observeAgentOwner({ instance, epoch }); };
+  const publish = async (value = agentRead(HASH)) => {
+    const done = input<void>();
+    const stop = config.read.subscribe(read => {
+      if (!read.loading && read.value?.file.contentHash === value.file.content_hash) done.deliver();
+    });
+    try { reads.shift()!.deliver({ ok: true, value }); await done.receipt; } finally { stop(); }
+  };
+  owner("i1", "epoch-a");
+  config.ensure();
+  return { config, owner, publish, writes, set, check, reply, tryReply };
+}
+
+it.each([false, true])("a config hint retires an unsent Try but preserves its sent receipt (sent=%s)", async sent => {
+  const { config, publish, check, tryReply, reply } = agentConfig();
+  await publish();
   await config.checkAgent("local", HASH);
-  expect(t.calls("connection.test").some(c => (c.args as { try_reply?: boolean }).try_reply === true)).toBe(false);
-  expect(config.agentCwdSupported("local")).toBe(false);
+  expect(check.mock.calls[0]?.[1]?.selectedInstance).toBe("i1");
+  expect(tryReply).not.toHaveBeenCalled();
   const first = config.tryAgentReply("local", HASH);
-  await flush();
-  const call = t.calls("connection.test").find(c => (c.args as { try_reply?: boolean }).try_reply === true)!;
-  expect(call.selected_instance).toBe("i1");
-  publish();
-  await flush();
+  const dispatch = tryReply.mock.calls[0]![1];
+  expect(dispatch?.selectedInstance).toBe("i1");
+  expect(dispatch?.canSend()).toBe(true);
+  if (sent) dispatch?.onSent();
+  config.configChanged();
+  expect(dispatch?.canSend()).toBe(false);
   expect(config.agentCwdSupported("local")).toBeUndefined();
-  expect(config.agentReply.value?.state).toBe("pending");
+  expect(config.agentReply.value?.state).toBe(sent ? "pending" : undefined);
+  await publish();
   await config.tryAgentReply("local", HASH);
-  t.ok(call.id, { stage: "reply", disposition: "uncertain" });
+  reply.deliver({ ok: false, error: { kind: "connection_lost", message: "Owner connection lost" } });
   await first;
-  expect(config.agentReply.value?.state).toBe("uncertain");
-  expect(t.calls("connection.test").filter(c => (c.args as { try_reply?: boolean }).try_reply === true)).toEqual([call]);
+  expect(config.agentReply.value?.state).toBe(sent ? "uncertain" : undefined);
+  expect(tryReply).toHaveBeenCalledOnce();
 });
 
 it("retires an old owner write and confirms a replacement only after its own matching readback", async () => {
-  const { t, model, publish } = await agentConfig();
-  const config = model.config;
+  const { config, owner, publish, writes, set, tryReply } = agentConfig();
+  await publish();
   const done: string[] = [];
   const first = config.saveAgent("local", ["from-a"], HASH, false, "i1", () => done.push("A"));
-  await flush();
-  const a = t.calls("config.set").at(-1)!;
-  t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-b", capabilities: ["config.edit"] } } });
-  await flush();
-  expect(config.agentWritable(HASH)).toBe(true);
+  const a = set.mock.calls[0]![3];
+  expect(a?.canSend()).toBe(true);
+  a?.onSent();
+  owner("i2", "epoch-b");
+  expect(a?.canSend()).toBe(false);
+  await publish();
   expect(config.fieldSaving.value).toBe(false);
   const second = config.saveAgent("local", ["from-b"], HASH, false, "i2", () => done.push("B"));
-  await flush();
-  const b = t.calls("config.set").at(-1)!;
-  expect(b.selected_instance).toBe("i2");
+  const b = set.mock.calls[1]![3];
+  expect(b?.selectedInstance).toBe("i2");
+  expect(b?.canSend()).toBe(true);
+  b?.onSent();
   const written = { written: true, content_hash: `${HASH}b` };
-  t.ok(a.id, written);
+  writes[0]!.deliver({ ok: true, value: written });
   await first;
   expect(done).toEqual([]);
-  t.ok(b.id, written);
+  writes[1]!.deliver({ ok: true, value: written });
   await second;
   expect(done).toEqual([]);
-  publish(agentRead(written.content_hash, { connections: { local: { kind: "agent", handler: { command: ["from-b"] } } } }));
-  await flush();
+  config.configChanged();
+  await publish(agentRead(written.content_hash, { connections: { local: { kind: "agent", handler: { command: ["from-b"] } } } }));
   expect(done).toEqual(["B"]);
+  expect(tryReply).not.toHaveBeenCalled();
 });

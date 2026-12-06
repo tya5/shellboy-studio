@@ -1,3 +1,4 @@
+import type { AgentCheckFacts } from "../../../data/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fieldOf, type AppModel } from "../../../ui-core/src";
 import { displayCommand, parseCommand } from "../../../ui-core/src/command-argv";
@@ -52,6 +53,21 @@ export function AgentConnectionFields({ t, template, command, onTemplate, onComm
   </>;
 }
 
+export function agentLaunchExplanation(t: Translate, command: unknown, failure: AgentCheckFacts["launchFailure"]): string {
+  if (failure?.kind === "not_found") {
+    const executable = Array.isArray(command) ? command[0] : undefined;
+    return t(typeof executable === "string" && /^shellboy-acp-client(?:\.exe)?$/i.test(executable)
+      ? "agentConnection.launchMissingServices" : "agentConnection.launchMissing");
+  }
+  if (failure?.kind === "not_executable") return t("agentConnection.launchNotExecutable");
+  if (failure?.kind === "exited") {
+    if (failure.code !== undefined) return t("agentConnection.launchExitCode", { status: failure.code });
+    if (failure.signal !== undefined) return t("agentConnection.launchExitSignal", { status: failure.signal });
+    return t("agentConnection.launchExited");
+  }
+  return t("agentConnection.checkUnavailable");
+}
+
 export function AgentConnectionCheck({ t, state, reply, disabled, onCheck, onTryReply }: {
   t: Translate;
   state: AgentConnectionCheckState;
@@ -76,7 +92,7 @@ export function AgentConnectionCheck({ t, state, reply, disabled, onCheck, onTry
           ...(launch.canResume ? [{ label: t("agentConnection.capabilities"), value: t("agentConnection.resume") }] : []),
         ]} /></div> : undefined} />
     {(launch?.kind === "ready" || reply) && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
-      control={<Button variant="ghost" disabled={disabled || busy || launch?.kind !== "ready"} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}
+      control={launch?.kind === "ready" ? <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button> : undefined}
       feedback={reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
         : reply ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
           { label: t("agentConnection.reply.fact"), value: t(`agentConnection.reply.${reply}`), tone: reply === "received" ? undefined : "bad" },
