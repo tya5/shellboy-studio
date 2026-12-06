@@ -37,6 +37,11 @@ pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
 }
 
 /// Declare the guide pointer and available Docs sources independently for managed startup.
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "linux-desktop")
+))]
 pub(crate) fn guide_args(data: &Path, recipes: Option<&Path>) -> Vec<std::ffi::OsString> {
     let mut args = Vec::new();
     let pointer = data.join("studio").join("agent-pointer.md");
