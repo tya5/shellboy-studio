@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { translator } from "../../../ui-core/src/i18n";
-import { AgentConnectionCheck, AgentConnectionFields, type AgentConnectionCheckState } from "../screens/AgentConnectionSettings";
+import { AgentConnectionCheck, AgentConnectionFields, agentLaunchExplanation, type AgentConnectionCheckState } from "../screens/AgentConnectionSettings";
 
 const host = document.createElement("div");
 afterEach(() => { act(() => { render(null, host); }); });
@@ -38,42 +38,47 @@ it("uses templates only to prefill one full command and passes edits through int
   expect(host.querySelector("input")).toBe(input);
 });
 
-it("renders check facts from supplied state and calls the quota action only on click", () => {
+it.each(["en", "ja"] as const)("renders the distinct quota outcome after handshake invalidation (%s)", lang => {
+  const t = translator(lang);
   const state = signal<AgentConnectionCheckState>({ kind: "idle" });
   const check = vi.fn();
   const tryReply = vi.fn();
   const reply = signal<Parameters<typeof AgentConnectionCheck>[0]["reply"]>(undefined);
-  const Checks = () => <AgentConnectionCheck t={translator("en")} state={state.value} reply={reply.value} onCheck={check} onTryReply={tryReply} />;
+  const Checks = () => <AgentConnectionCheck t={t} state={state.value} reply={reply.value} onCheck={check} onTryReply={tryReply} />;
   act(() => { render(<Checks />, host); });
   expect(check).not.toHaveBeenCalled();
-  expect(host.textContent).not.toContain("Try a reply");
-  const checkButton = button("Check connection");
+  expect(host.textContent).not.toContain(t("agentConnection.tryReply"));
+  const checkButton = button(t("agentConnection.check"));
   act(() => { checkButton.click(); });
   expect(check).toHaveBeenCalledOnce();
   act(() => { state.value = { kind: "checking" }; });
   expect(checkButton.disabled).toBe(true);
   act(() => { state.value = { kind: "result", launch: { kind: "ready", login: "unknown", canResume: true } }; });
-  expect(host.textContent).toContain("Unknown");
-  expect(host.textContent).toContain("Resume a previous conversation");
+  expect(host.textContent).toContain(t("agentConnection.login.unknown"));
+  expect(host.textContent).toContain(t("agentConnection.resume"));
   expect(host.textContent).not.toContain("protocol version");
-  expect(button("Check connection")).toBe(checkButton);
+  expect(button(t("agentConnection.check"))).toBe(checkButton);
   expect(tryReply).not.toHaveBeenCalled();
-  act(() => { button("Try a reply").click(); });
+  act(() => { button(t("agentConnection.tryReply")).click(); });
   expect(tryReply).toHaveBeenCalledOnce();
   act(() => { state.value = { kind: "idle" }; reply.value = "uncertain"; });
+  expect(host.querySelector('dd[data-tone="bad"]')?.textContent).toBe(t("agentConnection.reply.uncertain"));
+  expect(host.textContent).toContain(lang === "ja" ? "利用枠を消費した可能性" : "may already have used quota");
+  expect(host.textContent).not.toContain(t("agentConnection.tryReply"));
   expect(tryReply).toHaveBeenCalledOnce();
 });
 
-it("shows a missing command as a check failure and does not offer a quota action", () => {
-  const onCheck = vi.fn();
-  const onTryReply = vi.fn();
-  const state: AgentConnectionCheckState = { kind: "result", launch: { kind: "cannotStart", explanation: "shellboy-acp-client not found. Install Shellboy Services." } };
-  act(() => { render(<AgentConnectionCheck t={translator("en")} state={state} onCheck={onCheck} onTryReply={onTryReply} />, host); });
-  expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
-  expect(host.textContent).not.toContain("Try a reply");
-  act(() => { render(<AgentConnectionCheck t={translator("ja")} state={{ kind: "result", launch: { kind: "incompatible", version: 2 } }} onCheck={onCheck} onTryReply={onTryReply} />, host); });
-  expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
-  expect(host.textContent).not.toContain("応答を試す");
-  expect(onCheck).not.toHaveBeenCalled();
-  expect(onTryReply).not.toHaveBeenCalled();
+it.each(["en", "ja"] as const)("distinguishes a missing bare adapter from a missing explicit path (%s)", lang => {
+  const t = translator(lang), onTryReply = vi.fn();
+  for (const [command, key] of [
+    ["shellboy-acp-client", "agentConnection.launchMissingServices"],
+    ["/opt/tools/shellboy-acp-client", "agentConnection.launchMissing"],
+    ["C:\\tools\\shellboy-acp-client.exe", "agentConnection.launchMissing"],
+  ] as const) {
+    const explanation = agentLaunchExplanation(t, [command], { kind: "not_found" });
+    const state: AgentConnectionCheckState = { kind: "result", launch: { kind: "cannotStart", explanation } };
+    act(() => { render(<AgentConnectionCheck t={t} state={state} reply="uncertain" onCheck={() => {}} onTryReply={onTryReply} />, host); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(t(key));
+    expect(host.textContent).not.toContain(t("agentConnection.tryReply"));
+  }
 });

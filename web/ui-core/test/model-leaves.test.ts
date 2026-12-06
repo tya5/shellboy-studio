@@ -28,36 +28,45 @@ const connected = (instance_id: string) => ({ state: "connected", info: { instan
 const details = { thread_id: "lead", title: "Lead", cwd: "/work", connection: "provider", model: "listed", shells_count: 0 };
 const scope: PickerScope = { owner: { state: "unknown" }, handle: { threadId: "lead" }, route: { view: "conversation", threadId: "lead" } };
 const model = { connection: "provider", model: "listed" };
+const http = { connection: "provider", kind: "http" as const, ids: ["listed"] };
 const catalog = { kind: "catalog", choice: model } as const;
 
-it("admits an exact listed write, retains catalog facts on refusal, and accepts a typed ID even when listing fails", () => {
-  const opened = picker(closedPicker, { type: "open", scope }).state;
+it("requires an admitted kind for catalog, typed, and effort writes", () => {
+  const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
   const loading = picker(opened, { type: "list", scope }).state;
-  const listed = picker(loading, { type: "listed", receipt: loading.list!, scope, models: [model], errors: [] }).state;
+  const listed = picker(loading, { type: "listed", receipt: loading.list!, scope, catalogue: [http], errors: [] }).state;
   expect(picker(listed, { type: "write", scope, permitted: false, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
   const save = picker(listed, { type: "write", scope, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, permitted: true, choice: catalog }).write).toBeUndefined();
   const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: "Rejected" }).state;
-  expect(refusal.view).toMatchObject({ models: [model], saving: false, error: "Rejected" });
+  expect(refusal.view).toMatchObject({ catalogue: [http], saving: false, error: "Rejected" });
   const again = picker(refusal, { type: "list", scope }).state;
-  const failed = picker(again, { type: "listed", receipt: again.list!, scope, models: [], errors: ["provider: unavailable"] }).state;
+  const failed = picker(again, { type: "listed", receipt: again.list!, scope, catalogue: [], errors: ["provider: unavailable"] }).state;
   expect(failed.view.catalogErrors).toEqual(["provider: unavailable"]);
   expect(picker(failed, { type: "write", scope, permitted: true, choice: catalog }).write).toBeUndefined();
-  expect(picker(failed, { type: "write", scope, permitted: true, choice: { kind: "typed", id: " typed/model ", connection: "provider" } }).write)
+  const typed = { kind: "typed", id: " typed/model ", connection: "provider" } as const;
+  expect(picker(failed, { type: "write", scope, permitted: true, choice: typed }).write).toBeUndefined();
+  expect(picker(listed, { type: "write", scope, permitted: true, choice: typed }).write)
     .toMatchObject({ thread: "lead", changes: { connection: "provider", model: "typed/model" } });
+  const agent = picker(again, { type: "listed", receipt: again.list!, scope, catalogue: [{ ...http, kind: "agent", ids: [] }], errors: [] }).state;
+  expect(picker(agent, { type: "write", scope, permitted: true, choice: typed }).write).toBeUndefined();
+  expect(picker(agent, { type: "write", scope, permitted: true, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
+  expect(picker(agent, { type: "write", scope, permitted: true, choice: { kind: "catalog", choice: { connection: "provider", model: "" } } }).write)
+    .toMatchObject({ changes: { connection: "provider", model: "" } });
 });
 
 it("keeps a later catalog and picker session safe from late results and owner ABA", () => {
-  const opened = picker(closedPicker, { type: "open", scope }).state;
+  const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
   const first = picker(opened, { type: "list", scope }).state;
   const second = picker(first, { type: "list", scope }).state;
-  expect(picker(second, { type: "listed", scope, receipt: first.list!, models: [model], errors: [] }).state.view.models).toEqual([]);
-  const save = picker(second, { type: "write", scope, permitted: true, choice: { kind: "effort", effort: "high" } });
+  expect(picker(second, { type: "listed", scope, receipt: first.list!, catalogue: [http], errors: [] }).state.view.catalogue).toEqual([]);
+  const current = picker(second, { type: "listed", scope, receipt: second.list!, catalogue: [http], errors: [] }).state;
+  const save = picker(current, { type: "write", scope, permitted: true, choice: { kind: "effort", effort: "high" } });
   const other = { ...scope, owner: { state: "unknown" as const } };
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, permitted: true, choice: catalog }).write).toBeUndefined();
-  const reopened = picker(retired, { type: "open", scope }).state;
+  const reopened = picker(retired, { type: "open", scope, connection: "provider" }).state;
   expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: "old refusal" }).state.view).toEqual(reopened.view);
 });
 
@@ -107,7 +116,7 @@ it("retains panel row selection after Back, rejects hidden cross-panel navigatio
 });
 
 
-it("dispatches catalogue and typed writes through the live picker binding, never the retired one", async () => {
+it("dispatches only declared agent choices without a config snapshot, never from a retired binding", async () => {
   const owner = signal<OwnerView>(connected("a"));
   const list = deferred<Awaited<ReturnType<Operations["modelList"]>>>();
   const refused = { ok: false, error: { kind: "owner", code: "io_failed", message: "Catalogue refused" } } as const;
@@ -120,12 +129,14 @@ it("dispatches catalogue and typed writes through the live picker binding, never
   try {
     picker.open();
     expect(modelList.mock.calls.map(call => call[0])).toEqual([{ thread_id: "lead", connection: "provider" }]);
-    await publication(picker.view, view => !view.loading && view.catalogErrors.includes("provider: Catalogue refused"),
-      () => list.resolve(refused));
+    await publication(picker.view, view => view.catalogue.some(entry => entry.kind === "agent"),
+      () => list.resolve({ ok: true, value: { connection: "provider", api: "agent", models: ["listed"] } }));
     await picker.write({ kind: "typed", id: " typed/id ", connection: "provider" });
-    owner.value = connected("b");
     await picker.write({ kind: "effort", effort: "high" });
-    expect(setThreadModel.mock.calls).toEqual([["lead", { connection: "provider", model: "typed/id" }]]);
+    await picker.write(catalog);
+    owner.value = connected("b");
+    await picker.write(catalog);
+    expect(setThreadModel.mock.calls).toEqual([["lead", { connection: "provider", model: "listed" }]]);
   } finally { picker.dispose(); }
 });
 

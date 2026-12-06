@@ -232,7 +232,7 @@ export class ConfigEditor {
     };
   }
 
-  constructor(private readonly ops: Operations) {}
+  constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "connectionTest" | "credentialsClear">) {}
 
   readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | "refused" | AgentCheckFacts }>();
   readonly agentReply = signal<{ instance: string; name: string; state: "pending" | AgentReplyResult; sent: boolean }>();
