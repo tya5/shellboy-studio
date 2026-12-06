@@ -1726,7 +1726,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             next_t(&mut ws, "error").await["error"]["code"],
             "invalid_state"
         );
-        let maintenance = |id, selected: &str| json!({"t":"call","id":id,"command":"bridge.managed_maintenance","selected_instance":selected,"args":"vacuum"});
+        let maintenance = |id, selected: &str| json!({"t":"call","id":id,"command":"bridge.managed_maintenance","selected_instance":selected,"args":{"action":"vacuum","intent_id":"691dcda4-9322-45bc-a26d-c268a5e09180"}});
         if instance == "attached" {
             put(&mut ws, maintenance(24, instance)).await;
             assert_eq!(
@@ -1747,6 +1747,7 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
                 .unwrap()
                 .unwrap();
             let Request::Maintenance {
+                intent_id,
                 action,
                 instance_id,
                 admitted,
@@ -1759,6 +1760,10 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
                 shellboy_studio::launcher::maintenance::MaintenanceAction::Vacuum
             );
             assert_eq!(instance_id, instance);
+            assert_eq!(
+                intent_id.to_string(),
+                "691dcda4-9322-45bc-a26d-c268a5e09180"
+            );
             admitted.send(false).unwrap();
             let refused = next_t(&mut ws, "result").await;
             assert_eq!(refused["id"], 25);

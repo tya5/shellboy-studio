@@ -19,6 +19,7 @@ pub enum Request {
         instance_id: Option<String>,
     },
     Maintenance {
+        intent_id: uuid::Uuid,
         action: maintenance::MaintenanceAction,
         instance_id: String,
         admitted: tokio::sync::oneshot::Sender<bool>,

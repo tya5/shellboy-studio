@@ -51,6 +51,7 @@ pub enum MaintenanceOutcome {
         report: Option<MaintenanceReport>,
         error: Option<String>,
         stderr: String,
+        truncated: bool,
     },
     Unknown,
 }
