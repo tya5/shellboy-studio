@@ -210,6 +210,7 @@ async fn observe<O, F, Read>(
                 reset,
                 resync: owner_changed || matches!(result.status, EventsWaitStatus::ResyncRequired),
                 config_changed: result.config_changed,
+                index_changed: result.index_changed,
                 retention_changed: result.retention_changed,
                 shell_placements: result.shell_placement_changes,
             },

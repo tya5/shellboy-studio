@@ -284,11 +284,12 @@ pub async fn session<O: Owner>(
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
-                if (!pending.threads.is_empty() || pending.list || pending.config_changed || pending.retention_changed)
+                if (!pending.threads.is_empty() || pending.list || pending.config_changed || pending.index_changed || pending.retention_changed)
                     && !send(&mut socket, &ServerFrame::Changed {
                         thread_ids: pending.threads.into_iter().collect(),
                         list: pending.list,
                         config_changed: pending.config_changed,
+                        index_changed: pending.index_changed,
                         retention_changed: pending.retention_changed,
                     }).await { break }
                 let mut open = true;
@@ -503,7 +504,7 @@ fn handle_frame<O: Owner>(
             );
             let attachment_maintenance =
                 matches!(command.as_str(), "attachment.remove" | "storage.collect");
-            let index_maintenance = command == "index.remove";
+            let index_maintenance = matches!(command.as_str(), "index.remove" | "index.shrink");
             let instruction_read = command == "layer.read";
             let selected_required = docs
                 || picker_write
@@ -1067,6 +1068,18 @@ mod tests {
             )
             .unwrap();
             assert_eq!(access(&command), expected);
+        }
+        for (args, expected) in [
+            (json!({"dry_run":true}), Access::Read),
+            (json!({"dry_run":true, "revert":true}), Access::Read),
+            (json!({}), Access::Mutation),
+            (json!({"cancel":true}), Access::Mutation),
+            (json!({"revert":true}), Access::Mutation),
+        ] {
+            assert_eq!(
+                access(&build_command("index.shrink", Some(args)).unwrap()),
+                expected
+            );
         }
         assert_eq!(
             build_command("index.remove", Some(json!({"space_id":" "})))

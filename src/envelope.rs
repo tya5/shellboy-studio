@@ -140,6 +140,7 @@ pub enum ServerFrame {
         thread_ids: Vec<String>,
         list: bool,
         config_changed: bool,
+        index_changed: bool,
         retention_changed: bool,
     },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):

@@ -30,15 +30,13 @@ const managed = { instance: "core-a", allowed: true, bytes: 8192, loading: false
 it("renders Core's managed bytes, confirmation, and actionable failure hints from facts", () => mount((host, show) => {
   const selected = transitionManagedStorage(initManagedStorage(), managed, { type: "select" });
   const draw = (state = selected, facts: ManagedFacts = managed) => show(<ManagedAttachmentStorageView view={{ state, facts, t }}
-    onIntent={nothing} description="reclaim-intent" returnFocus={noFocus} />);
+    onIntent={nothing} />);
   draw();
   expect(host.textContent).toContain(formatBytes(8192));
-  expect(dialog(host).getAttribute("role")).toBe("alertdialog");
-  expect(document.activeElement).toBe(button(dialog(host), t("thread.deleteCancel")));
+  expect(host.querySelector(`[role="group"][aria-label="${t("storage.reclaimNow")}"]`)?.textContent).toContain(t("storage.cleanupManagedUnknown"));
   const report = { instance: managed.instance, count: 1, refusals: ["a1: Core could not reclaim this file"], deferred: true, truncated: true };
   draw({ ...initManagedStorage(), report }, { ...managed, bytes: 4096 });
   expect(dialog(host)).toBeNull();
-  expect(host.textContent).toContain(formatBytes(4096));
   expect(host.textContent).toContain(report.refusals[0]);
   expect(host.textContent).toContain(t("storage.reclaimDeferred"));
   expect(host.textContent).toContain(t("storage.reclaimTruncated"));

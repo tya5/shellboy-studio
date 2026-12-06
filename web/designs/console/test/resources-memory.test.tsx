@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
+import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "preact";
 import { ShellboyData, WebSocketTransport, type CacheFact } from "../../../data/src";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { AppModel, noPending } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
@@ -240,15 +241,16 @@ it("confirms raw cleanup in place and shows the accepted collection result", asy
    render(<StoragePane model={model} />, host);
   }); } finally { accepted.dispose(); }
   const confirm = "Collect expired output";
-  expect(button(confirm)).toBeUndefined();
+  expect(button(confirm).closest("[hidden]")).not.toBeNull();
   act(() => button("Review expired output").click());
   expect(host.textContent).toContain("Amount Core reports as reclaimable (lower bound): 2 KiB");
   const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === "raw");
-  const refresh = storage();
   act(() => button(confirm).click());
   expect(button(confirm).disabled).toBe(true);
   const receipt = await collect;
-  await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, deferred: true }); await refresh; });
+  const output = domPublication(host, () => host.textContent?.includes("Output records collected: 3.") === true);
+  try { await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: true }); }); await output.promise; }
+  finally { output.dispose(); }
   expect(host.textContent).toContain("Raw output Core collected: 1 KiB");
   expect(host.textContent).toContain("Core deferred some reclamation work.");
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
@@ -258,9 +260,6 @@ it("consults through an ordinary message to the new Thread using accepted storag
  const f = await fixtureModel({ desktop: true, ownerResponds: call => !["storage.status", "thread.create", "message.send"].includes(call.command) });
  const { model, t } = f;
  const host = document.body.appendChild(document.createElement("div"));
- const start = model.storageConsult.create.bind(model.storageConsult);
- let settlement: ReturnType<typeof start> | undefined;
- vi.spyOn(model.storageConsult, "create").mockImplementation(text => settlement = start(text));
  try {
   const read = t.request("storage.status", call => call.selected_instance === undefined);
   model.insights.refreshRead("storage");
@@ -285,7 +284,50 @@ it("consults through an ordinary message to the new Thread using accepted storag
   expect(text).toContain(`${model.t.value("res.cat.raw")}: 1024 B`);
   expect(text).toContain("Per-Thread sizes: unknown; none measured.");
   expect(text).toContain("ask me before anything destructive");
-  await act(async () => { t.ok(message.id, { thread_id: "consult", message_id: "consult-message" }); await settlement; });
+  const opened = signalArrival(() => {
+   const route = model.route.value;
+   return route.view === "conversation" && route.threadId === "consult" ? route : undefined;
+  });
+  try { await act(async () => { t.ok(message.id, { thread_id: "consult", message_id: "consult-message" }); await opened.promise; }); }
+  finally { opened.dispose(); }
   expect(model.route.value).toMatchObject({ view: "conversation", threadId: "consult" });
+ } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+});
+
+it("expires a retained index preview when Core publishes another catalogue for the same owner", async () => {
+ const f = await fixtureModel({ desktop: true, ownerResponds: call => !["index.status", "index.remove"].includes(call.command) });
+ const { model, t } = f;
+ const host = document.body.appendChild(document.createElement("div"));
+ const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
+ const status = () => t.request("index.status", call => call.selected_instance === undefined);
+ const accept = async (id: number, spaces: unknown[], partial = false) => {
+  const published = signalArrival(() => {
+   const current = model.insights.index.value;
+   return !current.loading && current.value?.truncated === partial ? current : undefined;
+  });
+  try { await act(async () => { t.ok(id, { spaces, spaces_truncated: partial }); await published.promise; }); }
+  finally { published.dispose(); }
+ };
+ try {
+  const initial = status();
+  act(() => model.navigate({ view: "analytics", section: "storage" }));
+  const space = { space_id: "older", retained_remove_with: "index remove older" };
+  await accept((await initial).id, [space]);
+  act(() => render(<StoragePane model={model} />, host));
+  act(() => button("Review retained indexes")!.click());
+  const preview = t.request("index.remove", call => call.selected_instance === "i1" && (call.args as { space_id?: string; dry_run?: boolean }).space_id === "older" && (call.args as { dry_run?: boolean }).dry_run === true);
+  act(() => button("older")!.click());
+  const p = await preview;
+  const committed = domPublication(host, () => host.textContent?.includes("Vector payload in the preview: 2 KiB") === true);
+  try { await act(async () => { t.ok(p.id, { space_id: "older", dry_run: true, removable: true, vector_payload_bytes_freed: 2048 }); }); await committed.promise; }
+  finally { committed.dispose(); }
+  expect(button("Remove this index")?.disabled).toBe(false);
+  const next = status();
+  act(() => t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true }));
+  await accept((await next).id, [], true);
+  expect(button("Remove this index")).toBeUndefined();
+  expect(host.textContent).toContain("Core reported only part of the index catalogue");
+  expect(host.textContent).not.toContain("No removable candidates");
+  expect(t.calls("index.remove")).toHaveLength(1);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });

@@ -1495,11 +1495,11 @@ describe("Analytics", () => {
   it("shows standalone shrink commands only after opening their Storage review", async () => {
     const { el, model } = await open("storage");
     const t = model.t.value;
-    expect(text(el)).not.toContain("shellboy storage vacuum");
+    expect(text(el)).not.toContain("storage vacuum");
     const review = [...el.querySelectorAll("button")].find(button => text(button) === t("storage.cleanupShrinkReview"))!;
     act(() => review.click());
     expect(text(el)).toContain(t("storage.cleanupShrinkEffect"));
-    expect([...el.querySelectorAll("code")].map(code => text(code))).toEqual(expect.arrayContaining(["shellboy storage vacuum --dry-run", "shellboy storage vacuum"]));
+    expect([...el.querySelectorAll("code")].map(code => text(code))).toEqual(expect.arrayContaining(["shellboy --data-dir '/temp/owner-a' storage vacuum --dry-run", "shellboy --data-dir '/temp/owner-a' storage vacuum"]));
   });
   it("Index says recreating costs money", async () => {
     const { el, t, db } = await open("index");
