@@ -64,8 +64,9 @@ function HiddenControl({ model, path, label, json, t, name, onRemove, admission 
   const save = () => {
     if (!raw || busy) return;
     if (admission?.intent && !config.establishConnectionIntent(admission.intent)) return;
-    void config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent);
-    setRaw(""); setReplacing(false);
+    const saved = config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent);
+    if (!admission) { setRaw(""); setReplacing(false); }
+    else void saved.then(ok => { if (ok) { setRaw(""); setReplacing(false); } });
   };
   return <div class="stack"><div class="band">{name ? <code>{name}</code> : null}<span>{t("config.hiddenValue")}</span>{!replacing ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={() => setReplacing(true)}>{t("config.replace")}</Button> : null}{onRemove ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={onRemove}>{t("config.remove")}</Button> : null}</div>{replacing ? <Field ariaLabel={t("config.newValue") + ": " + label} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={busy} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} /> : null}{error ? <Notice tone="bad">{error}</Notice> : null}</div>;
 }
@@ -100,7 +101,7 @@ export function ConfigControl({ model, path, label, spec, describedBy }: { model
     control = <fieldset class="settings-checks" disabled={disabled}><legend>{label}</legend>{kinds.map((kind) => <Check key={kind} checked={selected.includes(kind)} onChange={(on) => commit((on ? [...selected, kind] : selected.filter((v) => v !== kind)).join(","))}>{t(`set.kind.${kind}`)}</Check>)}</fieldset>;
   } else {
     const raw = current === undefined || current === null ? "" : showConfigValue(current);
-    control = <RejectedTextField key={path[0] === "connections" ? config.connectionScopeRevision : undefined} rejection={error} ariaLabel={label} aria-describedby={describedBy} class="mono" inputMode={spec.kind === "int" ? "numeric" : undefined} placeholder={t("config.notSet")} value={raw} disabled={disabled} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") commit(e.currentTarget.value); }} onBlur={(e) => { if (e.currentTarget.value !== raw) commit(e.currentTarget.value); }} />;
+    control = <RejectedTextField key={path[0] === "connections" ? config.connectionScopeRevision : undefined} rejection={error?.preserveDraft ? undefined : error} ariaLabel={label} aria-describedby={describedBy} class="mono" inputMode={spec.kind === "int" ? "numeric" : undefined} placeholder={t("config.notSet")} value={raw} disabled={disabled} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") commit(e.currentTarget.value); }} onBlur={(e) => { if (e.currentTarget.value !== raw) commit(e.currentTarget.value); }} />;
   }
   return <div class="stack">{control}<SettingFeedback model={model} paths={[path]} /></div>;
 }
@@ -128,7 +129,7 @@ function HiddenAdd({ model, path, label, json, t, onSaved }: { model: Connection
   const field = fieldOf(path);
   const admission = path[0] === "connections" && path[1] ? model.config.connectionAdmission("edit", path[1], path) : undefined;
   const error = model.config.fieldError.value?.field === field ? model.config.fieldError.value.reason : undefined;
-  const save = () => { if (!raw || admission?.reason || (admission?.intent && !model.config.establishConnectionIntent(admission.intent))) return; void model.config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent); onSaved(); };
+  const save = () => { if (!raw || admission?.reason || (admission?.intent && !model.config.establishConnectionIntent(admission.intent))) return; const saved = model.config.saveField(path, raw, json ? "secret-json" : "secret", admission?.intent); if (!admission) onSaved(); else void saved.then(ok => { if (ok) onSaved(); }); };
   return <><Field ariaLabel={`${label}: ${t("config.newValue")}`} type="password" autoComplete="new-password" placeholder={json ? t("config.enterJson") : t("config.newValue")} value={raw} disabled={!!admission?.reason} onInput={(e) => setRaw(e.currentTarget.value)} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") save(); }} onBlur={save} />{error ? <Notice tone="bad">{error}</Notice> : null}</>;
 }
 
@@ -288,11 +289,10 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove, onC
   ];
   const values = facts.file.values ?? facts.loaded.values;
   const defaultModel = valueAt(values, ["default_model"]);
-  const feedback = action?.name === name ? action : undefined;
-  const check = feedback && (feedback.state === "testing" || feedback.state === "ok" || feedback.state === "failed" || feedback.state === "testUnavailable") ? feedback : undefined;
-  const keyAction = check ? undefined : feedback;
-  const checkFeedback = check?.failure ? <Rich text={t(`setup.test.fail.${check.failure}`, { status: check.status === undefined ? t("setup.status.none") : t("setup.status", { n: check.status }) })} />
-    : t(check ? `config.action.${check.state}` : "config.checkIdle");
+  const check = action?.action === "check" ? action : undefined;
+  const keyAction = action?.action === "clear" ? action : undefined;
+  const checkFeedback = check?.reason ?? (check?.failure ? <Rich text={t(`setup.test.fail.${check.failure}`, { status: check.status === undefined ? t("setup.status.none") : t("setup.status", { n: check.status }) })} />
+    : t(check ? `config.action.${check.state}` : "config.checkIdle"));
   const checkError = check?.state === "failed" || check?.state === "testUnavailable";
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={<DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} getRetiredFocusTarget={getSurvivingFocusTarget} />} />
@@ -304,7 +304,7 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove, onC
         control={<Button variant="ghost" href={formatRoute({ view: "settings", section: "general" })}>{t("set.section.general")}</Button>} />}
       <SettingRow label={t("config.apiKey")} control={<span>{t(`config.keyValue.${credential}`)}</span>}
         feedback={<>{clearFeedback}
-          {keyAction && <SettingFeedbackLine text={t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
+          {keyAction && <SettingFeedbackLine text={keyAction.reason ?? t(`config.action.${keyAction.state}`)} undoLabel="" busy={busy} disabledReason="" />}
         </>} />
       <SettingRow label={t("config.connectionCheck")}
         control={<Button variant="ghost" disabled={!checkDecision.intent} disabledReason={checkDecision.reason && t(checkDecision.reason)} onClick={() => { if (checkDecision.intent) void config.testConnection(checkDecision.intent); }}>{t("config.check")}</Button>}
@@ -330,13 +330,18 @@ export function ConnectionsDetailBinding({ model, selectedName, settings, toolba
   useLayoutEffect(() => {
     if (confirmation && expired && !confirmation.expired) setConfirmation({ ...confirmation, expired: true });
   }, [confirmation, expired]);
+  const openConfirmation = useRef<SavedKeyConfirmation>();
+  openConfirmation.current = confirmation;
   const closeClear = () => {
+    if (openConfirmation.current?.intent !== confirmation?.intent) return;
+    openConfirmation.current = undefined;
     (visibleFocusTarget(confirmation?.opener) ?? getSurvivingFocusTarget())?.focus();
     setConfirmation(undefined);
   };
-  const keyFeedback = confirmation && <div><Notice tone={expired ? "bad" : "wait"}>{model.t.value(expired ? "config.connectionExpired" : "config.clearKeyWarning")}</Notice>
+  const keyFeedback = confirmation && <div><Notice tone={expired ? "bad" : "wait"}>{model.t.value(expired ? "config.clearKeyExpired" : "config.clearKeyWarning", { name: confirmation.intent.name })}</Notice>
     {!expired && <Button buttonRef={focusConfirm} variant="ghost" disabled={!!admission?.reason} disabledReason={admission?.reason && model.t.value(admission.reason)} onClick={() => {
-      if (model.config.clearCredential(confirmation.intent)) closeClear();
+      const submitted = model.config.clearCredential(confirmation.intent);
+      void submitted?.then(result => { if (result.kind === "sent") closeClear(); });
     }}>{model.t.value("config.confirmClear")}</Button>}
     <Button buttonRef={expired ? focusConfirm : undefined} variant="ghost" onClick={closeClear}>{model.t.value("common.close")}</Button></div>;
   const inline = !!confirmation && name === confirmation.intent.name;
@@ -358,19 +363,22 @@ export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSur
   const t = model.t.value;
   const { name } = intent;
   const [phase, setPhase] = useState<"confirm" | "pending" | "required" | "failed" | "unconfirmed" | "expired">("confirm");
+  const [dispatchReason, setDispatchReason] = useState<string>();
   const admission = model.config.connectionConfirmation(intent);
   const expired = phase === "expired" || (phase === "confirm" && admission.expired);
   useLayoutEffect(() => { if (expired) setPhase("expired"); }, [expired]);
   const removed = useRef(false);
   const pending = phase === "pending";
-  const problem = expired ? "config.connectionExpired" : phase === "required" ? "config.connectionRequired"
+  const problem = expired ? "config.removeConnectionExpired" : phase === "required" ? "config.connectionRequired"
     : phase === "failed" ? "config.removeConnectionFailed"
     : phase === "unconfirmed" ? "config.removeConnectionUnconfirmed" : undefined;
   const remove = async () => {
     const submitted = model.config.removeConnection(intent);
     if (!submitted) return;
+    setDispatchReason(undefined);
     setPhase("pending");
     const result = await submitted;
+    if (typeof result !== "string") { setDispatchReason(result.reason); setPhase("confirm"); return; }
     if (result === "removed") {
       removed.current = true;
       onClose();
@@ -382,7 +390,7 @@ export function ConnectionRemovalDialog({ model, intent, opener, onClose, getSur
     onClose={onClose} getReturnFocusTarget={() => (pending || removed.current ? null : visibleFocusTarget(opener)) ?? getSurvivingFocusTarget()}
     footerActions={!problem ? <Button variant="stop-confirm" disabled={pending || !!admission.reason} disabledReason={admission.reason ? t(admission.reason) : t("activity.actionPending")} onClick={() => void remove()}>{t("config.removeConnection")}</Button> : null}>
     {problem ? <Notice tone="bad">{t(problem, { name })}</Notice>
-      : <div>{t("config.removeConnectionBody", { name })}</div>}
+      : <><div>{t("config.removeConnectionBody", { name })}</div>{dispatchReason && <Notice tone="bad">{dispatchReason}</Notice>}</>}
   </WorkSheet>;
 }
 

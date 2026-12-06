@@ -95,7 +95,7 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
     expect(sheet(host)).toBeNull();
     expect(host.querySelector('[role="menu"]')).not.toBeNull();
   } else {
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr(surface === "sheet" ? "config.removeConnectionExpired" : "config.clearKeyExpired", { name: "proxy" }));
     expect(button(host, tr("config.confirmClear"))).toBeUndefined();
   }
   click(checkButton());
@@ -108,12 +108,12 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
     expect(document.activeElement).toBe(back());
   } else if (surface === "key") {
     expect(checkButton()).toBeUndefined();
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.connectionExpired"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.clearKeyExpired", { name: "proxy" }));
     click(button(host, tr("common.close")));
     expect(document.activeElement).toBe(back());
   } else {
     expect(status()?.textContent).toBe(tr("config.checkIdle"));
-    expect(sheet(host).textContent).toContain(tr("config.connectionExpired"));
+    expect(sheet(host).textContent).toContain(tr(surface === "sheet" ? "config.removeConnectionExpired" : "config.clearKeyExpired", { name: "proxy" }));
     click(button(sheet(host), tr("common.close")));
     click(checkButton());
     expect(check).toHaveBeenCalledExactlyOnceWith({ connection: "proxy" }, expect.objectContaining({ selectedInstance: "B" }));

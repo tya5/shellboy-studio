@@ -217,13 +217,13 @@ describe("config editing", () => {
     config.ensure();
     await pending;
     await config.testConnection(config.connectionAdmission("check", "proxy").intent!);
-    expect(config.getConnectionFeedback("proxy")).toEqual({ name: "proxy", state: "ok" });
+    expect(config.getConnectionFeedback("proxy")).toEqual({ action: "check", name: "proxy", state: "ok" });
     await config.clearCredential(config.connectionAdmission("clear", "proxy").intent!);
-    expect(config.getConnectionFeedback("proxy")).toEqual({ name: "proxy", state: "unconfirmed" });
+    expect(config.getConnectionFeedback("proxy")).toEqual({ action: "clear", name: "proxy", state: "unconfirmed" });
     expect(seen).toEqual([{ connection: "proxy" }, "proxy"]);
   });
 
-  it.each(["cleared", "unconfirmed"] as const)("settles sent Clear as %s after the key-source publication", async expected => {
+  it.each([["cleared", false], ["unconfirmed", false], ["unconfirmed", true]] as const)("settles sent Clear as %s after a publication (failed read=%s)", async (expected, failRead) => {
     let publish!: (reply: Outcome<Record<string, unknown>>) => void;
     type ClearReply = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>>;
     let finish!: (reply: ClearReply) => void;
@@ -235,12 +235,14 @@ describe("config editing", () => {
     editor.observeInstance("owner", true, true);
     editor.ensure(); accept("stored");
     const settled = editor.clearCredential(editor.connectionAdmission("clear", "proxy").intent!);
-    editor.configChanged(); accept("none");
-    expect(editor.connectionAdmission("clear", "proxy").reason).toBe("config.connectionNoSavedKey");
+    editor.configChanged();
+    if (failRead) publish({ ok: false, error: { kind: "busy", message: "Read declined" } });
+    else accept("none");
+    expect(editor.connectionAdmission("clear", "proxy").reason).toBe(failRead ? "config.readonlyError" : "config.connectionNoSavedKey");
     finish(expected === "cleared" ? { ok: true, value: { cleared: true, connection: "proxy", key_source: "none", credentials_path: "test", changed_by: null } } : { ok: false, error: { kind: "unconfirmed", message: "Receipt lost" } });
     await settled;
     expect(editor.getConnectionFeedback("proxy")?.state).toBe(expected);
-    expect(editor.read.value.value?.loaded.credentialSource?.proxy).toBe("none");
+    expect(editor.read.value.value?.loaded.credentialSource?.proxy).toBe(failRead ? "stored" : "none");
   });
 
   it.each([false, true])("does not project a stale edit refusal after replacement (sent=%s)", async sent => {
@@ -260,6 +262,29 @@ describe("config editing", () => {
     await saving;
     expect(editor.fieldError.value).toBeUndefined();
     expect(editor.pendingField.value).toBeUndefined();
+  });
+
+  it("declines independent file writers while removal reserves the lane and reports a dispatch refusal", async () => {
+    type Reply = Outcome<Record<string, unknown>>;
+    let finish!: (reply: Reply) => void;
+    const writes: string[] = [];
+    const unexpected = async () => { throw new Error("Unexpected command"); };
+    const editor = new ConfigEditor({ configGet: unexpected, credentialsClear: unexpected, connectionTest: unexpected,
+      configSet: (_hash, changes) => { writes.push(changes[0]!.field); return new Promise(resolve => { finish = resolve; }); } },
+      (_request, accept) => accept({ ok: true, value: got() }));
+    editor.observeInstance("owner", true, true);
+    editor.ensure();
+    const removal = editor.removeConnection(editor.connectionAdmission("remove", "my.other").intent!);
+    await editor.saveModelPair(["default_connection"], ["default_model"], "proxy", "other-model");
+    expect(await editor.applyChanges(HASH, [{ field: "default_model", value: "imported" }])).toEqual({ kind: "not-submitted" });
+    expect(writes).toEqual([fieldOf(["connections", "my.other"])]);
+    finish({ ok: false, error: { kind: "busy", message: "Queue full" } });
+    expect(await removal).toEqual({ kind: "dispatch-refused", reason: "Queue full" });
+    const edit = ["connections", "proxy", "ssl_verify"];
+    const saving = editor.saveField(edit, "false", "bool", editor.connectionAdmission("edit", "proxy", edit).intent);
+    finish({ ok: false, error: { kind: "not_connected", message: "Connection closed" } });
+    expect(await saving).toBe(false);
+    expect(editor.fieldError.value).toEqual({ field: fieldOf(edit), reason: "Connection closed", preserveDraft: true });
   });
 
   it("expires a queued removal whose file basis retired, even if the original file returns", async () => {

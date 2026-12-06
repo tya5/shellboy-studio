@@ -23,3 +23,5 @@ For instruction rows (#372), use `layout="actions"`: the name and wrapping sourc
 Use a description with the Appearance external-image switch (#385) to explain that the browser contacts the hosting site directly. The row belongs after Language in full Settings, not in Quick Settings.
 
 Connections uses ConfigEditor admission for its Check and write controls. Keep current availability or refusal in the owning row; the saved-key confirmation shows expiry beside Close rather than retargeting a different owner. The connection-removal dialog carries its own expiry.
+
+A saved-key confirmation names its original connection when it expires. If that detail retires, the Connections binding keeps the notice and Close with the surviving selection surface. Dispatch refusal keeps the confirmation available rather than reporting that its target changed.

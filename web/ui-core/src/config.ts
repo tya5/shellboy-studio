@@ -180,9 +180,11 @@ type ConnectionOperation = "check" | "clear" | "remove" | "edit" | "undo";
 export type ConnectionIntent = { kind: ConnectionOperation; name: string; scope: object; basis: unknown; field?: string; saved?: SavedSetting };
 export type ConnectionDecision = { intent: ConnectionIntent; reason?: never } | { intent?: never; reason: MessageKey };
 
-type ConnectionLease = { intent: ConnectionIntent; sent: boolean; retired?: boolean };
-type RemovalOutcome = "removed" | "required" | "failed" | "unconfirmed" | "expired";
-type ConnectionFeedback = { name: string; state: "testing" | "ok" | "failed" | "clearing" | "cleared" | "unconfirmed" | "testUnavailable"; failure?: TestFailureClass; status?: number | undefined };
+type ConnectionLease = { intent: ConnectionIntent; phase: "queued" | "sent" | "retired"; replaced?: boolean };
+type DispatchRefusal = { kind: "dispatch-refused"; reason: string };
+type AttemptOutcome = { kind: "expired" } | DispatchRefusal | { kind: "sent" };
+type RemovalOutcome = "removed" | "required" | "failed" | "unconfirmed" | "expired" | DispatchRefusal;
+type ConnectionFeedback = { action: "check" | "clear"; name: string; state: "testing" | "ok" | "failed" | "clearing" | "cleared" | "unconfirmed" | "testUnavailable"; failure?: TestFailureClass; reason?: string; status?: number | undefined };
 
 type ConfigReply = Awaited<ReturnType<Operations["configGet"]>>;
 type ConfigPublication = (request: { cancel: Cancel; selectedInstance: string }, accept: (reply: ConfigReply) => void) => void;
@@ -193,11 +195,11 @@ export class ConfigEditor {
   private readonly activeConnectionLease = signal<ConnectionLease>();
   getConnectionFeedback(name: string) {
     const feedback = this.feedback.value;
-    return feedback?.intent.name === name && this.qualifiesFeedback(feedback.intent) ? feedback.value : undefined;
+    return feedback?.intent.name === name && this.matchesProvenance(feedback.intent) ? feedback.value : undefined;
   }
 
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
-  readonly fieldError: Signal<{ field: string; reason: string } | undefined> = signal(undefined);
+  readonly fieldError: Signal<{ field: string; reason: string; preserveDraft?: boolean } | undefined> = signal(undefined);
   readonly fieldSaving: Signal<boolean> = signal(false);
   private inFlight?: Cancel;
   private readAgain = false;
@@ -205,7 +207,8 @@ export class ConfigEditor {
   private shown = false;
   private session = 0;
   readonly changedElsewhere = signal<string | undefined>(undefined);
-  private confirmation?: { field: string; expected: string; observed?: string; saved?: SavedSetting };
+  private fileWrite?: object;
+  private confirmation?: { reservation: object; field: string; expected: string; observed?: string; saved?: SavedSetting };
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
@@ -220,7 +223,7 @@ export class ConfigEditor {
       this.lastSaved.value = pending.saved;
     } else this.changedElsewhere.value = pending.field;
     this.pendingField.value = undefined;
-    this.fieldSaving.value = false;
+    this.releaseFileWrite(pending.reservation);
   }
 
   private pendingInstance: string | undefined;
@@ -242,6 +245,7 @@ export class ConfigEditor {
       this.session++;
       this.confirmation = undefined;
       this.pendingField.value = undefined;
+      this.fileWrite = undefined;
       this.fieldSaving.value = false;
       this.lastSaved.value = undefined;
       this.fieldError.value = undefined;
@@ -256,7 +260,7 @@ export class ConfigEditor {
     });
   }
 
-  private connectionTarget(kind: ConnectionOperation, name: string, field?: string, settledClear = false): ConnectionDecision {
+  private connectionTarget(kind: ConnectionOperation, name: string, field?: string): ConnectionDecision {
     const scope = this.authority.value;
     const { value, error } = this.read.value;
     if (!scope.instance || !scope.edit) return { reason: "config.connectionUnavailable" };
@@ -266,11 +270,24 @@ export class ConfigEditor {
     const loaded = valueAt(value.loaded.values, ["connections", name]);
     const file = valueAt(value.file.values, ["connections", name]);
     if ((kind === "check" || kind === "clear") ? !loaded && !file : !file) return { reason: "config.connectionMissing" };
-    if (kind === "clear" && !settledClear && value.loaded.credentialSource?.[name] !== "stored") return { reason: "config.connectionNoSavedKey" };
+    if (kind === "clear" && value.loaded.credentialSource?.[name] !== "stored") return { reason: "config.connectionNoSavedKey" };
     if (kind !== "check" && kind !== "clear" && (!value.file.valid || !value.file.contentHash)) return { reason: "config.fileUnavailable" };
     if (kind === "remove" && [value.file.values, value.loaded.values].some(values => [valueAt(values, ["default_connection"]), valueAt(values, ["embedding", "connection"])].includes(name))) return { reason: "config.connectionInUse" };
-    const basis = kind === "check" || kind === "clear" ? [loaded, file, ...(kind === "check" ? [value.loaded.credentialSource?.[name]] : [])] : value.file.contentHash;
-    return { intent: { kind, name, scope, basis, field } };
+    return { intent: { kind, name, scope, basis: this.connectionBasis(kind, name, value), field } };
+  }
+
+  private connectionBasis(kind: ConnectionOperation, name: string, value: ConfigFacts) {
+    if (kind !== "check" && kind !== "clear") return value.file.contentHash;
+    const loaded = valueAt(value.loaded.values, ["connections", name]);
+    const file = valueAt(value.file.values, ["connections", name]);
+    return [loaded, file, ...(kind === "check" ? [value.loaded.credentialSource?.[name]] : [])];
+  }
+
+  // Read status governs admission, not the identity of the last accepted target.
+  private matchesProvenance(intent: ConnectionIntent) {
+    const scope = this.authority.value;
+    const value = this.read.value.value;
+    return scope === intent.scope && this.acceptedScope === scope && !!value && same(this.connectionBasis(intent.kind, intent.name, value), intent.basis);
   }
 
   connectionAdmission(kind: ConnectionOperation, name: string, path?: readonly string[]): ConnectionDecision {
@@ -285,17 +302,13 @@ export class ConfigEditor {
     return target;
   }
 
-  private qualifiesConnection(intent: ConnectionIntent, settledClear = false) {
-    const current = this.connectionTarget(intent.kind, intent.name, intent.field, settledClear).intent;
-    return current?.scope === intent.scope && same(current.basis, intent.basis);
-  }
-
-  private qualifiesFeedback(intent: ConnectionIntent) {
-    return this.qualifiesConnection(intent, intent.kind === "clear");
+  private qualifiesConnection(intent: ConnectionIntent) {
+    return this.matchesProvenance(intent) && !!this.connectionTarget(intent.kind, intent.name, intent.field).intent;
   }
 
   connectionConfirmation(intent: ConnectionIntent): { expired: boolean; reason?: MessageKey } {
-    if (!this.qualifiesConnection(intent)) return { expired: true, reason: "config.connectionExpired" };
+    const target = this.connectionTarget(intent.kind, intent.name);
+    if (!this.matchesProvenance(intent) || (!target.intent && target.reason !== "config.readonlyError")) return { expired: true, reason: "config.connectionExpired" };
     return { expired: false, reason: this.connectionAdmission(intent.kind, intent.name).reason };
   }
 
@@ -305,7 +318,7 @@ export class ConfigEditor {
 
   private beginConnection(intent: ConnectionIntent) {
     if (!this.establishConnectionIntent(intent)) return;
-    const lease: ConnectionLease = { intent, sent: false };
+    const lease: ConnectionLease = { intent, phase: "queued" };
     this.activeConnectionLease.value = lease;
     return lease;
   }
@@ -316,14 +329,22 @@ export class ConfigEditor {
 
   private dispatchConnection(lease: ConnectionLease): DispatchHooks {
     return { selectedInstance: this.authority.peek().instance,
-      canSend: () => this.activeConnectionLease.peek() === lease && !lease.retired && this.qualifiesConnection(lease.intent),
-      onSent: () => { lease.sent = true; } };
+      canSend: () => this.activeConnectionLease.peek() === lease && lease.phase === "queued" && this.qualifiesConnection(lease.intent),
+      onSent: () => { lease.phase = "sent"; } };
   }
 
-  private settleConnectionFeedback(lease: ConnectionLease, value: ConnectionFeedback) {
+  private settleAttempt(lease: ConnectionLease, error?: OpError): AttemptOutcome {
+    if (lease.phase === "sent") return { kind: "sent" };
+    if (lease.phase === "retired" || !this.matchesProvenance(lease.intent)) return { kind: "expired" };
+    return { kind: "dispatch-refused", reason: error?.message ?? "Command was not sent" };
+  }
+
+  private settleConnectionFeedback(lease: ConnectionLease, value: ConnectionFeedback, outcome: AttemptOutcome) {
     if (this.activeConnectionLease.peek() !== lease) return;
     batch(() => {
-      this.feedback.value = lease.sent && !lease.retired && this.qualifiesFeedback(lease.intent) ? { intent: lease.intent, value } : undefined;
+      this.feedback.value = outcome.kind !== "expired" && !lease.replaced && this.matchesProvenance(lease.intent)
+        ? { intent: lease.intent, value: outcome.kind === "dispatch-refused" ? { action: value.action, name: value.name, state: lease.intent.kind === "check" ? "testUnavailable" : "failed", reason: outcome.reason } : value }
+        : undefined;
       this.releaseConnection(lease);
     });
   }
@@ -349,22 +370,24 @@ export class ConfigEditor {
     const lease = intent.kind === "check" && this.beginConnection(intent);
     if (!lease) return;
     const { name } = intent;
-    this.feedback.value = { intent, value: { name, state: "testing" } };
+    this.feedback.value = { intent, value: { action: "check", name, state: "testing" } };
     return this.ops.connectionTest({ connection: name }, this.dispatchConnection(lease)).then(result => {
-      this.settleConnectionFeedback(lease, !result.ok ? { name, state: "testUnavailable" }
-        : result.value.ok === true ? { name, state: "ok" }
-        : { name, state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus });
+      this.settleConnectionFeedback(lease, !result.ok ? { action: "check", name, state: "testUnavailable" }
+        : result.value.ok === true ? { action: "check", name, state: "ok" }
+        : { action: "check", name, state: "failed", failure: result.value.failure?.kind ?? "other", status: result.value.httpStatus }, this.settleAttempt(lease, result.ok ? undefined : result.error));
     });
   }
 
-  clearCredential(intent: ConnectionIntent): Promise<void> | undefined {
+  clearCredential(intent: ConnectionIntent): Promise<AttemptOutcome> | undefined {
     const lease = intent.kind === "clear" && this.beginConnection(intent);
     if (!lease) return;
     const { name } = intent;
-    this.feedback.value = { intent, value: { name, state: "clearing" } };
+    this.feedback.value = { intent, value: { action: "clear", name, state: "clearing" } };
     return this.ops.credentialsClear(name, undefined, this.dispatchConnection(lease)).then(result => {
       const uncertain = !result.ok && (result.error.kind === "unconfirmed" || result.error.kind === "connection_lost");
-      this.settleConnectionFeedback(lease, { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" });
+      const outcome = this.settleAttempt(lease, result.ok ? undefined : result.error);
+      this.settleConnectionFeedback(lease, { action: "clear", name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" }, outcome);
+      return outcome;
     });
   }
 
@@ -380,7 +403,7 @@ export class ConfigEditor {
     if (!this.shown) return;
     this.shown = false;
     this.session++;
-    if (this.confirmation) this.fieldSaving.value = false;
+    if (this.confirmation?.saved) this.releaseFileWrite(this.confirmation.reservation);
     this.confirmation = undefined;
     this.pendingField.value = undefined;
     this.lastSaved.value = undefined;
@@ -427,24 +450,24 @@ export class ConfigEditor {
       } else {
         this.read.value = { ...this.read.peek(), loading: false, error: out.error };
       }
-      const lease = this.activeConnectionLease.peek();
-      if (lease && !this.qualifiesConnection(lease.intent, lease.sent && lease.intent.kind === "clear")) {
-        lease.retired = true;
-        if (lease.intent.kind === "check" || lease.intent.kind === "clear") this.releaseConnection(lease);
+      if (out.ok) {
+        const lease = this.activeConnectionLease.peek();
+        if (lease?.phase === "queued" && !this.qualifiesConnection(lease.intent)) lease.phase = "retired";
+        if (lease?.phase === "sent" && !this.matchesProvenance(lease.intent)) lease.replaced = true;
+        const feedback = this.feedback.peek();
+        if (feedback && !this.matchesProvenance(feedback.intent)) this.feedback.value = undefined;
       }
-      const feedback = this.feedback.peek();
-      if (feedback && !this.qualifiesFeedback(feedback.intent)) this.feedback.value = undefined;
     });
     return true;
   }
 
   /** Save a single setting using the same write/read path as a model pair. */
-  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<void> {
-    if (!this.admitField(path, intent)) return;
-    if (this.fieldSaving.peek()) return;
+  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<boolean> {
+    if (!this.admitField(path, intent)) return false;
+    if (this.fieldSaving.peek()) return false;
     const field = fieldOf(path);
     const sensitive = kind === "secret" || kind === "secret-json";
-    if (sensitive && !raw) return;
+    if (sensitive && !raw) return false;
     const before = valueAt(this.read.peek().value?.file.values, path);
     let value: unknown = raw;
     let error: string | undefined;
@@ -458,9 +481,10 @@ export class ConfigEditor {
       try { value = JSON.parse(raw); } catch { error = "json"; }
       if (isHidden(value)) error = "placeholder";
     } else if (!sensitive && !raw.trim()) value = undefined;
-    if (error) { this.fieldError.value = { field, reason: error }; return; }
-    if (!sensitive && same(before, value)) return;
-    await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before), undefined, false, intent);
+    if (error) { this.fieldError.value = { field, reason: error }; return false; }
+    if (!sensitive && same(before, value)) return false;
+    const result = await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before), undefined, false, intent);
+    return result.kind === "admitted";
   }
 
   async saveModelPair(connectionPath: readonly string[], modelPath: readonly string[], connection: string, model: string): Promise<void> {
@@ -479,20 +503,30 @@ export class ConfigEditor {
     await this.writeSetting(path, [{ field: fieldOf(path) }], false, undefined, false, intent);
   }
 
-  private reserveGuardedWrite() {
+  private reserveGuardedWrite(reservation: object) {
     const read = this.read.peek();
     if (this.acceptedScope !== this.authority.peek() || this.fieldSaving.peek() || read.error || !read.value?.file.valid) return;
+    this.fileWrite = reservation;
     this.fieldSaving.value = true;
     return read.value.file;
+  }
+
+  private releaseFileWrite(reservation: object) {
+    if (this.fileWrite !== reservation) return;
+    this.fileWrite = undefined;
+    this.fieldSaving.value = false;
   }
 
   removeConnection(intent: ConnectionIntent): Promise<RemovalOutcome> | undefined {
     const lease = intent.kind === "remove" && this.beginConnection(intent);
     if (!lease) return;
     const { name } = intent;
-    const hash = this.read.peek().value!.file.contentHash;
-    return this.ops.configSet(hash, [{ field: fieldOf(["connections", name]) }], undefined, this.dispatchConnection(lease)).then(out => {
-      if (!lease.sent) return "expired";
+    const file = this.reserveGuardedWrite(lease);
+    if (!file) { this.releaseConnection(lease); return; }
+    return this.ops.configSet(file.contentHash, [{ field: fieldOf(["connections", name]) }], undefined, this.dispatchConnection(lease)).then(out => {
+      const attempt = this.settleAttempt(lease, out.ok ? undefined : out.error);
+      if (attempt.kind === "expired") return "expired";
+      if (attempt.kind !== "sent") return attempt;
       if (!out.ok && out.error.kind === "unconfirmed") return "unconfirmed";
       if (out.ok) return out.value.written === true ? "removed" : "failed";
       const error = out.error;
@@ -500,7 +534,7 @@ export class ConfigEditor {
         && error.message === "Cannot remove the default or embedding connection"
         && record(error.details)?.written === false) return "required";
       return "failed";
-    }).finally(() => this.releaseConnection(lease));
+    }).finally(() => batch(() => { this.releaseFileWrite(lease); this.releaseConnection(lease); }));
   }
 
   async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<ConfigWriteOutcome> {
@@ -520,7 +554,8 @@ export class ConfigEditor {
   private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, intent?: ConnectionIntent): Promise<ConfigWriteOutcome> {
     const lease = intent && this.beginConnection(intent);
     if (intent && !lease) return { kind: "not-submitted" };
-    const file = this.reserveGuardedWrite();
+    const reservation = lease || {};
+    const file = this.reserveGuardedWrite(reservation);
     if (!file) {
       if (lease) this.releaseConnection(lease);
       return { kind: "not-submitted" };
@@ -530,18 +565,26 @@ export class ConfigEditor {
     const undo = undoable && previous.every((change) => !isHidden(change.value)) ? previous : [];
     const session = this.session;
     const scope = this.authority.peek();
-    const pending: NonNullable<ConfigEditor["confirmation"]> = { field, expected: file.contentHash };
+    const pending: NonNullable<ConfigEditor["confirmation"]> = { reservation, field, expected: file.contentHash };
     this.confirmation = pending;
     this.pendingField.value = field;
     this.lastSaved.value = undefined;
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
     try {
-      const out = await this.ops.configSet(file.contentHash, changes, undefined, lease ? this.dispatchConnection(lease) : { selectedInstance: scope.instance, canSend: () => scope === this.authority.peek() && this.read.peek().value?.file.contentHash === file.contentHash, onSent() {} });
+      const out = await this.ops.configSet(file.contentHash, changes, undefined, lease ? this.dispatchConnection(lease) : { selectedInstance: scope.instance, canSend: () => this.fileWrite === reservation && scope === this.authority.peek() && this.read.peek().value?.file.contentHash === file.contentHash, onSent() {} });
       if (!this.shown || session !== this.session) return { kind: "refused" };
-      if (lease && !lease.sent) return { kind: "not-submitted" };
+      if (lease) {
+        const attempt = this.settleAttempt(lease, out.ok ? undefined : out.error);
+        if (attempt.kind === "expired") { this.changedElsewhere.value = field; return { kind: "not-submitted" }; }
+        if (attempt.kind === "dispatch-refused") {
+          this.lastSaved.value = intent?.saved;
+          this.fieldError.value = { field, reason: attempt.reason, preserveDraft: true };
+          return { kind: "refused", error: out.ok ? undefined : out.error };
+        }
+      }
       if (!out.ok) {
-        if (!reportOutcome && !lease?.retired) this.fieldError.value = { field, reason: out.error.message };
+        if (!reportOutcome && !lease?.replaced) this.fieldError.value = { field, reason: out.error.message };
         return { kind: "refused", error: out.error };
       }
       if (out.value.written === false) return { kind: "refused" };
@@ -558,8 +601,8 @@ export class ConfigEditor {
       if (this.confirmation === pending && !pending.saved) {
         this.confirmation = undefined;
         this.pendingField.value = undefined;
-        this.fieldSaving.value = false;
       }
+      if (!pending.saved) this.releaseFileWrite(reservation);
     }
   }
 }
