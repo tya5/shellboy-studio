@@ -613,7 +613,7 @@ fn handle_frame<O: Owner>(
                     .as_ref()
                     .and_then(|args| args.get("op"))
                     .and_then(Value::as_str)
-                    == Some("file.read");
+                    .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
             let selected_required = viewer_read
                 || portable_app
                 || docs
@@ -1081,10 +1081,13 @@ fn apps_call<O: Owner>(
             "launch.spec" => apps.launch_spec(&text("name")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
-                if text("op") == "file.read" {
-                    Ok(apps.viewer_read(&text("name"), &text("session"), selected_instance.as_deref().unwrap_or_default(), inner).await)
-                } else {
-                    Ok(apps.call(&text("name"), &text("op"), inner).await)
+                match text("op").as_str() {
+                    "file.read" => Ok(apps.viewer_read(&text("name"), &text("session"), selected_instance.as_deref().unwrap_or_default(), inner).await),
+                    "file.retire" => {
+                        apps.retire_viewer(&text("name"), &text("session"), selected_instance.as_deref().unwrap_or_default());
+                        Ok(json!({"ok": true}))
+                    }
+                    op => Ok(apps.call(&text("name"), op, inner).await),
                 }
             }
             _ => Err(("invalid_call", format!("no call apps.{name}"))),

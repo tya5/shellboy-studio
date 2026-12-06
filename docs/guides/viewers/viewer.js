@@ -113,6 +113,21 @@ function table(headers, values) {
 
 const raster = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
+export function viewDecision(kind, format, path) {
+  const suffix = path.split('.').at(-1).toLowerCase();
+  if (kind === "diff") return { kind: "diff" };
+  if (kind === "table") {
+    const effective = format === "auto" ? suffix : format;
+    if (effective !== "csv" && effective !== "json") throw new Error("Choose CSV or JSON format.");
+    return { kind: effective };
+  }
+  if (format === "image" || (format === "auto" && Object.hasOwn(raster, suffix))) {
+    if (!Object.hasOwn(raster, suffix)) throw new Error("Only PNG, JPEG, GIF and WebP images are supported.");
+    return { kind: "image", mime: raster[suffix] };
+  }
+  return { kind: format === "markdown" || (format === "auto" && ["md", "markdown"].includes(suffix)) ? "markdown" : "text" };
+}
+
 async function show() {
   const api = window.shellboy;
   const status = document.querySelector("#status");
@@ -121,12 +136,10 @@ async function show() {
     await api.ready;
     const { path, format = "auto" } = api.params;
     document.querySelector("#path").textContent = path;
-    const kind = document.documentElement.dataset.viewer;
-    const suffix = path.split('.').at(-1).toLowerCase();
+    const view = viewDecision(document.documentElement.dataset.viewer, format, path);
     const bytes = await readBytes(api, path);
-    if (kind === "file" && (format === "image" || (format === "auto" && Object.hasOwn(raster, suffix)))) {
-      if (!Object.hasOwn(raster, suffix)) throw new Error("Only PNG, JPEG, GIF and WebP images are supported.");
-      const url = URL.createObjectURL(new Blob([bytes], { type: raster[suffix] }));
+    if (view.kind === "image") {
+      const url = URL.createObjectURL(new Blob([bytes], { type: view.mime }));
       try {
         const image = node("img");
         image.alt = path;
@@ -136,16 +149,14 @@ async function show() {
       } finally { URL.revokeObjectURL(url); }
     } else {
       const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-      if (kind === "table") {
-        const effective = format === "auto" ? suffix : format;
-        if (effective !== "csv" && effective !== "json") throw new Error("Choose CSV or JSON format.");
-        const [headers, values] = effective === "json" ? jsonTable(text) : csv(text);
+      if (view.kind === "csv" || view.kind === "json") {
+        const [headers, values] = view.kind === "json" ? jsonTable(text) : csv(text);
         if (values.length > MAX_ROWS) throw new Error(`More than ${MAX_ROWS} data rows.`);
         content.append(table(headers, values));
-      } else if (kind === "file" && (format === "markdown" || (format === "auto" && ["md", "markdown"].includes(suffix)))) {
+      } else if (view.kind === "markdown") {
         markdown(text, content);
       } else {
-        if (kind === "diff") content.append(node("p", "Saved diff snapshot. This app does not run Git."));
+        if (view.kind === "diff") content.append(node("p", "Saved diff snapshot. This app does not run Git."));
         content.append(node("pre", text));
       }
     }
@@ -153,4 +164,4 @@ async function show() {
   } catch (error) { status.textContent = error.message || "The file could not be displayed."; }
 }
 
-void show();
+if (typeof document !== "undefined") void show();
