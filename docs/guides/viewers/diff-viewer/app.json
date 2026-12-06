@@ -1,0 +1,10 @@
+{
+  "params": [
+    {
+      "name": "path",
+      "label": "File path",
+      "kind": "text",
+      "required": true
+    }
+  ]
+}

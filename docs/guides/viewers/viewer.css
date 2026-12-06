@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; font: 1rem/1.6 Georgia, serif; }
+body { margin: 0; color: CanvasText; background: Canvas; }
+main { margin-inline: auto; max-inline-size: 66rem; padding: clamp(1rem, 4vw, 3rem); }
+h1 { font-size: clamp(1.9rem, 4vw, 3rem); line-height: 1.05; }
+#path, pre, td, th { overflow-wrap: anywhere; }
+#path { font-family: monospace; }
+#content { overflow-x: auto; }
+pre { white-space: pre-wrap; }
+img { max-inline-size: 100%; block-size: auto; }
+table { border-collapse: collapse; inline-size: 100%; }
+th, td { border-block-end: 1px solid GrayText; padding: .35rem .65rem; text-align: start; vertical-align: top; }

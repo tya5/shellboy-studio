@@ -1,0 +1,33 @@
+{
+  "params": [
+    {
+      "name": "path",
+      "label": "File path",
+      "kind": "text",
+      "required": true
+    },
+    {
+      "name": "format",
+      "label": "Display as",
+      "kind": "choice",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto"
+        },
+        {
+          "value": "markdown",
+          "label": "Markdown"
+        },
+        {
+          "value": "text",
+          "label": "Text"
+        },
+        {
+          "value": "image",
+          "label": "Image"
+        }
+      ]
+    }
+  ]
+}

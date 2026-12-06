@@ -608,7 +608,14 @@ fn handle_frame<O: Owner>(
             };
             let portable_app = command == "apps.link.resolve"
                 || open.as_ref().is_some_and(|open| open.intent.is_portable());
-            let selected_required = portable_app
+            let viewer_read = command == "apps.call"
+                && args
+                    .as_ref()
+                    .and_then(|args| args.get("op"))
+                    .and_then(Value::as_str)
+                    == Some("file.read");
+            let selected_required = viewer_read
+                || portable_app
                 || docs
                 || picker_write
                 || attachment_maintenance
@@ -617,7 +624,8 @@ fn handle_frame<O: Owner>(
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
-                    || !(portable_app
+                    || !(viewer_read
+                        || portable_app
                         || docs
                         || instruction
                         || attachment_maintenance
@@ -626,7 +634,10 @@ fn handle_frame<O: Owner>(
                             command.as_str(),
                             "attachment.add" | "message.send" | "draft.submit" | "thread.create"
                         ))
-                    || ((attachment_maintenance || instruction_read || portable_app)
+                    || ((attachment_maintenance
+                        || instruction_read
+                        || portable_app
+                        || viewer_read)
                         && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
@@ -1070,7 +1081,11 @@ fn apps_call<O: Owner>(
             "launch.spec" => apps.launch_spec(&text("name")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));
-                Ok(apps.call(&text("name"), &text("op"), inner).await)
+                if text("op") == "file.read" {
+                    Ok(apps.viewer_read(&text("name"), &text("session"), selected_instance.as_deref().unwrap_or_default(), inner).await)
+                } else {
+                    Ok(apps.call(&text("name"), &text("op"), inner).await)
+                }
             }
             _ => Err(("invalid_call", format!("no call apps.{name}"))),
         }).map_err(crate::apps::LaunchFail::from) };
