@@ -197,14 +197,14 @@ pub(crate) struct RevealTarget {
 }
 
 #[derive(Clone, Copy)]
-enum Platform {
+pub(crate) enum Platform {
     Mac,
     Windows,
     Linux,
 }
 
 impl Platform {
-    fn current() -> Option<Self> {
+    pub(crate) fn current() -> Option<Self> {
         match std::env::consts::OS {
             "macos" => Some(Self::Mac),
             "windows" => Some(Self::Windows),
@@ -228,29 +228,10 @@ fn direct_local(
     mutation: bool,
 ) -> bool {
     let authority = listen.to_string();
-    let origin = format!("http://{authority}");
-    listen.ip().is_loopback()
-        && peer.is_some_and(|peer| peer.ip().is_loopback())
+    crate::local_browser::direct_browser(listen, peer, headers, mutation)
         && headers
             .get(header::HOST)
             .is_some_and(|value| value == authority.as_str())
-        && ![
-            "forwarded",
-            "x-forwarded-for",
-            "x-forwarded-host",
-            "x-forwarded-proto",
-        ]
-        .iter()
-        .any(|key| headers.contains_key(*key))
-        && if mutation {
-            headers
-                .get(header::ORIGIN)
-                .is_some_and(|value| value == origin.as_str())
-        } else {
-            headers
-                .get(header::ORIGIN)
-                .is_none_or(|value| value == origin.as_str())
-        }
 }
 
 fn reveal_platform<O: Owner>(
@@ -351,7 +332,7 @@ async fn reveal_path(uri: &str) -> Option<PathBuf> {
     Some(canonical)
 }
 
-trait RevealRunner: Clone + Send + Sync + 'static {
+pub(crate) trait RevealRunner: Clone + Send + Sync + 'static {
     fn explorer_path(&self) -> Option<PathBuf> {
         None
     }
@@ -363,7 +344,7 @@ trait RevealRunner: Clone + Send + Sync + 'static {
 }
 
 #[derive(Clone, Copy)]
-struct SystemRunner;
+pub(crate) struct SystemRunner;
 impl RevealRunner for SystemRunner {
     #[cfg(windows)]
     fn explorer_path(&self) -> Option<PathBuf> {
@@ -397,7 +378,11 @@ impl RevealRunner for SystemRunner {
     }
 }
 
-async fn run_reveal(runner: &impl RevealRunner, platform: Platform, path: &Path) -> Result<(), ()> {
+pub(crate) async fn run_reveal(
+    runner: &impl RevealRunner,
+    platform: Platform,
+    path: &Path,
+) -> Result<(), ()> {
     let (program, args) = match platform {
         Platform::Mac => (
             PathBuf::from("/usr/bin/open"),
