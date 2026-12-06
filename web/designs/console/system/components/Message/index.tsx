@@ -36,6 +36,16 @@ type AppLinkRenderer = (destination: string, children: ComponentChildren) => Com
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<AppLinkRenderer | undefined>(undefined);
 
+export function MessageFileAction({ path, available, busy, activate, noBase, status, error, children }: {
+  path?: string; available: boolean; busy: boolean; activate: () => void; noBase: string;
+  status?: string; error?: string; children: ComponentChildren;
+}) {
+  return <>{path && available ? <button type="button" class="message-file-link" title={path} aria-busy={busy}
+    onClick={activate}>{children}</button> : <span title={path ?? noBase}>{children}</span>}
+    <span role="status" class={status ? "message-file-toast" : undefined}>{status}</span>
+    {error ? <span role="alert" class="caption"> {error}</span> : null}</>;
+}
+
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {
   const template = document.createElement("template");
   template.innerHTML = html;
