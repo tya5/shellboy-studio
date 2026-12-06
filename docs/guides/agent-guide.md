@@ -67,3 +67,7 @@ Asked back only when its message ID is in Core's `pending_replies.awaiting_own_a
 list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
 marked with `+` is a lower bound. A recovery wait does not clear a duty.
+
+## Show an image in your reply
+
+Write a PNG, JPEG, GIF, or WebP file, then include its path in Markdown, for example `![Build graph](./build-graph.png)`. A relative path uses the saved message working directory when present, otherwise the selected Thread's current working directory. Local images are available only with a local Core and are limited to 8 MiB per file. If a local image cannot be shown, Studio offers its path through the normal Markdown file link action. Do not use SVG or `file:` URLs. For an already published image, use its HTTPS URL; the person's Appearance preference controls whether their browser loads it directly or only offers a link.

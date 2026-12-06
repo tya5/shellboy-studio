@@ -127,6 +127,10 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
             get(crate::composer_images::preview::<O>),
         )
         .route("/location-reveal", post(crate::locations::reveal::<O>))
+        .route(
+            "/markdown-image/{instance}/{epoch}/{path}",
+            get(crate::markdown_image::image::<O>),
+        )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
     if state.config.debug {

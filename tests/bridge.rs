@@ -1963,3 +1963,102 @@ async fn desktop_release_preference_results_remain_correlated_when_watch_coalesc
     let _ = server.await;
     std::fs::remove_dir_all(state.config.config_dir.parent().unwrap()).unwrap();
 }
+
+#[tokio::test]
+async fn markdown_image_serves_bounded_raster_for_selected_local_owner() {
+    use shellboy_studio::{
+        envelope::{OwnerEvent, OwnerState},
+        hub::{EventUpdate, connected},
+        server::router,
+    };
+    let dir = SyntheticDir::new();
+    std::fs::create_dir(dir.path()).unwrap();
+    let path = dir.path().join("plot.png");
+    let png = b"\x89PNG\r\n\x1a\n";
+    std::fs::write(&path, png).unwrap();
+    let encoded: String =
+        url::form_urlencoded::byte_serialize(path.to_str().unwrap().as_bytes()).collect();
+    let uri = format!("/markdown-image/test-owner/1/{encoded}");
+    for local in [false, true] {
+        let (owner, _events) = mock_transport(local, |_| {
+            panic!("an absolute image needs no owner request")
+        });
+        let state = app_state(owner, false, "127.0.0.1:8751".parse().unwrap());
+        let mut selected = connected(
+            Some("test-owner".into()),
+            shellboy::protocol::PROTOCOL_VERSION,
+            None,
+        );
+        let OwnerState::Connected { info } = &mut selected else {
+            unreachable!()
+        };
+        info.operation_epoch = Some("1".into());
+        state.hub.apply_events(
+            Some((selected, OwnerEvent::Connected)),
+            std::iter::empty::<&str>(),
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        let cookie = format!(
+            "{}={}",
+            shellboy_studio::auth::cookie_name(8751),
+            state.auth.issue_session().unwrap()
+        );
+        let app = router(state);
+        let get = |uri: &str, cookie: &str| {
+            app.clone().oneshot(
+                Request::get(uri)
+                    .header(header::HOST, "127.0.0.1:8751")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+        };
+        assert_eq!(get(&uri, "").await.unwrap().status(), StatusCode::FORBIDDEN);
+        let response = get(&uri, &cookie).await.unwrap();
+        if !local {
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            continue;
+        }
+        assert_eq!(
+            get("/markdown-image/test-owner/1/chart.png", &cookie)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let stale = get(
+            &format!("/markdown-image/test-owner/stale/{encoded}"),
+            &cookie,
+        )
+        .await
+        .unwrap();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        assert!(
+            axum::body::to_bytes(stale.into_body(), 64)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), 64)
+                .await
+                .unwrap()
+                .as_ref(),
+            png
+        );
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(shellboy_protocol::wire_defaults::MAX_FRAME_BYTES as u64 + 1)
+            .unwrap();
+        assert_eq!(
+            get(&uri, &cookie).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+    }
+}

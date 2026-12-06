@@ -1,3 +1,4 @@
+import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -95,7 +96,7 @@ function SidebarOccurrenceNode({ owner, node, renderRow, labels }: SidebarNodePr
 
 export function App({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
-  return <SchedulerContext.Provider value={context.scheduler ?? scheduler}><OverlayHost><AppSurface context={context} /></OverlayHost></SchedulerContext.Provider>;
+  return <SchedulerContext.Provider value={context.scheduler ?? scheduler}><MessageExternalImages.Provider value={context.prefs.value.externalImages !== false}><OverlayHost><AppSurface context={context} /></OverlayHost></MessageExternalImages.Provider></SchedulerContext.Provider>;
 }
 
 function AppSurface({ context }: { context: DesignContext }) {

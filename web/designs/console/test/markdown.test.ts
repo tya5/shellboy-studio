@@ -41,7 +41,19 @@ describe("Markdown", () => {
     expect(html).not.toContain("<a ");
   });
   it("retains ordinary web images and rejects hash images", () => {
-    expect(render("![Cover](https://example.com/cover.png)")).toContain('<img src="https://example.com/cover.png" alt="Cover">');
+    const source = "![**Cover**](https://example.com/cover.png)";
+    const image = render(source);
+    expect(image).toContain('<img src="https://example.com/cover.png" alt="Cover" loading="lazy" referrerpolicy="no-referrer">');
+    expect(image).toContain('href="https://example.com/cover.png" target="_blank"');
+    expect(render(source, false)).toContain('<strong>Cover</strong></a>');
+    expect(render(source, false)).not.toContain('<img');
+    expect(render("![Cover](http://example.com/cover.png)")).not.toContain('<img');
+    for (const external of [true, false]) {
+      const linked = render(`[**before ${source} after**](https://example.com/destination)`, external);
+      expect(linked).toMatch(/destination[^>]*><strong>before <\/strong><\/a><a href="https:\/\/example.com\/cover.png"/);
+      expect(linked).toMatch(/<\/a><a href="https:\/\/example.com\/destination"[^>]*><strong> after<\/strong><\/a>/);
+      expect(render(`[${source}](https://example.com/destination)`, external)).not.toContain("destination");
+    }
     const hash = render("![**Cover**](#/apps/board)");
     expect(hash).toContain("![<strong>Cover</strong>](#/apps/board)");
     expect(hash).not.toContain("<img");
