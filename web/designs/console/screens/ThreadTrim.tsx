@@ -1,10 +1,12 @@
-import { useId, useLayoutEffect, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
+import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
+import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import { ThreadTrimReview } from "../../../ui-core/src/thread-trim";
 import { CopyButton } from "../system/components/CopyButton";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { WorkSheet } from "../system/components/WorkSheet";
+import { WorkSheet, useWorkSheetActionRetirement } from "../system/components/WorkSheet";
 
 export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusTarget }: {
   model: AppModel; threadId: string; instance: string; onClose: () => void;
@@ -15,15 +17,8 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
     (id, settle) => model.observeTrimAsk(instance, threadId, id, settle)));
   const description = useId();
   const [extracting, setExtracting] = useState(false);
-  const [sourceName, setSourceName] = useState("");
-  const eligibleSources = (rows = model.guideSources.pickerRows(instance)) => {
-    const cwd = model.details.value?.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
-    return cwd ? (rows ?? []).filter(source => {
-      const path = source.path.replaceAll("\\", "/").replace(/\/+$/, "");
-      return !source.readOnly && (path === cwd || path.startsWith(`${cwd}/`));
-    }) : [];
-  };
-  useLayoutEffect(() => extracting ? model.guideSources.watchPicker() : undefined, [extracting, model]);
+  const ready = review.view.value.kind === "ready";
+  useLayoutEffect(() => { if (!ready) setExtracting(false); }, [ready]);
   useLayoutEffect(() => {
     let latest = model.data.trimReviewChange.peek();
     const stop = model.data.trimReviewChange.subscribe(hint => {
@@ -39,8 +34,6 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   const ask = review.askView.value;
   const askBusy = ask?.kind === "sending" || ask?.kind === "awaiting";
   const busy = state.kind === "confirming" || ask?.kind === "sending";
-  const sources = extracting ? eligibleSources(model.guideSources.value.rows ?? []) : [];
-  const source = extracting ? eligibleSources().find(row => row.name === sourceName) : undefined;
   const confirm = state.kind === "ready" && state.preview.sourceIds.length > 0 && !extracting ? state.preview : undefined;
   return <WorkSheet open committedReturn role="alertdialog" title={t("thread.trim")} dismissOnOutside={false} describedBy={description}
     close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
@@ -59,7 +52,7 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
       {ask?.kind === "failed" ? <Notice tone="bad">{ask.error.message}</Notice> : null}
       {ask?.kind === "answered" ? <><p>{t("thread.trimAskReply")}</p><blockquote>{ask.text}</blockquote>
         {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
-      {!askBusy && (state.kind === "failed" || state.kind === "stale") ? <Button onClick={() => { setExtracting(false); void review.preview(); }}>{t("thread.trimRefresh")}</Button> : null}
+      {!askBusy && (state.kind === "failed" || state.kind === "stale") ? <Button variant="ghost" onClick={() => void review.preview()}>{t("thread.trimRefresh")}</Button> : null}
       {state.kind === "ready" ? <>
         <p>{t("thread.trimOriginals", { n: state.preview.sourceIds.length, amount: formatBytes(state.preview.logicalBytes) })}</p>
         {state.preview.timeSpan ? <p>{t("thread.trimRange", state.preview.timeSpan)}</p> : null}
@@ -70,18 +63,65 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
           failedLabel={t("thread.trimCopyFailed")} /> : null}
         <Button variant="ghost" disabled disabledReason={t("thread.trimExportUnavailable")}>{t("thread.trimExport")}</Button>
         {state.preview.spillRetrievalLost ? <Notice tone="bad">{t("thread.trimSpill", { n: state.preview.spills })}</Notice> : null}
-        {state.preview.sourceIds.length > 0 && !extracting ? <Button onClick={() => setExtracting(true)}>{t("thread.trimExtract")}</Button> : null}
-        {extracting ? <>
-          <label>{t("thread.trimDocsSource")} <select value={sourceName} onChange={event => setSourceName(event.currentTarget.value)}>
-            <option value="">{t("thread.trimChooseSource")}</option>
-            {sources.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}
-          </select></label>
-          <Button disabled={!source} disabledReason={t("thread.trimChooseSource")} onClick={() => {
-            if (source) void review.extract(state.preview, source, () => eligibleSources().includes(source));
-          }}>{t("thread.trimAsk")}</Button>
-          <Button variant="ghost" onClick={() => setExtracting(false)}>{t("common.close")}</Button>
-        </> : null}
+        {state.preview.sourceIds.length > 0 ? <TrimExtraction key={state.preview.marker} model={model} instance={instance}
+          review={review} preview={state.preview} open={extracting} setOpen={setExtracting} /> : null}
       </> : null}
     </div>
   </WorkSheet>;
+}
+
+function TrimExtraction({ model, instance, review, preview, open, setOpen }: {
+  model: AppModel; instance: string; review: ThreadTrimReview; preview: ThreadTrimPreview;
+  open: boolean; setOpen: (open: boolean) => void;
+}) {
+  const t = model.t.value;
+  const retireAction = useWorkSheetActionRetirement();
+  const opener = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const transfer = useRef(false);
+  const [key, setKey] = useState("");
+  const eligible = (rows: readonly GuideSource[] | undefined) => {
+    const cwd = model.details.value?.cwd?.replaceAll("\\", "/").replace(/\/+$/, "");
+    return rows && (cwd ? rows.filter(source => {
+      const path = source.path.replaceAll("\\", "/").replace(/\/+$/, "");
+      return !source.readOnly && (path === cwd || path.startsWith(`${cwd}/`));
+    }) : []);
+  };
+  useLayoutEffect(() => open ? model.guideSources.watchPicker() : undefined, [open, model]);
+  useLayoutEffect(() => {
+    if (transfer.current) {
+      transfer.current = false;
+      (open ? picker.current : opener.current)?.focus({ preventScroll: true });
+    }
+  }, [open]);
+  const qualified = open ? eligible(model.guideSources.pickerRows(instance)) : undefined;
+  const source = writableGuideDestination(qualified, key);
+  useLayoutEffect(() => { if (qualified && key && !source) setKey(""); }, [qualified, key, source]);
+  if (!open) return <Button buttonRef={opener} onClick={event => {
+    transfer.current = document.activeElement === event.currentTarget;
+    setOpen(true);
+  }}>{t("thread.trimExtract")}</Button>;
+  const rows = eligible(model.guideSources.value.rows) ?? [];
+  return <>
+    <label>{t("thread.trimDocsSource")} <select ref={picker} value={key} onChange={event => {
+      const next = event.currentTarget.value;
+      setKey(writableGuideDestination(qualified, next) ? next : "");
+    }}>
+      <option value="">{t("thread.trimChooseSource")}</option>
+      {rows.map(row => {
+        const identity = guideDestinationKey(row);
+        return <option key={identity} value={identity} disabled={!writableGuideDestination(qualified, identity)}>{row.name}: {row.path}</option>;
+      })}
+    </select></label>
+    <Button disabled={!source} disabledReason={t("thread.trimChooseSource")} onClick={event => {
+      const action = event.currentTarget;
+      if (source) void review.extract(preview, source,
+        () => !!writableGuideDestination(eligible(model.guideSources.pickerRows(instance)), key),
+        () => retireAction(action));
+    }}>{t("thread.trimAsk")}</Button>
+    <Button variant="ghost" onClick={event => {
+      transfer.current = document.activeElement === event.currentTarget;
+      setOpen(false);
+    }}>{t("common.close")}</Button>
+  </>;
 }

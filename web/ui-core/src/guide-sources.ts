@@ -7,6 +7,15 @@ const registry = "guide-registry";
 const visible = new Set([registry]);
 const hidden = new Set<string>();
 
+export function guideDestinationKey(source: GuideSource): string {
+  return JSON.stringify([source.name, source.path]);
+}
+
+/** Only a qualified publication can authorize the selected writable destination. */
+export function writableGuideDestination(rows: readonly GuideSource[] | undefined, key: string): GuideSource | undefined {
+  return rows?.find(row => !row.readOnly && guideDestinationKey(row) === key);
+}
+
 /** One owner read for the Guides page and every open path picker. */
 export class GuideSources {
   private readonly cut: RetainedMap<string, readonly GuideSource[]>;

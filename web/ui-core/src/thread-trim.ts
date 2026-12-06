@@ -61,11 +61,12 @@ export class ThreadTrimReview {
     this.state.value = result.ok ? { kind: "ready", preview: result.value } : { kind: "failed", error: result.error };
   }
 
-  async extract(accepted: ThreadTrimPreview, source: GuideSource, sourceIsCurrent: () => boolean): Promise<void> {
+  async extract(accepted: ThreadTrimPreview, source: GuideSource, sourceIsCurrent: () => boolean, onAdmitted?: () => void): Promise<void> {
     const review = this.state.peek();
     const prior = this.extraction.peek();
     if (!this.current() || !sourceIsCurrent() || review.kind !== "ready" || review.preview !== accepted
       || !accepted.sourceIds.length || prior?.kind === "sending" || prior?.kind === "awaiting") return;
+    onAdmitted?.();
     this.invalidate();
     const generation = this.generation;
     const sending: Extraction = { kind: "sending" };

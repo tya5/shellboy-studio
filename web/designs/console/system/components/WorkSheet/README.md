@@ -65,3 +65,5 @@ The outline uses the same stroke and offset tokens as Field. For the native clip
 A caller may pass a dialog-scoped `onKeyDown` with the matching `keyShortcuts` advertisement for an action owned by that dialog (for example, path parent navigation). Do not intercept Escape, IME composition, or keys its children already handled; focus and dismissal remain with WorkSheet.
 
 For the Trim alert dialog, the shared confirmation control holds its node and focus while the action is pending. When the accepted preview retires, it hands focus to Cancel before hiding only if the confirmation control still owns focus.
+
+The extraction disclosure moves focus from its retiring opener to the Docs picker only when the opener owns focus. When an admitted Ask retires its control, the sheet moves owned focus to Cancel before removing the control. A retained Docs row cannot authorize dispatch; the qualified catalogue must still contain the chosen writable name and path.

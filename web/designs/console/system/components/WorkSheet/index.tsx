@@ -1,8 +1,8 @@
 import { returnFocusAfterCommit } from "../../focus";
-import type { ComponentChildren, JSX } from "preact";
+import { createContext, type ComponentChildren, type JSX } from "preact";
 import { ModalOverlaySlot, ModalSurface, useOverlayOwner } from "../OverlayHost";
 import { Button, IconButton } from "../Button";
-import { useId, useLayoutEffect, useRef } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef } from "preact/hooks";
 
 export function useWorkSheetDialog({ open, onClose, getReturnFocusTarget, focusOnOpen, dismissOnOutside = true, committedReturn = false }: { committedReturn?: boolean; open: boolean; onClose: () => void; getReturnFocusTarget: () => HTMLElement | null; focusOnOpen?: () => void; dismissOnOutside?: boolean }) {
   const owner = useOverlayOwner();
@@ -45,6 +45,12 @@ type Confirmation = { label: string; visible: boolean; pending: boolean; activat
 
 type WorkSheetProps = { close: CloseControl; committedReturn?: boolean; open: boolean; title: string; onClose: () => void; children: ComponentChildren; role?: "dialog" | "alertdialog"; dismissOnOutside?: boolean; describedBy?: string; footerActions?: ComponentChildren; confirmation?: Confirmation; pickerLayout?: boolean; previewLayout?: boolean; footerNote?: ComponentChildren; onKeyDown?: JSX.KeyboardEventHandler<HTMLDialogElement>; keyShortcuts?: string; getReturnFocusTarget: () => HTMLElement | null };
 
+const RetiringAction = createContext<(action: HTMLElement) => void>(() => {});
+
+export function useWorkSheetActionRetirement() {
+  return useContext(RetiringAction);
+}
+
 export function WorkSheet(props: WorkSheetProps) {
   return <ModalSurface><WorkSheetDialog {...props} /></ModalSurface>;
 }
@@ -61,12 +67,15 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
   useLayoutEffect(() => {
     if (open && focusRequested) closeButton.current?.focus();
   }, [open, focusRequested, transition]);
+  const retireAction = (action: HTMLElement) => {
+    if (document.activeElement === action) closeButton.current?.focus({ preventScroll: true });
+  };
   const showConfirmation = confirmation?.visible === true;
   useLayoutEffect(() => {
     const button = confirmButton.current;
     if (!button) return;
     // Move owned focus before hiding the retiring action; leave other focus alone.
-    if (!showConfirmation && document.activeElement === button) closeButton.current?.focus({ preventScroll: true });
+    if (!showConfirmation) retireAction(button);
     button.hidden = !showConfirmation;
   }, [showConfirmation]);
   const confirmationAction = confirmation ? <Button buttonRef={confirmButton} class="work-sheet-confirmation" variant="stop-confirm"
@@ -78,7 +87,7 @@ function WorkSheetDialog({ open, title, close, onClose, children, role = "dialog
     : <IconButton {...props} glyph="settings.close" label={label} />;
   return <dialog {...dialog} onKeyDown={onKeyDown} aria-keyshortcuts={keyShortcuts} data-picker-sheet={pickerLayout || undefined} data-picker-preview={previewLayout || undefined} class={placement === "compact-footer" ? "work-sheet work-sheet-footer-close" : "work-sheet"} role={role} aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy ?? bodyId}>
     <div class="work-sheet-head" data-sheet-head=""><h2 id={titleId}>{title}</h2>{!inFooter && closeAction}</div>
-    <div id={bodyId} class="work-sheet-body" data-sheet-body="">{children}{inFooter && !pickerLayout ? <div class="work-sheet-actions">{closeAction}{footerActions}{confirmationAction}</div> : null}</div>
+    <div id={bodyId} class="work-sheet-body" data-sheet-body=""><RetiringAction.Provider value={retireAction}>{children}</RetiringAction.Provider>{inFooter && !pickerLayout ? <div class="work-sheet-actions">{closeAction}{footerActions}{confirmationAction}</div> : null}</div>
     {pickerLayout ? <footer>{footerNote}<div class="work-sheet-actions" data-sheet-actions="">{closeAction}{footerActions}{confirmationAction}</div></footer> : null}
     <ModalOverlaySlot />
   </dialog>;
