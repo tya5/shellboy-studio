@@ -9,8 +9,9 @@ export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel, disabled, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
+export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, disabled, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
   choices: readonly ConnectionModel[];
+  information?: string | undefined;
   selected: ConnectionModel;
   searchLabel: string;
   emptyLabel: string;
@@ -23,6 +24,7 @@ export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel
 }) {
   const [localQuery, setQuery] = useState("");
   const query = suppliedQuery ?? localQuery;
+  const info = information?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? information : undefined;
   const shown = choices.filter((choice) => modelLabel(choice).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <>
     <Field disabled={disabled} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
@@ -34,7 +36,8 @@ export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel
       onCommitId(id, connections.length === 1 ? connections[0] : undefined);
     }} />
     <div class="model-picker-list" role="group" aria-label={searchLabel}>
-      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : <span role="status">{emptyLabel}</span>}
+      {info && <span class="caption muted">{info}</span>}
+      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : !info && <span role="status">{emptyLabel}</span>}
     </div>
   </>;
 }
