@@ -13,3 +13,7 @@
 
 .page-header-item-title{display:flex;align-items:center;gap:var(--space-8);min-inline-size:0}
 .page-header-item-title h1{min-inline-size:0}
+
+.page-header-phone-description{margin:0;font:var(--type-body);color:var(--muted)}
+.page-header-top:has(>button[aria-haspopup=dialog]):has(>.page-header-actions) .page-header-copy{flex:1 1 0}
+.page-header-top:has(>button[aria-haspopup=dialog]) h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

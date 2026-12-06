@@ -4,11 +4,11 @@ import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
-import { useRef, useState } from "preact/hooks";
+import { useContext, useRef, useState } from "preact/hooks";
 import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
 import { AppFrame } from "../system/components/AppFrame";
-import { SectionNav, type SectionNavItem } from "../system/components/SectionNav";
+import { PhoneSectionOpener, SectionNav, type SectionNavItem } from "../system/components/SectionNav";
 import { AppRequest } from "../system/components/AppRequest";
 import { Button, IconButton } from "../system/components/Button";
 import { Field } from "../system/components/Field";
@@ -62,6 +62,7 @@ export function AppFolderField({ model, cwd, onChange, label, error }: { model: 
 }
 
 function AppList({ context, onCard }: { context: DesignContext; onCard(name: string, opener: HTMLAnchorElement): void }) {
+  const phoneOpener = useContext(PhoneSectionOpener);
   const model = context.model;
   const t = model.t.value;
   const apps = model.apps;
@@ -80,8 +81,8 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
   return (
     <div class="apps-list">
-      <div class="head">
-        <h1>{t("view.apps")}</h1>
+      <div class={phoneOpener ? "head secnav-toolbar" : "head"}>
+        {phoneOpener}<h1>{t("view.apps")}</h1>
         <div class="app-list-actions">{list.thread !== undefined ? <IconButton glyph="action.retry" label={t("common.refresh")} disabled={!list.canRefresh} disabledReason={t("common.loadingRows")} onClick={() => list.thread !== undefined && void apps.refresh(list.thread)} /> : null}<Button variant="primary" aria-pressed={creating} onClick={() => { setDraft(""); setCreating(!creating); }}>{t("apps.new")}</Button></div>
       </div>
       {creating ? <AppRequest key={draft} title={t("apps.createTitle")} requestLabel={t("apps.request")} cwdLabel={t("apps.cwd")} reviewLabel={t("apps.preview")} previewLabel={t("apps.previewLabel")} sendLabel={t("apps.createSend")} prompt={t("apps.prompt")} busy={submission === "sending"} disabled={model.connection.value !== "connected" || submission === "unconfirmed"} blockedReason={t(submission === "sending" ? "activity.actionPending" : model.connection.value !== "connected" ? "activity.actionDisconnected" : "activity.actionUnconfirmed")} requestReason={t("apps.enterRequest")} folderReason={t("apps.chooseFolder")} formatAccepted={thread => t("apps.createAccepted", { thread })} folderField={(cwd, onChange) => <AppFolderField model={model} cwd={cwd} onChange={onChange} />} defaultCwd={model.selectedRow.value?.summary.cwd ?? ""} templates={templates} templatesLabel={t("apps.templates")} initialDraft={draft} onSend={(text, cwd) => model.createAppRequest(text, cwd)} /> : null}
@@ -147,8 +148,9 @@ export function AppsHost({ context }: { context: DesignContext }) {
   return (
     <div class={showing ? "apps-host" : "apps-host off"}>
       <div class="subview apps-section-layout">
-      {showing ? <div class="subview-nav"><SectionNav view="apps" title={t("view.apps")} items={sections}
-        errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
+      <SectionNav view="apps" title={t("view.apps")} items={sections} active={showing}
+        errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined}>
+        {({ sidebar, phoneOpener }) => <>{sidebar}<PhoneSectionOpener.Provider value={phoneOpener}>
       <div class="apps-section-content">
       {open?.launchRefusal ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: open.launchRefusal.message })}</Notice> : null}
       {open ? <AppTabToolbar key={open.id} model={model} tab={open} /> : null}
@@ -173,6 +175,8 @@ export function AppsHost({ context }: { context: DesignContext }) {
         />
       ))}
       </div>
+        </PhoneSectionOpener.Provider></>}
+      </SectionNav>
       </div>
     </div>
   );

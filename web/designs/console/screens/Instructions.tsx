@@ -68,7 +68,7 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
     if (!reason && !intentChanged && admit(change)) close();
   };
   return <div class="stack" ref={root} data-setting-id="thread.instructions" tabIndex={-1}>
-    <Section title={t('instructions.title')}>
+    <Section sectionOpener={!thread} title={t('instructions.title')}>
       {!thread && <Button variant="primary" buttonRef={add} disabled={!!reason || !instance} disabledReason={reason ?? t('instructions.unavailable')}
         onClick={event => setIntent({ kind: 'add', opener: event.currentTarget })}>{t('instructions.add')}</Button>}
       {!instance || error ? <Notice>{t('instructions.unavailable')}</Notice> : null}

@@ -8,7 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { AppModel, loadPrefs, noPending, savePrefs, type AnalyticsSection, type DesignContext, type Lang } from "../../../ui-core/src";
+import { AppModel, loadPrefs, noPending, savePrefs, type AnalyticsSection, type DesignContext, type Lang, type Route } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { Analytics } from "../screens/Analytics";
@@ -35,10 +35,10 @@ function mount(lang: Lang = "en") {
       savePrefs(store, prefs.peek());
     } };
   const t = model.t.peek();
-  const show = (view: MenuView, narrow = false) => {
+  const show = (view: MenuView, narrow = false, route: Route = { view }) => {
     const Screen = screens[view];
     act(() => {
-      model.applyRoute({ view });
+      model.applyRoute(route);
       render(<OverlayHost><SectionLayoutContext.Provider value={{ ...context, narrow, t }}>
         <Screen context={context} />
       </SectionLayoutContext.Provider></OverlayHost>, host);
@@ -55,7 +55,7 @@ function mount(lang: Lang = "en") {
     return root.querySelector(`nav[aria-label="${label}"] a[aria-current="page"]`);
   };
   const restore = () => { act(() => render(null, host)); prefs.value = loadPrefs(store, DESIGNS); };
-  return { host, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
+  return { host, model, t, show, button, toggle, link, restore, close: () => { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 
 it.each(["apps", "settings", "analytics"] as const)("toggles and restores the %s menu independently", view => {
@@ -83,7 +83,11 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
   const m = mount();
   try {
     m.show(view, true);
-    act(() => m.toggle(false).click());
+    const opener = m.toggle(false);
+    const toolbar = m.host.querySelector(view === "apps" ? ".apps-list > .head" : ".page-header-top");
+    expect(toolbar?.firstElementChild).toBe(opener);
+    expect(m.host.querySelector(".subview-nav")).toBeNull();
+    act(() => opener.click());
     m.toggle(true);
     const dialog = m.host.querySelector("dialog[open]");
     expect(dialog).not.toBeNull();
@@ -94,6 +98,35 @@ it.each(["apps", "settings", "analytics"] as const)("opens and closes the %s pho
     m.restore();
     m.show(view);
     expect(Boolean(m.link(m.host, view))).toBe(view !== "apps");
+  } finally { m.close(); }
+});
+
+
+it("keeps the app frame mounted while moving the shared opener between toolbars", () => {
+  const m = mount();
+  const { model, host } = m;
+  try {
+    model.apps.tabs.value = [{ id: 1, name: "board", query: "", title: "Board", params: {}, url: "/fixture-app.html",
+      owner: model.data.owner.peek(), thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } }];
+    const open = { view: "apps", appName: "board", appQuery: "" } as const;
+    m.show("apps", true, open);
+    expect(host.querySelector(".apps-toolbar")?.firstElementChild).toBe(m.toggle(false));
+    const frame = host.querySelector("iframe");
+    expect(frame).not.toBeNull();
+    m.show("apps", true);
+    expect(host.querySelector(".apps-list > .head")?.firstElementChild).toBe(m.toggle(false));
+    expect(host.querySelector("iframe.off")).toBe(frame);
+    m.show("apps", false, open);
+    expect(host.querySelector(".subview-nav button")).not.toBeNull();
+    expect(host.querySelector("iframe:not(.off)")).toBe(frame);
+  } finally { m.close(); }
+});
+
+it("uses the first titled block for the Settings Instructions opener", () => {
+  const m = mount();
+  try {
+    m.show("settings", true, { view: "settings", section: "instructions" });
+    expect(m.host.querySelector(".subview-main .sect-head")?.firstElementChild).toBe(m.toggle(false));
   } finally { m.close(); }
 });
 

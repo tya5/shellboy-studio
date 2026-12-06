@@ -14,3 +14,5 @@
 Styles: style.css in this directory
 
 Use `titleAction` for the one item-scoped menu adjacent to a detail title. Keep page-wide actions in `actions` and navigation in `toolbar`; do not duplicate a detail action in those slots.
+
+In a phone SubView, the title row takes the shared SectionNav opener first (#387); the description follows the fixed-height row. The separate actions toolbar and its keyboard behavior are unchanged.

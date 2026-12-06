@@ -1,10 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppModel, OpenApp } from "../../../ui-core/src";
 import { standalonePath } from "../../../ui-core/src/app-launch-route";
 import { Button, IconButton } from "../system/components/Button";
 
+import { PhoneSectionOpener } from "../system/components/SectionNav";
+
 export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp }) {
   const t = model.t.value;
+  const phoneOpener = useContext(PhoneSectionOpener);
   const bar = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLElement>(null);
   const actions = useRef<HTMLDivElement>(null);
@@ -16,7 +19,8 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
     const row = bar.current!, label = title.current!, buttons = actions.current!;
     const measure = () => {
       const css = getComputedStyle(row);
-      const available = row.clientWidth - parseFloat(css.paddingInlineStart) - parseFloat(css.paddingInlineEnd) - parseFloat(css.columnGap);
+      const opener = row.querySelector<HTMLElement>(":scope > button[aria-haspopup=dialog]");
+      const available = row.clientWidth - parseFloat(css.paddingInlineStart) - parseFloat(css.paddingInlineEnd) - parseFloat(css.columnGap) - (opener ? opener.offsetWidth + parseFloat(css.columnGap) : 0);
       const gap = parseFloat(getComputedStyle(buttons).gap);
       const inlineWidth = [...buttons.children].reduce((sum, child) => sum + (child as HTMLElement).scrollWidth, 0) + gap * (buttons.children.length - 1);
       setCompact(matchMedia("(max-width: 620px)").matches && label.scrollWidth + inlineWidth > available);
@@ -27,10 +31,10 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
     observer.observe(row);
     observer.observe(buttons);
     return () => observer.disconnect();
-  }, [text, t]);
-  return <div ref={bar} class={`apps-toolbar${compact ? " apps-toolbar-compact" : ""}`} onFocusOut={e => { if (!bar.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
+  }, [text, t, Boolean(phoneOpener)]);
+  return <div ref={bar} class={`apps-toolbar${compact ? " apps-toolbar-compact" : ""}${phoneOpener ? " secnav-toolbar" : ""}`} onFocusOut={e => { if (!bar.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
     onKeyDown={e => { if (compact && open && e.key === "Escape") { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
-    <strong ref={title}>{text}</strong>
+    {phoneOpener}<strong ref={title}>{text}</strong>
     {compact && <IconButton buttonRef={trigger} glyph="nav.more" label={t("apps.tabActions")} aria-expanded={open} onClick={() => setOpen(!open)} />}
     <div ref={actions} class={`apps-tab-actions${compact && !open ? " apps-tab-actions-closed" : ""}`}>
       <Button variant="ghost" disabled={tab.reloading} disabledReason={t("activity.actionPending")} onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); void model.apps.reload(tab.id); }}>{t("apps.reloadTab")}</Button>
