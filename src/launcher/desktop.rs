@@ -361,10 +361,13 @@ impl Launch {
         cancel: CancellationToken,
         stop: impl AsyncFn(Option<&mut Child>, &Path, Option<&str>, Option<Duration>) -> Option<bool>,
     ) {
-        use super::{Action, Phase, Request, State, maintenance::MaintenancePhase};
+        use super::{
+            Action, Phase, Request, State,
+            maintenance::{MaintenanceOutcome, MaintenancePhase},
+        };
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
-        // A child whose exit cannot be proved keeps the reservation until Studio quits.
+        // An unconfirmed stop keeps the reservation until the original child is reaped or Studio quits.
         let mut maintenance_reserved = false;
         loop {
             if maintenance_reserved {
@@ -383,6 +386,22 @@ impl Launch {
                     Ok(_) = async { match child { Some(child) => child.wait().await, None => std::future::pending().await } } => {
                         self.owner.child = None;
                         self.owner.startup_event(crate::startup_attempt::Event::Exited).await;
+                        if let Some(output) = self.owner.output.take() {
+                            let _ = output.await;
+                        }
+                        let restart = !cancel.is_cancelled();
+                        self.state.send_modify(|state| {
+                            let mut operation = state.maintenance.take().expect("reserved");
+                            operation.outcome = Some(MaintenanceOutcome::NotRun);
+                            operation.phase = if restart { MaintenancePhase::Starting } else { MaintenancePhase::NotRestarted };
+                            if restart {
+                                *state = State::starting();
+                            }
+                            state.maintenance = Some(operation);
+                        });
+                        if !restart { return; }
+                        maintenance_reserved = false;
+                        self.start().await;
                     }
                 }
                 continue;
@@ -1620,6 +1639,7 @@ mod tests {
             MaintenanceCase::Quit,
             MaintenanceCase::Failed,
             MaintenanceCase::Unreaped,
+            MaintenanceCase::LateReap,
         ] {
             maintenance_case(mode).await;
         }
@@ -1632,6 +1652,7 @@ mod tests {
         Quit,
         Failed,
         Unreaped,
+        LateReap,
     }
 
     async fn maintenance_case(mode: MaintenanceCase) {
@@ -1738,7 +1759,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(original.read_u8().await.unwrap(), 1);
-        if mode == MaintenanceCase::Unreaped {
+        if matches!(mode, MaintenanceCase::Unreaped | MaintenanceCase::LateReap) {
             launch.owner.env = Some(OwnerEnvironment {
                 vars: vec![],
                 warning: None,
@@ -1779,6 +1800,22 @@ mod tests {
                     .await
                     .unwrap();
                 assert!(!receipt.await.unwrap());
+                assert!(shellboy::app::OwnerLock::acquire(&data).is_err());
+                if mode == MaintenanceCase::LateReap {
+                    original.write_u8(3).await.unwrap();
+                    let recovered = view
+                        .wait_for(|s| {
+                            s.maintenance
+                                .as_ref()
+                                .is_some_and(|m| m.phase == MaintenancePhase::StartFailed)
+                        })
+                        .await
+                        .unwrap();
+                    let operation = recovered.maintenance.as_ref().unwrap();
+                    assert_eq!(operation.attempt_id, intent_id);
+                    assert_eq!(operation.outcome, Some(MaintenanceOutcome::NotRun));
+                    assert!(shellboy::app::OwnerLock::acquire(&data).is_ok());
+                }
                 cancel.cancel();
             };
             timeout(Duration::from_secs(10), async {
@@ -1790,7 +1827,7 @@ mod tests {
                             assert_eq!(
                                 stops.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
                                 0,
-                                "Quit must not stop the original child again"
+                                "late exit or Quit must not stop the original child again"
                             );
                             None
                         }
@@ -1801,6 +1838,10 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(stops.load(std::sync::atomic::Ordering::Relaxed), 1);
+            if mode == MaintenanceCase::LateReap {
+                assert!(launch.owner.child.is_none());
+                return;
+            }
             assert!(shellboy::app::OwnerLock::acquire(&data).is_err());
             original.write_u8(3).await.unwrap();
             assert!(
@@ -1901,7 +1942,9 @@ mod tests {
                 assert_eq!(operation.phase, MaintenancePhase::StartFailed);
                 assert_eq!(operation.outcome, Some(MaintenanceOutcome::StopUnconfirmed));
             }
-            MaintenanceCase::Unreaped => unreachable!("handled through the supervisor loop"),
+            MaintenanceCase::Unreaped | MaintenanceCase::LateReap => {
+                unreachable!("handled through the supervisor loop")
+            }
             MaintenanceCase::Clean | MaintenanceCase::Failed => {
                 assert_eq!(operation.phase, MaintenancePhase::StartFailed);
             }
