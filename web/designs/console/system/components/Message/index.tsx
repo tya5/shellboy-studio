@@ -34,8 +34,9 @@ export function splitStableMarkdown(text: string): { stable: string[]; tail: str
 
 type AppLinkRenderer = (destination: string, children: ComponentChildren) => ComponentChild;
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
+export const MessageFileLinks = createContext<AppLinkRenderer | undefined>(undefined);
 
-function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {
+function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {
   const template = document.createElement("template");
   template.innerHTML = html;
   const convert = (node: Node): ComponentChild => {
@@ -44,6 +45,7 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     const props: Record<string, string> = {};
     for (const attribute of [...node.attributes]) props[attribute.name === "class" ? "className" : attribute.name] = attribute.value;
     const children = [...node.childNodes].map(convert);
+    if (node.tagName === "SPAN" && props["data-studio-file"]) return fileLink?.(props["data-studio-file"], children) ?? children;
     if (node.tagName === "SPAN" && props["data-studio-app"]) return appLink?.(props["data-studio-app"], children) ?? children;
     if (node.matches("div.message-code[data-copy]")) {
       const code = node.querySelector("pre > code");
@@ -56,7 +58,8 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
 
 export const MarkdownBlock = memo(function MarkdownBlock({ text, copyLabel, copiedLabel, copyFailedLabel, create }: { text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; create: Create }) {
   const appLink = useContext(MessageAppLinks);
-  const children = useMemo(() => htmlNodes(create()(text), copyLabel, copiedLabel, copyFailedLabel, appLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink]);
+  const fileLink = useContext(MessageFileLinks);
+  const children = useMemo(() => htmlNodes(create()(text), copyLabel, copiedLabel, copyFailedLabel, appLink, fileLink), [create, copyLabel, copiedLabel, copyFailedLabel, text, appLink, fileLink]);
   return <>{children}</>;
 });
 

@@ -2,7 +2,9 @@
 // Loaded on demand; until then the text is shown as it is.
 import MarkdownIt, { type Token } from "markdown-it";
 
-type DestinationKind = "web" | "mail" | "app" | "rejected";
+import { fileDestination } from "./file-destination";
+
+type DestinationKind = "web" | "mail" | "app" | "file" | "rejected";
 
 function destinationKind(url: unknown): DestinationKind {
   if (typeof url !== "string") return "rejected";
@@ -10,7 +12,7 @@ function destinationKind(url: unknown): DestinationKind {
   if (/^https?:/i.test(href)) return "web";
   if (/^mailto:/i.test(href)) return "mail";
   if (/^shellboy-app:/i.test(href)) return "app";
-  return "rejected";
+  return fileDestination(href) === undefined ? "rejected" : "file";
 }
 
 const ALT_ONLY = Object.freeze({});
@@ -30,7 +32,8 @@ export function createRenderer(): (text: string) => string {
     const token = tokens[i]!;
     if (spans.has(token)) return "<span>";
     const href = token.attrGet("href");
-    if (typeof href === "string" && destinationKind(href) === "app") {
+    const kind = destinationKind(href);
+    if (typeof href === "string" && (kind === "app" || kind === "file")) {
       if (token.markup === "autolink") {
         textLinks.add(tokens[i + 2]!); // Markdown-it emits open, text, close for autolinks.
         return "";
@@ -43,7 +46,7 @@ export function createRenderer(): (text: string) => string {
           if (part.level === token.level) break;
         } else if (part.type === "link_open") spans.add(part);
       }
-      return `<span data-studio-app="${escape(href)}">`;
+      return `<span data-studio-${kind}="${escape(href)}">`;
     }
     token.attrSet("target", "_blank");
     token.attrSet("rel", "noopener noreferrer");
