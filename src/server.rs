@@ -117,6 +117,7 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
             "/artifact-reveal",
             crate::artifact_content::reveal_route::<O>(),
         )
+        .route("/file-link", crate::file_links::route::<O>(team))
         .route(
             "/login-startup",
             get(login_startup_get::<O>).post(login_startup_set::<O>),

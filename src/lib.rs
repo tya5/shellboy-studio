@@ -17,6 +17,7 @@ pub mod diagnostics;
 pub mod docs_source;
 pub mod envelope;
 pub mod events;
+mod file_links;
 pub mod hub;
 pub mod launcher;
 mod local_browser;

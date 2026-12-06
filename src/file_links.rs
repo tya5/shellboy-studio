@@ -1,0 +1,677 @@
+//! Admission for user-activated file links. No message parsing or path resolution happens here.
+use crate::{
+    artifact_content::{self, Platform, ReadFileError, RevealRunner, SystemRunner},
+    envelope::OwnerState,
+    owner::Owner,
+    server::{AppState, authorized},
+};
+use axum::{
+    Extension, Json,
+    body::Body,
+    extract::{ConnectInfo, DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode, header, uri::Authority},
+    response::{IntoResponse, Response},
+    routing::MethodRouter,
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::Metadata,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+const MAX_DOWNLOAD: u64 = 32 * 1024 * 1024;
+const NATIVE_TIMEOUT: Duration = Duration::from_secs(5);
+static FILE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+const OUTCOME: &str = "x-studio-file-outcome";
+
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Intent {
+    Open,
+    Reveal,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileLink {
+    instance: String,
+    path: String,
+    intent: Intent,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Native {
+    OpenDocument,
+    Reveal,
+    OpenFolder,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Reason {
+    InvalidPath,
+    MissingFile,
+    PermissionDenied,
+    Unavailable,
+    DownloadTooLarge,
+    FolderNotDownloadable,
+    RemoteCore,
+    RevealFailed,
+    OwnerChanged,
+    Busy,
+    Forbidden,
+}
+
+impl Reason {
+    fn response(self) -> Response {
+        let status = match self {
+            Self::InvalidPath => StatusCode::BAD_REQUEST,
+            Self::MissingFile => StatusCode::NOT_FOUND,
+            Self::PermissionDenied | Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Unavailable | Self::FolderNotDownloadable | Self::RemoteCore => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
+            Self::DownloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Self::OwnerChanged => StatusCode::CONFLICT,
+            Self::RevealFailed => StatusCode::BAD_GATEWAY,
+        };
+        (
+            status,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(serde_json::json!({"kind":"refused", "reason":self})),
+        )
+            .into_response()
+    }
+}
+
+impl From<ReadFileError> for Reason {
+    fn from(error: ReadFileError) -> Self {
+        match error {
+            ReadFileError::Missing => Self::MissingFile,
+            ReadFileError::Permission => Self::PermissionDenied,
+            ReadFileError::TooLarge => Self::DownloadTooLarge,
+            ReadFileError::Refused => Self::Unavailable,
+        }
+    }
+}
+
+fn same_machine(listen: SocketAddr, peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
+    if !listen.ip().is_loopback()
+        || !peer.is_some_and(|p| p.ip().is_loopback())
+        || headers.keys().any(|name| {
+            name.as_str().starts_with("x-forwarded-")
+                || matches!(name.as_str(), "forwarded" | "via" | "x-real-ip")
+        })
+        || headers.get_all(header::HOST).iter().count() != 1
+    {
+        return false;
+    }
+    headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<Authority>().ok())
+        .is_some_and(|authority| {
+            authority.port_u16().unwrap_or(80) == listen.port()
+                && headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.starts_with("http://"))
+                && matches!(
+                    authority.host().to_ascii_lowercase().as_str(),
+                    "localhost" | "127.0.0.1" | "[::1]"
+                )
+        })
+}
+
+fn owner_matches<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
+    !instance.is_empty()
+        && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
+}
+
+pub(crate) fn route<O: Owner>(team: bool) -> MethodRouter<AppState<O>> {
+    axum::routing::post(
+        move |State(state),
+              peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+              headers,
+              Json(link)| async move {
+            match act(
+                &state,
+                team,
+                peer.map(|Extension(ConnectInfo(peer))| peer),
+                &headers,
+                link,
+                &SystemRunner,
+            )
+            .await
+            {
+                Ok(response) => response,
+                Err(reason) => reason.response(),
+            }
+        },
+    )
+    .layer(DefaultBodyLimit::max(24 * 1024))
+}
+
+async fn act<O: Owner>(
+    state: &AppState<O>,
+    team: bool,
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    link: FileLink,
+    runner: &impl RevealRunner,
+) -> Result<Response, Reason> {
+    if state.rescue_thread.is_some()
+        || (!team && state.auth.is_disabled())
+        || !authorized(state, headers)
+        || headers.get_all(header::ORIGIN).iter().count() != 1
+        || !headers
+            .get(header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|origin| origin.starts_with("http://") || origin.starts_with("https://"))
+    {
+        return Err(Reason::Forbidden);
+    }
+    if !owner_matches(state, &link.instance) {
+        return Err(Reason::OwnerChanged);
+    }
+    if !state.owner.is_local_ipc() {
+        return Err(Reason::RemoteCore);
+    }
+    if !Path::new(&link.path).is_absolute() {
+        return Err(Reason::InvalidPath);
+    }
+    let path = artifact_content::local_path(&link.path).ok_or(Reason::InvalidPath)?;
+    let permit = FILE_SLOTS.try_acquire().map_err(|_| Reason::Busy)?;
+    let path = canonical(&path).await?;
+    let meta = tokio::fs::symlink_metadata(&path)
+        .await
+        .map_err(ReadFileError::from)?;
+    if !meta.is_dir() && !meta.is_file() {
+        return Err(Reason::Unavailable);
+    }
+    let native = (!team && same_machine(state.config.listen, peer, headers))
+        .then(Platform::current)
+        .flatten();
+    if !owner_matches(state, &link.instance) {
+        return Err(Reason::OwnerChanged);
+    }
+    let mut fallback_file = None;
+    if let Some(platform) = native {
+        let action = native_action(&path, &meta, link.intent);
+        let verified = if action == Native::OpenDocument {
+            Some(artifact_content::open_regular(&path, None).await?)
+        } else {
+            None
+        };
+        if !owner_matches(state, &link.instance) {
+            return Err(Reason::OwnerChanged);
+        }
+        let result = native_run(runner, platform, action, &path).await;
+        if !owner_matches(state, &link.instance) {
+            return Err(Reason::OwnerChanged);
+        }
+        match (action, result) {
+            (action, Ok(())) => {
+                let kind = match action {
+                    Native::OpenDocument => "opened",
+                    Native::Reveal | Native::OpenFolder => "revealed",
+                };
+                return Ok((
+                    [(header::CACHE_CONTROL, "no-store")],
+                    Json(serde_json::json!({"kind":kind, "platform":platform.label()})),
+                )
+                    .into_response());
+            }
+            (Native::OpenDocument, Err(())) => fallback_file = verified,
+            (_, Err(())) => return Err(Reason::RevealFailed),
+        }
+    } else if link.intent == Intent::Reveal {
+        return Err(Reason::Forbidden);
+    }
+    if meta.is_dir() {
+        return Err(Reason::FolderNotDownloadable);
+    }
+    let fallback = fallback_file.is_some();
+    let file = match fallback_file {
+        Some(file) => file,
+        None => artifact_content::open_regular(&path, None).await?,
+    };
+    if !owner_matches(state, &link.instance) {
+        return Err(Reason::OwnerChanged);
+    }
+    if file.len() > MAX_DOWNLOAD {
+        return Err(Reason::DownloadTooLarge);
+    }
+    let original_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(Reason::InvalidPath)?;
+    let encoded: String = url::form_urlencoded::byte_serialize(original_name.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let disposition = format!("attachment; filename=\"download\"; filename*=UTF-8''{encoded}");
+    let body = Body::from_stream(file.stream().map(move |chunk| {
+        let _hold = &permit;
+        chunk
+    }));
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        [(header::CONTENT_DISPOSITION, disposition)],
+        [(
+            OUTCOME,
+            if fallback {
+                "open_failed_download"
+            } else {
+                "download"
+            },
+        )],
+        body,
+    )
+        .into_response())
+}
+
+async fn canonical(path: &Path) -> Result<PathBuf, Reason> {
+    let resolved = tokio::fs::canonicalize(path)
+        .await
+        .map_err(ReadFileError::from)?;
+    artifact_content::local_path(resolved.to_str().ok_or(Reason::InvalidPath)?)
+        .ok_or(Reason::InvalidPath)
+}
+
+fn native_action(path: &Path, meta: &Metadata, intent: Intent) -> Native {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if meta.is_dir() {
+        return if intent == Intent::Open
+            && !matches!(
+                ext.as_str(),
+                "app"
+                    | "bundle"
+                    | "framework"
+                    | "plugin"
+                    | "pkg"
+                    | "xpc"
+                    | "appex"
+                    | "kext"
+                    | "workflow"
+            ) {
+            Native::OpenFolder
+        } else {
+            Native::Reveal
+        };
+    }
+    #[cfg(unix)]
+    let executable = {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    };
+    #[cfg(not(unix))]
+    let executable = false;
+    if intent == Intent::Open
+        && !executable
+        && matches!(
+            ext.as_str(),
+            "md" | "txt"
+                | "pdf"
+                | "csv"
+                | "json"
+                | "log"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+        )
+    {
+        Native::OpenDocument
+    } else {
+        Native::Reveal
+    }
+}
+
+async fn native_run(
+    runner: &impl RevealRunner,
+    platform: Platform,
+    action: Native,
+    path: &Path,
+) -> Result<(), ()> {
+    if action == Native::Reveal {
+        #[cfg(windows)]
+        let path = ordinary_windows_path(path)?;
+        #[cfg(windows)]
+        let path = path.as_path();
+        return artifact_content::run_reveal(runner, platform, path).await;
+    }
+    let args = [path.as_os_str().to_os_string()];
+    let (program, args) = match platform {
+        Platform::Mac if action == Native::OpenFolder => (
+            Path::new("/usr/bin/open"),
+            vec!["-a".into(), "Finder".into(), path.into()],
+        ),
+        Platform::Mac => (Path::new("/usr/bin/open"), args.to_vec()),
+        Platform::Linux => (Path::new("/usr/bin/xdg-open"), args.to_vec()),
+        Platform::Windows => {
+            #[cfg(windows)]
+            return windows_open(path).await;
+            #[cfg(not(windows))]
+            return Err(());
+        }
+    };
+    let status = tokio::time::timeout(NATIVE_TIMEOUT, runner.run(program, &args))
+        .await
+        .map_err(|_| ())?
+        .map_err(|_| ())?;
+    status.success().then_some(()).ok_or(())
+}
+
+#[cfg(windows)]
+fn ordinary_windows_path(path: &Path) -> Result<PathBuf, ()> {
+    let text = path.to_str().ok_or(())?;
+    Ok(PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text)))
+}
+
+#[cfg(windows)]
+async fn windows_open(path: &Path) -> Result<(), ()> {
+    use std::{
+        iter::once,
+        os::windows::ffi::OsStrExt,
+        ptr::{null, null_mut},
+    };
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let file: Vec<u16> = ordinary_windows_path(path)?
+        .as_os_str()
+        .encode_wide()
+        .chain(once(0))
+        .collect();
+    let result = tokio::time::timeout(
+        NATIVE_TIMEOUT,
+        tokio::task::spawn_blocking(move || {
+            let verb: Vec<u16> = "open".encode_utf16().chain(once(0)).collect();
+            // Both strings live through the call and are terminated above.
+            unsafe {
+                ShellExecuteW(
+                    null_mut(),
+                    verb.as_ptr(),
+                    file.as_ptr(),
+                    null(),
+                    null(),
+                    SW_SHOWNORMAL,
+                ) as isize
+                    > 32
+            }
+        }),
+    )
+    .await
+    .map_err(|_| ())?
+    .map_err(|_| ())?;
+    result.then_some(()).ok_or(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::{
+        auth::{self, Auth},
+        envelope::OwnerEvent,
+        hub::{self, EventUpdate, Hub},
+        server::{ServerConfig, Shared},
+    };
+    use axum::{body::to_bytes, http::HeaderValue};
+    use shellboy::protocol::{ApiError, Command, Origin, Response as OwnerReply};
+    use std::{
+        ffi::OsString,
+        os::unix::{fs::PermissionsExt, process::ExitStatusExt},
+        process::ExitStatus,
+        sync::{Arc, Mutex},
+    };
+
+    struct TestOwner(bool);
+    impl Owner for TestOwner {
+        fn is_local_ipc(&self) -> bool {
+            self.0
+        }
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<OwnerReply<serde_json::Value>, ApiError> {
+            panic!("file action must not issue Core calls")
+        }
+    }
+
+    type Calls = Arc<Mutex<Vec<(PathBuf, Vec<OsString>)>>>;
+    #[derive(Clone, Default)]
+    struct Runner {
+        fail: bool,
+        calls: Calls,
+    }
+    impl RevealRunner for Runner {
+        async fn run(&self, program: &Path, args: &[OsString]) -> std::io::Result<ExitStatus> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push((program.to_owned(), args.to_vec()));
+            Ok(ExitStatus::from_raw(if self.fail { 1 << 8 } else { 0 }))
+        }
+    }
+
+    fn setup(local: bool, host: &str) -> (AppState<TestOwner>, HeaderMap) {
+        let hub = Hub::new();
+        hub.apply_events(
+            Some((
+                hub::connected(Some("fixture".into()), 95, None),
+                OwnerEvent::Connected,
+            )),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        let auth = Auth::new("fixture".into());
+        let cookie = format!(
+            "{}={}",
+            auth::cookie_name(8751),
+            auth.issue_session().unwrap()
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, host.parse().unwrap());
+        headers.insert(header::ORIGIN, format!("http://{host}").parse().unwrap());
+        headers.insert(header::COOKIE, cookie.parse().unwrap());
+        let state = Shared::new(
+            Arc::new(TestOwner(local)),
+            hub,
+            auth,
+            ServerConfig {
+                listen: "127.0.0.1:8751".parse().unwrap(),
+                extra_hosts: vec!["example.test".into()],
+                debug: false,
+                data_dir: PathBuf::new(),
+                config_dir: PathBuf::new(),
+            },
+        );
+        (state, headers)
+    }
+
+    fn link(path: &Path) -> FileLink {
+        FileLink {
+            instance: "fixture".into(),
+            path: path.to_str().unwrap().into(),
+            intent: Intent::Open,
+        }
+    }
+
+    #[test]
+    fn requires_observed_loopback_and_rejects_proxy_indicators() {
+        let listen = "127.0.0.1:8751".parse().unwrap();
+        let local = Some("127.0.0.1:50000".parse().unwrap());
+        for host in ["localhost:8751", "127.0.0.1:8751", "[::1]:8751"] {
+            let (_, mut headers) = setup(true, host);
+            assert!(same_machine(listen, local, &headers), "{host}");
+            assert!(!same_machine(listen, None, &headers));
+            assert!(!same_machine(
+                listen,
+                Some("192.0.2.9:50000".parse().unwrap()),
+                &headers
+            ));
+            headers.insert("x-forwarded-host", HeaderValue::from_static("example.test"));
+            assert!(!same_machine(listen, local, &headers));
+        }
+        let (_, headers) = setup(true, "example.test:8751");
+        assert!(!same_machine(listen, local, &headers));
+    }
+
+    #[tokio::test]
+    async fn document_opens_but_open_failure_downloads_the_same_bytes() {
+        let (state, headers) = setup(true, "localhost:8751");
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("field notes.txt");
+        tokio::fs::write(&path, b"Atlas").await.unwrap();
+        let runner = Runner::default();
+        let opened = act(&state, false, peer, &headers, link(&path), &runner)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(
+                &to_bytes(opened.into_body(), 1024).await.unwrap()
+            )
+            .unwrap()["kind"],
+            "opened"
+        );
+        let expected = [canonical(&path).await.unwrap().into_os_string()];
+        assert_eq!(runner.calls.lock().unwrap().as_slice()[0].1, expected);
+        let runner = Runner {
+            fail: true,
+            ..Runner::default()
+        };
+        let downloaded = act(&state, false, peer, &headers, link(&path), &runner)
+            .await
+            .unwrap();
+        assert_eq!(downloaded.headers()[OUTCOME], "open_failed_download");
+        assert_eq!(
+            downloaded.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"download\"; filename*=UTF-8''field%20notes.txt"
+        );
+        assert_eq!(
+            to_bytes(downloaded.into_body(), 1024)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"Atlas"
+        );
+    }
+
+    #[tokio::test]
+    async fn executable_documents_and_sources_only_reveal_but_plain_folders_open() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, mode, expected) in [
+            ("file.txt", 0o755, Native::Reveal),
+            ("file.ts", 0o644, Native::Reveal),
+            ("notes.MD", 0o644, Native::OpenDocument),
+        ] {
+            let path = dir.path().join(name);
+            tokio::fs::write(&path, b"test").await.unwrap();
+            tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+                .await
+                .unwrap();
+            assert_eq!(
+                native_action(
+                    &path,
+                    &tokio::fs::metadata(&path).await.unwrap(),
+                    Intent::Open
+                ),
+                expected
+            );
+        }
+        for (name, expected) in [
+            ("photos", Native::OpenFolder),
+            ("bundle.app", Native::Reveal),
+        ] {
+            let path = dir.path().join(name);
+            tokio::fs::create_dir(&path).await.unwrap();
+            assert_eq!(
+                native_action(
+                    &path,
+                    &tokio::fs::metadata(&path).await.unwrap(),
+                    Intent::Open
+                ),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn download_only_admission_cannot_launch_and_missing_is_typed() {
+        let (state, headers) = setup(true, "example.test:8751");
+        let runner = Runner::default();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("field.txt");
+        let mut no_origin = headers.clone();
+        no_origin.remove(header::ORIGIN);
+        assert_eq!(
+            act(&state, false, None, &no_origin, link(&file), &runner)
+                .await
+                .unwrap_err(),
+            Reason::Forbidden
+        );
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        assert_eq!(
+            act(&state, false, peer, &headers, link(&file), &runner)
+                .await
+                .unwrap_err(),
+            Reason::MissingFile
+        );
+        assert_eq!(
+            Reason::from(ReadFileError::from(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied
+            ))),
+            Reason::PermissionDenied
+        );
+        assert_eq!(
+            act(&state, false, peer, &headers, link(dir.path()), &runner)
+                .await
+                .unwrap_err(),
+            Reason::FolderNotDownloadable
+        );
+        tokio::fs::write(&file, b"Atlas").await.unwrap();
+        let response = act(&state, false, peer, &headers, link(&file), &runner)
+            .await
+            .unwrap();
+        assert_eq!(response.headers()[OUTCOME], "download");
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+            b"Atlas"
+        );
+        let (state, headers) = setup(false, "localhost:8751");
+        assert_eq!(
+            act(&state, false, peer, &headers, link(&file), &runner)
+                .await
+                .unwrap_err(),
+            Reason::RemoteCore
+        );
+        let mut stale = link(&file);
+        stale.instance = "old".into();
+        assert_eq!(
+            act(&state, false, peer, &headers, stale, &runner)
+                .await
+                .unwrap_err(),
+            Reason::OwnerChanged
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+    }
+}

@@ -212,7 +212,7 @@ impl Platform {
             _ => None,
         }
     }
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Mac => "finder",
             Self::Windows => "explorer",
@@ -434,6 +434,10 @@ pub(crate) struct OpenFile {
 }
 
 impl OpenFile {
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
     pub(crate) fn stream(self) -> tokio_util::io::ReaderStream<tokio::io::Take<tokio::fs::File>> {
         // Appends after open cannot extend an in-flight response.
         tokio_util::io::ReaderStream::new(self.file.take(self.len))
@@ -456,16 +460,17 @@ impl OpenFile {
 #[derive(Debug)]
 pub(crate) enum ReadFileError {
     Missing,
+    Permission,
     Refused,
     TooLarge,
 }
 
 impl From<std::io::Error> for ReadFileError {
     fn from(error: std::io::Error) -> Self {
-        if error.kind() == std::io::ErrorKind::NotFound {
-            Self::Missing
-        } else {
-            Self::Refused
+        match error.kind() {
+            std::io::ErrorKind::NotFound => Self::Missing,
+            std::io::ErrorKind::PermissionDenied => Self::Permission,
+            _ => Self::Refused,
         }
     }
 }
