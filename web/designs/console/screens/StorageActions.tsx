@@ -5,6 +5,7 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { readIndex, type IndexSpace, type StorageFacts } from "../../../ui-core/src/resources";
 import { Button } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
+import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 
 function amount(t: Translate, n: unknown): string {
@@ -125,7 +126,7 @@ export function StorageConsult({ model, facts }: { model: AppModel; facts: Stora
     if ("message" in out && canSend()) setError({ owner, text: out.message });
   };
   return <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <label>{t("storage.cleanupGoal")} <input value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} /></label>{" "}
+    <Field label={t("storage.cleanupGoal")} value={goal} maxLength={1000} onInput={event => setGoal(event.currentTarget.value)} />
     <Button type="submit" variant="ghost" disabled={!instance || state !== "ready"}>{t("storage.cleanupConsult")}</Button>
     {error?.owner === owner && <Notice tone="bad">{error.text}</Notice>}
   </form>;
