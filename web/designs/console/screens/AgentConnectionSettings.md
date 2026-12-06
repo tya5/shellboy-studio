@@ -9,3 +9,5 @@ Pending in #388: declared picker models await Core. Synthetic component fixtures
 Studio #388 task checkpoint: a saved agent uses only its published stage-one owner facts. The primary check never sends a prompt. After a successful handshake, the separate reply action sends one explicit check; it never retries automatically. Closed or replaced owner contexts cannot display old check receipts.
 
 Both check rows keep their action before feedback in reading order. Reply results are plain facts, with failure emphasis and no frame. Core ad07c1f supplies no typed reply-failure reason; show only the reported disposition until a reason is published.
+
+The admitted reply stays visible through handshake invalidation on the same owner and target. Add completion follows the config editor’s owner-qualified receipt and matching exact command readback, not a local hash or route state.

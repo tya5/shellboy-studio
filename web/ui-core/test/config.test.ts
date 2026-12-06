@@ -285,3 +285,75 @@ describe("on-the-spot config settings", () => {
     expect(model.config.read.value.value?.file.values?.default_model).toBe("model-a");
   });
 });
+
+const agentValues = { connections: { local: { kind: "agent", handler: { command: ["agent"] } } } };
+const agentRead = (hash: string, values = agentValues) => got({
+  loaded: { ...got().loaded, values, content_hash: hash },
+  file: { ...got().file, values, content_hash: hash },
+});
+
+async function agentConfig() {
+  let read = agentRead(HASH);
+  const f = await fixtureModel({ desktop: true, operationEpoch: "epoch-a", route: "settings", section: "connections",
+    capabilities: ["config.edit"], ownerResponds: call => call.command !== "config.set" && !(call.command === "connection.test" && (call.args as { try_reply?: boolean }).try_reply === true),
+    configure(db) {
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "config.get" ? { ok: true, result: read }
+        : call.command === "connection.test" ? { ok: true, result: { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true, auth: "unknown", capabilities: { resume: false, cwd_change: false } } }
+        : answer(call);
+    },
+  });
+  await flush();
+  return { ...f, publish(next = read) {
+    read = next;
+    f.t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
+  } };
+}
+
+it("retains a sent reply disposition across an unrelated config hint without sending another prompt", async () => {
+  const { t, model, publish } = await agentConfig();
+  const config = model.config;
+  await config.checkAgent("local", HASH);
+  expect(t.calls("connection.test").some(c => (c.args as { try_reply?: boolean }).try_reply === true)).toBe(false);
+  expect(config.agentCwdSupported("local")).toBe(false);
+  const first = config.tryAgentReply("local", HASH);
+  await flush();
+  const call = t.calls("connection.test").find(c => (c.args as { try_reply?: boolean }).try_reply === true)!;
+  expect(call.selected_instance).toBe("i1");
+  publish();
+  await flush();
+  expect(config.agentCwdSupported("local")).toBeUndefined();
+  expect(config.agentReply.value?.state).toBe("pending");
+  await config.tryAgentReply("local", HASH);
+  t.ok(call.id, { stage: "reply", disposition: "uncertain" });
+  await first;
+  expect(config.agentReply.value?.state).toBe("uncertain");
+  expect(t.calls("connection.test").filter(c => (c.args as { try_reply?: boolean }).try_reply === true)).toEqual([call]);
+});
+
+it("retires an old owner write and confirms a replacement only after its own matching readback", async () => {
+  const { t, model, publish } = await agentConfig();
+  const config = model.config;
+  const done: string[] = [];
+  const first = config.saveAgent("local", ["from-a"], HASH, false, "i1", () => done.push("A"));
+  await flush();
+  const a = t.calls("config.set").at(-1)!;
+  t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", operation_epoch: "epoch-b", capabilities: ["config.edit"] } } });
+  await flush();
+  expect(config.agentWritable(HASH)).toBe(true);
+  expect(config.fieldSaving.value).toBe(false);
+  const second = config.saveAgent("local", ["from-b"], HASH, false, "i2", () => done.push("B"));
+  await flush();
+  const b = t.calls("config.set").at(-1)!;
+  expect(b.selected_instance).toBe("i2");
+  const written = { written: true, content_hash: `${HASH}b` };
+  t.ok(a.id, written);
+  await first;
+  expect(done).toEqual([]);
+  t.ok(b.id, written);
+  await second;
+  expect(done).toEqual([]);
+  publish(agentRead(written.content_hash, { connections: { local: { kind: "agent", handler: { command: ["from-b"] } } } }));
+  await flush();
+  expect(done).toEqual(["B"]);
+});

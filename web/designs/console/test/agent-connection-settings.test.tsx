@@ -42,7 +42,8 @@ it("renders check facts from supplied state and calls the quota action only on c
   const state = signal<AgentConnectionCheckState>({ kind: "idle" });
   const check = vi.fn();
   const tryReply = vi.fn();
-  const Checks = () => <AgentConnectionCheck t={translator("en")} state={state.value} onCheck={check} onTryReply={tryReply} />;
+  const reply = signal<Parameters<typeof AgentConnectionCheck>[0]["reply"]>(undefined);
+  const Checks = () => <AgentConnectionCheck t={translator("en")} state={state.value} reply={reply.value} onCheck={check} onTryReply={tryReply} />;
   act(() => { render(<Checks />, host); });
   expect(check).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain("Try a reply");
@@ -59,7 +60,7 @@ it("renders check facts from supplied state and calls the quota action only on c
   expect(tryReply).not.toHaveBeenCalled();
   act(() => { button("Try a reply").click(); });
   expect(tryReply).toHaveBeenCalledOnce();
-  act(() => { state.value = { kind: "result", launch: { kind: "ready", login: "unknown" }, reply: "uncertain" }; });
+  act(() => { state.value = { kind: "idle" }; reply.value = "uncertain"; });
   expect(tryReply).toHaveBeenCalledOnce();
 });
 

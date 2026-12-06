@@ -96,8 +96,7 @@ function ThreadSetting({ model, row, details, enabled, cwdSupported, highlighted
   const local = pathPickerOwner(model);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [cwdRefusal, setCwdRefusal] = useState<{ owner: ReturnType<typeof model.data.owner.peek>; connection: typeof details.connection }>();
-  const cwdReadOnly = cwdSupported === false || (cwdSupported === undefined && (cwdRefusal !== undefined && cwdRefusal.owner === model.data.owner.value && cwdRefusal.connection === details.connection));
+  const cwdReadOnly = cwdSupported === false;
   const [settle, setSettle] = useState<{ expected: Value; previous: Value; before: ThreadDetails }>();
   const [undo, setUndo] = useState<{ expected: Value; previous: Value }>();
   const lifetime = useRef<object>();
@@ -134,15 +133,14 @@ function ThreadSetting({ model, row, details, enabled, cwdSupported, highlighted
     const owner = model.data.owner.peek();
     if (!scope || !handle || handle.threadId !== thread || owner.state !== "connected") return;
     setSaving(true); setError(undefined); setUndo(undefined);
-    const connection = details.connection;
     const out = await model.ops.setThreadSetting(thread, row.field, value);
     if (lifetime.current !== scope || model.handle.peek() !== handle || model.data.owner.peek() !== owner) return;
     setSaving(false);
     if (!out.ok) {
       const details = out.error.kind === "owner" ? out.error.details as { reason?: unknown; capability?: unknown } | undefined : undefined;
       if (row.field === "cwd" && details?.capability === "cwd_change" && details.reason === "agent_capability_unsupported") {
-        setCwdRefusal({ owner, connection });
-        setEdit(undefined);
+        setError(t("agentConnection.cwdUnsupported"));
+        close();
         return;
       }
       setError(row.field === "cwd" && details?.capability === "cwd_change"
