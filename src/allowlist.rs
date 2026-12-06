@@ -208,6 +208,7 @@ pub fn access(command: &Command) -> Access {
         | Command::HistoryReceived(..)
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
+        | Command::FileRead(..)
         | Command::ThreadSize(..)
         | Command::ServiceAdd(..)
         | Command::ServiceGet(..)

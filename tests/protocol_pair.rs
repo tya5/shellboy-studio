@@ -19,6 +19,16 @@ fn thread_size_is_not_exposed_to_the_browser() {
 }
 
 #[test]
+fn file_read_is_not_exposed_to_the_browser() {
+    let cmd: Command = serde_json::from_value(json!({
+        "command": "file.read", "args": { "path": "/fixture/report.txt", "offset": 0 }
+    }))
+    .unwrap();
+    assert!(matches!(cmd, Command::FileRead(_)));
+    assert_eq!(access(&cmd), Access::Denied);
+}
+
+#[test]
 fn thread_list_accepts_created_order_and_cursor() {
     use shellboy::protocol::{ThreadListArgs, ThreadListOrder};
     let args: ThreadListArgs =
