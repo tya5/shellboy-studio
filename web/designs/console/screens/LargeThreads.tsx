@@ -45,25 +45,15 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   const returnFocus = () => visibleFocusTarget(opener.current);
   const t = model.t.value;
   useLayoutEffect(() => {
-    void review.page(true);
+    void review.list.first();
     return () => { review.retire(); exportReview.retire(); };
   }, [review, exportReview]);
-  const listHint = model.data.listHint.value;
-  const deleteHint = model.data.deletePreviewHint.value;
-  const acceptedHint = useRef({ listHint, deleteHint });
-  useLayoutEffect(() => {
-    const prior = acceptedHint.current;
-    if (prior.listHint === listHint && prior.deleteHint === deleteHint) return;
-    acceptedHint.current = { listHint, deleteHint };
-    review.invalidateRanking();
-    if (prior.listHint !== listHint && !review.pending.peek()) void review.page(true);
-  }, [listHint, deleteHint, review]);
   const canonical = model.data.threadRows.value;
-  const pageIds = review.ids.value;
-  useLayoutEffect(() => model.data.pinMeasurementRows(pageIds), [model, pageIds]);
+  const pageIds = review.list.ids.value;
   const sizes = review.sizes.value;
   const unreadable = review.unreadable.value;
-  const rows = [...new Set([...pageIds, ...sizes.keys(), ...unreadable])].flatMap(id => {
+  const loading = review.list.loading.value;
+  const rows = pageIds.flatMap(id => {
     const row = canonical.get(id);
     return row ? [row] : [];
   });
@@ -77,13 +67,15 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
   }, [targetId, target, actions, exportReview]);
   const pending = review.pending.value;
   const selected = review.selected.value;
+  const blocked = model.ops.measurementBlocked(instance);
+  const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
     if (!handoff) return;
     if (document.activeElement !== handoff.from && document.activeElement !== document.body) { focus.current = undefined; return; }
     if (!pending) {
       focus.current = undefined;
-      (handoff.returnTo === "selected" ? selectedButton.current ?? allButton.current : allButton.current)?.focus();
+      (handoff.returnTo === "selected" ? selectedButton.current ?? allButton.current ?? progress.current : allButton.current ?? progress.current)?.focus();
     } else if (handoff.waitUntilIdle) {
       progress.current?.focus();
       if (progress.current) handoff.from = progress.current;
@@ -91,11 +83,10 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
       stopButton.current.focus();
       handoff.from = stopButton.current;
     }
-  }, [pending]);
+  }, [pending, canMeasure]);
   const ranked = [...rows].sort((a,b) => (sizes.get(b.thread_id)?.total ?? -1) - (sizes.get(a.thread_id)?.total ?? -1));
-  const measured = ranked.filter(row => sizes.has(row.thread_id));
-  const total = measured.reduce((sum, row) => sum + sizes.get(row.thread_id)!.total, 0);
-  const partial = !review.complete.value || measured.length !== sizes.size;
+  const total = [...sizes.values()].reduce((sum, size) => sum + size.total, 0);
+  const partial = !review.complete;
   const back = (click: () => void, label: string) => <Button variant="ghost" onClick={click}>{label}</Button>;
   const badge = (row: ThreadSummary) => row.archived_at ? <span class="muted caption">{t("largeThreads.archived")}</span> : null;
   const dismiss = () => { exportReview.retire(); setAction(undefined); actions.closeSelection(actions.selection.peek().session); };
@@ -148,15 +139,16 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
     <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={back(onBack,t("largeThreads.backStorage"))} />
     <div class="stack">
       <div class="band">
-        {!pending && !review.loading.value && rows.length ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
-        {!pending && !review.loading.value && selected.size ? measure(false) : <span class="muted caption">{t("largeThreads.selected")}</span>}
+        {canMeasure && rows.length ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
+        {canMeasure && rows.some(row => selected.has(row.thread_id)) ? measure(false) : <span class="muted caption">{t("largeThreads.selected")}</span>}
         {pending && !pending.stopping ? <Button variant="ghost" buttonRef={stopButton} onClick={event => {
           if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: focus.current?.returnTo ?? "all", waitUntilIdle: true };
           review.stop();
         }}>{t("largeThreads.stop")}</Button> : <span class="muted caption">{t("largeThreads.stop")}</span>}
       </div>
       <div ref={progress} role="status" tabIndex={-1}>
-        {t("largeThreads.progress", { measured: measured.length, count: rows.length, amount: measured.length ? formatBytes(total) : t("largeThreads.unmeasured") })}
+        {t("largeThreads.progress", { measured: sizes.size, count: pageIds.length, amount: sizes.size ? formatBytes(total) : t("largeThreads.unmeasured") })}
+        {blocked && !pending && <div>{t("largeThreads.settlementUnknown")}</div>}
         {partial && <div>{t("largeThreads.partial")}</div>}
         {pending?.name && <div>{t(pending.finishBeforeStop ? "largeThreads.finishBeforeStop" : pending.stopping ? "largeThreads.stopping" : "largeThreads.measuring", { name: pending.name })}</div>}
       </div>
@@ -164,7 +156,7 @@ function Review({ model, instance, epoch, onBack }: { model: AppModel; instance:
       <div>{ranked.map(row => <SettingRow key={row.thread_id} layout="actions" label={<Check checked={selected.has(row.thread_id)} onChange={checked => review.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>}
         description={pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : unreadable.has(row.thread_id) ? t("largeThreads.unreadable") : t("largeThreads.unmeasured")}
         control={back(() => setTarget(row.thread_id),t("largeThreads.review"))} />)}</div>
-      {review.loading.value ? <p role="status">{t("common.loading")}</p> : !pending && review.more.value ? back(() => void review.page(),t("threads.more")) : null}
+      {loading ? <p role="status">{t("common.loading")}</p> : !pending && review.list.cursor.value ? back(() => void review.list.more(),t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
     </div>
   </>;
