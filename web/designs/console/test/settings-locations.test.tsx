@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import type { OwnerState } from "../../../data/src/protocol";
 import { fixtureModel } from "../../../ui-core/test/fixture";
+import { idleScheduler } from "../../../test-support/manual-scheduler";
+import { SchedulerContext } from "../system/scheduler-context";
 import { SettingsLocations } from "../screens/SettingsLocations";
 
 it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions on remote sessions (%s)", async lang => {
@@ -21,8 +23,8 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
   try {
     act(() => {
       t.push({ t: "hello", bridge_version: "fixture", owner: first, data_dir: "/studio-not-core", local_reveal: true });
-      render(<SettingsLocations model={model} config={{ settingId: "location.config", label: text("set.locationsConfig") }}
-        data={{ settingId: "location.data", label: text("set.locationsData") }} />, host);
+      render(<SchedulerContext.Provider value={idleScheduler}><SettingsLocations model={model} config={{ settingId: "location.config", label: text("set.locationsConfig") }}
+        data={{ settingId: "location.data", label: text("set.locationsData") }} /></SchedulerContext.Provider>, host);
     });
     const disclosure = row().querySelector<HTMLButtonElement>(`[aria-label="${path}"]`)!;
     expect(disclosure.getAttribute("aria-expanded")).toBe("false");
@@ -38,6 +40,11 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
     act(() => t.push({ t: "hello", bridge_version: "fixture", owner: first, local_reveal: false }));
     expect(action(text("set.locationsReveal"))).toBeUndefined();
     expect(action(text("set.locationsCopy"))).toBeDefined();
+    const unavailable = vi.spyOn(navigator, "clipboard", "get").mockReturnValue(undefined as unknown as Clipboard);
+    try {
+      act(() => action(text("set.locationsCopy"))!.click());
+      expect(row().textContent).toContain(text("output.copyFailed"));
+    } finally { unavailable.mockRestore(); }
     act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
       protocol_version: 96, instance_id: "core-b", capabilities: [],
     } } }));
@@ -83,6 +90,6 @@ it("admits the replacement's reveal and ignores the retired settlement", async (
     act(() => button().click());
     expect(fetch).toHaveBeenCalledTimes(2);
     await act(async () => { second.resolve(new Response(null, { status: 204 })); await second.promise; });
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("Shown in folder");
+    expect([...host.querySelectorAll('[role="status"]')].map(node => node.textContent).find(Boolean)).toBe("Shown in folder");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); vi.unstubAllGlobals(); }
 });
