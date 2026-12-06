@@ -353,6 +353,14 @@ impl Launch {
     }
 
     async fn supervise_main(&mut self, cancel: CancellationToken) {
+        self.supervise_main_with(cancel, platform::stop_child).await;
+    }
+
+    async fn supervise_main_with(
+        &mut self,
+        cancel: CancellationToken,
+        stop: impl AsyncFn(Option<&mut Child>, &Path, Option<&str>, Option<Duration>) -> Option<bool>,
+    ) {
         use super::{Action, Phase, Request, State, maintenance::MaintenancePhase};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
@@ -360,14 +368,22 @@ impl Launch {
         let mut maintenance_reserved = false;
         loop {
             if maintenance_reserved {
+                let child = &mut self.owner.child;
                 tokio::select! {
                     biased;
-                    _ = cancel.cancelled() => break,
+                    _ = cancel.cancelled() => {
+                        if let Some(child) = child { let _ = child.try_wait(); }
+                        return;
+                    }
                     request = self.requests.recv() => match request {
                         Some(Request::Maintenance { admitted, .. }) => { let _ = admitted.send(false); }
                         Some(_) => {},
-                        None => break,
+                        None => return,
                     },
+                    Ok(_) = async { match child { Some(child) => child.wait().await, None => std::future::pending().await } } => {
+                        self.owner.child = None;
+                        self.owner.startup_event(crate::startup_attempt::Event::Exited).await;
+                    }
                 }
                 continue;
             }
@@ -467,19 +483,12 @@ impl Launch {
             if let Some((intent_id, action, process, admitted)) = maintenance {
                 restart_state.manual_start();
                 maintenance_reserved = self
-                    .maintain_with(
-                        intent_id,
-                        action,
-                        process,
-                        admitted,
-                        &cancel,
-                        platform::stop_child,
-                    )
+                    .maintain_with(intent_id, action, process, admitted, &cancel, &stop)
                     .await;
                 continue;
             }
             if let Some(action) = manual {
-                self.drain_owner().await;
+                let _ = self.drain_owner_with(&stop).await;
                 self.owner.instance_id = None;
                 if cancel.is_cancelled() {
                     break;
@@ -581,7 +590,7 @@ impl Launch {
                 }
             }
         }
-        self.drain_owner().await;
+        let _ = self.drain_owner_with(&stop).await;
     }
 
     fn replace_lifecycle(&self, mut next: super::State) {
@@ -652,11 +661,7 @@ impl Launch {
             self.replace_lifecycle(State::starting());
             self.start().await;
         }
-        !may_restart && !cancel.is_cancelled()
-    }
-
-    async fn drain_owner(&mut self) {
-        let _ = self.drain_owner_with(platform::stop_child).await;
+        !reaped || (!may_restart && !cancel.is_cancelled())
     }
 
     async fn drain_owner_with(
@@ -1614,6 +1619,7 @@ mod tests {
             MaintenanceCase::Unclean,
             MaintenanceCase::Quit,
             MaintenanceCase::Failed,
+            MaintenanceCase::Unreaped,
         ] {
             maintenance_case(mode).await;
         }
@@ -1625,6 +1631,7 @@ mod tests {
         Unclean,
         Quit,
         Failed,
+        Unreaped,
     }
 
     async fn maintenance_case(mode: MaintenanceCase) {
@@ -1731,6 +1738,83 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(original.read_u8().await.unwrap(), 1);
+        if mode == MaintenanceCase::Unreaped {
+            launch.owner.env = Some(OwnerEnvironment {
+                vars: vec![],
+                warning: None,
+            });
+            let (ready, receiver) = watch::channel(None);
+            launch.owner.ready = receiver;
+            ready.send_replace(ready_id.clone());
+            let mut view = launch.control.state.clone();
+            let requests = launch.control.requests.clone();
+            let stops = std::sync::atomic::AtomicUsize::new(0);
+            let person = async {
+                view.wait_for(|s| s.phase == Phase::Running).await.unwrap();
+                requests
+                    .send(super::super::Request::Maintenance {
+                        intent_id,
+                        action: MaintenanceAction::Vacuum,
+                        instance_id: "fixture-instance".into(),
+                        admitted: admit,
+                    })
+                    .await
+                    .unwrap();
+                assert!(accepted.await.unwrap());
+                view.wait_for(|s| {
+                    s.maintenance
+                        .as_ref()
+                        .is_some_and(|m| m.phase == MaintenancePhase::ExitUnconfirmed)
+                })
+                .await
+                .unwrap();
+                let (admitted, receipt) = tokio::sync::oneshot::channel();
+                requests
+                    .send(super::super::Request::Maintenance {
+                        intent_id: uuid::Uuid::new_v4(),
+                        action: MaintenanceAction::ClearLogs,
+                        instance_id: "fixture-instance".into(),
+                        admitted,
+                    })
+                    .await
+                    .unwrap();
+                assert!(!receipt.await.unwrap());
+                cancel.cancel();
+            };
+            timeout(Duration::from_secs(10), async {
+                tokio::join!(
+                    launch.supervise_main_with(
+                        cancel.clone(),
+                        async |child: Option<&mut Child>, _, _, _| {
+                            assert!(child.is_some());
+                            assert_eq!(
+                                stops.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                                0,
+                                "Quit must not stop the original child again"
+                            );
+                            None
+                        }
+                    ),
+                    person
+                );
+            })
+            .await
+            .unwrap();
+            assert_eq!(stops.load(std::sync::atomic::Ordering::Relaxed), 1);
+            assert!(shellboy::app::OwnerLock::acquire(&data).is_err());
+            original.write_u8(3).await.unwrap();
+            assert!(
+                timeout(
+                    Duration::from_secs(10),
+                    launch.owner.child.as_mut().unwrap().wait()
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+            );
+            return;
+        }
         let (shutdown, shutdown_requested) = tokio::sync::oneshot::channel::<()>();
         let exercise = async {
             assert!(accepted.await.unwrap());
@@ -1817,6 +1901,7 @@ mod tests {
                 assert_eq!(operation.phase, MaintenancePhase::StartFailed);
                 assert_eq!(operation.outcome, Some(MaintenanceOutcome::StopUnconfirmed));
             }
+            MaintenanceCase::Unreaped => unreachable!("handled through the supervisor loop"),
             MaintenanceCase::Clean | MaintenanceCase::Failed => {
                 assert_eq!(operation.phase, MaintenancePhase::StartFailed);
             }

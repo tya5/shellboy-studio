@@ -23,7 +23,9 @@ export function ManagedMaintenance({ model, action, label, children, fallback }:
     current={() => read(true)} start={() => model.data.link.launcherAction("start")}
     send={(intent, instance, canSend) => model.data.link.call("bridge.managed_maintenance", intent,
       { mutation: true, selectedInstance: instance, canSend }).promise.then(receipt =>
-      receipt.ok ? undefined : receipt.error.kind === "unconfirmed" ? "uncertain" : "refused")}>
+      receipt.ok ? (receipt.response.ok && typeof receipt.response.result === "object" && receipt.response.result !== null
+        && "intent_id" in receipt.response.result && receipt.response.result.intent_id === intent.intent_id ? undefined : "uncertain")
+        : receipt.error.kind === "unconfirmed" ? "uncertain" : "refused")}>
     {children}
   </ManagedMaintenanceReview>;
 }
@@ -44,7 +46,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  type Submission = { id: string; owner: OwnerView; previous: string | undefined; receipt: "waiting" | "accepted" };
+  type Submission = { id: string; owner: OwnerView; previous: string | undefined };
   const [pending, setPending] = useState<Submission>();
   const inFlight = useRef<Submission>();
   const [refused, setRefused] = useState<Refusal>();
@@ -55,7 +57,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
     return "pending";
   };
   const status = pending && disposition(pending, facts);
-  const waiting = pending?.receipt === "waiting" && status === "pending";
+  const waiting = status === "pending";
   useLayoutEffect(() => {
     if (pending && status !== "pending" && inFlight.current === pending) {
       inFlight.current = undefined;
@@ -91,7 +93,7 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
         onBlur={() => { focusedConfirm.current = false; }} onClick={event => {
           if (!instance || inFlight.current || !isCurrent()) return;
           if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) opener.current?.focus();
-          const submitted: Submission = { id: globalThis.crypto.randomUUID(), owner, previous: current?.attempt_id, receipt: "waiting" };
+          const submitted: Submission = { id: globalThis.crypto.randomUUID(), owner, previous: current?.attempt_id };
           inFlight.current = submitted;
           setReview(undefined);
           setPending(submitted);
@@ -99,15 +101,9 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
           void send({ action, intent_id: submitted.id }, instance, isCurrent).then(refusal => {
             if (inFlight.current !== submitted) return;
             if (disposition(submitted, read()) !== "pending") return;
-            if (refusal) {
-              inFlight.current = undefined;
-              setPending(undefined);
-              setRefused(refusal);
-            } else {
-              const accepted: Submission = { ...submitted, receipt: "accepted" };
-              inFlight.current = accepted;
-              setPending(accepted);
-            }
+            inFlight.current = undefined;
+            setPending(undefined);
+            if (refusal) setRefused(refusal);
           });
         }}>{t("storage.maintenanceRun")}</Button> : !waiting && !maintenanceActive(current) && available
           ? <p>{t("storage.maintenanceReviewAgain")}</p> : null}
