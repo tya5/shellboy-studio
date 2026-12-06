@@ -146,21 +146,32 @@ describe("config editing", () => {
   });
 
   it("parses each committed value without retaining a draft", async () => {
-    const { model, t, db } = await open();
-    const commit = async (path: string[], value: string, kind: Parameters<typeof model.config.saveField>[2]) => {
-      void model.config.saveField(path, value, kind, path[0] === "connections" ? model.config.connectionAdmission("edit", path[1]!, path).intent : undefined);
-      await settle(t, db);
-      void model.config.configChanged();
-      await settle(t, db);
+    let accept!: (reply: Outcome<Record<string, unknown>>) => void;
+    let hash = HASH;
+    const writes: unknown[] = [];
+    const unexpected = async () => { throw new Error("Unexpected command"); };
+    const editor = new ConfigEditor({ configGet: unexpected, connectionTest: unexpected, credentialsClear: unexpected,
+      configSet: async (expected_hash, changes, _id, dispatch) => {
+        dispatch?.onSent();
+        writes.push({ expected_hash, changes });
+        hash += "b";
+        return { ok: true, value: { written: true, content_hash: hash } };
+      } }, (_request, publish) => { accept = publish; });
+    const publish = () => accept({ ok: true, value: got({ file: { ...got().file, content_hash: hash } }) });
+    editor.observeInstance("owner", true, true);
+    editor.ensure(); publish();
+    const commit = async (path: string[], value: string, kind: Parameters<ConfigEditor["saveField"]>[2]) => {
+      await editor.saveField(path, value, kind, path[0] === "connections" ? editor.connectionAdmission("edit", path[1]!, path).intent : undefined);
+      editor.configChanged(); publish();
     };
     await commit(["limits", "data_max_bytes"], "12x", "int");
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(writes).toEqual([]);
     await commit(["limits", "data_max_bytes"], "2048", "int");
     await commit(["connections", "proxy", "ssl_verify"], "false", "bool");
     await commit(["indexing", "auto_kinds"], "user,summary", "kinds");
     await commit(["compaction", "summary_max_percent"], "2.5", "float");
     await commit(["default_model"], "", "text");
-    expect(t.calls("config.set").map((call) => call.args)).toEqual([
+    expect(writes).toEqual([
       { expected_hash: HASH, changes: [{ field: "limits.data_max_bytes", value: 2048 }] },
       { expected_hash: HASH + "b", changes: [{ field: "connections.proxy.ssl_verify", value: false }] },
       { expected_hash: HASH + "bb", changes: [{ field: "indexing.auto_kinds", value: ["user", "summary"] }] },
@@ -210,6 +221,45 @@ describe("config editing", () => {
     await config.clearCredential(config.connectionAdmission("clear", "proxy").intent!);
     expect(config.getConnectionFeedback("proxy")).toEqual({ name: "proxy", state: "unconfirmed" });
     expect(seen).toEqual([{ connection: "proxy" }, "proxy"]);
+  });
+
+  it.each(["cleared", "unconfirmed"] as const)("settles sent Clear as %s after the key-source publication", async expected => {
+    let publish!: (reply: Outcome<Record<string, unknown>>) => void;
+    type ClearReply = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>>;
+    let finish!: (reply: ClearReply) => void;
+    const unexpected = async () => { throw new Error("Unexpected command"); };
+    const editor = new ConfigEditor({ configGet: unexpected, configSet: unexpected, connectionTest: unexpected,
+      credentialsClear: (_name, _id, dispatch) => { dispatch?.onSent(); return new Promise(resolve => { finish = resolve; }); } },
+      (_request, accept) => { publish = accept; });
+    const accept = (source: "stored" | "none") => publish({ ok: true, value: got({ loaded: { ...got().loaded, credential_source: { proxy: source } } }) });
+    editor.observeInstance("owner", true, true);
+    editor.ensure(); accept("stored");
+    const settled = editor.clearCredential(editor.connectionAdmission("clear", "proxy").intent!);
+    editor.configChanged(); accept("none");
+    expect(editor.connectionAdmission("clear", "proxy").reason).toBe("config.connectionNoSavedKey");
+    finish(expected === "cleared" ? { ok: true, value: { cleared: true, connection: "proxy", key_source: "none", credentials_path: "test", changed_by: null } } : { ok: false, error: { kind: "unconfirmed", message: "Receipt lost" } });
+    await settled;
+    expect(editor.getConnectionFeedback("proxy")?.state).toBe(expected);
+    expect(editor.read.value.value?.loaded.credentialSource?.proxy).toBe("none");
+  });
+
+  it.each([false, true])("does not project a stale edit refusal after replacement (sent=%s)", async sent => {
+    type Reply = Outcome<Record<string, unknown>>;
+    let publish!: (reply: Reply) => void;
+    let finish!: (reply: Reply) => void;
+    const unexpected = async () => { throw new Error("Unexpected command"); };
+    const editor = new ConfigEditor({ configGet: unexpected, connectionTest: unexpected, credentialsClear: unexpected,
+      configSet: (_hash, _changes, _id, dispatch) => { if (sent) dispatch?.onSent(); return new Promise(resolve => { finish = resolve; }); } },
+      (_request, accept) => { publish = accept; });
+    editor.observeInstance("owner", true, true);
+    editor.ensure(); publish({ ok: true, value: got() });
+    const path = ["connections", "proxy", "ssl_verify"];
+    const saving = editor.saveField(path, "false", "bool", editor.connectionAdmission("edit", "proxy", path).intent);
+    editor.configChanged(); publish({ ok: true, value: got({ file: { ...got().file, content_hash: "replacement" } }) });
+    finish({ ok: false, error: { kind: "cancelled", message: "Old intent" } });
+    await saving;
+    expect(editor.fieldError.value).toBeUndefined();
+    expect(editor.pendingField.value).toBeUndefined();
   });
 
   it("expires a queued removal whose file basis retired, even if the original file returns", async () => {

@@ -22,7 +22,7 @@ import { LoginStartup } from "./LoginStartup";
 import { ListRow } from "../system/components/ListRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
-import { connectionSettings, ConnectionsDetailBinding, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
+import { connectionSettings, ConnectionsDetailBinding, activeConnectionName, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
@@ -67,7 +67,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   const connectionNames = canEdit && !model.config.read.value.error ? Object.keys(config?.connections ?? {}) : [];
   const settings = connectionSettings(connectionNames, editable);
   const targetSetting = settings.find(setting => setting.settingId === pendingSettingFocus);
-  const activeConnection = connectionNames.includes(selectedConnection ?? "") ? selectedConnection : undefined;
+  const activeConnection = canEdit ? activeConnectionName(model.config.read.value, selectedConnection) : undefined;
   const actionTarget = pendingSettingFocus === "connections.add" ? addConnection : pendingSettingFocus === "connections.share" ? shareConnection : undefined;
   const lastConnectionLayout = useRef<{ section: SettingsSection; name?: string }>();
   useLayoutEffect(() => {
@@ -155,7 +155,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const share = search("connections.share", "share.title", ["share.intro"]);
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
-        return <ConnectionsDetailBinding model={model} name={activeConnection} settings={settings} removalOpen={connectionRemoval}
+        return <ConnectionsDetailBinding model={model} selectedName={canEdit ? selectedConnection : undefined} settings={settings} removalOpen={connectionRemoval}
           toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
           getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}>{detail => <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>

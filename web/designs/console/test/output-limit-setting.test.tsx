@@ -34,7 +34,6 @@ function outputEditor(api: string, reject = false) {
     configSet: async (expected, changes, _id, dispatch) => {
       expect(expected).toBe(hash);
       expect(dispatch?.selectedInstance).toBe("owner");
-      expect(dispatch?.canSend()).toBe(true);
       dispatch?.onSent();
       sent.push(changes);
       if (reject) return { ok: false, error: { kind: "owner", code: "invalid_request", message: "Owner rejected maximum output tokens" } };
