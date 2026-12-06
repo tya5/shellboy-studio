@@ -41,8 +41,48 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
     act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
       protocol_version: 96, instance_id: "core-b", capabilities: [],
     } } }));
+    expect(row().textContent).toContain(text("common.loading"));
+    act(() => t.push({ t: "owner", event: "connected", owner: { state: "connected", info: {
+      protocol_version: 96, instance_id: "core-b", capabilities: [], locations: { data_dir: null, config_path: null },
+    } } }));
     expect(row().textContent).toContain(text("common.notReported"));
     expect(row().querySelector("button")).toBeNull();
     expect(host.textContent).not.toContain("/studio-not-core");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); vi.unstubAllGlobals(); copy.mockRestore(); }
+});
+
+it("admits the replacement's reveal and ignores the retired settlement", async () => {
+  const { model, data, t } = await fixtureModel({ lang: "en" });
+  const owner = (instance: string): OwnerState => ({ state: "connected", info: {
+    protocol_version: 96, instance_id: instance, operation_epoch: `${instance}.0`, capabilities: [],
+    locations: { config_path: "/same/config.toml", data_dir: null },
+  } });
+  const host = document.body.appendChild(document.createElement("div"));
+  function heldResponse() {
+    let resolve!: (value: Response) => void;
+    const promise = new Promise<Response>(accept => { resolve = accept; });
+    return { promise, resolve };
+  }
+  const first = heldResponse();
+  const second = heldResponse();
+  const fetch = vi.fn<typeof globalThis.fetch>().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  vi.stubGlobal("fetch", fetch);
+  const button = () => [...host.querySelectorAll("button")].find(b => b.textContent === "Show in folder")!;
+  try {
+    act(() => {
+      t.push({ t: "hello", bridge_version: "fixture", owner: owner("old"), local_reveal: true });
+      render(<SettingsLocations model={model} config={{ settingId: "location.config", label: "Configuration file" }}
+        data={{ settingId: "location.data", label: "Data folder" }} />, host);
+    });
+    act(() => button().click());
+    act(() => t.push({ t: "owner", event: "restarted", owner: owner("replacement") }));
+    act(() => button().click());
+    expect(fetch.mock.calls.map(([, request]) => JSON.parse(String(request?.body)).instance)).toEqual(["old", "replacement"]);
+    await act(async () => { first.resolve(new Response(null, { status: 502 })); await first.promise; });
+    expect(host.textContent).not.toContain("Could not show");
+    act(() => button().click());
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => { second.resolve(new Response(null, { status: 204 })); await second.promise; });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("Shown in folder");
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); vi.unstubAllGlobals(); }
 });

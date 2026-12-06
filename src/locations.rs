@@ -47,11 +47,11 @@ pub(crate) async fn observe(owner: &impl Owner, instance: &str, epoch: &str) -> 
         return None;
     }
     let result = response.result?;
-    let locations = Locations {
-        data_dir: path_fact(&result["data_dir"]),
-        config_path: path_fact(&result["config_path"]),
-    };
-    (locations.data_dir.is_some() || locations.config_path.is_some()).then_some(locations)
+    let fields = result.as_object()?;
+    Some(Locations {
+        data_dir: fields.get("data_dir").and_then(path_fact),
+        config_path: fields.get("config_path").and_then(path_fact),
+    })
 }
 
 pub(crate) fn available<O: Owner>(
