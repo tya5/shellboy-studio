@@ -135,7 +135,14 @@ function ThreadSetting({ model, row, details, enabled, highlighted }: { model: T
     const out = await model.ops.setThreadSetting(thread, row.field, value);
     if (lifetime.current !== scope || model.handle.peek() !== handle || model.data.owner.peek() !== owner) return;
     setSaving(false);
-    if (!out.ok) { setError(out.error.message); return; }
+    if (!out.ok) {
+      const details = out.error.kind === "owner" ? out.error.details as { reason?: unknown; capability?: unknown } | undefined : undefined;
+      setError(row.field === "cwd" && details?.capability === "cwd_change"
+        ? details.reason === "agent_capability_unsupported" ? t("agentConnection.cwdUnsupported")
+          : details.reason === "agent_capabilities_unknown" ? t("agentConnection.cwdUnknown") : out.error.message
+        : out.error.message);
+      return;
+    }
     if (out.value.thread_id !== thread) { setError(t("common.notReadable")); return; }
     const result = rows(out.value).flatMap(section => section.entries).find(r => r.field === row.field);
     setSettle({ expected: result?.own, previous: row.own, before: details });

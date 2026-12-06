@@ -33,6 +33,25 @@ type Decoded<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+export interface AgentCheckFacts {
+  launchable: boolean;
+  protocolSupported: boolean;
+  auth: "signedIn" | "notSignedIn" | "unknown";
+  resume: boolean;
+  cwdChange: boolean;
+}
+
+export function decodeAgentCheck(v: unknown): Decoded<AgentCheckFacts> {
+  if (isObject(v) && typeof v.launchable === "boolean" && typeof v.protocol_supported === "boolean"
+    && (v.auth === "signed_in" || v.auth === "not_signed_in" || v.auth === "unknown")
+    && isObject(v.capabilities) && typeof v.capabilities.resume === "boolean" && typeof v.capabilities.cwd_change === "boolean") {
+    return { ok: true, value: { launchable: v.launchable, protocolSupported: v.protocol_supported,
+      auth: v.auth === "signed_in" ? "signedIn" : v.auth === "not_signed_in" ? "notSignedIn" : "unknown",
+      resume: v.capabilities.resume, cwdChange: v.capabilities.cwd_change } };
+  }
+  return { ok: false, reason: "invalid agent connection.test result" };
+}
+
 export function encodeTest(target: TestTarget): Record<string, unknown> {
   if ("connection" in target) return { connection: target.connection };
   const c = target.candidate;

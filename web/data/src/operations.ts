@@ -9,7 +9,7 @@ import {admitMessageProvenance,sanitizeMessageRelation,validHistoryProvenance} f
 import {captureDecode,InputCaptureError} from './immutable-input';
 // Typed operations: the UX boundary for requests. Stateless wrappers over `Link.call`;
 // they never touch the store (saved facts change only by re-reading after a hint).
-import { decodeCredentialsClear, decodeCredentialsSet, decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest, type CredentialsClearResult, type CredentialsSetResult, type TestFacts, type TestTarget } from "./connection-setup";
+import { decodeAgentCheck, type AgentCheckFacts, decodeCredentialsClear, decodeCredentialsSet, decodeTest, encodeCredentialsClear, encodeCredentialsSet, encodeTest, type CredentialsClearResult, type CredentialsSetResult, type TestFacts, type TestTarget } from "./connection-setup";
 import { fromApiError, lostConnection, type Outcome } from "./errors";
 import type { Link } from "./link";
 import { decodeDefinitions, type DefinitionKind, type ShellDefinition } from "./schedules";
@@ -1069,15 +1069,18 @@ export class Operations {
   }
   onConfigWrite?: (fields: readonly string[]) => ((result: Record<string, unknown>) => void) | undefined;
   /** Not cancellable: a started write finishes and is reported. A missing `value` removes the key. */
-  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string): Promise<Outcome<Record<string, unknown>>> {
+  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
     const settle = this.onConfigWrite?.(changes.map(change => change.field));
-    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId });
+    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId, dispatch });
     if (out.ok) settle?.(out.value);
     return out;
   }
   /** One model-list GET against a saved connection or a candidate. Needs the `connection.setup` capability. */
   connectionTest(target: TestTarget, read?: ReadOptions): Promise<Outcome<TestFacts>> {
     return this.run("connection.test", encodeTest(target), outcomeDecoder(decodeTest), undefined, read);
+  }
+  agentConnectionTest(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentCheckFacts>> {
+    return this.run("connection.test", { connection }, outcomeDecoder(decodeAgentCheck), { dispatch });
   }
   /** Write-only. The value is sent once and never returned. */
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {

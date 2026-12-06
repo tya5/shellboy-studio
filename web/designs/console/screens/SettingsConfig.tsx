@@ -1,3 +1,4 @@
+import { AgentCommandEditor, AgentConnectionCheck, type AgentConnectionCheckState } from "./AgentConnectionSettings";
 import { tokenAmount } from "./usage-label";
 import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
@@ -215,6 +216,24 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, toolb
   const t = model.t.value;
   const editable = facts.file.valid;
   const values = facts.file.values ?? facts.loaded.values;
+  if (valueAt(values, ["connections", name, "kind"]) === "agent") {
+    const hash = facts.file.contentHash;
+    const ready = model.config.agentReady(name, hash);
+    const action = model.config.agentAction.value;
+    const receipt = ready && action?.name === name && action.hash === hash ? action.state : undefined;
+    const state: AgentConnectionCheckState = receipt === "checking" ? { kind: "checking" }
+      : receipt === "unavailable" ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
+      : !receipt ? { kind: "idle" }
+      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") }
+        : !receipt.protocolSupported ? { kind: "incompatible" }
+        : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
+    const command = valueAt(values, ["connections", name, "handler", "command"]);
+    return <><PageHeader title={name} toolbar={toolbar} />
+      <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
+      <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} />
+      <AgentConnectionCheck t={t} state={state} disabled={!ready} onCheck={() => void model.config.checkAgent(name, hash)} />
+    </>;
+  }
   const rows: Record<ConnectionField["placement"], Fact[]> = { main: [], advanced: [] };
   for (const { name: connection, path, field, settingId, label: labelKey } of settings) {
     if (connection !== name) continue;

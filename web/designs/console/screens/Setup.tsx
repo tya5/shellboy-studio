@@ -1,3 +1,4 @@
+import { AgentCommandEditor } from "./AgentConnectionSettings";
 import { useState } from "preact/hooks";
 import { CAPABILITY_CONNECTION_SETUP, DIALECTS, formatRoute, OLLAMA_CONTEXT_URL, SERVICES, type DesignContext, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -21,6 +22,7 @@ export function Setup({ context }: { context: DesignContext }) {
   const t = model.t.value;
   const s = model.setup;
   const [filter, setFilter] = useState("");
+  const [external, setExternal] = useState(false);
   const probe = s.probe.value;
   const service = s.service.value;
   const env = s.env.value;
@@ -113,10 +115,13 @@ export function Setup({ context }: { context: DesignContext }) {
     <div class="mon"><div class="setup">{head}
       <Section title={t("setup.connectionDetails")} actions={saving ? undefined : <a class="nav-link" href={formatRoute({ view: "setup", step: "share" })}>{t("share.importAction")}</a>}>
         <fieldset class="setup-fields" disabled={saving}>
-        <Field as="select" label={t("setup.svc.label")} value={service?.id ?? ""} onSelectChange={(id) => {
+        <Field as="select" label={t("setup.svc.label")} value={external ? "external" : service?.id ?? ""} onSelectChange={(id) => {
+          setExternal(id === "external");
           const preset = SERVICES.find((entry) => entry.id === id);
+          if (id === "external") model.config.ensure();
           if (preset) { setFilter(""); s.choose(preset.id); }
-        }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] }))]} help={service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} />
+        }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] })), { value: "external", label: t("agentConnection.provider") }]} help={!external && service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} />
+        {external ? <AgentCommandEditor model={model} hash={model.config.read.value.value?.file.contentHash ?? ""} /> : <>
         {service ? <>
           {service.askUrl || s.editing.value ? <Field label={t("setup.url.label")} class="mono" placeholder="https://" autoComplete="off" spellcheck={false} value={s.baseUrl.value} onInput={(e) => s.setBaseUrl(e.currentTarget.value)} help={t(service.id === "local" ? "setup.url.local" : service.id === "litellm" ? "setup.url.litellm" : "setup.url.other")} /> : <KeyValue rows={[{ key: t("setup.url.fixed"), value: service.baseUrl, mono: true }]} />}
           {service.askDialect || s.editing.value ? <Field as="select" label={t("setup.dialect.label")} value={s.api.value} onSelectChange={(value) => {
@@ -156,6 +161,7 @@ export function Setup({ context }: { context: DesignContext }) {
             <div class="setup-actions"><Button variant="primary" disabled={!!saveBlock} disabledReason={saveBlock ? t(saveBlock) : ""} onClick={() => void s.save()}>{save.kind === "saving" ? t("setup.save.saving") : t("setup.save.run")}</Button></div>
           </> : null}
         </> : null}
+        </>}
         </fieldset>
       </Section>
     </div></div>

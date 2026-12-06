@@ -449,6 +449,8 @@ export class AppModel {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
       if (instance) this.config.observeInstance(instance);
+      this.config.observeAgentOwner(owner.state === "connected" && instance && owner.info.operation_epoch
+        && this.data.connection.value === "open" ? { instance, epoch: owner.info.operation_epoch } : undefined);
     }));
     this.disposers.push(effect(() => {
       if (this.data.configChanged.value > 0 && this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) {

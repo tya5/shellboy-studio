@@ -620,6 +620,8 @@ fn handle_frame<O: Owner>(
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
+            let selected_connection_action = selected_instance.is_some()
+                && matches!(command.as_str(), "connection.test" | "config.set");
             let selected_required = viewer_read
                 || portable_app
                 || docs
@@ -640,6 +642,7 @@ fn handle_frame<O: Owner>(
                         || index_maintenance
                         || thread_trim
                         || thread_ask
+                        || selected_connection_action
                         || matches!(
                             command.as_str(),
                             "attachment.add"

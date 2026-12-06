@@ -28,9 +28,9 @@ it("uses templates only to prefill one full command and passes edits through int
   expect(host.querySelectorAll("input")).toHaveLength(1);
   const choose = (value: string) => act(() => { select.value = value; select.dispatchEvent(new Event("change")); });
   choose("claude");
-  expect(input.value).toBe("shellboy-acp-client claude-agent-acp");
+  expect(input.value).toBe("shellboy-acp-client -- claude-agent-acp");
   choose("gemini");
-  expect(input.value).toBe("shellboy-acp-client gemini --acp");
+  expect(input.value).toBe("shellboy-acp-client -- gemini --acp");
   choose("custom");
   expect(input.value).toBe("");
   act(() => { input.value = 'my-handler --flag "two words"'; input.dispatchEvent(new Event("input")); });
