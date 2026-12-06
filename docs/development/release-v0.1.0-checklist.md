@@ -146,6 +146,16 @@ now include AGENTS and all docs, including architecture, rather than selected
 files with dangling README links. This is local packaging evidence, not target
 binary or hosted-workflow success. Run the check from CI and release jobs.
 
+Before dispatching a release, also run
+`python3 tools/check-workflows.py --actionlint /path/to/actionlint`.
+Provision actionlint 1.7.12 separately from the
+[upstream release](https://github.com/rhysd/actionlint/releases/tag/v1.7.12),
+verifying your platform archive against its published SHA-256 digest before
+extracting it. This preflight requires the explicit binary and parses both
+`.yml` and `.yaml` workflows. It does not download tools or change the Checks
+job or landing requirements.
+
+
 The baseline also failed `cargo fmt --check`; rustfmt-only changes in
 `src/events.rs`, `src/guide_preference.rs`, `src/server.rs`, `src/main.rs` remove
 that known failure without changing logic or integration scope. Typed tests and
