@@ -21,6 +21,7 @@ pub enum MaintenancePhase {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Maintenance {
+    pub attempt_id: uuid::Uuid,
     pub action: MaintenanceAction,
     pub phase: MaintenancePhase,
     pub outcome: Option<MaintenanceOutcome>,
