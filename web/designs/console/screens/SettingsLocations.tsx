@@ -1,3 +1,4 @@
+import { CopyButton } from "../system/components/CopyButton";
 import { useRef, useState } from "preact/hooks";
 import type { OwnerLocations } from "../../../data/src/protocol";
 import type { OwnerView } from "../../../data/src/store";
@@ -28,13 +29,8 @@ function LocationRow({ model, row, owner, locations, kind, path }: { model: AppM
   const current = () => model.data.owner.peek() === owner && model.data.ownerLocations.peek() === locations;
   const local = model.data.localReveal.value && instance && epoch;
   return <SettingRow {...row} control={path ? <LocationPath key={path} path={path}>
-    <Button variant="ghost" onClick={() => {
-      if (!current()) return;
-      const reportCopy = (ok: boolean) => {
-        if (current()) setFeedback({ owner, locations, message: t(ok ? "set.locationsCopied" : "output.copyFailed") });
-      };
-      void navigator.clipboard.writeText(path).then(() => reportCopy(true), () => reportCopy(false));
-    }}>{t("set.locationsCopy")}</Button>
+    <CopyButton treatment="text" text={path} canCopy={current} label={t("set.locationsCopy")}
+      copiedLabel={t("set.locationsCopied")} failedLabel={t("output.copyFailed")} />
     {local && <Button variant="ghost" onClick={() => {
       if ((revealPending.current?.owner === owner && revealPending.current.locations === locations) || !current() || !model.data.localReveal.peek()) return;
       const attempt = { owner, locations };
