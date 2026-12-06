@@ -1,26 +1,71 @@
+import { signal } from "@preact/signals-core";
 import type { Outcome } from "../../../data/src";
 
 export type Receipt = Outcome<Record<string, unknown>>;
-export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" | "cancel" | "raw" };
-export type Review =
-  | { phase: "idle" }
-  | { phase: "reviewing"; owner: object; evidence: object; action: ReviewAction; receipt?: Receipt }
-  | { phase: "sending"; owner: object; action: ReviewAction }
-  | { phase: "settled"; owner: object; receipt: Receipt };
+export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" };
+export type Evidence = { owner: object; publication: object };
+export type PreviewRequest = Evidence & { action: ReviewAction };
+export type Attempt = PreviewRequest & { mode: "apply" | "cancel" };
+export const indexStates = ["ready", "running", "failed", "already_int8", "empty", "low_room", "low_disk", "no_active_index", "no_retained_source"] as const;
+export const requeueDecisions = ["automatic", "auto_history_off", "other_configuration", "paused", "none"] as const;
+export type IndexPreview =
+  | { kind: "remove"; removable: boolean; vectorBytes?: number; blocked?: string }
+  | { kind: "run" | "revert"; state?: typeof indexStates[number]; requeue?: typeof requeueDecisions[number];
+      addedBytes?: number; missingSegments?: number; canCancel: boolean };
+export type IndexPreviewReceipt = Outcome<IndexPreview>;
+type Review = { request: PreviewRequest; preview?: IndexPreviewReceipt };
+export type ReviewState = { open: boolean; review?: Review; attempt?: Attempt; result?: { owner: object; receipt: Receipt } };
 export type ReviewEvent =
-  | { type: "review"; owner: object; evidence: object; action: ReviewAction }
-  | { type: "close" }
-  | { type: "preview"; request: Review; receipt: Receipt }
-  | { type: "confirm"; evidence: object; owner: object }
-  | { type: "result"; request: Review; owner: object; receipt: Receipt };
+  | { type: "open" | "close" }
+  | { type: "review"; request: PreviewRequest }
+  | { type: "preview"; request: PreviewRequest; receipt: IndexPreviewReceipt }
+  | { type: "confirm"; request: PreviewRequest; current: Evidence; mode: Attempt["mode"] }
+  | { type: "result"; attempt: Attempt; owner: object; receipt: Receipt };
 
-export function reviewTransition(state: Review, event: ReviewEvent): Review {
+export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner && a.publication === b.publication;
+const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+const member = <T extends string>(items: readonly T[], v: unknown) => items.find(item => item === v);
+
+export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" }>, receipt: Receipt): IndexPreviewReceipt {
+  if (!receipt.ok) return receipt;
+  const v = receipt.value;
+  return { ok: true, value: action.kind === "remove"
+    ? { kind: "remove", removable: v.removable === true, vectorBytes: count(v.vector_payload_bytes_freed), blocked: typeof v.blocked_by === "string" ? v.blocked_by : undefined }
+    : { kind: action.kind, state: member(indexStates, v.state), requeue: member(requeueDecisions, v.requeue),
+        addedBytes: count(v.added_vector_payload_bytes), missingSegments: count(v.missing_segments),
+        canCancel: (v.state === "running" || v.state === "failed") && typeof v.conversion === "object"
+          && v.conversion !== null && "phase" in v.conversion && v.conversion.phase === "copy" } };
+}
+
+export function canConfirm(review: Review, mode: Attempt["mode"]): boolean {
+  if (review.request.action.kind === "raw") return mode === "apply";
+  const v = review.preview?.ok ? review.preview.value : undefined;
+  if (!v || v.kind !== review.request.action.kind) return false;
+  if (mode === "cancel") return v.kind === "run" && v.canCancel;
+  if (v.kind === "remove") return v.removable;
+  if (v.kind === "revert") return v.state === "ready" && v.requeue !== undefined && v.requeue !== "none";
+  return v.state === "ready" || v.state === "failed";
+}
+
+export function reviewTransition(state: ReviewState, event: ReviewEvent): ReviewState {
   switch (event.type) {
-    case "close": return state.phase === "reviewing" ? { phase: "idle" } : state;
-    case "review": return state.phase === "sending" ? state : { phase: "reviewing", owner: event.owner, evidence: event.evidence, action: event.action };
-    case "preview": return state === event.request && state.phase === "reviewing" ? { ...state, receipt: event.receipt } : state;
-    case "confirm": return state.phase === "reviewing" && state.evidence === event.evidence && state.owner === event.owner ? { phase: "sending", owner: event.owner, action: state.action } : state;
-    case "result": return state === event.request && state.phase === "sending"
-      ? state.owner === event.owner ? { phase: "settled", owner: event.owner, receipt: event.receipt } : { phase: "idle" } : state;
+    case "open": return { ...state, open: true };
+    case "close": return { ...state, open: false, review: undefined };
+    case "review": return !state.open || state.attempt ? state : { ...state, review: { request: event.request } };
+    case "preview": return state.review?.request === event.request ? { ...state, review: { request: event.request, preview: event.receipt } } : state;
+    case "confirm": return state.review?.request === event.request && matchesEvidence(event.request, event.current) && canConfirm(state.review, event.mode)
+      ? { ...state, review: undefined, attempt: { ...event.request, mode: event.mode } } : state;
+    case "result": return state.attempt !== event.attempt ? state : { ...state, attempt: undefined,
+      result: event.attempt.owner === event.owner ? { owner: event.owner, receipt: event.receipt } : state.result };
+  }
+}
+
+export class StorageReviewSession {
+  readonly state = signal<ReviewState>({ open: false });
+  accept(event: ReviewEvent): ReviewState {
+    return this.state.value = reviewTransition(this.state.peek(), event);
+  }
+  admitsSend(attempt: Attempt, current: Evidence): boolean {
+    return this.state.peek().attempt === attempt && matchesEvidence(attempt, current);
   }
 }
