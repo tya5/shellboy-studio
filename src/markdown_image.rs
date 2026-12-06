@@ -33,26 +33,26 @@ async fn read(
         return Err(StatusCode::CONFLICT);
     }
     let given = local_path(&q.path).ok_or(StatusCode::BAD_REQUEST)?;
-    let kind = match given
+    let format = given
         .extension()
-        .and_then(|v| v.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        _ => return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
-    };
+        .and_then(|extension| extension.to_str())
+        .and_then(|extension| {
+            RASTER_FORMATS.iter().find(|format| {
+                format
+                    .suffixes
+                    .iter()
+                    .any(|suffix| extension.eq_ignore_ascii_case(suffix))
+            })
+        })
+        .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
     let bytes = reader(&given).await?;
-    if raster_type(&bytes) != Some(kind) {
+    if !(format.matches)(&bytes) {
         return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
     if !selected() {
         return Err(StatusCode::CONFLICT);
     }
-    Ok((kind, bytes))
+    Ok((format.mime, bytes))
 }
 
 pub(crate) async fn read_local_file(path: &Path) -> Result<Vec<u8>, StatusCode> {
@@ -65,19 +65,34 @@ pub(crate) async fn read_local_file(path: &Path) -> Result<Vec<u8>, StatusCode> 
     file.read_buffered().await.map_err(file_error)
 }
 
-fn raster_type(bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if bytes.starts_with(b"\xff\xd8\xff") {
-        Some("image/jpeg")
-    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        Some("image/gif")
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
-        Some("image/webp")
-    } else {
-        None
-    }
+struct RasterFormat {
+    suffixes: &'static [&'static str],
+    mime: &'static str,
+    matches: fn(&[u8]) -> bool,
 }
+
+const RASTER_FORMATS: &[RasterFormat] = &[
+    RasterFormat {
+        suffixes: &["png"],
+        mime: "image/png",
+        matches: |bytes| bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+    },
+    RasterFormat {
+        suffixes: &["jpg", "jpeg"],
+        mime: "image/jpeg",
+        matches: |bytes| bytes.starts_with(b"\xff\xd8\xff"),
+    },
+    RasterFormat {
+        suffixes: &["gif"],
+        mime: "image/gif",
+        matches: |bytes| bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+    },
+    RasterFormat {
+        suffixes: &["webp"],
+        mime: "image/webp",
+        matches: |bytes| bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+    },
+];
 
 pub(crate) async fn image<O: Owner>(
     State(state): State<AppState<O>>,
@@ -160,16 +175,43 @@ mod tests {
         assert_eq!(result, Err(StatusCode::CONFLICT));
     }
 
-    #[test]
-    fn accepts_only_the_supported_raster_signatures() {
-        for (bytes, mime) in [
-            (b"\x89PNG\r\n\x1a\n".as_slice(), "image/png"),
-            (b"\xff\xd8\xff".as_slice(), "image/jpeg"),
-            (b"GIF89a".as_slice(), "image/gif"),
-            (b"RIFF....WEBP".as_slice(), "image/webp"),
+    #[tokio::test]
+    async fn admits_only_supported_suffixes_with_matching_signatures() {
+        let query = |name: &str| ImageQuery {
+            instance: "owner".into(),
+            epoch: "owner.0".into(),
+            path: std::env::temp_dir().join(name).to_str().unwrap().into(),
+        };
+        for (name, bytes, mime) in [
+            ("test.PNG", b"\x89PNG\r\n\x1a\n".as_slice(), "image/png"),
+            ("test.jpg", b"\xff\xd8\xff".as_slice(), "image/jpeg"),
+            ("test.jpeg", b"\xff\xd8\xff".as_slice(), "image/jpeg"),
+            ("test.gif", b"GIF87a".as_slice(), "image/gif"),
+            ("test.gif", b"GIF89a".as_slice(), "image/gif"),
+            ("test.webp", b"RIFF....WEBP".as_slice(), "image/webp"),
         ] {
-            assert_eq!(raster_type(bytes), Some(mime));
+            assert_eq!(
+                read(&query(name), || true, async |_| Ok(bytes.to_vec())).await,
+                Ok((mime, bytes.to_vec()))
+            );
         }
-        assert_eq!(raster_type(b"<svg></svg>"), None);
+        assert_eq!(
+            read(
+                &query("test.png"),
+                || true,
+                async |_| Ok(b"GIF89a".to_vec())
+            )
+            .await,
+            Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        );
+        assert_eq!(
+            read(
+                &query("test.svg"),
+                || true,
+                async |_| panic!("unsupported suffix must not read")
+            )
+            .await,
+            Err(StatusCode::UNSUPPORTED_MEDIA_TYPE),
+        );
     }
 }
