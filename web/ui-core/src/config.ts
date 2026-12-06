@@ -354,6 +354,11 @@ export class ConfigEditor {
     this.connectionAction.value = { name, state: result.ok ? "cleared" : uncertain ? "unconfirmed" : "failed" };
   }
 
+  loadedConnections(instance: string): unknown {
+    const read = this.read.value;
+    return instance === this.acceptedInstance && !read.error ? read.value?.loaded.values?.connections : undefined;
+  }
+
   /** Settings and the Conversation model picker share one snapshot and read lifetime. */
   ensure(): void {
     if (this.shown) return;

@@ -277,7 +277,12 @@ describe("Desktop navigation", () => {
 
 describe("Thread model picker", () => {
   it("opens from the composer model and effort chip and explains when changes apply", async () => {
-    const { model, t, db } = await fixtureModel({ capabilities: ["history.window", "thread.settings"] });
+    const { model, t, db } = await fixtureModel({ capabilities: ["history.window", "thread.settings", "config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      const values = { connections: { [db.details.lead!.connection]: {} } };
+      const snapshot = { present: true, valid: true, content_hash: "fixture", values };
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: snapshot, file: snapshot } } : answer(call);
+    } });
     const el = draw(model);
     const button = [...el.querySelectorAll<HTMLButtonElement>(".composer-row button")].find((b) => text(b).includes("example-model"))!;
     button.focus();

@@ -45,4 +45,4 @@ Place reasons with the blocked chooser, model choice, or effort buttons using th
 
 For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Hide effort for the selected agent, not for HTTP connections. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through the ordinary Core `model.list` catalog; it never probes an agent or fabricates models.
 
-Only accepted `model.list` results establish the connection kind and offered rows. While loading or after a refused read, do not offer a fallback row or a write whose connection kind is unconfirmed.
+Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show only the current connection row and admit no edits. An empty agent declaration is shown only after a successful list result.
