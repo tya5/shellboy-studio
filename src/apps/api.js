@@ -47,6 +47,7 @@
   const shellboy = {
     app: undefined,
     ready: undefined,
+    file: { read: (path, cursor) => call("file.read", { path, cursor }) },
     data: {
       read: (path) => call("data.read", { path }),
       write: (path, text, options) => call("data.write", { path, text, ...(options && "hash" in options ? { hash: options.hash, check: true } : {}) }),

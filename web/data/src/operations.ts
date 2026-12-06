@@ -866,8 +866,8 @@ export class Operations {
     return this.run("apps.open", { name, ...(params === undefined ? {} : { params }), ...(portable ? { folder_key: portable.folderKey, ...(portable.focusOnly ? { focus_only: true } : {}) } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
   /** One API call from an app's page, for the app the caller named. */
-  appsCall(name: string, op: string, args: unknown, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.call", { name, op, args }, outcomeDecoder(decodeRecord), undefined, read);
+  appsCall(name: string, op: string, args: unknown, read?: ReadOptions, session?: string): Promise<Outcome<Record<string, unknown>>> {
+    return this.run("apps.call", { name, op, args, ...(session ? { session } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
   }
   async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);

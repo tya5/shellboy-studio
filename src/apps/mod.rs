@@ -10,6 +10,7 @@ mod backend;
 pub mod catalog;
 mod host;
 mod launch_params;
+mod viewer_file;
 
 use crate::{artifact_content, hub::Hub, owner::Owner};
 use axum::{
@@ -53,6 +54,7 @@ struct Opened {
     version: i64,
     /// A static page: only `ENTRY`, with no app API and no neighbouring files.
     page: bool,
+    viewer: Option<viewer_file::Grant>,
 }
 
 type Fail = (&'static str, String);
@@ -327,7 +329,20 @@ impl<O: Owner> Apps<O> {
         values: Option<&Value>,
         intent: &OpenIntent,
     ) -> Result<Value, LaunchFail> {
+        let selected = match intent {
+            OpenIntent::PortableOpen { instance, .. } => Some(instance.clone()),
+            OpenIntent::Ordinary if values.and_then(|v| v.get("path")).is_some() => {
+                self.viewer_instance()
+            }
+            _ => None,
+        };
         let latest = match intent {
+            OpenIntent::Ordinary if selected.is_some() => catalog::latest(
+                &|command| self.owner_value_at(command, selected.as_deref()),
+                name,
+            )
+            .await
+            .map_err(owner_fail)?,
             OpenIntent::Ordinary => self.latest(name).await?,
             OpenIntent::PortableOpen {
                 instance,
@@ -411,6 +426,14 @@ impl<O: Owner> Apps<O> {
                     artifact: latest.artifact.clone(),
                     version: latest.version,
                     page,
+                    viewer: if page {
+                        None
+                    } else {
+                        selected
+                            .filter(|instance| self.viewer_instance().as_ref() == Some(instance))
+                            .zip(params.get("path").cloned())
+                            .map(|(instance, path)| viewer_file::Grant { instance, path })
+                    },
                 },
             ));
         }

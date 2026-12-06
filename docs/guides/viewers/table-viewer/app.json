@@ -1,0 +1,29 @@
+{
+  "params": [
+    {
+      "name": "path",
+      "label": "File path",
+      "kind": "text",
+      "required": true
+    },
+    {
+      "name": "format",
+      "label": "Display as",
+      "kind": "choice",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Auto"
+        },
+        {
+          "value": "csv",
+          "label": "CSV"
+        },
+        {
+          "value": "json",
+          "label": "JSON"
+        }
+      ]
+    }
+  ]
+}

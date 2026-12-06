@@ -14,7 +14,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -433,7 +433,52 @@ pub(crate) struct OpenFile {
     len: u64,
 }
 
+/// The metadata identity compared across viewer pages and around each read.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ReadStamp {
+    pub(crate) len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    file_id: (u64, u64),
+}
+
+impl std::fmt::Display for ReadStamp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
 impl OpenFile {
+    pub(crate) async fn read_stamp(&self) -> Result<ReadStamp, ReadFileError> {
+        let meta = self.file.metadata().await?;
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Ok(ReadStamp {
+            len: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            file_id: (meta.dev(), meta.ino()),
+        })
+    }
+
+    pub(crate) async fn read_page(
+        mut self,
+        offset: u64,
+        size: u64,
+        stamp: &ReadStamp,
+    ) -> Result<Vec<u8>, ReadFileError> {
+        if stamp.len != self.len || size > self.len.saturating_sub(offset) {
+            return Err(ReadFileError::Refused);
+        }
+        self.file.seek(std::io::SeekFrom::Start(offset)).await?;
+        let mut bytes = Vec::new();
+        (&mut self.file).take(size).read_to_end(&mut bytes).await?;
+        if bytes.len() as u64 != size || self.read_stamp().await? != *stamp {
+            return Err(ReadFileError::Refused);
+        }
+        Ok(bytes)
+    }
+
     pub(crate) fn len(&self) -> u64 {
         self.len
     }

@@ -52,6 +52,20 @@ reference must stay fixed independently of that folder.
 The optional `#L7` identifies the line in the reference; Studio does not promise
 a native editor jump. Backticks and paths in prose do not create file actions.
 
+## Show a file in a viewer app
+
+Read the Viewer starters section of `docs/app-guide.md`. Copy a complete starter from
+`$SHELLBOY_DATA_DIR/studio/docs/viewers/` to a writable project folder and register it as a
+`shellboy-app:` artifact. Use its actual folder basename and percent-encode the `path` value:
+
+```markdown
+[Open the notes](shellboy-app:file-viewer?path=docs%2Frelease%20notes.md&format=markdown)
+```
+
+The viewer reads only the launch session's accepted path. A relative path starts at that
+app's owning Thread cwd. This read is available for local Core only; don't copy sensitive
+paths into a link or claim a remote read succeeded.
+
 ## Protocol compatibility
 
 Studio v0.9.1 pairs with Core v0.23.0 (IPC 85); its desktop packages

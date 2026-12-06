@@ -348,8 +348,17 @@ export class AppsModel {
       this.calls.set(key, state);
     }
     if (state.count >= MAX_APP_CALLS) return { ok: false, error: { code: "busy", message: "Too many calls are waiting" } };
+    let session: string | undefined;
+    let selectedInstance: string | undefined;
+    if (op === "file.read") {
+      const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === key);
+      const owner = this.data.owner.peek();
+      selectedInstance = owner.state === "connected" && tab?.owner === owner ? owner.info.instance_id ?? undefined : undefined;
+      session = tab?.url.match(/^\/a\/([a-f0-9]{32})\/index\.html$/)?.[1];
+      if (!session || !selectedInstance) return { ok: false, error: { code: "file_unavailable", message: "Viewer launch is no longer current" } };
+    }
     state.count++;
-    const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op) });
+    const out = await this.ops.appsCall(name, op, args, { cancel: state.cancel, waits: WAITING_OPS.has(op), selectedInstance }, session);
     state.count--;
     if (out.ok) return out.value as { ok: boolean };
     return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: out.error.message } };

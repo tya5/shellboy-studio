@@ -10,28 +10,78 @@ pub(crate) fn generated_directory(data: &Path) -> PathBuf {
 
 pub(crate) struct GeneratedCopy {
     pub path: PathBuf,
-    contents: fn(&str) -> &str,
+    contents: Contents,
+}
+
+enum Contents {
+    User,
+    Bundled(&'static str),
 }
 
 pub(crate) fn generated_outputs(folder: &Path) -> impl Iterator<Item = GeneratedCopy> {
     [
         GeneratedCopy {
             path: folder.join("user-guide.md"),
-            contents: |guide| guide,
+            contents: Contents::User,
         },
         GeneratedCopy {
             path: folder.join("app-guide.md"),
-            contents: |_| crate::apps::GUIDE,
+            contents: Contents::Bundled(crate::apps::GUIDE),
         },
     ]
     .into_iter()
+    .chain(viewers(folder))
+}
+
+fn viewers(folder: &Path) -> impl Iterator<Item = GeneratedCopy> + '_ {
+    macro_rules! viewer {
+        ($name:literal) => {
+            (
+                $name,
+                include_str!(concat!("../docs/guides/viewers/", $name, "/app.json")),
+                include_str!(concat!("../docs/guides/viewers/", $name, "/index.html")),
+            )
+        };
+    }
+    [
+        viewer!("file-viewer"),
+        viewer!("diff-viewer"),
+        viewer!("table-viewer"),
+    ]
+    .into_iter()
+    .flat_map(move |(name, manifest, html)| {
+        let dir = folder.join("viewers").join(name);
+        [
+            ("app.json", manifest),
+            ("index.html", html),
+            (
+                "viewer.js",
+                include_str!("../docs/guides/viewers/viewer.js"),
+            ),
+            (
+                "viewer.css",
+                include_str!("../docs/guides/viewers/viewer.css"),
+            ),
+        ]
+        .map(|(file, contents)| GeneratedCopy {
+            path: dir.join(file),
+            contents: Contents::Bundled(contents),
+        })
+    })
 }
 
 pub fn install(data_dir: &Path, guide: &str) -> io::Result<PathBuf> {
     let folder = std::path::absolute(generated_directory(data_dir))?;
     fs::create_dir_all(&folder)?;
     for copy in generated_outputs(&folder) {
-        fs::write(copy.path, (copy.contents)(guide))?;
+        fs::create_dir_all(copy.path.parent().expect("guide copy has a parent"))?;
+        fs::write(
+            copy.path,
+            match copy.contents {
+                Contents::User => guide,
+                Contents::Bundled(text) => text,
+            },
+        )?;
     }
     Ok(folder)
 }

@@ -58,6 +58,7 @@ Every call returns a promise and rejects with an `Error` that has a `code`.
 |---|---|
 | `shellboy.params` | Read-only exact launch strings, after `await shellboy.ready` |
 | `shellboy.app` | `{name, title, thread}`, after `await shellboy.ready` |
+| `shellboy.file.read(path, cursor?)` | A regular-file page `{base64, next_cursor}`. Local Core only; `remote_core_unavailable` means no bytes were read. See Viewer starters below. |
 | `shellboy.data.read(path)` | `{exists, text, hash}`, UTF-8, up to 8 MiB |
 | `shellboy.data.write(path, text, {hash})` | `{hash}`. With `hash`, fails with code `conflict` if the file changed since you read it; `hash: null` means it must not exist yet. Without the option, overwrites |
 | `shellboy.data.list(path?)` | `{entries: [{name, dir, size}]}`; examines up to 4096 entries in the requested directory |
@@ -273,3 +274,34 @@ The form follows declaration order. Names begin with an ASCII letter and use up 
 The portable contract is this app format, the values and `shellboy` API documented here. Do not depend on Studio's UI, DOM, internal artifact bookmark representation, or tab state. Identical validated sets focus an existing in-memory tab. Studio does not restore tabs or store parameter history. Use `data/` for app-owned state. Values in bookmarks are visible, so do not use them for secrets or access controls.
 
 Named-instance links and `shellboy.instance` are retired. Studio no longer reads or writes `.instances.json` and never migrates or deletes files in `data/`. Check the exact registered folder before manually removing only its obsolete `.instances.json` metadata; choose any mapping of older app data explicitly in the app.
+
+## Viewer starters
+
+Studio generates copyable `file-viewer`, `diff-viewer` and `table-viewer` folders under
+`$SHELLBOY_DATA_DIR/studio/docs/viewers/`. Copy one complete folder to a writable project
+location, give it a unique basename, adapt it if needed, then register its folder with
+`shellboy artifact add --uri shellboy-app:./FOLDER`. Do not edit the generated copies.
+These are examples, not installed apps or Services recipes. No separate backend is required.
+
+Each starter reads its required `path` launch parameter directly. File Viewer shows a small
+Markdown subset, UTF-8 text or raster images. Diff Viewer shows a saved diff as plain text; it
+never runs Git. Table Viewer shows CSV or a JSON array of objects as text cells (500 rows and
+50 columns at most). Files are limited to 8 MiB and pages to 48 KiB. Follow the returned
+`next_cursor` until null; concatenate decoded bytes before decoding UTF-8. Do not interpret
+file content as HTML or evaluate formulas.
+
+After `await shellboy.ready`, pass `shellboy.params.path` to `shellboy.file.read`. The bridge
+allows only that exact accepted launch path for the current app session and connected Core;
+a page cannot supply a different path, owner or Thread. Absolute paths refer to that Core's
+machine; relative paths resolve against the app-owning Thread's current working directory.
+This API does not write, list directories, or execute commands. If Core is remote, it refuses
+with `remote_core_unavailable`; it never reads the Studio host as a fallback. Only open or
+share paths appropriate to the app and person: launch links and bookmarks show parameter values.
+
+Use the actual registered folder basename and URL-encode the path value in ordinary Markdown:
+
+```markdown
+[Open the deployment notes](shellboy-app:file-viewer?path=docs%2Fdeployment%20notes.md&format=markdown)
+[Open the saved diff](shellboy-app:diff-viewer?path=changes.diff)
+[Open the results table](shellboy-app:table-viewer?path=results.csv&format=csv)
+```
