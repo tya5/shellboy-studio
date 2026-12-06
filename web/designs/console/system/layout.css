@@ -191,17 +191,15 @@
   .branch-sides{grid-template-columns:minmax(0,1fr)}
   .branches-bar{display:flex;flex:none;align-items:center;justify-content:space-between;gap:var(--space-8);padding:var(--space-8) var(--space-12);border-block-start:1px solid var(--line);background:var(--panel)}
   .branches-bar-text{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);min-width:0}
-  .apps-list{padding:var(--space-12)}
   .apps-alerts{padding:var(--space-8)}
   .subview{grid-template-columns:minmax(0,1fr);grid-auto-rows:min-content;overflow:auto}
-  .subview-main{overflow:visible;padding:0 var(--space-12) var(--space-12)}
+  .subview-main{overflow:visible}
+  :is(.subview-main,.apps-list){padding:0 0 var(--space-12)}
   /* The first pane row uses the same height and inline inset as the phone header. */
   .subview .secnav-toolbar{box-sizing:border-box;display:flex;flex:none;flex-wrap:nowrap;align-items:center;min-block-size:var(--size-header);block-size:var(--size-header);gap:var(--space-8);padding-block:0;padding-inline:max(var(--space-8),env(safe-area-inset-left)) max(var(--space-8),env(safe-area-inset-right))}
   .secnav-leading{display:flex;flex:none}
-  :is(.subview-main:not([data-phone-toolbar-at-edge]),.apps-list) .secnav-toolbar{margin-inline:calc(-1 * var(--space-12))}
-  .subview-main[data-phone-toolbar-at-edge]{padding-inline:0}
-  .subview-main[data-phone-toolbar-at-edge] .section-pane-content{padding-inline:var(--space-12)}
-  .apps-list:has(>.secnav-toolbar){padding-block-start:0}
+  /* The toolbar slot and its enclosing wrappers stay full width; sibling body slots are inset. */
+  :where(.subview-main,.apps-list,.subview-main :has(.secnav-toolbar)) > :not(.secnav-toolbar,:has(.secnav-toolbar)){margin-inline:var(--space-12)}
   .apps-list>.secnav-toolbar h1{flex:1;min-inline-size:0;margin:0}
   .apps-toolbar.secnav-toolbar>strong{margin-inline-end:auto}
   .charts{grid-template-columns:minmax(0,1fr)}

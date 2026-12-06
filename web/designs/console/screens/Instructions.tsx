@@ -73,7 +73,6 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
   };
   return <div class="stack" ref={root} data-setting-id="thread.instructions" tabIndex={-1}>
     {usePaneHeading && <PageHeader title={t('instructions.title')} />}
-    <div class="section-pane-content">
     <Section hideHeading={usePaneHeading} title={t('instructions.title')}>
       {!thread && <Button variant="primary" buttonRef={add} disabled={!!reason || !instance} disabledReason={reason ?? t('instructions.unavailable')}
         onClick={event => setIntent({ kind: 'add', opener: event.currentTarget })}>{t('instructions.add')}</Button>}
@@ -109,7 +108,6 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
             : <>{toggle}{!thread && <LayerMenu label={t('instructions.actions', { name })} entries={menu} />}</>} />;
       })}
     </Section>
-    </div>
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
         close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
