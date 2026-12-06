@@ -50,17 +50,15 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
     selected: review.selected.value, pending: review.pending.value, loading: review.loading.value,
     complete: review.complete.value, stale: review.stale.value, cursor: review.cursor.value,
     error: review.error.value, listError: review.listError.value,
-  }} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
+  }} trimTarget={{ model, instance, epoch }} blocked={model.ops.measurementBlocked(instance)} exportState={exportReview.kind} consultScope={review}
     canConsult={review.hasSnapshot.value && model.connection.value === "connected" && model.data.rescue.value === null && model.storageConsult.view.value === "ready"}
     commands={{
       measure: all => void review.measure(all), stop: () => review.stop(), select: (id, checked) => review.select(id, checked),
       refresh: () => void review.refresh(), more: () => void review.more(), retire: retireActions,
-      trim: id => { if (current()) model.openThreadTrim(id, instance, epoch); },
       archive: id => {
         if (!current()) return;
         void model.archive(id, { instance, epoch }).then(out => {
-          if (out === "missing") review.remove(id);
-          else if (out === "archived") review.archived(id);
+          if (out) review.settleArchive(id, out);
         });
       },
       export: id => void exportReview.start(exportThread, { instance, epoch, thread_id: id },
@@ -90,15 +88,16 @@ export type LargeThreadsSnapshot = { [K in "rows" | "sizes" | "unreadable" | "se
 export type LargeThreadsViewProps = {
   t: Translate; snapshot: LargeThreadsSnapshot; onBack(): void; blocked: boolean;
   exportState: ThreadExportReview["kind"]; consultScope: object; canConsult: boolean;
+  trimTarget?: { model: Pick<AppModel, "openThreadTrim">; instance: string; epoch: string };
   commands: {
     measure(all: boolean): void; stop(): void; select(id: string, checked: boolean): void; refresh(): void; more(): void;
-    trim(id: string): void; archive(id: string): void; export(id: string): void; retire(): void;
+    archive(id: string): void; export(id: string): void; retire(): void;
     startDelete(row: LargeThreadRow): boolean; consult(goal: string): Promise<string | undefined>;
   };
   renderDelete(row: LargeThreadRow, close: () => void, returnFocus: () => HTMLElement | null): ComponentChildren;
 };
 
-export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
+export function LargeThreadsView({ t, snapshot, onBack, trimTarget, blocked, exportState, consultScope, canConsult, commands, renderDelete }: LargeThreadsViewProps) {
   const [targetId, setTarget] = useState<string>();
   const [action, setAction] = useState<"archive" | "delete" | "export">();
   const opener = useRef<HTMLElement>();
@@ -151,12 +150,13 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
     const actionRow = (kind: "trim" | NonNullable<typeof action>, label: string, description: string) => <SettingRow first={kind === "trim"} label={label} description={description}
       control={<Button variant="ghost" onClick={event => {
         opener.current = event.currentTarget;
-        if (kind === "trim") commands.trim(target.thread_id);
+        if (kind === "trim") trimTarget?.model.openThreadTrim(target.thread_id, trimTarget.instance, trimTarget.epoch);
         else if (kind === "delete") deleteReview(); else setAction(kind);
       }}>{t("largeThreads.review")}</Button>} />;
     return <div ref={detail}>
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
+      {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
       {actionRow("trim", t("thread.trim"), t("largeThreads.trimNote"))}
       {!target.archived && actionRow("archive", t("action.archive"), t("largeThreads.archiveNote"))}
       {actionRow("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
