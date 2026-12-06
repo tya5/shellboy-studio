@@ -23,3 +23,5 @@ For instruction rows (#372), use `layout="actions"`: the name and wrapping sourc
 Use a description with the Appearance external-image switch (#385) to explain that the browser contacts the hosting site directly. The row belongs after Language in full Settings, not in Quick Settings.
 
 For an owner-declared read-only setting, use `read` for the accepted value, `description` for the reason, and `control={null}`; do not leave a disabled edit action in the row (External agent cwd, Studio #388).
+
+Use `layout="check"` for a connection test with progress or result facts (#388). Put the action after the description in DOM order, aligned right at wide widths and above feedback at narrow widths. Keep the read/edit slot for editable settings.
