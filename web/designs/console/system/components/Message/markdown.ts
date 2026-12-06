@@ -22,11 +22,22 @@ export function createRenderer(): (text: string) => string {
     const [rule] = rules.getRules("");
     md.inline.ruler.at(name, (state: StateInline, silent) => {
       const previous = md.validateLink;
-      // A refused Markdown image can leave a literal bang before its bracket.
-      const imageFallback = state.src[state.pos - 1] === "!" && state.pending.endsWith("!");
-      md.validateLink = name === "link" && !imageFallback ? portableLink : safeLink;
-      try { return rule!(state, silent); }
-      finally { md.validateLink = previous; }
+      const start = state.pos;
+      md.validateLink = name === "autolink" ? safeLink : portableLink;
+      try {
+        const matched = rule!(state, silent);
+        // Consume a portable image as literal text so its label cannot become a link.
+        const image = matched && !silent && name === "image" ? state.tokens.at(-1) : undefined;
+        const src = image?.attrGet("src");
+        if (image?.type === "image" && typeof src === "string" && APP_LINK.test(src)) {
+          image.type = "text";
+          image.tag = "";
+          image.attrs = null;
+          image.children = null;
+          image.content = state.src.slice(start, state.pos);
+        }
+        return matched;
+      } finally { md.validateLink = previous; }
     });
   }
 
