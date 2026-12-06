@@ -1,6 +1,6 @@
 //! Admission for user-activated file links. No message parsing or path resolution happens here.
 use crate::{
-    artifact_content::{self, Platform, ReadFileError, RevealRunner, SystemRunner},
+    artifact_content::{self, Platform, ReadFileError, RevealError, RevealRunner, SystemRunner},
     envelope::OwnerState,
     local_browser::direct_browser,
     owner::Owner,
@@ -55,6 +55,7 @@ enum NativeCompletion {
     Accepted,
     Refused,
     Unconfirmed,
+    Busy,
 }
 
 trait NativeRunner {
@@ -226,6 +227,7 @@ async fn act<O: Owner>(
             (Native::OpenDocument, NativeCompletion::Refused) => fallback_file = verified,
             (_, NativeCompletion::Refused) => return Err(Reason::RevealFailed),
             (_, NativeCompletion::Unconfirmed) => return Err(Reason::NativeCompletionUnconfirmed),
+            (_, NativeCompletion::Busy) => return Err(Reason::Busy),
         }
     } else if link.intent == Intent::Reveal {
         return Err(Reason::Forbidden);
@@ -354,13 +356,10 @@ async fn native_run(
         };
         #[cfg(windows)]
         let path = path.as_path();
-        return if artifact_content::run_reveal(runner, platform, path)
-            .await
-            .is_ok()
-        {
-            NativeCompletion::Accepted
-        } else {
-            NativeCompletion::Refused
+        return match artifact_content::run_reveal(runner, platform, path).await {
+            Ok(()) => NativeCompletion::Accepted,
+            Err(RevealError::Busy) => NativeCompletion::Busy,
+            Err(RevealError::Failed) => NativeCompletion::Refused,
         };
     }
     let args = [path.as_os_str().to_os_string()];
