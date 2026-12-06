@@ -1,33 +1,42 @@
-import { batch, signal } from "@preact/signals-core";
-import { Cancel, type Operations, type ShellboyData, type ThreadSize } from "../../data/src";
+import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
+import { Cancel, type Operations, type ThreadSize } from "../../data/src";
+
+export type LargeThreadRow = { thread_id: string; title: string; archived: boolean };
 
 export class LargeThreadReview {
-  readonly list: ReturnType<ShellboyData["trackMeasurementList"]>;
-  private stopList?: () => void;
+  readonly rows = signal<ReadonlyMap<string, LargeThreadRow>>(new Map());
+  readonly cursor = signal<string>();
+  readonly loading = signal(false);
+  readonly listError = signal<string>();
+  readonly stale = signal(false);
   readonly unreadable = signal<ReadonlySet<string>>(new Set());
-  private readonly completedRevision = signal<number>();
-  get complete() { return this.completedRevision.value === this.list.revision.value; }
   readonly sizes = signal<ReadonlyMap<string, ThreadSize>>(new Map());
   readonly selected = signal<ReadonlySet<string>>(new Set());
   readonly pending = signal<{ threadId?: string; name?: string; stopping?: boolean; finishBeforeStop?: boolean }>();
   readonly error = signal<string>();
+  private readonly loaded = signal(false);
+  readonly complete = computed(() => this.loaded.value && !this.cursor.value && !this.stale.value && this.rows.value.size === this.sizes.value.size);
+  private awaitingRefresh = new Map<string, ThreadSize>();
+  private removedDuringPage?: Set<string>;
+  private readonly visitedCursors = new Set<string>();
   private attempt?: ReturnType<Operations["threadSize"]>;
   private readonly reads = new Cancel();
 
-  constructor(private readonly ops: Pick<Operations, "threadSize">,
-              private readonly data: Pick<ShellboyData, "trackMeasurementList" | "threadRows">,
-              private readonly instance: string, private readonly epoch: string, private readonly current: () => boolean) {
-    this.list = data.trackMeasurementList();
-    this.stopList = this.list.deleted.subscribe(ids => batch(() => {
-      if (!ids.length) return;
-      const sizes = new Map(this.sizes.peek()), selected = new Set(this.selected.peek()), unreadable = new Set(this.unreadable.peek());
-      for (const id of ids) { sizes.delete(id); selected.delete(id); unreadable.delete(id); }
-      this.sizes.value = sizes; this.selected.value = selected; this.unreadable.value = unreadable;
+  constructor(private readonly ops: Pick<Operations, "threadSize" | "threadList">,
+              private readonly hint: ReadonlySignal<number>, private readonly instance: string,
+              private readonly epoch: string, private readonly current: () => boolean) {
+    let known = hint.peek();
+    this.reads.add(hint.subscribe(next => {
+      if (known !== next) { known = next; this.stale.value = true; }
     }));
   }
 
   private live() { return !this.reads.cancelled && this.current(); }
-  retire() { this.stop(); this.reads.cancel(); this.stopList?.(); this.list.close(); }
+  retire() {
+    this.stop();
+    this.reads.cancel();
+    this.awaitingRefresh.clear();
+  }
   stop() {
     const pending = this.pending.peek();
     if (!pending || pending.stopping) return;
@@ -39,36 +48,95 @@ export class LargeThreadReview {
     });
   }
   select(id: string, checked: boolean) {
+    if (!this.rows.peek().has(id)) return;
     const ids = new Set(this.selected.peek());
     if (checked) ids.add(id); else ids.delete(id);
     this.selected.value = ids;
   }
+  remove(id: string) {
+    if (!this.live()) return;
+    this.awaitingRefresh.delete(id);
+    this.removedDuringPage?.add(id);
+    batch(() => {
+      const rows = new Map(this.rows.peek());
+      if (rows.delete(id)) this.rows.value = rows;
+      const sizes = new Map(this.sizes.peek());
+      if (sizes.delete(id)) this.sizes.value = sizes;
+      const unreadable = new Set(this.unreadable.peek());
+      if (unreadable.delete(id)) this.unreadable.value = unreadable;
+      const selected = new Set(this.selected.peek());
+      if (selected.delete(id)) this.selected.value = selected;
+    });
+  }
+
+  refresh() { if (!this.pending.peek()) return this.page(true); }
+  more() { if (!this.pending.peek() && this.cursor.peek()) return this.page(false); }
+
+  private async page(first: boolean): Promise<readonly string[] | undefined> {
+    if (!this.live() || this.loading.peek()) return;
+    const cursor = first ? undefined : this.cursor.peek();
+    const startedAt = this.hint.peek();
+    const removed = this.removedDuringPage = new Set();
+    this.loading.value = true;
+    this.listError.value = undefined;
+    try {
+      const out = await this.ops.threadList({ archived: "include", order: "created", limit: 50,
+        ...(cursor ? { cursor } : {}) }, { selectedInstance: this.instance, cancel: this.reads });
+      if (!this.live()) return;
+      if (!out.ok) {
+        if (out.error.kind !== "cancelled") this.listError.value = out.error.message;
+        return;
+      }
+      const { items, next_cursor: next } = out.value;
+      if (next && (next === cursor || !first && this.visitedCursors.has(next))) {
+        this.listError.value = "Core returned a repeated Thread list cursor.";
+        return;
+      }
+      if (first) {
+        this.visitedCursors.clear();
+        for (const [id, size] of this.sizes.peek()) this.awaitingRefresh.set(id, size);
+      }
+      if (next) this.visitedCursors.add(next);
+      const rows = first ? new Map<string, LargeThreadRow>() : new Map(this.rows.peek());
+      const sizes = first ? new Map<string, ThreadSize>() : new Map(this.sizes.peek());
+      const ids: string[] = [];
+      for (const item of items) {
+        if (removed.has(item.thread_id)) continue;
+        if (!rows.has(item.thread_id)) ids.push(item.thread_id);
+        rows.set(item.thread_id, { thread_id: item.thread_id, title: item.title, archived: !!item.archived_at });
+        const size = this.awaitingRefresh.get(item.thread_id);
+        if (size) { sizes.set(item.thread_id, size); this.awaitingRefresh.delete(item.thread_id); }
+      }
+      if (!next) this.awaitingRefresh.clear();
+      batch(() => {
+        this.rows.value = rows;
+        this.sizes.value = sizes;
+        this.cursor.value = next;
+        this.loaded.value = true;
+        if (first) {
+          this.selected.value = new Set([...this.selected.peek()].filter(id => rows.has(id)));
+          this.unreadable.value = new Set();
+          this.stale.value = startedAt !== this.hint.peek();
+        }
+      });
+      return ids;
+    } finally { this.removedDuringPage = undefined; this.loading.value = false; }
+  }
 
   async measure(all: boolean): Promise<void> {
-    if (this.pending.peek() || this.list.loading.peek() || !this.live()) return;
-    const selected = this.list.ids.peek().filter(id => this.selected.peek().has(id));
-    if (!all && !selected.length) return;
-    const seen = new Set<string>();
+    if (this.pending.peek() || this.loading.peek() || !this.live()) return;
+    let ids: readonly string[] = [...this.rows.peek().keys()].filter(id => all || this.selected.peek().has(id));
+    if (!ids.length && !(all && this.cursor.peek())) return;
     const active = () => this.live() && !this.pending.peek()?.stopping;
     this.error.value = undefined;
-    if (all) this.completedRevision.value = undefined;
-    const revision = this.list.revision.peek();
-    let complete = true;
     this.pending.value = {};
-    let cursor: string | undefined;
-    const cursors = new Set<string>();
     try {
-      do {
-        const page = all ? await this.list.walk(cursor, this.reads) : undefined;
-        if (page && !page.ok) { if (page.error.kind !== "cancelled") this.error.value = page.error.message; return; }
-        const ids = page?.value.items ?? selected;
+      while (active()) {
         for (const id of ids) {
-          const row = this.data.threadRows.peek().get(id);
-          if (!all && !row) continue;
-          if (!active() || revision !== this.list.revision.peek()) return;
-          if (seen.has(id) || !this.list.ids.peek().includes(id)) continue;
-          seen.add(id);
-          this.pending.value = { threadId: id, name: row?.title || id };
+          if (!active()) return;
+          const row = this.rows.peek().get(id);
+          if (!row) continue;
+          this.pending.value = { threadId: id, name: row.title || id };
           const attempt = this.attempt = this.ops.threadSize(id, this.instance, this.epoch, this.reads);
           const result = await attempt.promise;
           this.attempt = undefined;
@@ -77,25 +145,25 @@ export class LargeThreadReview {
             if (!active()) return;
             this.error.value = result.error.message;
             if (result.error.kind !== "owner" && result.error.kind !== "invalid_response") return;
-            complete = false;
-            this.unreadable.value = new Set(this.unreadable.peek()).add(id);
-            const remaining = new Map(this.sizes.peek());
-            if (remaining.delete(id)) this.sizes.value = remaining;
+            if (result.error.kind === "owner" && result.error.code === "thread_not_found") this.remove(id);
+            else {
+              this.unreadable.value = new Set(this.unreadable.peek()).add(id);
+              const remaining = new Map(this.sizes.peek());
+              if (remaining.delete(id)) this.sizes.value = remaining;
+            }
             continue;
           }
           if (!result.value) return;
           const unreadable = new Set(this.unreadable.peek());
           if (unreadable.delete(id)) this.unreadable.value = unreadable;
-          if (this.list.ids.peek().includes(id)) this.sizes.value = new Map(this.sizes.peek()).set(id, result.value);
-          if (!active()) return;
+          if (this.rows.peek().has(id)) this.sizes.value = new Map(this.sizes.peek()).set(id, result.value);
         }
-        if (!active() || !all) return;
-        if (revision !== this.list.revision.peek()) return;
-        cursor = page?.value.next_cursor;
-        if (!cursor) { if (complete) this.completedRevision.value = revision; return; }
-        if (cursors.has(cursor)) return;
-        cursors.add(cursor);
-      } while (active());
+        if (!active() || !all || !this.cursor.peek()) return;
+        this.pending.value = {};
+        const page = await this.page(false);
+        if (!page) return;
+        ids = page;
+      }
     } finally { this.pending.value = undefined; }
   }
 }
