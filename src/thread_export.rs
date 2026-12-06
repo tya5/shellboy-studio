@@ -1,0 +1,287 @@
+//! Explicit, owner-bound export. Studio never opens a destination file.
+use crate::{
+    envelope::OwnerState,
+    owner::Owner,
+    server::{AppState, authorized},
+};
+use axum::{
+    Json,
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::MethodRouter,
+};
+use serde::Deserialize;
+use shellboy::protocol::PROTOCOL_VERSION;
+use shellboy_protocol::thread_export;
+use std::{io, time::Duration};
+use tokio::sync::{Semaphore, mpsc};
+
+static EXPORT_SLOT: Semaphore = Semaphore::const_new(1);
+const READ_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    instance: String,
+    epoch: String,
+    thread_id: String,
+}
+
+fn bounded_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)
+}
+
+fn matches_owner<O: Owner>(state: &AppState<O>, request: &Request) -> bool {
+    matches!(state.hub.owner_state(), OwnerState::Connected { info }
+        if info.instance_id.as_deref() == Some(request.instance.as_str())
+            && info.operation_epoch.as_deref() == Some(request.epoch.as_str()))
+}
+
+pub(crate) fn route<O: Owner>() -> MethodRouter<AppState<O>> {
+    axum::routing::post(export::<O>).layer(DefaultBodyLimit::max(4096))
+}
+
+async fn export<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<Request>,
+) -> Response {
+    let origin = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok());
+    let host = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok());
+    if state.rescue_thread.is_some()
+        || state.auth.is_disabled()
+        || !authorized(&state, &headers)
+        || headers.get_all(header::ORIGIN).iter().count() != 1
+        || !origin
+            .is_some_and(|value| value.starts_with("https://") || value.starts_with("http://"))
+        || !host.is_some_and(|host| crate::auth::origin_matches(origin, host))
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if !bounded_id(&request.thread_id)
+        || !bounded_id(&request.instance)
+        || !bounded_id(&request.epoch)
+    {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if !matches_owner(&state, &request) {
+        return StatusCode::CONFLICT.into_response();
+    }
+    let Ok(slot) = EXPORT_SLOT.try_acquire() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let (tx, rx) = mpsc::channel::<Option<Bytes>>(1);
+    tokio::spawn(async move {
+        let _slot = slot;
+        let encode = thread_export::stream(
+            request.thread_id.clone(),
+            || chrono::Utc::now().to_rfc3339(),
+            PROTOCOL_VERSION,
+            |command| async {
+                if !matches_owner(&state, &request) {
+                    return Err(());
+                }
+                let _call = state.global.acquire().await.map_err(|_| ())?;
+                if !matches_owner(&state, &request) {
+                    return Err(());
+                }
+                let response = tokio::time::timeout(
+                    READ_LIMIT,
+                    state
+                        .owner
+                        .call_selected(&request.instance, command, None, None),
+                )
+                .await
+                .map_err(|_| ())?
+                .map_err(|_| ())?;
+                if !response.ok || !matches_owner(&state, &request) {
+                    return Err(());
+                }
+                response.result.ok_or(())
+            },
+            |line| async {
+                let next = tx.reserve().await.map_err(|_| ())?;
+                if !matches_owner(&state, &request) {
+                    return Err(());
+                }
+                next.send(Some(Bytes::from(line)));
+                Ok(())
+            },
+        );
+        let complete = tokio::select! {
+            biased;
+            () = tx.closed() => return,
+            () = state.cancel.cancelled() => false,
+            result = encode => result.is_ok(),
+        };
+        if complete
+            && let Ok(end) = tx.reserve().await
+            && matches_owner(&state, &request)
+        {
+            end.send(None);
+        }
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        Body::from_stream(futures_util::stream::unfold(Some(rx), |rx| async move {
+            let mut rx = rx?;
+            match rx.recv().await {
+                Some(Some(bytes)) => Some((Ok(bytes), Some(rx))),
+                Some(None) => None,
+                // Only the explicit encoder completion may produce a clean EOF.
+                None => Some((
+                    Err(io::Error::other("Thread export did not complete")),
+                    None,
+                )),
+            }
+        })),
+    )
+        .into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        auth::{self, Auth},
+        envelope::OwnerEvent,
+        hub::{self, EventUpdate, Hub},
+        server::{ServerConfig, Shared},
+    };
+    use serde_json::{Value, json};
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Origin, Response as OwnerReply};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    #[derive(Default)]
+    struct FixtureOwner {
+        refuse_next: AtomicBool,
+    }
+
+    impl Owner for FixtureOwner {
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<OwnerReply<Value>, ApiError> {
+            panic!("export must use exact selected owner admission")
+        }
+
+        async fn call_selected(
+            &self,
+            instance: &str,
+            command: Command,
+            operation: Option<String>,
+            _: Option<&mut (dyn FnMut(&str) + Send)>,
+        ) -> Result<OwnerReply<Value>, ApiError> {
+            assert_eq!(instance, "instance");
+            assert!(operation.is_none());
+            let value = match command {
+                Command::ThreadGet(args) => {
+                    assert_eq!(args.thread_id.as_deref(), Some("thread"));
+                    json!({"thread_id": "thread"})
+                }
+                Command::HistoryExport(args) => {
+                    assert_eq!(args.thread_id, "thread");
+                    if args.cursor.is_some() {
+                        return Err(ApiError::new(
+                            ErrorCode::InvalidState,
+                            "fixture refused second page",
+                        ));
+                    }
+                    let next = self.refuse_next.load(Ordering::Relaxed).then_some("next");
+                    json!({"items":[], "next_cursor":next, "change_position": 42})
+                }
+                _ => panic!("unexpected Core command"),
+            };
+            Ok(OwnerReply::success("export-fixture", value))
+        }
+    }
+
+    #[tokio::test]
+    async fn clean_body_end_requires_the_shared_encoder_to_finish() {
+        let hub = Hub::new();
+        let mut owner_state = hub::connected(Some("instance".into()), PROTOCOL_VERSION, None);
+        if let OwnerState::Connected { info } = &mut owner_state {
+            info.operation_epoch = Some("epoch".into());
+        }
+        hub.apply_events(
+            Some((owner_state, OwnerEvent::Connected)),
+            [],
+            None,
+            vec![],
+            EventUpdate::default(),
+        );
+        let owner = Arc::new(FixtureOwner::default());
+        let auth = Auth::new("fixture".into());
+        let cookie = format!(
+            "{}={}",
+            auth::cookie_name(8751),
+            auth.issue_session().unwrap()
+        );
+        let state = Shared::new(
+            owner.clone(),
+            hub,
+            auth,
+            ServerConfig {
+                listen: "127.0.0.1:8751".parse().unwrap(),
+                extra_hosts: vec![],
+                debug: false,
+                data_dir: Default::default(),
+                config_dir: Default::default(),
+            },
+        );
+        let headers = HeaderMap::from_iter([
+            (header::HOST, "127.0.0.1:8751".parse().unwrap()),
+            (header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap()),
+            (header::COOKIE, cookie.parse().unwrap()),
+        ]);
+        let request = |epoch: &str| {
+            Json(Request {
+                instance: "instance".into(),
+                epoch: epoch.into(),
+                thread_id: "thread".into(),
+            })
+        };
+        assert_eq!(
+            export(State(state.clone()), headers.clone(), request("retired"))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let response = export(State(state.clone()), headers.clone(), request("epoch")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let records = std::str::from_utf8(&bytes)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records.first().unwrap()["thread"]["thread_id"], "thread");
+        assert_eq!(records.last().unwrap()["type"], "trailer");
+        assert_eq!(records.last().unwrap()["change_position"], 42);
+        owner.refuse_next.store(true, Ordering::Relaxed);
+        let refused = export(State(state), headers, request("epoch")).await;
+        assert_eq!(refused.status(), StatusCode::OK);
+        assert!(
+            axum::body::to_bytes(refused.into_body(), 4096)
+                .await
+                .is_err()
+        );
+    }
+}
