@@ -169,25 +169,32 @@ async fn observe<O, F, Read>(
         let restarted = last_instance
             .as_deref()
             .is_some_and(|last| last != welcome.instance_id);
-        let owner_transition =
-            if !connected_now || restarted || last_epoch != welcome.operation_epoch {
-                let event = if restarted {
-                    OwnerEvent::Restarted
-                } else {
-                    OwnerEvent::Connected
-                };
-                let mut next = connected(
-                    instance.clone(),
-                    welcome.protocol_version,
-                    welcome.owner_version,
-                );
-                if let crate::envelope::OwnerState::Connected { info } = &mut next {
-                    info.operation_epoch = Some(welcome.operation_epoch.clone());
-                }
-                Some((next, event))
+        let owner_transition = if !connected_now
+            || restarted
+            || last_epoch != welcome.operation_epoch
+        {
+            let event = if restarted {
+                OwnerEvent::Restarted
             } else {
-                None
+                OwnerEvent::Connected
             };
+            let mut next = connected(
+                instance.clone(),
+                welcome.protocol_version,
+                welcome.owner_version,
+            );
+            if let crate::envelope::OwnerState::Connected { info } = &mut next {
+                info.operation_epoch = Some(welcome.operation_epoch.clone());
+                info.locations = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return,
+                    locations = crate::locations::observe(owner.as_ref(), &welcome.instance_id, &welcome.operation_epoch) => locations,
+                };
+            }
+            Some((next, event))
+        } else {
+            None
+        };
         connected_now = true;
         last_instance = instance;
         last_epoch = welcome.operation_epoch;
@@ -254,6 +261,21 @@ mod tests {
             _: Option<String>,
             _: Option<Origin>,
         ) -> Reply {
+            if matches!(command, Command::Status(_)) {
+                return Ok((
+                    Welcome {
+                        protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                        instance_id: "replacement".into(),
+                        operation_epoch: "replacement.0".into(),
+                        owner_version: None,
+                        capabilities: vec![],
+                    },
+                    Response::success(
+                        "replacement:status",
+                        json!({"data_dir":"/owner/data", "config_path":"/owner/config.toml"}),
+                    ),
+                ));
+            }
             assert!(matches!(command, Command::EventsWait(_)));
             self.0.lock().await.recv().await.unwrap()
         }
@@ -322,7 +344,8 @@ mod tests {
             assert_eq!(pending.owner, Some(OwnerEvent::Connected));
             assert!(matches!(owner, OwnerState::Connected { info }
                 if info.owner_version.as_deref() == Some("fixture owner build")
-                    && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION));
+                    && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION
+                    && info.locations.as_ref().and_then(|paths| paths.data_dir.as_deref()) == Some("/owner/data")));
             cancel.cancel();
         };
         let observer = run_with_data_dir(

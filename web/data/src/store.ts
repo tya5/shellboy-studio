@@ -206,6 +206,7 @@ export class ShellboyData {
   readonly managedInstance = computed(() => this.launcher.value?.instance_id ?? null);
   readonly startupProgress = computed(() => this.session.value.startupProgress);
   readonly startupStage = computed(() => this.session.value.startupStage);
+  readonly localReveal = computed(() => this.session.value.localReveal);
   readonly pathBrowse = computed(() => this.session.value.pathBrowse);
   readonly coreManagement = computed(() => this.session.value.coreManagement);
   readonly bundledServicesVersion = computed(() => this.session.value.bundledServicesVersion);

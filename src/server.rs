@@ -118,6 +118,7 @@ fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
             "/composer-image-preview/{instance}/{thread}/{attachment}",
             get(crate::composer_images::preview::<O>),
         )
+        .route("/location-reveal", post(crate::locations::reveal::<O>))
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
     if state.config.debug {
@@ -412,6 +413,7 @@ async fn login_startup_request<O: Owner>(
 
 async fn ws_upgrade<O: Owner>(
     State(state): State<AppState<O>>,
+    peer: Option<axum::Extension<axum::extract::ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
@@ -425,11 +427,16 @@ async fn ws_upgrade<O: Owner>(
         return (StatusCode::SERVICE_UNAVAILABLE, "too many sessions").into_response();
     };
     let has_origin = header_str(&headers, header::ORIGIN).is_some();
+    let local_reveal = crate::locations::available(
+        &state,
+        peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
+        &headers,
+    );
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
         .on_upgrade(move |socket: WebSocket| {
-            ws::session(socket, state, guard, owner_state, has_origin)
+            ws::session(socket, state, guard, owner_state, has_origin, local_reveal)
         })
 }
 
@@ -479,7 +486,7 @@ async fn rescue_ws<O: Owner>(
     upgrade
         .max_message_size(ws::MAX_CLIENT_FRAME)
         .max_frame_size(ws::MAX_CLIENT_FRAME)
-        .on_upgrade(move |socket| ws::session(socket, state, guard, owner_state, false))
+        .on_upgrade(move |socket| ws::session(socket, state, guard, owner_state, false, false))
 }
 
 /// Run the bridge until `cancel` fires: the HTTP server and the one `events.wait` loop.

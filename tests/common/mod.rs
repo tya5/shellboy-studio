@@ -166,6 +166,12 @@ impl Owner for MockOwner {
         operation_id: Option<String>,
         origin: Option<Origin>,
     ) -> Result<(shellboy::ipc::Welcome, Response<Value>), ApiError> {
+        if matches!(command, Command::Status(_)) {
+            return Err(ApiError::new(
+                shellboy::protocol::ErrorCode::InvalidState,
+                "fixture has no profile paths",
+            ));
+        }
         let request = native_request(
             command,
             operation_id,

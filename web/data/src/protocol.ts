@@ -20,6 +20,7 @@ export interface OwnerInfo {
   instance_id: string | null;
   operation_epoch?: string | null;
   capabilities: string[];
+  locations?: { data_dir: string | null; config_path: string | null };
 }
 
 export interface ProtocolRefusal {
@@ -96,7 +97,7 @@ export type ClientFrame =
 export type PathBrowse = "available" | "remote_owner" | "rescue_session";
 
 export type ServerFrame =
-  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse }
+  | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean }
@@ -134,6 +135,9 @@ function validOwnerState(v: unknown): v is OwnerState {
   if (v.state === "unreachable") return true;
   if (v.state === "protocol_refused") return validProtocolRefusal(v.refusal);
   return v.state === "connected" && isObject(v.info) && typeof v.info.protocol_version === "number"
+    && (v.info.locations === undefined || (isObject(v.info.locations)
+      && (v.info.locations.data_dir === null || typeof v.info.locations.data_dir === "string")
+      && (v.info.locations.config_path === null || typeof v.info.locations.config_path === "string")))
     && (v.info.owner_version === undefined || typeof v.info.owner_version === "string");
 }
 
@@ -167,6 +171,7 @@ export function parseServerFrame(text: string): ParsedFrame {
   switch (v.t) {
     case "hello":
       if (typeof v.bridge_version !== "string" || !validOwnerState(v.owner)
+        || (v.local_reveal !== undefined && typeof v.local_reveal !== "boolean")
         || (v.path_browse !== undefined && v.path_browse !== "available" && v.path_browse !== "remote_owner" && v.path_browse !== "rescue_session")
         || (v.bundled_services_version !== undefined && typeof v.bundled_services_version !== "string")) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

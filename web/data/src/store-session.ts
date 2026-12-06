@@ -27,6 +27,7 @@ export type SessionState = {
   startupProgress: StartupProgressRecord | null;
   startupStage: StartupStage | null;
   pathBrowse: PathBrowse | undefined;
+  localReveal: boolean;
   coreManagement: boolean;
   bundledServicesVersion?: string;
   bridgeVersion?: string;
@@ -43,7 +44,7 @@ export function initSession(): SessionState {
   return {
     owner: { state: "unknown" }, desktop: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
-    pathBrowse: undefined, coreManagement: false, invalidFrames: { count: 0, last: undefined },
+    pathBrowse: undefined, localReveal: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
     readEpoch: 0, watchQueued: false,
   };
 }
@@ -120,7 +121,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const restarted = frame.t === "owner" && frame.event === "restarted";
       const identity = ownerIdentityChange(state, owner);
       const startup = frame.t === "hello" ? {
-        desktop: frame.desktop === true, pathBrowse: frame.path_browse,
+        desktop: frame.desktop === true, pathBrowse: frame.path_browse, localReveal: frame.local_reveal === true,
         coreManagement: frame.core_management === true, bridgeVersion: frame.bridge_version,
         bundledServicesVersion: frame.bundled_services_version, dataDir: frame.data_dir,
         listen: typeof frame.listen === "string" ? frame.listen : undefined,

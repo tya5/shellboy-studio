@@ -550,6 +550,7 @@ pub fn connected(
             instance_id,
             operation_epoch: None,
             capabilities: crate::seam::owner_capabilities(),
+            locations: None,
         },
     }
 }

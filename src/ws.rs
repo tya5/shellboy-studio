@@ -90,6 +90,7 @@ pub async fn session<O: Owner>(
     guard: SessionGuard,
     owner_state: OwnerState,
     has_origin: bool,
+    local_reveal: bool,
 ) {
     let hello = ServerFrame::Hello {
         bridge_version: env!("CARGO_PKG_VERSION"),
@@ -100,6 +101,7 @@ pub async fn session<O: Owner>(
         bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
         core_management: !state.auth.is_disabled(),
         path_browse: path_browse(&state),
+        local_reveal,
     };
     if !send(&mut socket, &hello).await {
         return;

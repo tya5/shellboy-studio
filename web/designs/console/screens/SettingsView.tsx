@@ -1,4 +1,5 @@
 import { Instructions } from "./Instructions";
+import { SettingsLocations } from "./SettingsLocations";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
@@ -140,14 +141,15 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     switch (section) {
       case "core": return <CoreSettings model={model} />;
       case "general":
-        return <Section title={t("set.models.defaults")}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
+        return <><Section title={t("set.models.defaults")}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
             ...(editable ? [{ ...search("default_model", "set.models.defaultModel", ["set.models.modelNote"]), note: t("set.models.modelNote"), control: <ConnectionModelRow model={model} path={["default_connection"]} modelPath={["default_model"]} label={t("set.models.defaultConn")} /> }] : [fileFact("set.models.defaultConn", "default_connection"), fileFact("set.models.defaultModel", "default_model")]),
             effort,
             {
               ...fileFact("set.coreLanguage", "ui.language", "set.coreLanguageNote"),
               note: <>{t("set.coreLanguageNote")} <a class="nav-link" href={formatRoute({ view: "settings", section: "appearance" })}>{t("set.section.appearance")}</a></>,
             },
-          ]} /></ConfigPanel></Section>;
+          ]} /></ConfigPanel></Section><SettingsLocations model={model}
+            config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} /></>;
       case "connections": {
         const title = t("set.section.connections");
         const share = search("connections.share", "share.title", ["share.intro"]);
