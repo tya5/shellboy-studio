@@ -8,3 +8,5 @@
 .setting-row[data-layout="actions"] .setting-row-copy{overflow-wrap:anywhere;text-align:start}
 .setting-row[data-layout="actions"] .setting-row-control{justify-content:flex-end;align-items:center;gap:var(--space-4)}
 .setting-row[data-layout="actions"] .setting-row-control>*{width:auto}
+
+.setting-row[data-first]{border-top:0}

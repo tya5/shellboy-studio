@@ -43,7 +43,7 @@ function Head({ model, title, sub, loading, readAt, retry }: { model: AppModel; 
 
 const storageReference = "https://github.com/tya5/shellboy/blob/c8d015c87c386e3cf4df1dc77e91a198d7dd0c63/docs/guides/cli-reference.md#storage-2-operations-plus-standalone-check-vacuum-and-clear";
 
-export function StoragePane({ model }: { model: AppModel }) {
+export function StoragePane({ model, onLargeThreads }: { model: AppModel; onLargeThreads?: () => void }) {
   const t = model.t.value;
   const i = model.insights;
   const storage = i.storage.value;
@@ -76,7 +76,7 @@ export function StoragePane({ model }: { model: AppModel }) {
               <FactList missing={missing} facts={[
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
                   labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
-                  ...bytes(c.bytes), note: c.name === "raw" ? <>
+                  ...bytes(c.bytes), note: c.name === "history" && onLargeThreads ? <Button variant="ghost" onClick={onLargeThreads}>{t("largeThreads.title")}</Button> : c.name === "raw" ? <>
                     <StorageCollectionReview model={model} category="raw" />
                     <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
                   </> : c.name === "index" ? <><Button href={formatRoute({ view: "analytics", section: "index" })} variant="ghost">{t("res.openIndex")}</Button><StorageIndexReview model={model} /></> : undefined })),

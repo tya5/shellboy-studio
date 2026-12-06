@@ -11,11 +11,11 @@ use shellboy_studio::{
 };
 
 #[test]
-fn thread_size_is_not_exposed_to_the_browser() {
+fn exact_thread_size_is_a_browser_read() {
     let cmd: Command =
         serde_json::from_value(json!({"command":"thread.size", "args":{"thread_id":"t"}})).unwrap();
     assert!(matches!(cmd, Command::ThreadSize(_)));
-    assert_eq!(access(&cmd), Access::Denied);
+    assert_eq!(access(&cmd), Access::Read);
 }
 
 #[test]
