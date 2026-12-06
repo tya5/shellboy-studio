@@ -1,9 +1,5 @@
 //! Explicit, owner-bound export. Studio never opens a destination file.
-use crate::{
-    envelope::OwnerState,
-    owner::Owner,
-    server::{AppState, authorized},
-};
+use crate::{envelope::OwnerState, owner::Owner, server::AppState};
 use axum::{
     Json,
     body::{Body, Bytes},
@@ -15,18 +11,42 @@ use axum::{
 use serde::Deserialize;
 use shellboy::protocol::PROTOCOL_VERSION;
 use shellboy_protocol::thread_export;
-use std::{io, time::Duration};
+use std::io;
 use tokio::sync::{Semaphore, mpsc};
 
 static EXPORT_SLOT: Semaphore = Semaphore::const_new(1);
-const READ_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+pub(crate) struct Request {
     instance: String,
     epoch: String,
     thread_id: String,
+}
+
+impl Request {
+    pub(crate) fn from_query(query: &str) -> Option<Self> {
+        if query.len() > 4096 {
+            return None;
+        }
+        let (mut instance, mut epoch, mut thread_id) = (None, None, None);
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            let field = match key.as_ref() {
+                "instance" => &mut instance,
+                "epoch" => &mut epoch,
+                "thread_id" => &mut thread_id,
+                _ => return None,
+            };
+            if field.replace(value.into_owned()).is_some() {
+                return None;
+            }
+        }
+        Some(Self {
+            instance: instance?,
+            epoch: epoch?,
+            thread_id: thread_id?,
+        })
+    }
 }
 
 fn bounded_id(id: &str) -> bool {
@@ -48,22 +68,13 @@ async fn export<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Response {
-    let origin = headers
-        .get(header::ORIGIN)
-        .and_then(|value| value.to_str().ok());
-    let host = headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok());
-    if state.rescue_thread.is_some()
-        || state.auth.is_disabled()
-        || !authorized(&state, &headers)
-        || headers.get_all(header::ORIGIN).iter().count() != 1
-        || !origin
-            .is_some_and(|value| value.starts_with("https://") || value.starts_with("http://"))
-        || !host.is_some_and(|host| crate::auth::origin_matches(origin, host))
-    {
+    if !crate::file_links::export_post_admitted(&state, &headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    stream(state, request).await
+}
+
+pub(crate) async fn stream<O: Owner>(state: AppState<O>, request: Request) -> Response {
     if !bounded_id(&request.thread_id)
         || !bounded_id(&request.instance)
         || !bounded_id(&request.epoch)
@@ -91,15 +102,11 @@ async fn export<O: Owner>(
                 if !matches_owner(&state, &request) {
                     return Err(());
                 }
-                let response = tokio::time::timeout(
-                    READ_LIMIT,
-                    state
-                        .owner
-                        .call_selected(&request.instance, command, None, None),
-                )
-                .await
-                .map_err(|_| ())?
-                .map_err(|_| ())?;
+                let response = state
+                    .owner
+                    .call_selected(&request.instance, command, None, None)
+                    .await
+                    .map_err(|_| ())?;
                 if !response.ok || !matches_owner(&state, &request) {
                     return Err(());
                 }
@@ -275,9 +282,76 @@ mod tests {
         assert_eq!(records.first().unwrap()["thread"]["thread_id"], "thread");
         assert_eq!(records.last().unwrap()["type"], "trailer");
         assert_eq!(records.last().unwrap()["change_position"], 42);
+        use tower::ServiceExt;
+        let router = crate::server::router(state);
+        let download = |method, site: &str, mode: &str, epoch: &str| {
+            axum::http::Request::builder()
+                .method(method)
+                .uri(format!(
+                    "/file-link?instance=instance&epoch={epoch}&thread_id=thread"
+                ))
+                .header(header::HOST, &headers[header::HOST])
+                .header(header::COOKIE, &headers[header::COOKIE])
+                .header("sec-fetch-site", site)
+                .header("sec-fetch-mode", mode)
+                .body(Body::empty())
+                .unwrap()
+        };
+        use axum::http::Method;
+        for (method, site, mode, epoch, expected) in [
+            (
+                Method::GET,
+                "cross-site",
+                "navigate",
+                "epoch",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::GET,
+                "same-origin",
+                "cors",
+                "epoch",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                Method::HEAD,
+                "same-origin",
+                "navigate",
+                "epoch",
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+            (
+                Method::GET,
+                "same-origin",
+                "navigate",
+                "retired",
+                StatusCode::CONFLICT,
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(download(method, site, mode, epoch))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+        }
+        let get = || download(Method::GET, "same-origin", "navigate", "epoch");
+        let response = router.clone().oneshot(get()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment;")
+        );
+        assert!(
+            axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .is_ok()
+        );
         owner.refuse_next.store(true, Ordering::Relaxed);
-        let refused = export(State(state), headers, request("epoch")).await;
-        assert_eq!(refused.status(), StatusCode::OK);
+        let refused = router.oneshot(get()).await.unwrap();
         assert!(
             axum::body::to_bytes(refused.into_body(), 4096)
                 .await

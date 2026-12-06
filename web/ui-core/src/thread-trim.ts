@@ -1,3 +1,4 @@
+import type { exportThread, ThreadExportOutcome } from "../../data/src/thread-export";
 import { signal } from "@preact/signals-core";
 import { Cancel, type GuideSource, type OpError, type Operations, type ThreadTrimPreview } from "../../data/src";
 
@@ -17,6 +18,9 @@ type Extraction =
   | { kind: "awaiting"; id: string }
   | TrimAskSettlement;
 
+type Export = { kind: "pending"; epoch: string; abort: AbortController }
+  | { kind: ThreadExportOutcome; epoch: string };
+
 /** Owns one review for one selected Thread and one connected owner. */
 export class ThreadTrimReview {
   private readonly state = signal<Review>({ kind: "idle" });
@@ -27,12 +31,40 @@ export class ThreadTrimReview {
   private stopAsk?: () => void;
   private retired = false;
   private generation = 0;
+  private readonly exportState = signal<Export>();
 
   constructor(private readonly ops: Pick<Operations, "previewThreadTrim" | "confirmThreadTrim" | "askThread">, private readonly instance: string,
               readonly threadId: string, private readonly isSelected: () => boolean,
-              private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void) {}
+              private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void,
+              private readonly exporter?: { epoch: () => string | undefined; run: typeof exportThread }) {}
 
   private current(): boolean { return !this.retired && this.isSelected(); }
+
+  get exportView() {
+    const epoch = this.exporter?.epoch();
+    const result = this.exportState.value;
+    return { available: !!epoch, kind: result?.epoch === epoch ? result?.kind : undefined };
+  }
+
+  retireExport(): void {
+    const prior = this.exportState.peek();
+    this.exportState.value = undefined;
+    if (prior?.kind === "pending") prior.abort.abort();
+  }
+
+  async export(): Promise<void> {
+    const exporter = this.exporter;
+    const epoch = exporter?.epoch();
+    if (!exporter || !epoch || !this.current() || this.state.peek().kind !== "ready"
+      || this.exportState.peek()?.kind === "pending") return;
+    const attempt: Export = { kind: "pending", epoch, abort: new AbortController() };
+    this.exportState.value = attempt;
+    const kind = await exporter.run({ instance: this.instance, epoch, thread_id: this.threadId }, attempt.abort.signal)
+      .catch(() => "failed" as const);
+    if (this.current() && exporter.epoch() === epoch && this.exportState.peek() === attempt) {
+      this.exportState.value = { kind, epoch };
+    }
+  }
 
   invalidate(): void {
     this.generation++;
@@ -44,6 +76,7 @@ export class ThreadTrimReview {
 
   retire(): void {
     this.retired = true;
+    this.retireExport();
     this.stopAsk?.();
     this.invalidate();
   }
@@ -88,7 +121,7 @@ export class ThreadTrimReview {
 
   async confirm(accepted: ThreadTrimPreview): Promise<void> {
     const review = this.state.peek();
-    if (!this.current() || review.kind !== "ready" || review.preview !== accepted || !accepted.sourceIds.length) return;
+    if (!this.current() || this.exportState.peek()?.kind === "pending" || review.kind !== "ready" || review.preview !== accepted || !accepted.sourceIds.length) return;
     const committing: Review = { kind: "confirming" };
     const generation = this.generation;
     this.state.value = committing;

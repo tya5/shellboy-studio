@@ -9,8 +9,8 @@ use crate::{
 use axum::{
     Extension, Json,
     body::Body,
-    extract::{ConnectInfo, DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode, header},
+    extract::{ConnectInfo, DefaultBodyLimit, RawQuery, State},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodRouter,
 };
@@ -139,6 +139,80 @@ fn owner_matches<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
 }
 
+enum Admission {
+    Post { team: bool },
+    Download,
+}
+
+fn admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap, admission: Admission) -> bool {
+    if state.rescue_thread.is_some() || !authorized(state, headers) {
+        return false;
+    }
+    let exactly = |name, value| {
+        headers.get_all(name).iter().count() == 1
+            && headers.get(name).is_some_and(|header| header == value)
+    };
+    match admission {
+        Admission::Post { team } => {
+            (team || !state.auth.is_disabled())
+                && headers.get_all(header::ORIGIN).iter().count() == 1
+                && headers
+                    .get(header::ORIGIN)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|origin| {
+                        origin.starts_with("http://") || origin.starts_with("https://")
+                    })
+        }
+        Admission::Download => {
+            !state.auth.is_disabled()
+                && exactly("sec-fetch-site", "same-origin")
+                && exactly("sec-fetch-mode", "navigate")
+        }
+    }
+}
+
+pub(crate) fn export_post_admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
+    admitted(state, headers, Admission::Post { team: false })
+}
+
+async fn export_download<O: Owner>(
+    State(state): State<AppState<O>>,
+    method: Method,
+    headers: HeaderMap,
+    RawQuery(query): RawQuery,
+) -> Response {
+    if method != Method::GET {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    if !admitted(&state, &headers, Admission::Download) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(request) = query
+        .as_deref()
+        .and_then(crate::thread_export::Request::from_query)
+    else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let response = crate::thread_export::stream(state, request).await;
+    if response.status().is_success() {
+        attach(response, "shellboy-thread.jsonl")
+    } else {
+        response
+    }
+}
+
+fn attach(mut response: Response, name: &str) -> Response {
+    let encoded: String = url::form_urlencoded::byte_serialize(name.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20");
+    let value = format!("attachment; filename=\"download\"; filename*=UTF-8''{encoded}");
+    response.headers_mut().insert(
+        header::CONTENT_DISPOSITION,
+        value.parse().expect("encoded attachment name"),
+    );
+    response
+}
+
 pub(crate) fn route<O: Owner>(team: bool) -> MethodRouter<AppState<O>> {
     axum::routing::post(
         move |State(state),
@@ -160,6 +234,7 @@ pub(crate) fn route<O: Owner>(team: bool) -> MethodRouter<AppState<O>> {
             }
         },
     )
+    .get(export_download::<O>)
     .layer(DefaultBodyLimit::max(24 * 1024))
 }
 
@@ -171,15 +246,7 @@ async fn act<O: Owner>(
     link: FileLink,
     runner: &impl NativeRunner,
 ) -> Result<Response, Reason> {
-    if state.rescue_thread.is_some()
-        || (!team && state.auth.is_disabled())
-        || !authorized(state, headers)
-        || headers.get_all(header::ORIGIN).iter().count() != 1
-        || !headers
-            .get(header::ORIGIN)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|origin| origin.starts_with("http://") || origin.starts_with("https://"))
-    {
+    if !admitted(state, headers, Admission::Post { team }) {
         return Err(Reason::Forbidden);
     }
     if !owner_matches(state, &link.instance) {
@@ -259,32 +326,30 @@ async fn act<O: Owner>(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(Reason::InvalidPath)?;
-    let encoded: String = url::form_urlencoded::byte_serialize(original_name.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20");
-    let disposition = format!("attachment; filename=\"download\"; filename*=UTF-8''{encoded}");
     let body = Body::from_stream(file.stream().map(move |chunk| {
         let _hold = &permit;
         chunk
     }));
-    Ok((
-        [
-            (header::CONTENT_TYPE, "application/octet-stream"),
-            (header::CACHE_CONTROL, "no-store"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        [(header::CONTENT_DISPOSITION, disposition)],
-        [(
-            OUTCOME,
-            if fallback {
-                "open_failed_download"
-            } else {
-                "download"
-            },
-        )],
-        body,
-    )
-        .into_response())
+    Ok(attach(
+        (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream"),
+                (header::CACHE_CONTROL, "no-store"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+            [(
+                OUTCOME,
+                if fallback {
+                    "open_failed_download"
+                } else {
+                    "download"
+                },
+            )],
+            body,
+        )
+            .into_response(),
+        original_name,
+    ))
 }
 
 async fn canonical(path: &Path) -> Result<PathBuf, Reason> {
