@@ -10,3 +10,6 @@
 .setting-row[data-layout="actions"] .setting-row-control>*{width:auto}
 
 .setting-row[data-first]{border-top:0}
+.setting-row[data-layout="check"]{row-gap:var(--space-4)}
+.setting-row[data-layout="check"]>.setting-row-feedback{grid-column:1;margin-top:0}
+@container (max-width:40rem){.setting-row[data-layout="check"]{row-gap:var(--space-8)}}
