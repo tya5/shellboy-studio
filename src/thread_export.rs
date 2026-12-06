@@ -284,6 +284,21 @@ mod tests {
         assert_eq!(records.last().unwrap()["change_position"], 42);
         use tower::ServiceExt;
         let router = crate::server::router(state);
+        let wrong_origin = axum::http::Request::builder()
+            .method("POST")
+            .uri("/thread-export")
+            .header(header::HOST, &headers[header::HOST])
+            .header(header::COOKIE, &headers[header::COOKIE])
+            .header(header::ORIGIN, "https://other.test")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"instance":"instance","epoch":"epoch","thread_id":"thread"}"#,
+            ))
+            .unwrap();
+        assert_eq!(
+            router.clone().oneshot(wrong_origin).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
         let download = |method, site: &str, mode: &str, epoch: &str| {
             axum::http::Request::builder()
                 .method(method)

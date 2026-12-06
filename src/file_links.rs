@@ -172,7 +172,9 @@ fn admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap, admission: Admis
 }
 
 pub(crate) fn export_post_admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
-    admitted(state, headers, Admission::Post { team: false })
+    headers.contains_key(header::HOST)
+        && crate::server::origin_ok(headers)
+        && admitted(state, headers, Admission::Post { team: false })
 }
 
 async fn export_download<O: Owner>(

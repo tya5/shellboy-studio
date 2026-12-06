@@ -1,8 +1,8 @@
 import type { exportThread, ThreadExportOutcome } from "../../data/src/thread-export";
-import { signal } from "@preact/signals-core";
-import { Cancel, type GuideSource, type OpError, type Operations, type ThreadTrimPreview } from "../../data/src";
+import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
+import { Cancel, type GuideSource, type OpError, type Operations, type OwnerView, type ThreadTrimPreview } from "../../data/src";
 
-type Review =
+export type TrimReviewState =
   | { kind: "idle" | "reading" | "stale" | "confirming" }
   | { kind: "ready"; preview: ThreadTrimPreview }
   | { kind: "failed"; error: OpError }
@@ -13,57 +13,86 @@ export type TrimAskSettlement =
   | { kind: "closed" }
   | { kind: "failed"; error: OpError };
 
-type Extraction =
+export type TrimExtractionState =
   | { kind: "sending" }
   | { kind: "awaiting"; id: string }
   | TrimAskSettlement;
 
-type Export = { kind: "pending"; epoch: string; abort: AbortController }
-  | { kind: ThreadExportOutcome; epoch: string };
+type Export = { kind: "pending"; abort: AbortController } | { kind: ThreadExportOutcome };
+export type TrimExportView = { available: boolean; kind?: Export["kind"] };
+export type TrimConfirmation = { kind: "hidden" | "confirming" }
+  | { kind: "ready" | "exportPending"; preview: ThreadTrimPreview };
+
+type OwnerScope = { selected: boolean; epoch?: string };
 
 /** Owns one review for one selected Thread and one connected owner. */
 export class ThreadTrimReview {
-  private readonly state = signal<Review>({ kind: "idle" });
-  readonly view: { readonly value: Review } = this.state;
+  private readonly state = signal<TrimReviewState>({ kind: "idle" });
+  readonly view: { readonly value: TrimReviewState } = this.state;
   private read?: Cancel;
-  private readonly extraction = signal<Extraction>();
-  readonly askView: { readonly value: Extraction | undefined } = this.extraction;
+  private readonly extraction = signal<TrimExtractionState>();
+  readonly askView: { readonly value: TrimExtractionState | undefined } = this.extraction;
   private stopAsk?: () => void;
   private retired = false;
   private generation = 0;
   private readonly exportState = signal<Export>();
+  private readonly ownerScope = signal<OwnerScope>();
+  private stopOwner?: () => void;
 
   constructor(private readonly ops: Pick<Operations, "previewThreadTrim" | "confirmThreadTrim" | "askThread">, private readonly instance: string,
               readonly threadId: string, private readonly isSelected: () => boolean,
               private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void,
-              private readonly exporter?: { epoch: () => string | undefined; run: typeof exportThread }) {}
+              private readonly exporter?: typeof exportThread) {}
 
-  private current(): boolean { return !this.retired && this.isSelected(); }
-
-  get exportView() {
-    const epoch = this.exporter?.epoch();
-    const result = this.exportState.value;
-    return { available: !!epoch, kind: result?.epoch === epoch ? result?.kind : undefined };
+  private current(): boolean {
+    return !this.retired && this.ownerScope.value?.selected !== false && this.isSelected();
   }
 
-  retireExport(): void {
+  observeOwner(owner: Pick<ReadonlySignal<OwnerView>, "subscribe">): void {
+    this.stopOwner?.();
+    this.stopOwner = owner.subscribe(publication => {
+      const selected = publication.state === "connected" && publication.info.instance_id === this.instance;
+      const epoch = selected ? publication.info.operation_epoch ?? undefined : undefined;
+      const prior = this.ownerScope.peek();
+      if (prior?.selected === selected && prior.epoch === epoch) return;
+      batch(() => {
+        this.ownerScope.value = { selected, epoch };
+        if (prior) {
+          this.retireExport();
+          if (this.state.peek().kind === "confirming") this.state.value = { kind: "stale" };
+          this.invalidate();
+        }
+      });
+    });
+  }
+
+  get exportView(): TrimExportView {
+    return { available: !!this.ownerScope.value?.epoch, kind: this.exportState.value?.kind };
+  }
+
+  get confirmation(): TrimConfirmation {
+    const state = this.state.value;
+    if (!this.current()) return { kind: "hidden" };
+    if (state.kind === "confirming") return { kind: "confirming" };
+    if (state.kind !== "ready" || !state.preview.sourceIds.length) return { kind: "hidden" };
+    return { kind: this.exportState.value?.kind === "pending" ? "exportPending" : "ready", preview: state.preview };
+  }
+
+  private retireExport(): void {
     const prior = this.exportState.peek();
     this.exportState.value = undefined;
     if (prior?.kind === "pending") prior.abort.abort();
   }
 
   async export(): Promise<void> {
-    const exporter = this.exporter;
-    const epoch = exporter?.epoch();
-    if (!exporter || !epoch || !this.current() || this.state.peek().kind !== "ready"
+    const epoch = this.ownerScope.peek()?.epoch;
+    if (!this.exporter || !epoch || !this.current() || this.state.peek().kind !== "ready"
       || this.exportState.peek()?.kind === "pending") return;
-    const attempt: Export = { kind: "pending", epoch, abort: new AbortController() };
+    const attempt: Export = { kind: "pending", abort: new AbortController() };
     this.exportState.value = attempt;
-    const kind = await exporter.run({ instance: this.instance, epoch, thread_id: this.threadId }, attempt.abort.signal)
+    const kind = await this.exporter({ instance: this.instance, epoch, thread_id: this.threadId }, attempt.abort.signal)
       .catch(() => "failed" as const);
-    if (this.current() && exporter.epoch() === epoch && this.exportState.peek() === attempt) {
-      this.exportState.value = { kind, epoch };
-    }
+    if (this.current() && this.exportState.peek() === attempt) this.exportState.value = { kind };
   }
 
   invalidate(): void {
@@ -76,6 +105,7 @@ export class ThreadTrimReview {
 
   retire(): void {
     this.retired = true;
+    this.stopOwner?.();
     this.retireExport();
     this.stopAsk?.();
     this.invalidate();
@@ -101,7 +131,7 @@ export class ThreadTrimReview {
       || !accepted.sourceIds.length || prior?.kind === "sending" || prior?.kind === "awaiting") return;
     this.invalidate();
     const generation = this.generation;
-    const sending: Extraction = { kind: "sending" };
+    const sending: TrimExtractionState = { kind: "sending" };
     this.extraction.value = sending;
     const text = `Before any history trim, extract durable project knowledge from these exact original node IDs: ${JSON.stringify(accepted.sourceIds)}. Write notes only in the selected Docs source ${JSON.stringify({ name: source.name, path: source.path })}. Reply with what you wrote and any source nodes you could not read. Do not trim history.`;
     const result = await this.ops.askThread(this.threadId, text, {
@@ -111,7 +141,7 @@ export class ThreadTrimReview {
     });
     if (!this.current() || this.extraction.peek() !== sending) return;
     if (!result.ok) { this.extraction.value = { kind: "failed", error: result.error }; return; }
-    const awaiting: Extraction = { kind: "awaiting", id: result.value.message_id };
+    const awaiting: TrimExtractionState = { kind: "awaiting", id: result.value.message_id };
     this.extraction.value = awaiting;
     this.stopAsk?.();
     this.stopAsk = this.observeAsk(awaiting.id, outcome => {
@@ -120,9 +150,9 @@ export class ThreadTrimReview {
   }
 
   async confirm(accepted: ThreadTrimPreview): Promise<void> {
-    const review = this.state.peek();
-    if (!this.current() || this.exportState.peek()?.kind === "pending" || review.kind !== "ready" || review.preview !== accepted || !accepted.sourceIds.length) return;
-    const committing: Review = { kind: "confirming" };
+    const decision = this.confirmation;
+    if (decision.kind !== "ready" || decision.preview !== accepted) return;
+    const committing: TrimReviewState = { kind: "confirming" };
     const generation = this.generation;
     this.state.value = committing;
     const result = await this.ops.confirmThreadTrim(accepted, {

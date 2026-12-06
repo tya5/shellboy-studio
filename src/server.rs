@@ -174,7 +174,7 @@ async fn host_guard<O: Owner>(
     next.run(request).await
 }
 
-fn origin_ok(headers: &HeaderMap) -> bool {
+pub(crate) fn origin_ok(headers: &HeaderMap) -> bool {
     let host = header_str(headers, header::HOST).unwrap_or_default();
     auth::origin_matches(header_str(headers, header::ORIGIN), host)
 }
