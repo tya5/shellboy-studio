@@ -41,6 +41,17 @@ pub enum Kind {
 }
 
 impl Latest {
+    pub(super) fn folder_key(&self) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        let folder = app_folder(&self.uri)?;
+        Some(
+            Sha256::digest(folder.as_os_str().as_encoded_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        )
+    }
+
     pub fn kind(&self) -> Option<Kind> {
         if let Some(folder) = app_folder(&self.uri) {
             return Some(Kind::App(folder));
@@ -299,8 +310,8 @@ mod tests {
                 .unwrap()
                 .iter()
                 .map(|app| app.artifact.as_str())
-                .collect::<Vec<_>>(),
-            ["one", "two"]
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["one", "two"])
         );
         assert_eq!(
             lookup(

@@ -511,7 +511,9 @@ fn handle_frame<O: Owner>(
                     command.as_str(),
                     "layer.add" | "layer.update" | "layer.remove"
                 );
-            let selected_required = docs
+            let portable_app = command == "apps.link.resolve"
+                || (command == "apps.open" && args.as_ref().is_some_and(|a| a.get("folder_key").is_some()));
+            let selected_required = portable_app || docs
                 || picker_write
                 || attachment_maintenance
                 || index_maintenance
@@ -519,7 +521,7 @@ fn handle_frame<O: Owner>(
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
-                    || !(docs
+                    || !(portable_app || docs
                         || instruction
                         || attachment_maintenance
                         || index_maintenance
@@ -527,7 +529,8 @@ fn handle_frame<O: Owner>(
                             command.as_str(),
                             "attachment.add" | "message.send" | "draft.submit" | "thread.create"
                         ))
-                    || ((attachment_maintenance || instruction_read) && operation_id.is_some())
+                    || ((attachment_maintenance || instruction_read || portable_app)
+                        && operation_id.is_some())
                     || state.rescue_thread.is_some()
                     || state.auth.is_disabled()
                     || (picker_write && path_browse(state) != PathBrowse::Available))
@@ -709,7 +712,15 @@ fn handle_frame<O: Owner>(
             if state.rescue_thread.is_none()
                 && let Some(name) = command.strip_prefix("apps.")
             {
-                return apps_call(name, id, args, state, results_tx, tasks, handles);
+                return apps_call(
+                    name,
+                    id,
+                    (args, selected_instance),
+                    state,
+                    results_tx,
+                    tasks,
+                    handles,
+                );
             }
             let command = match build_command(&command, args) {
                 Ok(command) => command,
@@ -873,7 +884,7 @@ fn handle_frame<O: Owner>(
 fn apps_call<O: Owner>(
     name: &str,
     id: u64,
-    args: Option<Value>,
+    (args, selected_instance): (Option<Value>, Option<String>),
     state: &AppState<O>,
     results_tx: &mpsc::Sender<ServerFrame>,
     tasks: &mut JoinSet<()>,
@@ -890,9 +901,11 @@ fn apps_call<O: Owner>(
     let handle = tasks.spawn(async move {
         let text = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
         let result = if name == "open" {
-            apps.open_with_params(&text("name"), args.as_ref().and_then(|a| a.get("params"))).await
+            let key = text("folder_key");
+            let portable = selected_instance.as_deref().map(|instance| (instance, key.as_str()));
+            apps.open_at(&text("name"), args.as_ref().and_then(|a| a.get("params")), portable).await
         } else if name == "link.resolve" {
-            apps.resolve_link(&text("folder")).await
+            apps.resolve_link(selected_instance.as_deref().expect("selected app lookup"), &text("folder")).await
         } else { (match name.as_str() {
             "list" => {
                 let cursor = args.as_ref().and_then(|a| a.get("cursor")).and_then(Value::as_str);
