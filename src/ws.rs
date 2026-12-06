@@ -673,6 +673,8 @@ fn handle_frame<O: Owner>(
             let selected_thread_list = command == "thread.list" && selected_instance.is_some();
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
+            let selected_connection_action = selected_instance.is_some()
+                && matches!(command.as_str(), "connection.test" | "config.set");
             let selected_required = viewer_read
                 || portable_app
                 || docs
@@ -699,6 +701,7 @@ fn handle_frame<O: Owner>(
                         || thread_ask
                         || selected_thread_list
                         || selected_single_archive
+                        || selected_connection_action
                         || matches!(
                             command.as_str(),
                             "attachment.add"

@@ -2,7 +2,7 @@
 // sits behind a capability. Only fields the person changed are sent. Nothing the owner hid is ever
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
 import { signal, type Signal } from "@preact/signals-core";
-import { Cancel, type OpError, type Operations, type TestFailureClass } from "../../data/src";
+import { Cancel, type OpError, type Operations, type TestFailureClass, type AgentCheckFacts, type DispatchHooks } from "../../data/src";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
 
@@ -230,6 +230,56 @@ export class ConfigEditor {
 
   constructor(private readonly ops: Operations) {}
 
+  readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | AgentCheckFacts }>();
+  private readonly agentContext = signal<{ instance: string; epoch: string }>();
+  private agentReadContext: { instance: string; epoch: string } | undefined;
+  observeAgentOwner(context?: { instance: string; epoch: string }): void {
+    const before = this.agentContext.peek();
+    if (context?.instance === before?.instance && context?.epoch === before?.epoch) return;
+    this.agentContext.value = context;
+    this.agentAction.value = undefined;
+  }
+  agentWritable(hash: string): boolean {
+    const context = this.agentContext.value;
+    const read = this.read.value;
+    return !!context && this.agentReadContext === context && !read.loading && !read.error
+      && read.value?.file.valid === true && read.value.file.contentHash === hash;
+  }
+  async saveAgent(name: string, argv: string[], hash: string, adding: boolean) {
+    if (!this.agentWritable(hash) || !/^[A-Za-z0-9_-]+$/.test(name) || isHidden(argv) || looksLikeCredential(name)) return;
+    const path = ["connections", name];
+    const prior = valueAt(this.read.peek().value?.file.values, path);
+    if (adding ? prior !== undefined : valueAt(this.read.peek().value?.file.values, [...path, "kind"]) !== "agent") return;
+    const command = [...path, "handler", "command"];
+    const changes = [...(adding ? [configWrite(fieldOf([...path, "kind"]), "agent")] : []), configWrite(fieldOf(command), argv)];
+    const context = this.agentContext.peek();
+    if (!context) return;
+    return this.writeSetting(command, changes, false, [command], false, {
+      selectedInstance: context.instance,
+      canSend: () => this.agentContext.peek() === context && this.agentWritable(hash), onSent: () => {},
+    });
+  }
+
+  agentReady(name: string, hash: string): boolean {
+    const read = this.read.value;
+    const context = this.agentContext.value;
+    return !!context && this.agentReadContext === context
+      && !read.loading && !read.error && read.value?.file.contentHash === hash
+      && valueAt(read.value.loaded.values, ["connections", name, "kind"]) === "agent"
+      && valueAt(read.value.file.values, ["connections", name, "kind"]) === "agent";
+  }
+  async checkAgent(name: string, hash: string): Promise<void> {
+    if (!this.agentReady(name, hash) || this.agentAction.peek()?.state === "checking") return;
+    const context = this.agentContext.peek();
+    if (!context) return;
+    const pending = { name, hash, state: "checking" as const };
+    this.agentAction.value = pending;
+    const result = await this.ops.agentConnectionTest(name, { selectedInstance: context.instance, canSend: () => this.agentAction.peek() === pending && this.agentReady(name, hash), onSent: () => {} });
+    if (this.agentAction.peek() !== pending) return;
+    this.agentAction.value = this.agentReady(name, hash)
+      ? { ...pending, state: result.ok ? result.value : "unavailable" } : undefined;
+  }
+
   async testConnection(name: string): Promise<void> {
     if (["testing", "clearing"].includes(this.connectionAction.peek()?.state ?? "")) return;
     this.connectionAction.value = { name, state: "testing" };
@@ -280,10 +330,12 @@ export class ConfigEditor {
     do {
       this.readAgain = false;
       this.read.value = { ...this.read.peek(), loading: true };
+      const agentContext = this.agentContext.peek();
       const out = await this.ops.configGet({ cancel });
       if (cancel.cancelled) return;
       if (out.ok) {
         const value = readConfigFacts(out.value);
+        this.agentReadContext = agentContext;
         const hash = value.file.contentHash;
         this.read.value = { loading: false, value, error: undefined };
         const saved = this.lastSaved.peek();
@@ -370,7 +422,7 @@ export class ConfigEditor {
     if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
   }
 
-  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false): Promise<ConfigWriteOutcome> {
+  private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, dispatch?: DispatchHooks): Promise<ConfigWriteOutcome> {
     const file = this.reserveGuardedWrite();
     if (!file) return { kind: "not-submitted" };
     const field = fieldOf(path);
@@ -384,7 +436,7 @@ export class ConfigEditor {
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
     try {
-      const out = await this.ops.configSet(file.contentHash, changes);
+      const out = await (dispatch ? this.ops.configSet(file.contentHash, changes, undefined, dispatch) : this.ops.configSet(file.contentHash, changes));
       if (!this.shown || session !== this.session) return { kind: "refused" };
       if (!out.ok) {
         if (!reportOutcome) this.fieldError.value = { field, reason: out.error.message };
