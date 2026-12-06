@@ -1,3 +1,4 @@
+import type { TrimAskSettlement } from "./thread-trim";
 import { ShellActivity } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
 import { applySelectionRoute, deleteSelection, initialSelection, observeSelectionRead, requestedOpen, selectedThread, settleOpen, syncSelection } from "./selection";
@@ -649,6 +650,14 @@ export class AppModel {
     return acceptedReceivedAsk(history, cached) ?? history;
   }
 
+  private readonly trimAsk = signal<{ instance: string; thread: string; id: string; settle: (value: TrimAskSettlement) => void }>();
+
+  observeTrimAsk(instance: string, thread: string, id: string, settle: (value: TrimAskSettlement) => void): () => void {
+    const interest = { instance, thread, id, settle };
+    this.trimAsk.value = interest;
+    return () => { if (this.trimAsk.peek() === interest) this.trimAsk.value = undefined; };
+  }
+
   private observeReceivedAsks(): void {
     const rows = this.receivedAsks;
     const save = (key: string, row: RetainedReceivedAsk) => rows.set(key, row, retainedReceivedAskBytes(key, row));
@@ -661,11 +670,13 @@ export class AppModel {
       const handle = this.handle.value;
       const reader = this.longReader.value;
       const epoch = handle?.liveEpochSignal.value;
-      if (!handle || !reader || !instance) return;
+      if (!handle || !instance) return;
       const keyOf = (id: string) => JSON.stringify([instance, handle.threadId, id]);
       const settled = signal(0);
       const visited = new Set<string>();
       let lastTick = handle.historyTick.peek();
+      let lastChange = this.data.trimReviewChange.peek();
+      let lastInterest: typeof this.trimAsk.value;
       let dirty = false;
       let remaining: string[] = [];
       let pending: { key: string; cancel: Cancel } | undefined;
@@ -674,22 +685,39 @@ export class AppModel {
         pending = undefined;
       };
       const stop = effect(() => {
-        const snapshot = reader.acceptedView.current;
+        const snapshot = reader?.acceptedView.current;
+        const interest = this.trimAsk.value;
+        const tracked = interest?.instance === instance && interest.thread === handle.threadId ? interest : undefined;
+        const explicitKey = tracked ? keyOf(tracked.id) : undefined;
+        const change = this.data.trimReviewChange.value;
+        if (change !== lastChange) {
+          lastChange = change;
+          if (tracked && (!change.ids || change.ids.includes(tracked.thread))) dirty = true;
+        }
+        if (tracked !== lastInterest) {
+          if (lastInterest && pending?.key === keyOf(lastInterest.id)) cancelPending();
+          lastInterest = tracked;
+          if (explicitKey) visited.delete(explicitKey);
+        }
         const tick = handle.historyTick.value;
         if (tick !== lastTick) { lastTick = tick; dirty = true; }
         settled.value;
         const connected = this.data.connection.value === "open";
-        const measured = reader.measuredRequestNodes;
-        const visibleIds = reader.acceptedView.isCurrent(snapshot) && measured?.generation === snapshot.generation
+        const measured = reader?.measuredRequestNodes;
+        const visibleIds = snapshot && reader?.acceptedView.isCurrent(snapshot) && measured?.generation === snapshot.generation
           ? measured.ids : undefined;
-        const eligible = visibleIds ? new Map<string, string>() : undefined;
-        if (snapshot.disposed) rows.select(new Set());
-        if (visibleIds && eligible) {
+        const eligible = visibleIds || explicitKey ? new Map<string, string>() : undefined;
+        if (snapshot?.disposed) rows.select(new Set());
+        if (eligible) {
           const pins = new Set<string>();
           const updates: [string, ReceivedAsk][] = [];
-          for (const row of snapshot.rows) {
+          if (tracked && explicitKey) {
+            pins.add(explicitKey);
+            eligible.set(explicitKey, tracked.id);
+          }
+          for (const row of visibleIds ? snapshot?.rows ?? [] : []) {
             const id = row.node_id;
-            if (!id || !visibleIds.has(id) || row.provenance?.message?.expect_reply !== true) continue;
+            if (!id || !visibleIds?.has(id) || row.provenance?.message?.expect_reply !== true) continue;
             const key = keyOf(id);
             const cached = rows.peek(key);
             const accepted = acceptedReceivedAsk(row.provenance.message, cached);
@@ -702,7 +730,7 @@ export class AppModel {
           for (const key of visited) if (!pins.has(key)) visited.delete(key);
           remaining = remaining.filter(key => eligible.has(key));
         }
-        if (snapshot.disposed || !connected || (pending && eligible && !eligible.has(pending.key))) cancelPending();
+        if (snapshot?.disposed || !connected || (pending && eligible && !eligible.has(pending.key))) cancelPending();
         // No current measurement: keep the accepted captions, but do not start a read.
         if (!eligible || pending || !connected) return;
         if (!remaining.length) {
@@ -716,17 +744,36 @@ export class AppModel {
           visited.add(key);
           const cancel = new Cancel();
           pending = { key, cancel };
-          void this.ops.messageReceipt(id, { cancel }).then(out => {
-            if (cancel.cancelled || pending?.cancel !== cancel || handle.liveEpoch() !== epoch) return;
+          const exact = key === explicitKey ? tracked : undefined;
+          const current = () => !cancel.cancelled && pending?.cancel === cancel && handle.liveEpoch() === epoch;
+          void (async () => {
+            const out = await this.ops.messageReceipt(id, { cancel, ...(exact ? { selectedInstance: instance } : {}) });
+            if (!current()) return;
+            const fact = out.ok && out.value.thread_id === handle.threadId ? out.value.receivedAsk : undefined;
+            const prior = rows.peek(key);
+            if (fact && (!prior || !isTerminalAsk(prior.fact))) save(key, { fact, exact: true });
+            let outcome: TrimAskSettlement | undefined;
+            if (exact && this.trimAsk.peek() === exact) {
+              if (!out.ok) outcome = { kind: "failed", error: out.error };
+              else if (!fact) outcome = { kind: "failed", error: { kind: "invalid_response", message: "Core returned no matching Ask receipt" } };
+              else if (fact.reply_state === "ignored" || fact.reply_state === "cancelled") outcome = { kind: "closed" };
+              else if (fact.reply_state === "replied") {
+                const body = await this.ops.askReplyBody(fact.reply_node_id, instance, cancel);
+                if (!current() || this.trimAsk.peek() !== exact) return;
+                outcome = body.ok ? { kind: "answered", text: body.value.text, partial: !!body.value.next_cursor }
+                  : { kind: "failed", error: body.error };
+              }
+            }
+            if (!current()) return;
             pending = undefined;
             batch(() => {
-              const current = rows.peek(key);
-              if ((!current || !isTerminalAsk(current.fact)) && out.ok && out.value.thread_id === handle.threadId && out.value.receivedAsk) {
-                save(key, { fact: out.value.receivedAsk, exact: true });
+              if (outcome && exact && this.trimAsk.peek() === exact) {
+                this.trimAsk.value = undefined;
+                exact.settle(outcome);
               }
               settled.value = settled.peek() + 1;
             });
-          });
+          })();
         }
       });
       return () => {

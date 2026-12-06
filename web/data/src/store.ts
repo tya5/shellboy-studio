@@ -371,6 +371,8 @@ export class ShellboyData {
   /** A hint without IDs invalidates every open deletion preview. */
   readonly deletePreviewHint: ReadonlySignal<{ ids?: readonly string[] }> = this.deletionHint;
   readonly listHint = signal(0);
+  private readonly trimChange = signal<{ ids?: readonly string[] }>({});
+  readonly trimReviewChange: ReadonlySignal<{ ids?: readonly string[] }> = this.trimChange;
   readonly indexChanged = signal(0);
   readonly configChanged = signal(0);
   readonly retentionChanged = signal(0);
@@ -942,6 +944,7 @@ export class ShellboyData {
           }
           if (this.entries.has(id)) void this.requestThread(id, true, true);
         }
+        if (listOnly || f.thread_ids.length) this.trimChange.value = listOnly ? {} : { ids: f.thread_ids };
         break;
       }
       case "live":
@@ -995,6 +998,7 @@ export class ShellboyData {
           this.configChanged.value++;
           this.invalidateResourceCuts(true, true);
           this.discardSessionPreviews("resync");
+          this.trimChange.value = {};
         });
         this.listHint.value++;
         break;

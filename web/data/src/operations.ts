@@ -69,6 +69,7 @@ export type ThreadTrimPreview = {
   threadId: string;
   marker: string;
   sourceIds: readonly string[];
+  timeSpan: { first: string; last: string } | null;
   logicalBytes: number;
   summaries: number;
   spills: number;
@@ -96,7 +97,12 @@ function decodeTrimPreview(threadId: string, v: unknown): Decoded<ThreadTrimPrev
     sourceIds.push(id);
   }
   if (v.source_nodes !== sourceIds.length || new Set(sourceIds).size !== sourceIds.length) return invalid;
-  return { ok: true, value: { threadId, marker: v.preview_marker, sourceIds,
+  const span = v.source_time_span;
+  if (!isObject(span)) return invalid;
+  const first = span.first, last = span.last;
+  const timeSpan = typeof first === "string" && first && typeof last === "string" && last ? { first, last } : null;
+  if (sourceIds.length ? !timeSpan : first !== null || last !== null) return invalid;
+  return { ok: true, value: { threadId, marker: v.preview_marker, sourceIds, timeSpan,
     logicalBytes: v.releasable_payload_bytes, summaries: v.replacements.summaries,
     spills: v.replacements.spills, protectedSources: v.protected_source_nodes_kept,
     sharedSummaries: v.shared_replacements_kept.summaries, sharedSpills: v.shared_replacements_kept.spills,
@@ -988,7 +994,8 @@ export class Operations {
   askReplyBody(nodeId: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<HistoryBody>> {
     return this.run("history.read", { node_id: nodeId, limit_bytes: 16_384 }, outcomeDecoder(raw => {
       const body = decodeBody(raw);
-      return !body.ok || body.value.node_id === nodeId ? body : { ok: false, reason: "Unexpected Ask reply node" };
+      return !body.ok || (body.value.node_id === nodeId && body.value.kind === "assistant_response")
+        ? body : { ok: false, reason: "Unexpected Ask reply node" };
     }), undefined, { selectedInstance, cancel });
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {

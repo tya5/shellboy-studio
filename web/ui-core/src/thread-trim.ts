@@ -7,12 +7,15 @@ type Review =
   | { kind: "failed"; error: OpError }
   | { kind: "queued"; jobId: string };
 
-type Extraction =
-  | { kind: "sending" }
-  | { kind: "awaiting"; id: string }
+export type TrimAskSettlement =
   | { kind: "answered"; text: string; partial: boolean }
   | { kind: "closed" }
   | { kind: "failed"; error: OpError };
+
+type Extraction =
+  | { kind: "sending" }
+  | { kind: "awaiting"; id: string }
+  | TrimAskSettlement;
 
 /** Owns one review for one selected Thread and one connected owner. */
 export class ThreadTrimReview {
@@ -21,13 +24,13 @@ export class ThreadTrimReview {
   private read?: Cancel;
   private readonly extraction = signal<Extraction>();
   readonly askView: { readonly value: Extraction | undefined } = this.extraction;
-  private askRead?: Cancel;
-  private askDirty = false;
+  private stopAsk?: () => void;
   private retired = false;
   private generation = 0;
 
   constructor(private readonly ops: Operations, private readonly instance: string,
-              readonly threadId: string, private readonly isSelected: () => boolean) {}
+              readonly threadId: string, private readonly isSelected: () => boolean,
+              private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void) {}
 
   private current(): boolean { return !this.retired && this.isSelected(); }
 
@@ -41,7 +44,7 @@ export class ThreadTrimReview {
 
   retire(): void {
     this.retired = true;
-    this.askRead?.cancel();
+    this.stopAsk?.();
     this.invalidate();
   }
 
@@ -75,32 +78,12 @@ export class ThreadTrimReview {
     });
     if (!this.current() || this.extraction.peek() !== sending) return;
     if (!result.ok) { this.extraction.value = { kind: "failed", error: result.error }; return; }
-    this.extraction.value = { kind: "awaiting", id: result.value.message_id };
-    this.askChanged();
-  }
-
-  askChanged(): void {
-    const ask = this.extraction.peek();
-    if (!this.current() || ask?.kind !== "awaiting") return;
-    if (this.askRead) { this.askDirty = true; return; }
-    void this.readAsk(ask);
-  }
-
-  private async readAsk(ask: Extract<Extraction, { kind: "awaiting" }>): Promise<void> {
-    const cancel = this.askRead = new Cancel();
-    try {
-      const receipt = await this.ops.messageReceipt(ask.id, { selectedInstance: this.instance, cancel });
-      if (!this.current() || this.extraction.peek() !== ask || !receipt.ok || receipt.value.thread_id !== this.threadId) return;
-      const reply = receipt.value.receivedAsk;
-      if (reply?.reply_state === "ignored" || reply?.reply_state === "cancelled") this.extraction.value = { kind: "closed" };
-      if (reply?.reply_state !== "replied") return;
-      const body = await this.ops.askReplyBody(reply.reply_node_id, this.instance, cancel);
-      if (!this.current() || this.extraction.peek() !== ask || !body.ok) return;
-      this.extraction.value = { kind: "answered", text: body.value.text, partial: !!body.value.next_cursor };
-    } finally {
-      this.askRead = undefined;
-      if (this.askDirty) { this.askDirty = false; this.askChanged(); }
-    }
+    const awaiting: Extraction = { kind: "awaiting", id: result.value.message_id };
+    this.extraction.value = awaiting;
+    this.stopAsk?.();
+    this.stopAsk = this.observeAsk(awaiting.id, outcome => {
+      if (this.current() && this.extraction.peek() === awaiting) this.extraction.value = outcome;
+    });
   }
 
   async confirm(accepted: ThreadTrimPreview): Promise<void> {

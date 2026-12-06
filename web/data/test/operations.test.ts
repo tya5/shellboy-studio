@@ -25,7 +25,7 @@ describe("Operations", () => {
     const pending = ops.previewThreadTrim("trim-target", "i1", new Cancel());
     const facts = { thread_id: "trim-target", before_node_id: null, dry_run: true,
       preview_marker: marker, gc_job_id: null, source_nodes: 2, source_node_ids: ["node-a", "node-b"],
-      releasable_payload_bytes: 321, replacements: { summaries: 1, spills: 1 },
+      source_time_span: { first: "2026-11-01T00:00:00Z", last: "2026-11-02T00:00:00Z" }, releasable_payload_bytes: 321, replacements: { summaries: 1, spills: 1 },
       shared_replacements_kept: { summaries: 1, spills: 0 }, protected_source_nodes_kept: 3,
       spill_retrieval_lost: true };
     t.ok((await previewCall).id, facts);
