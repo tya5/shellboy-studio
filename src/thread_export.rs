@@ -320,37 +320,71 @@ mod tests {
             },
         );
         let no_auth_router = crate::server::router(no_auth);
-        for (host, site, expected) in [
-            ("127.0.0.1:8751", "same-origin", StatusCode::OK),
-            ("127.0.0.1:8751", "cross-site", StatusCode::FORBIDDEN),
-            ("tail.test", "same-origin", StatusCode::FORBIDDEN),
+        for (host, origin, site, expected) in [
+            (
+                "127.0.0.1:8751",
+                "http://127.0.0.1:8751",
+                "same-origin",
+                StatusCode::OK,
+            ),
+            (
+                "127.0.0.1:8751",
+                "https://other.test",
+                "cross-site",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "tail.test",
+                "https://tail.test",
+                "same-origin",
+                StatusCode::FORBIDDEN,
+            ),
         ] {
-            let mut req = axum::http::Request::get(
-                "/file-link?instance=instance&epoch=epoch&thread_id=thread",
-            )
-            .header(header::HOST, host)
-            .header("sec-fetch-site", site)
-            .header("sec-fetch-mode", "navigate")
-            .body(Body::empty())
-            .unwrap();
-            req.extensions_mut().insert(ConnectInfo(
-                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
-            ));
-            let response = no_auth_router.clone().oneshot(req).await.unwrap();
-            assert_eq!(response.status(), expected);
-            assert_eq!(
-                response.headers().contains_key(header::CONTENT_DISPOSITION),
-                expected == StatusCode::OK
-            );
-            if expected == StatusCode::OK {
-                let bytes = axum::body::to_bytes(response.into_body(), 4096)
-                    .await
+            for picker in [false, true] {
+                let req = if picker {
+                    axum::http::Request::post("/thread-export")
+                        .header(header::ORIGIN, origin)
+                        .header(header::CONTENT_TYPE, "application/json")
+                } else {
+                    axum::http::Request::get(
+                        "/file-link?instance=instance&epoch=epoch&thread_id=thread",
+                    )
+                    .header("sec-fetch-mode", "navigate")
+                };
+                let mut req = req
+                    .header(header::HOST, host)
+                    .header("sec-fetch-site", site)
+                    .body(if picker {
+                        Body::from(
+                            r#"{"instance":"instance","epoch":"epoch","thread_id":"thread"}"#,
+                        )
+                    } else {
+                        Body::empty()
+                    })
                     .unwrap();
-                let trailer = std::str::from_utf8(&bytes).unwrap().lines().last().unwrap();
+                req.extensions_mut().insert(ConnectInfo(
+                    "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+                ));
+                let response = no_auth_router.clone().oneshot(req).await.unwrap();
                 assert_eq!(
-                    serde_json::from_str::<Value>(trailer).unwrap()["type"],
-                    "trailer"
+                    response.status(),
+                    expected,
+                    "host={host}, site={site}, picker={picker}"
                 );
+                assert_eq!(
+                    response.headers().contains_key(header::CONTENT_DISPOSITION),
+                    !picker && expected == StatusCode::OK
+                );
+                if expected == StatusCode::OK {
+                    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                        .await
+                        .unwrap();
+                    let trailer = std::str::from_utf8(&bytes).unwrap().lines().last().unwrap();
+                    assert_eq!(
+                        serde_json::from_str::<Value>(trailer).unwrap()["type"],
+                        "trailer"
+                    );
+                }
             }
         }
         let router = crate::server::router(state);
