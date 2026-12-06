@@ -172,6 +172,29 @@ impl Hub {
         self.lock().owner.clone()
     }
 
+    pub(crate) fn publish_locations(
+        &self,
+        instance: &str,
+        epoch: &str,
+        locations: crate::locations::Locations,
+    ) -> bool {
+        let mut inner = self.lock();
+        let OwnerState::Connected { info } = &mut inner.owner else {
+            return false;
+        };
+        if info.instance_id.as_deref() != Some(instance)
+            || info.operation_epoch.as_deref() != Some(epoch)
+        {
+            return false;
+        }
+        info.locations = Some(locations);
+        for session in inner.sessions.values_mut() {
+            session.pending.owner.get_or_insert(OwnerEvent::Connected);
+            session.wake.notify_one();
+        }
+        true
+    }
+
     /// Arm the one-time desktop startup notification before starting observation.
     #[doc(hidden)]
     pub fn desktop_ready(&self) -> oneshot::Receiver<()> {

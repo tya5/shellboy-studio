@@ -1,7 +1,8 @@
 //! The single `events.wait` long-poll shared by every tab.
 //!
 //! Owner: the task that runs `run`. Concurrency: exactly one request in flight to the
-//! owner at a time (one ordinary owner slot, held for the poll's duration). State: the
+//! owner at a time (one ordinary owner slot, held for the poll's duration). A separate
+//! bounded status read supplies owner locations after connection or resync. State: the
 //! opaque cursor and the last seen instance, in memory only. Shutdown: the cancellation
 //! token; dropping the in-flight call closes its connection. No queue, no buffer.
 //!
@@ -85,6 +86,14 @@ async fn observe<O, F, Read>(
 {
     // Dropping the observer also cancels the outstanding sample, if any.
     let mut sample = tokio::task::JoinSet::new();
+    type LocationRead = std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = (String, String, Option<crate::locations::Locations>)>
+                + Send,
+        >,
+    >;
+    let mut locations_read: Option<LocationRead> = None;
+    let mut locations_published = false;
     let mut cursor: Option<String> = None;
     let mut more = false;
     let mut connected_now = false;
@@ -94,10 +103,20 @@ async fn observe<O, F, Read>(
     let mut backoff = config.backoff_min;
     loop {
         let args = seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
-        let outcome = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return,
-            outcome = owner.call_with_welcome(Command::EventsWait(args), None, None) => outcome,
+        let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
+        tokio::pin!(wait);
+        let outcome = loop {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return,
+                outcome = &mut wait => break outcome,
+                (instance, epoch, locations) = async { locations_read.as_mut().unwrap().await }, if locations_read.is_some() => {
+                    locations_read = None;
+                    if let Some(locations) = locations {
+                        locations_published = hub.publish_locations(&instance, &epoch, locations);
+                    }
+                }
+            }
         };
         // "Local IPC work capacity is busy": nothing was applied. Routine for a looping client:
         // keep the cursor and the connection state, wait, and poll again (events-and-external-protocol 2.5).
@@ -142,6 +161,8 @@ async fn observe<O, F, Read>(
                     None
                 };
                 connected_now = false;
+                locations_read = None;
+                locations_published = false;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
                 more = false;
@@ -169,32 +190,25 @@ async fn observe<O, F, Read>(
         let restarted = last_instance
             .as_deref()
             .is_some_and(|last| last != welcome.instance_id);
-        let owner_transition = if !connected_now
-            || restarted
-            || last_epoch != welcome.operation_epoch
-        {
-            let event = if restarted {
-                OwnerEvent::Restarted
-            } else {
-                OwnerEvent::Connected
-            };
-            let mut next = connected(
-                instance.clone(),
-                welcome.protocol_version,
-                welcome.owner_version,
-            );
-            if let crate::envelope::OwnerState::Connected { info } = &mut next {
-                info.operation_epoch = Some(welcome.operation_epoch.clone());
-                info.locations = tokio::select! {
-                    biased;
-                    _ = cancel.cancelled() => return,
-                    locations = crate::locations::observe(owner.as_ref(), &welcome.instance_id, &welcome.operation_epoch) => locations,
+        let owner_transition =
+            if !connected_now || restarted || last_epoch != welcome.operation_epoch {
+                let event = if restarted {
+                    OwnerEvent::Restarted
+                } else {
+                    OwnerEvent::Connected
                 };
-            }
-            Some((next, event))
-        } else {
-            None
-        };
+                let mut next = connected(
+                    instance.clone(),
+                    welcome.protocol_version,
+                    welcome.owner_version,
+                );
+                if let crate::envelope::OwnerState::Connected { info } = &mut next {
+                    info.operation_epoch = Some(welcome.operation_epoch.clone());
+                }
+                Some((next, event))
+            } else {
+                None
+            };
         connected_now = true;
         last_instance = instance;
         last_epoch = welcome.operation_epoch;
@@ -208,6 +222,14 @@ async fn observe<O, F, Read>(
             .then_some(result.changes.as_slice())
             .unwrap_or_default();
         let owner_changed = owner_transition.is_some();
+        if owner_changed || reset {
+            locations_read = None;
+        }
+        if owner_changed {
+            locations_published = false;
+        }
+        let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
+
         hub.apply_events(
             owner_transition,
             changes.iter().map(|change| change.thread_id.as_str()),
@@ -222,6 +244,17 @@ async fn observe<O, F, Read>(
                 shell_placements: result.shell_placement_changes,
             },
         );
+        // A refusal leaves the publication unread. An owner change or new event cut
+        // can qualify another read; timeout replies from events.wait never do.
+        if status_demand && !locations_published && locations_read.is_none() {
+            let owner = owner.clone();
+            let instance = welcome.instance_id;
+            let epoch = last_epoch.clone();
+            locations_read = Some(Box::pin(async move {
+                let paths = crate::locations::observe(owner.as_ref(), &instance, &epoch).await;
+                (instance, epoch, paths)
+            }));
+        }
     }
 }
 
@@ -252,7 +285,11 @@ mod tests {
     use tokio::sync::{Mutex, mpsc, oneshot};
 
     type Reply = Result<(Welcome, Response<Value>), ApiError>;
-    struct ScriptedOwner(Mutex<mpsc::UnboundedReceiver<Reply>>);
+    type StatusReply = (Reply, oneshot::Sender<()>);
+    struct ScriptedOwner(
+        Mutex<mpsc::UnboundedReceiver<Reply>>,
+        Option<Mutex<mpsc::UnboundedReceiver<StatusReply>>>,
+    );
 
     impl Owner for ScriptedOwner {
         async fn call_with_welcome(
@@ -262,19 +299,14 @@ mod tests {
             _: Option<Origin>,
         ) -> Reply {
             if matches!(command, Command::Status(_)) {
-                return Ok((
-                    Welcome {
-                        protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-                        instance_id: "replacement".into(),
-                        operation_epoch: "replacement.0".into(),
-                        owner_version: None,
-                        capabilities: vec![],
-                    },
-                    Response::success(
-                        "replacement:status",
-                        json!({"data_dir":"/owner/data", "config_path":"/owner/config.toml"}),
-                    ),
-                ));
+                return match &self.1 {
+                    Some(status) => {
+                        let (reply, received) = status.lock().await.recv().await.unwrap();
+                        let _ = received.send(());
+                        reply
+                    }
+                    None => Err(ApiError::new(ErrorCode::InvalidState, "status unavailable")),
+                };
             }
             assert!(matches!(command, Command::EventsWait(_)));
             self.0.lock().await.recv().await.unwrap()
@@ -298,6 +330,26 @@ mod tests {
         let (tab, _) = hub.register().unwrap();
         let cancel = CancellationToken::new();
         let (replies, script) = mpsc::unbounded_channel();
+        let (status_replies, status_script) = mpsc::unbounded_channel();
+        let welcome = || Welcome {
+            protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+            instance_id: "replacement".into(),
+            operation_epoch: "replacement.0".into(),
+            capabilities: vec![],
+            owner_version: Some("fixture owner build".into()),
+        };
+        let cut = |status: &str| {
+            Ok((
+                welcome(),
+                Response::success(
+                    "replacement:1",
+                    json!({
+                        "status": status, "change_cursor": "cursor", "changes": [], "more": false,
+                        "config_changed": false, "index_changed": false, "retention_changed": false
+                    }),
+                ),
+            ))
+        };
         let exercise = async {
             std::fs::write(&stage_path, "\"database\"").unwrap();
             replies
@@ -329,27 +381,48 @@ mod tests {
                 }
             );
             assert_eq!(hub.startup_stages().borrow().0, None);
-            replies.send(Ok((Welcome {
-                protocol_version: shellboy::protocol::PROTOCOL_VERSION,
-                instance_id: "replacement".into(),
-                operation_epoch: "replacement.0".into(),
-                capabilities: vec![],
-                owner_version: Some("fixture owner build".into()),
-            }, Response::success("replacement:1", json!({
-                "status": "baseline", "change_cursor": "cursor", "changes": [], "more": false,
-                "config_changed": false, "index_changed": false, "retention_changed": false
-            })) ))).unwrap();
+            replies.send(cut("baseline")).unwrap();
             tab.wake.notified().await;
             let (pending, owner) = hub.take(&tab);
             assert_eq!(pending.owner, Some(OwnerEvent::Connected));
             assert!(matches!(owner, OwnerState::Connected { info }
                 if info.owner_version.as_deref() == Some("fixture owner build")
                     && info.protocol_version == shellboy::protocol::PROTOCOL_VERSION
-                    && info.locations.as_ref().and_then(|paths| paths.data_dir.as_deref()) == Some("/owner/data")));
+                    && info.locations.is_none()));
+            let (received, refused) = oneshot::channel();
+            status_replies
+                .send((
+                    Err(ApiError::new(ErrorCode::InvalidState, "status unavailable")),
+                    received,
+                ))
+                .unwrap();
+            refused.await.unwrap();
+            replies.send(cut("resync_required")).unwrap();
+            tab.wake.notified().await;
+            let (pending, owner) = hub.take(&tab);
+            assert!(pending.resync);
+            assert!(matches!(owner, OwnerState::Connected { info } if info.locations.is_none()));
+            let (received, _) = oneshot::channel();
+            status_replies
+                .send((
+                    Ok((
+                        welcome(),
+                        Response::success("replacement:status", json!({"data_dir":"/owner/data"})),
+                    )),
+                    received,
+                ))
+                .unwrap();
+            tab.wake.notified().await;
+            let (_, owner) = hub.take(&tab);
+            assert!(matches!(owner, OwnerState::Connected { info }
+                if info.locations.as_ref().is_some_and(|paths| paths.data_dir.as_deref() == Some("/owner/data") && paths.config_path.is_none())));
             cancel.cancel();
         };
         let observer = run_with_data_dir(
-            Arc::new(ScriptedOwner(Mutex::new(script))),
+            Arc::new(ScriptedOwner(
+                Mutex::new(script),
+                Some(Mutex::new(status_script)),
+            )),
             hub.clone(),
             PollConfig::default(),
             cancel.clone(),
@@ -424,7 +497,7 @@ mod tests {
             drop(release);
         };
         let observer = observe(
-            Arc::new(ScriptedOwner(Mutex::new(script))),
+            Arc::new(ScriptedOwner(Mutex::new(script), None)),
             hub.clone(),
             PollConfig::default(),
             cancel.clone(),

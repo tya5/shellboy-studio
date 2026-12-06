@@ -20,7 +20,7 @@ export function SettingsLocations({ model, config, data }: { model: AppModel; co
 function LocationRow({ model, row, owner, kind, path }: { model: AppModel; row: Row; owner: OwnerView; kind: "configuration" | "data"; path?: string | null }) {
   const t = model.t.value;
   const [feedback, setFeedback] = useState<{ owner: OwnerView; message: string }>();
-  const revealPending = useRef(false);
+  const revealPending = useRef<{ owner: OwnerView }>();
   const message = feedback?.owner === owner ? feedback.message : "";
   const instance = owner.state === "connected" ? owner.info.instance_id : null;
   const epoch = owner.state === "connected" ? owner.info.operation_epoch : null;
@@ -28,19 +28,25 @@ function LocationRow({ model, row, owner, kind, path }: { model: AppModel; row: 
   return <SettingRow {...row} control={path ? <LocationPath key={path} path={path}>
     <Button variant="ghost" onClick={() => {
       if (model.data.owner.peek() !== owner) return;
-      void navigator.clipboard.writeText(path).then(() => setFeedback({ owner, message: t("set.locationsCopied") }), () => setFeedback({ owner, message: t("output.copyFailed") }));
+      const reportCopy = (ok: boolean) => {
+        if (model.data.owner.peek() === owner) setFeedback({ owner, message: t(ok ? "set.locationsCopied" : "output.copyFailed") });
+      };
+      void navigator.clipboard.writeText(path).then(() => reportCopy(true), () => reportCopy(false));
     }}>{t("set.locationsCopy")}</Button>
     {local && <Button variant="ghost" onClick={() => {
-      if (revealPending.current || model.data.owner.peek() !== owner || !model.data.localReveal.peek()) return;
-      revealPending.current = true;
+      if (revealPending.current?.owner === owner || model.data.owner.peek() !== owner || !model.data.localReveal.peek()) return;
+      const attempt = { owner };
+      revealPending.current = attempt;
       setFeedback(undefined);
       void fetch("/location-reveal", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instance, epoch, kind }),
       }).then(response => response.status === 204, () => false).then(ok => {
-        revealPending.current = false;
+        if (revealPending.current !== attempt) return;
+        revealPending.current = undefined;
+        if (model.data.owner.peek() !== owner) return;
         setFeedback({ owner, message: t(ok ? "set.locationsRevealed" : "set.locationsRevealFailed") });
       });
     }}>{t("set.locationsReveal")}</Button>}
     <span role="status">{message}</span>
-  </LocationPath> : <span>{t("common.notReported")}</span>} />;
+  </LocationPath> : <span>{t(owner.state !== "connected" ? "common.notReadable" : owner.info.locations ? "common.notReported" : "common.loading")}</span>} />;
 }
