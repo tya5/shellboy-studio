@@ -26,7 +26,7 @@ it("coalesces retention demand at the Storage read boundary before enabling coll
     expect(t.calls("storage.status").filter(call => call.id !== first.id)).toEqual([]);
     const successor = status();
     await act(async () => { t.ok(first.id, { managed_bytes: 8192 }); await successor; });
-    expect(model.insights.storage.peek()).toMatchObject({ loading: true, value: undefined });
+    expect(model.insights.storage.peek().readAt).toBeUndefined();
     expect(button("storage.reclaimNow")).toBeUndefined();
     const current = await successor;
     const published = signalArrival(() => {
@@ -65,7 +65,7 @@ it("retires managed-image confirmation on publication change and settles only it
     expect(session.admitsSend(attempt!, { owner, publication: current })).toBe(true);
     expect(session.admitsSend(attempt!, { owner, publication: publication(2048) })).toBe(false);
     act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: {
-      managed_deleted_count: 2, managed_failure_count: 1, managed_failures: [["a1", "kept"]], deferred: true, managed_details_truncated: true,
+      kind: "managed", deleted: 2, failures: 1, refusals: ["a1: kept"], deferred: true, truncated: true,
     } } }); });
     expect(document.activeElement).toBe(opener);
     expect(host.textContent).toContain(t("storage.cleanupManagedResult", { count: 2 }));

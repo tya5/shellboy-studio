@@ -15,6 +15,24 @@ function setup() {
 }
 
 describe("Operations", () => {
+  it.each([
+    ["run", { accepted: true, state: "started" }, { accepted: true, state: "reverting", target_space: "retained" }],
+    ["revert", { accepted: true, state: "reverting", target_space: "retained" }, { accepted: true, state: "running" }],
+    ["cancel", { cancelled: true, source_space: "active" }, { accepted: true, state: "started" }],
+  ] as const)("decodes the %s settlement and rejects an adjacent action's receipt", async (action, valid, wrong) => {
+    const { t, ops } = setup();
+    for (const [response, accepted] of [[valid, true], [wrong, false]] as const) {
+      const call = t.request("index.shrink", packet => {
+        const args = packet.args as { revert?: boolean; cancel?: boolean };
+        return packet.selected_instance === "i1" && args.revert === (action === "revert") && args.cancel === (action === "cancel");
+      });
+      const result = ops.changeIndexShrink(action, { selectedInstance: "i1", canSend: () => true, onSent() {} });
+      const request = await call;
+      t.ok(request.id, response);
+      await expect(result).resolves.toMatchObject(accepted ? { ok: true, value: { kind: action } } : { ok: false, error: { kind: "invalid_response" } });
+    }
+  });
+
   it("bounds artifact pages and rejects mismatched Thread and version identities", async () => {
     const { t, ops } = setup();
     const at = "2026-11-21T00:00:00Z";

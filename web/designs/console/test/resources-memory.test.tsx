@@ -249,7 +249,8 @@ it.each([
   const collect = t.request("storage.collect", call => call.selected_instance === "i1" && (call.args as { category?: string }).category === category);
   act(() => named(host, model.t.value(confirm))!.click());
   const receipt = await collect;
-  await act(async () => { t.ok(receipt.id, { raw_bytes_collected: 1024, nodes_tombstoned: 3 }); });
+  await act(async () => { t.ok(receipt.id, category === "raw" ? { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: false }
+   : { managed_deleted_count: 2, managed_failure_count: 0, managed_failures: [], deferred: false, managed_details_truncated: false }); });
   expect(t.calls("storage.collect")).toHaveLength(1);
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
 });
@@ -330,7 +331,7 @@ it("retires Raw confirmation on send, keeps the result, and requires fresh expli
   expect(session.admitsSend(attempt!, { owner, publication: initial })).toBe(true);
   show(next);
   expect(session.admitsSend(attempt!, { owner, publication: next })).toBe(false);
-  act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: { raw_bytes_collected: 1024, nodes_tombstoned: 3, deferred: true } } }); });
+  act(() => { session.accept({ type: "result", attempt: attempt!, owner, receipt: { ok: true, value: { kind: "raw", bytes: 1024, nodes: 3, deferred: true } } }); });
   expect(document.activeElement).toBe(opener);
   expect(host.textContent).toContain(t("storage.cleanupRawCount", { count: 3 }));
   expect(host.textContent).toContain(t("storage.reclaimDeferred"));
@@ -383,7 +384,7 @@ it("retires stale Index confirmation with focus return and localizes shrink and 
   act(() => { confirm.focus(); confirm.click(); });
   expect(attempts).toHaveLength(1);
   expect(attempts[0]?.action.kind).toBe("revert");
-  act(() => { session.accept({ type: "result", attempt: attempts[0]!, owner, receipt: { ok: true, value: { accepted: true } } }); });
+  act(() => { session.accept({ type: "result", attempt: attempts[0]!, owner, receipt: { ok: true, value: { kind: "revert" } } }); });
   expect(document.activeElement).toBe(opener);
   expect(host.textContent).toContain(t("storage.cleanupIndexAccepted"));
  } finally { act(() => render(null, host)); host.remove(); }

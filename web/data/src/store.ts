@@ -911,9 +911,8 @@ export class ShellboyData {
         }
         if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
-        if (f.index_changed) this.indexChanged.value++;
+        this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
         if (f.config_changed) this.configChanged.value++;
-        if (f.retention_changed) this.retentionChanged.value++;
         let replaceMain = false, replaceArchive = false;
         if (f.list) {
           this.listCacheWatch?.();
@@ -963,6 +962,11 @@ export class ShellboyData {
     }
   }
 
+  private invalidateResourceCuts(index: boolean, retention: boolean): void {
+    if (index) this.indexChanged.value++;
+    if (retention) this.retentionChanged.value++;
+  }
+
   private runLifecycle(event: Lifecycle): void {
     for (const cut of this.pendingCuts) this.disqualifyIndexCut(cut);
     const next = sessionLifecycle(this.session.peek(), event);
@@ -986,7 +990,7 @@ export class ShellboyData {
           this.refreshCoreWork();
           this.invalidateDeletePreviews();
           this.configChanged.value++;
-          this.retentionChanged.value++;
+          this.invalidateResourceCuts(true, true);
           this.discardSessionPreviews("resync");
         });
         this.listHint.value++;

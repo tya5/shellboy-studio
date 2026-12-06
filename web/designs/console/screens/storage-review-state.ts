@@ -1,7 +1,7 @@
 import { signal } from "@preact/signals-core";
-import type { Outcome } from "../../../data/src";
+import type { CleanupResult, Outcome } from "../../../data/src";
 
-export type Receipt = Outcome<Record<string, unknown>>;
+export type Receipt = Outcome<CleanupResult>;
 export type ReviewAction = { kind: "remove"; space: string } | { kind: "run" | "revert" } | { kind: "raw" } | { kind: "managed" };
 export type Evidence = { owner: object; publication: object };
 export type PreviewRequest = Evidence & { action: ReviewAction };
@@ -26,7 +26,7 @@ export const matchesEvidence = (a: Evidence, b: Evidence) => a.owner === b.owner
 const count = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 const member = <T extends string>(items: readonly T[], v: unknown) => items.find(item => item === v);
 
-export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" | "managed" }>, receipt: Receipt): IndexPreviewReceipt {
+export function indexPreview(action: Exclude<ReviewAction, { kind: "raw" | "managed" }>, receipt: Outcome<Record<string, unknown>>): IndexPreviewReceipt {
   if (!receipt.ok) return receipt;
   const v = receipt.value;
   return { ok: true, value: action.kind === "remove"
