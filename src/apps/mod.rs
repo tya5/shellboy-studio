@@ -593,7 +593,7 @@ mod tests {
                 }
                 _ => panic!("unexpected selected owner request"),
             };
-            Ok(OwnerResponse::success("test".into(), result))
+            Ok(OwnerResponse::success("test", result))
         }
     }
 

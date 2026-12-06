@@ -11,7 +11,7 @@ import { ConversationAppLinkBinding } from "../screens/ConversationAppLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 
-it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus", "candidate-changed", "candidate-survives"] as const)("settles a saved Conversation app action: %s", mode => {
+it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus", "candidate-changed", "candidate-survives", "escaped-bang"] as const)("settles a saved Conversation app action: %s", mode => {
   const host = document.body.appendChild(document.createElement("div"));
   const owner: AppLinkOwner = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } };
   const chosen = { name: "new-board", folderKey: "new-folder" };
@@ -37,12 +37,17 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       settle = accept;
     },
   };
-  const facts = { text: "[Open checks](#/apps/repo-board?view=checks)" };
+  const destination = "[Open checks](#/apps/repo-board?view=checks)";
+  const facts = { text: mode === "escaped-bang" ? `!${destination} and \\!${destination}` : destination };
   try {
     act(() => render(<ConversationAppLinkBinding model={model} commands={commands}>
       <Markdown {...facts} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     <button>Other action</button></ConversationAppLinkBinding>, host));
-    const opener = host.querySelector("button")!;
+    const opener = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open checks"))!;
+    if (mode === "escaped-bang") {
+      expect(host.textContent).toContain(`!${destination}`);
+      expect(host.querySelector("img")).toBeNull();
+    }
     expect(opener).toBeInstanceOf(HTMLButtonElement);
     expect(host.querySelector("a")).toBeNull();
     expect(opener.getAttribute("href")).toBeNull();
@@ -54,7 +59,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
     act(() => opener.click());
     expect(resolve).toBe(heldLookup);
     expect(selected).toBeUndefined();
-    act(() => resolve(mode === "missing" ? { kind: "missing" } : mode === "unique" ? { kind: "unique", target: chosen, owner }
+    act(() => resolve(mode === "missing" ? { kind: "missing" } : mode === "unique" || mode === "escaped-bang" ? { kind: "unique", target: chosen, owner }
       : { kind: "duplicate", owner, candidates: [
         { ...other, title: "First candidate", thread: "elsewhere" }, { ...chosen, title: "Preferred candidate", thread: "lead" },
       ] }));
@@ -77,7 +82,7 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       expect(selected).toBeUndefined();
       return;
     }
-    if (mode !== "unique") {
+    if (mode !== "unique" && mode !== "escaped-bang") {
       expect(selected).toBeUndefined();
       candidate()!.focus();
       act(() => candidate()!.click());
