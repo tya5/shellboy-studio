@@ -783,10 +783,7 @@ export class Operations {
   appsLaunchSpec(name: string, read?: ReadOptions): Promise<Outcome<AppLaunchSpec>> {
     return this.run("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), undefined, read);
   }
-  appsResolveLink(folder: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.link.resolve", { folder }, outcomeDecoder(decodeRecord), undefined, read);
-  }
-  /** A one-time URL that opens an app on its own origin. */
+
   appsOpen(name: string, params?: Readonly<Record<string, string>>, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
     return this.run("apps.open", { name, ...(params === undefined ? {} : { params }) }, outcomeDecoder(decodeRecord), undefined, read);
   }

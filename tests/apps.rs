@@ -968,11 +968,6 @@ async fn the_api_runs_over_the_web_uis_socket() {
     .unwrap();
     let legacy = app_dir.join(".instances.json");
     std::fs::write(&legacy, "legacy metadata").unwrap();
-    ws.send(send(6, "apps.link.resolve", json!({"folder":"one"})))
-        .await
-        .unwrap();
-    let resolved = response(&mut ws, 6).await;
-    assert_eq!(resolved["result"]["name"], "one");
     ws.send(send(8, "apps.launch.spec", json!({"name":"one"})))
         .await
         .unwrap();

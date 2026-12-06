@@ -19,7 +19,7 @@ export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel
   return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("apps.cancelLaunch"), placement: "compact-footer" }}
     onClose={() => model.navigate({ view: "apps" })} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
-    {unknown?.length ? <Notice>{t("apps.linkIgnored", { keys: unknown.join(", ") })}</Notice> : null}
+    {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}
     {spec && <form class="stack" aria-label={spec.title} onSubmit={event => {
       event.preventDefault();
       if (!busy && !missing) void model.apps.submitLaunch();

@@ -47,6 +47,8 @@ export interface AppLaunchState {
 }
 
 export interface OpenApp {
+  id: number;
+  reloading?: boolean;
   launchRefusal?: LaunchRefusal;
   owner: OwnerFact;
   name: string;
@@ -115,7 +117,8 @@ export class AppsModel {
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
-  private opening = new Map<string, { owner: OwnerFact; cancel?: Cancel; result: Promise<LaunchSettlement> }>();
+  private nextTabId = 0;
+  private opening = new Map<string, { owner: OwnerFact; cancel?: Cancel }>();
   /** Cancels an app's outstanding calls when its tab closes or reloads. */
   private calls = new Map<string, { cancel: Cancel; count: number }>();
 
@@ -202,7 +205,7 @@ export class AppsModel {
   }
 
   private async runLaunch(scope: NonNullable<AppsModel["launchScope"]>, values: LaunchValues): Promise<void> {
-    const result = await this.admitOpen(scope.name, values, false, scope.cancel);
+    const result = await this.admitOpen(scope.name, values, scope.cancel);
     if (this.launchScope !== scope || this.data.owner.peek() !== scope.owner) return;
     if (result.kind === "accepted") {
       this.launch.value = undefined;
@@ -214,75 +217,52 @@ export class AppsModel {
     } else if (this.launch.peek()) this.launch.value = { ...this.launch.peek()!, busy: false };
   }
 
-  async resolveLink(folder: string, cancel: Cancel) {
-    const owner = this.data.owner.peek();
-    if (owner.state !== "connected") return { kind: "disconnected" } as const;
-    const out = await this.ops.appsResolveLink(folder, { cancel });
-    if (cancel.cancelled || owner !== this.data.owner.peek()) return { kind: "retired" } as const;
-    if (out.ok) {
-      const name = str(out.value.name);
-      return name ? { kind: "unique", owner, name } as const : { kind: "failed", message: "Invalid app resolution" } as const;
-    }
-    if (out.error.kind === "owner" && out.error.code === "unknown_app") return { kind: "missing" } as const;
-    if (out.error.kind === "owner" && out.error.code === "duplicate_app") {
-      const details = out.error.details;
-      const rows = details && typeof details === "object" && "candidates" in details ? details.candidates : undefined;
-      if (Array.isArray(rows)) {
-        const candidates = rows.flatMap(row => row && typeof row.name === "string" && typeof row.title === "string" && typeof row.thread === "string"
-          ? [{ name: row.name as string, title: row.title as string, thread: row.thread as string }] : []);
-        if (candidates.length > 1 && candidates.length === rows.length) return { kind: "duplicate", owner, candidates } as const;
-      }
-    }
-    return { kind: "failed", message: out.error.message } as const;
-  }
-
-  linkQuery(values: LaunchValues): string { return canonicalQuery(values); }
-
   open(name: string, query?: string): Promise<LaunchSettlement> {
     const parsed = parseLaunchQuery(query ?? "");
-    return parsed.ok ? this.admitOpen(name, parsed.values, false) : Promise.resolve(refused("Invalid launch values"));
+    return parsed.ok ? this.admitOpen(name, parsed.values) : Promise.resolve(refused("Invalid launch values"));
   }
 
-  reload(name: string, query?: string): Promise<LaunchSettlement> {
-    const parsed = parseLaunchQuery(query ?? "");
-    return parsed.ok ? this.admitOpen(name, parsed.values, true) : Promise.resolve(refused("Invalid launch values"));
+  async reload(id: number): Promise<LaunchSettlement> {
+    const owner = this.data.owner.peek();
+    const tab = this.tabs.peek().find(candidate => candidate.id === id && candidate.owner === owner);
+    if (!tab || tab.reloading) return retired;
+    this.cancelCalls(appTabKey(tab.name, tab.query));
+    this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? { ...candidate, reloading: true } : candidate);
+    const settled = await this.mint(owner, tab.name, tab.params, undefined, id);
+    if (owner !== this.data.owner.peek() || !this.tabs.peek().some(candidate => candidate.id === id)) return retired;
+    this.tabs.value = this.tabs.peek().map(candidate => candidate.id !== id ? candidate : settled.kind === "accepted"
+      ? settled.tab : { ...candidate, reloading: false, launchRefusal: settled.kind === "refused" ? settled.refusal : undefined });
+    return settled;
   }
 
-  private admitOpen(name: string, values: LaunchValues, reload: boolean, cancel?: Cancel): Promise<LaunchSettlement> {
+  private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel): Promise<LaunchSettlement> {
     const owner = this.data.owner.peek();
     let query: string;
     try { query = canonicalQuery(values); }
-    catch { return Promise.resolve(refused("Invalid launch values")); }
-    if (query.length > 4096) return Promise.resolve(refused("Launch values are too large for a bookmark"));
+    catch { return refused("Invalid launch values"); }
+    if (query.length > 4096) return refused("Launch values are too large for a bookmark");
+    const find = (query: string) => this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
+    const tab = find(query);
+    if (tab) return { kind: "accepted", tab };
     const key = appTabKey(name, query);
     const pending = this.opening.get(key);
-    if (pending?.owner === owner && !pending.cancel?.cancelled) return pending.result;
-    const tab = this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
-    if (!reload && tab) return Promise.resolve({ kind: "accepted", tab });
-    if (reload && !tab) return Promise.resolve(retired);
-    if (reload) this.cancelCalls(key);
-    const current = () => owner === this.data.owner.peek() && !cancel?.cancelled;
-    const result = this.mint(owner, name, values, cancel).then((settled): LaunchSettlement => {
-      if (!current()) return retired;
-      const tabs = this.tabs.peek();
-      if (reload && !tabs.includes(tab!)) return retired;
-      if (settled.kind !== "accepted") {
-        if (reload && settled.kind === "refused") this.tabs.value = tabs.map(candidate => candidate === tab ? { ...candidate, launchRefusal: settled.refusal } : candidate);
-        return settled;
-      }
-      const made = settled.tab;
-      const existing = tabs.find(candidate => candidate.owner === owner && candidate.name === name && candidate.query === made.query);
-      if (reload) this.tabs.value = tabs.flatMap(candidate => candidate === tab ? (existing && existing !== tab ? [] : [made]) : [candidate]);
-      else if (!existing) this.tabs.value = [...tabs.filter(candidate => candidate.owner === owner), made];
-      return { kind: "accepted", tab: (reload && existing === tab ? undefined : existing) ?? made };
-    }).finally(() => {
-      if (this.opening.get(key)?.result === result) this.opening.delete(key);
-    });
-    this.opening.set(key, { owner, cancel, result });
-    return result;
+    if (pending?.owner === owner && !pending.cancel?.cancelled) return retired;
+    const admission = { owner, cancel };
+    this.opening.set(key, admission);
+    try {
+      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId);
+      if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
+      if (settled.kind !== "accepted") return settled;
+      const existing = find(settled.tab.query ?? "");
+      if (existing) return { kind: "accepted", tab: existing };
+      this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
+      return settled;
+    } finally {
+      if (this.opening.get(key) === admission) this.opening.delete(key);
+    }
   }
 
-  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel?: Cancel): Promise<LaunchSettlement> {
+  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number): Promise<LaunchSettlement> {
     const out = await this.ops.appsOpen(name, values, { cancel });
     if (cancel?.cancelled || owner !== this.data.owner.peek()) return retired;
     if (!out.ok) {
@@ -297,7 +277,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {

@@ -74,6 +74,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
     return title !== undefined ? t("apps.bound", { title }) : <Rich text={t("apps.bound", { title: `\`${thread.slice(0, 8)}\`` })} />;
   };
   const submission = model.appRequestState.value;
+  const launch = apps.launch.value;
   const templates = APP_TEMPLATES.map((x) => ({ id: x.id, title: x.title[model.lang.value], draft: x.draft[model.lang.value] }));
   return (
     <div class="apps-list">
@@ -91,6 +92,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
             <AppCard key={a.name}
               title={a.title}
               name={a.name}
+              disabled={launch?.busy && launch.name === a.name}
               href={formatRoute({ view: "apps", appName: a.name })}
               onActivate={opener => onCard(a.name, opener)}
               note={list.thread === undefined
@@ -158,7 +160,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
     const selected = tab === open;
     const title = tab.query ? `${tab.title}: ${Object.values(tab.params).join(" · ")}` : tab.title;
     return {
-      key: appTabKey(tab.name, tab.query), role: "nav.apps" as const, label: title, current: selected,
+      key: String(tab.id), role: "nav.apps" as const, label: title, current: selected,
       href: formatRoute({ view: "apps", appName: tab.name, appQuery: tab.query }),
       status: tab.errors.length ? t("apps.errors", { n: tab.errors.length }) : undefined,
       close: { label: t("apps.close", { name: title }), run: () => {
@@ -174,7 +176,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
       {open?.launchRefusal ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: open.launchRefusal.message })}</Notice> : null}
-      {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" onClick={() => void apps.reload(open.name, open.query)}>{t("apps.reloadTab")}</Button></div> : null}
+      {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" disabled={open.reloading} disabledReason={t("activity.actionPending")} onClick={() => void apps.reload(open.id)}>{t("apps.reloadTab")}</Button></div> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
       {showLibrary ? <div ref={library}><AppList context={context} onCard={(name, target) => {
@@ -185,10 +187,10 @@ export function AppsHost({ context }: { context: DesignContext }) {
         folderField={(label, cwd, onChange, error) => <AppFolderField model={model} cwd={cwd} label={label} error={error} onChange={onChange} />} />}
       {tabs.map((tab) => (
         <AppFrame
-          key={`${appTabKey(tab.name, tab.query)}:${tab.url}`}
+          key={`${tab.id}:${tab.url}`}
           title={tab.title}
           url={tab.url}
-          hidden={tab.name !== current || tab.query !== query}
+          hidden={tab.name !== current || tab.query !== (query ?? "")}
           frameRef={(el) => {
             if (el) frames.current.set(appTabKey(tab.name, tab.query), el);
             else frames.current.delete(appTabKey(tab.name, tab.query));
