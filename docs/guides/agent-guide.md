@@ -28,11 +28,11 @@ not the Core database or data-directory internals.
 
 ## Show a page to the person
 
-After making or updating an app, or when the person asks to see something the app shows, put a Markdown link in your ordinary reply. Use `#/apps/NAME?key=value`, where `NAME` is the registered app folder basename (not the title or Thread name). Percent-encode the name and values; use `&` to combine fields. For example:
+After making or updating an app, or when the person asks to see something the app shows, put a Markdown link in your ordinary reply. Use `shellboy-app:NAME?key=value`, where `NAME` is the registered app folder basename (not the title or Thread name). Percent-encode the name and values; use `&` to combine fields. For example:
 
-- Text: `[Open the notes](#/apps/board?label=Release%20notes)`
-- Folder: `[Open the repository](#/apps/board?repo=%2Fwork%2Fstudio)`
-- Choice: `[Show the checks](#/apps/board?view=checks)`
+- Text: `[Open the notes](shellboy-app:board?label=Release%20notes)`
+- Folder: `[Open the repository](shellboy-app:board?repo=%2Fwork%2Fstudio)`
+- Choice: `[Show the checks](shellboy-app:board?view=checks)`
 
 Use the app's declared keys and its stable choice values, not their labels. Any Thread can offer the link. Studio shows the folder name and parameter values as written, and looks up the folder only when the person activates the link. It reports missing apps and offers a choice when multiple registrations match. The selected app opens or gets focus in Studio, not a new window. If a parameter is rejected, Studio shows the reason beside the button; use the app’s declared values. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
 

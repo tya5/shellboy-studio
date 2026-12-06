@@ -169,11 +169,14 @@ where
         )
     };
     if name.is_empty()
-        || name.len() > 255
-        || name.contains(['/', '\\', '\0'])
+        || name.contains(['/', '\\'])
+        || name.chars().any(|ch| ch <= '\u{001f}')
         || matches!(name, "." | "..")
     {
-        return Err(unknown());
+        return Err((
+            "invalid_app_folder",
+            "App lookup requires a folder basename".into(),
+        ));
     }
     let mut cursor = None;
     let mut cursors = BTreeSet::new();
@@ -337,6 +340,27 @@ mod tests {
                 .0,
             "unknown_app"
         );
+    }
+
+    #[tokio::test]
+    async fn invalid_folder_is_a_refusal_before_catalogue_read() {
+        for name in ["", ".", "..", "dir/board", "dir\\board", "bad\u{001f}name"] {
+            let refusal = resolve_folder(
+                &|_| -> std::future::Ready<Result<Value, Value>> {
+                    panic!("invalid folder must not read the catalogue")
+                },
+                name,
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(refusal.0, "invalid_app_folder");
+        }
+        let result = resolve_folder(
+            &|_| std::future::ready(Ok(serde_json::json!({"items":[]}))),
+            &"é".repeat(128),
+        )
+        .await;
+        assert_eq!(result.unwrap_err().0, "unknown_app");
     }
 
     #[test]

@@ -37,17 +37,16 @@ it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change",
       settle = accept;
     },
   };
-  const destination = "[Open checks](#/apps/repo-board?view=checks)";
-  const facts = { text: mode === "escaped-bang" ? `![Cover](#/apps/repo-board?view=checks) and \\!${destination}` : destination };
+  const destination = "[Open checks](shellboy-app:repo-board?view=checks)";
+  const facts = { text: mode === "escaped-bang" ? `![**Cover**](shellboy-app:repo-board?view=checks) and \\!${destination}` : destination };
   try {
     act(() => render(<ConversationAppLinkBinding model={model} commands={commands}>
       <Markdown {...facts} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     <button>Other action</button></ConversationAppLinkBinding>, host));
     const opener = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("Open checks"))!;
     if (mode === "escaped-bang") {
-      const image = host.querySelector("img");
-      expect(image?.getAttribute("alt")).toBe("Cover");
-      expect(image?.getAttribute("src")).toBe("#/apps/repo-board?view=checks");
+      expect(host.querySelector("img")).toBeNull();
+      expect(host.querySelector("strong")?.textContent).toBe("Cover");
       expect([...host.querySelectorAll("button")].map(button => button.textContent?.trim())).not.toContain("Cover");
     }
     expect(opener).toBeInstanceOf(HTMLButtonElement);
