@@ -2,7 +2,7 @@ use super::{ManagedOwner, Process, Stdio, platform};
 use crate::launcher::maintenance::{MaintenanceAction, MaintenanceOutcome, MaintenanceReport};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-const OUTPUT_LIMIT: usize = 64 * 1024;
+const MAINTENANCE_OUTPUT_BYTES: usize = 64 * 1024;
 
 fn command(owner: &ManagedOwner, action: MaintenanceAction) -> Option<Process> {
     if !(owner.data.is_absolute()
@@ -31,7 +31,10 @@ fn command(owner: &ManagedOwner, action: MaintenanceAction) -> Option<Process> {
     Some(process)
 }
 
-async fn capture(mut stream: impl AsyncRead + Unpin) -> std::io::Result<(Vec<u8>, bool)> {
+async fn capture(
+    mut stream: impl AsyncRead + Unpin,
+    remaining: &std::sync::atomic::AtomicUsize,
+) -> std::io::Result<(Vec<u8>, bool)> {
     let mut output = Vec::new();
     let mut chunk = [0; 4096];
     let mut truncated = false;
@@ -40,7 +43,11 @@ async fn capture(mut stream: impl AsyncRead + Unpin) -> std::io::Result<(Vec<u8>
         if n == 0 {
             return Ok((output, truncated));
         }
-        let take = n.min(OUTPUT_LIMIT - output.len());
+        use std::sync::atomic::Ordering::Relaxed;
+        let available = remaining
+            .fetch_update(Relaxed, Relaxed, |old| Some(old.saturating_sub(n)))
+            .expect("always update");
+        let take = n.min(available);
         output.extend_from_slice(&chunk[..take]);
         truncated |= take != n;
     }
@@ -91,23 +98,24 @@ pub(super) async fn run(
     };
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
-    let (status, stdout, stderr) = tokio::join!(child.wait(), capture(stdout), capture(stderr));
+    let remaining = std::sync::atomic::AtomicUsize::new(MAINTENANCE_OUTPUT_BYTES);
+    let (status, stdout, stderr) = tokio::join!(
+        child.wait(),
+        capture(stdout, &remaining),
+        capture(stderr, &remaining)
+    );
     let Ok(status) = status else {
         return (MaintenanceOutcome::Unknown, false);
     };
-    let (report, error) = match stdout {
-        Ok((bytes, false)) => decode(action, &bytes, status.success()),
+    let (report, error) = match &stdout {
+        Ok((bytes, false)) => decode(action, bytes, status.success()),
         _ => (None, None),
     };
+    let truncated = stdout.as_ref().is_ok_and(|(_, truncated)| *truncated)
+        || stderr.as_ref().is_ok_and(|(_, truncated)| *truncated);
     let stderr = stderr.map_or_else(
         |_| String::new(),
-        |(bytes, truncated)| {
-            let mut text = String::from_utf8_lossy(&bytes).into_owned();
-            if truncated {
-                text.push_str("\n[truncated]");
-            }
-            text
-        },
+        |(bytes, _)| String::from_utf8_lossy(&bytes).into_owned(),
     );
     (
         MaintenanceOutcome::Exited {
@@ -116,6 +124,7 @@ pub(super) async fn run(
             report,
             error,
             stderr,
+            truncated,
         },
         true,
     )
@@ -144,9 +153,9 @@ mod tests {
 
     #[tokio::test]
     async fn capture_drains_after_its_limit() {
-        let bytes = vec![b'x'; OUTPUT_LIMIT + 6];
+        let bytes = vec![b'x'; MAINTENANCE_OUTPUT_BYTES + 6];
         let (output, truncated) = capture(bytes.as_slice()).await.unwrap();
-        assert_eq!(output, &bytes[..OUTPUT_LIMIT]);
+        assert_eq!(output, &bytes[..MAINTENANCE_OUTPUT_BYTES]);
         assert!(truncated);
     }
 }

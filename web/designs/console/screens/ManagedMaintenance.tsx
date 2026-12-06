@@ -34,7 +34,7 @@ type Refusal = "refused" | "uncertain";
 export function ManagedMaintenanceReview({ t, facts, current: read, action, label, children, fallback, send, start }: {
   t: Translate; facts: ReviewFacts; current(): ReviewFacts; action: MaintenanceAction; label: string;
   children: ComponentChildren; fallback: ComponentChildren;
-  send(intent: MaintenanceAction, instance: string, canSend: () => boolean): Promise<Refusal | undefined>;
+  send(intent: { action: MaintenanceAction; intent_id: string }, instance: string, canSend: () => boolean): Promise<Refusal | undefined>;
   start(): void;
 }) {
   const { lifecycle, owner, storage, enabled } = facts;
@@ -44,12 +44,12 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
   };
   const current = lifecycle?.maintenance;
   const operation = current?.action === action ? current : undefined;
-  type Submission = { previous?: string; receipt: "waiting" | "accepted" };
+  type Submission = { id: string; receipt: "waiting" | "accepted" };
   const [pending, setPending] = useState<Submission>();
   const inFlight = useRef<Submission>();
   const [refused, setRefused] = useState<Refusal>();
   const matches = (published: MaintenanceState | null | undefined, submitted: Submission) =>
-    published?.action === action && published.attempt_id !== submitted.previous;
+    published?.action === action && published.attempt_id === submitted.id;
   const observed = pending && matches(operation, pending);
   const waiting = pending?.receipt === "waiting" && !observed;
   useLayoutEffect(() => {
@@ -86,12 +86,12 @@ export function ManagedMaintenanceReview({ t, facts, current: read, action, labe
         onBlur={() => { focusedConfirm.current = false; }} onClick={event => {
           if (!instance || inFlight.current || !isCurrent()) return;
           if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) opener.current?.focus();
-          const submitted: Submission = { previous: operation?.attempt_id, receipt: "waiting" };
+          const submitted: Submission = { id: globalThis.crypto.randomUUID(), receipt: "waiting" };
           inFlight.current = submitted;
           setReview(undefined);
           setPending(submitted);
           setRefused(undefined);
-          void send(action, instance, isCurrent).then(refusal => {
+          void send({ action, intent_id: submitted.id }, instance, isCurrent).then(refusal => {
             if (inFlight.current !== submitted) return;
             if (matches(read().lifecycle?.maintenance, submitted)) return;
             if (refusal) {
@@ -130,6 +130,7 @@ function MaintenanceResult({ t, operation }: { t: Translate; operation: Maintena
     {outcome?.kind === "exited" ? <>
       <p>{t(outcome.success && report ? "storage.maintenanceSuccess" : !outcome.success ? "storage.maintenanceFailed" : "storage.maintenanceResult.unknown")} <code>{outcome.status}</code></p>
       {outcome.error && <p>{outcome.error}</p>}
+      {outcome.truncated && <p>{t("storage.maintenanceTruncated")}</p>}
       {outcome.stderr && <p>{outcome.stderr}</p>}
     </> : null}
     {report?.kind === "vacuum" ? <p>{t("storage.maintenanceBytes", { freed: formatBytes(report.bytes_freed), before: formatBytes(report.db_file_bytes_before), after: formatBytes(report.db_file_bytes_after) })}{report.quick_check && <> <code>quick_check: {report.quick_check}</code></>}</p> : null}

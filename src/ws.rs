@@ -526,10 +526,16 @@ fn handle_frame<O: Owner>(
                         "Managed maintenance requires desktop authentication",
                     );
                 };
-                let Ok(action) = serde_json::from_value::<
-                    crate::launcher::maintenance::MaintenanceAction,
-                >(args.unwrap_or_default()) else {
-                    return error("invalid_argument", "Unknown maintenance action");
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Intent {
+                    action: crate::launcher::maintenance::MaintenanceAction,
+                    intent_id: uuid::Uuid,
+                }
+                let Ok(Intent { action, intent_id }) =
+                    serde_json::from_value(args.unwrap_or_default())
+                else {
+                    return error("invalid_argument", "Unknown maintenance intent");
                 };
                 let Some(instance_id) = selected_instance.filter(|id| !id.is_empty()) else {
                     return error(
@@ -541,12 +547,7 @@ fn handle_frame<O: Owner>(
                     return error("invalid_call", "Invalid maintenance call identity");
                 }
                 let lifecycle = control.state.borrow();
-                if lifecycle
-                    .maintenance
-                    .as_ref()
-                    .is_some_and(|operation| operation.active())
-                    || outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE
-                {
+                if outstanding.load(Ordering::SeqCst) >= SESSION_IN_FLIGHT + SESSION_QUEUE {
                     return error("busy", "Managed maintenance is busy");
                 }
                 if lifecycle.phase != crate::launcher::Phase::Running
@@ -559,6 +560,7 @@ fn handle_frame<O: Owner>(
                 if control
                     .requests
                     .try_send(crate::launcher::Request::Maintenance {
+                        intent_id,
                         action,
                         instance_id,
                         admitted,
@@ -573,7 +575,7 @@ fn handle_frame<O: Owner>(
                 let handle = tasks.spawn(async move {
                     let _slot = slot;
                     let frame = match receipt.await {
-                        Ok(true) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true}})), error: None },
+                        Ok(true) => ServerFrame::Result { id, response: Some(json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true, "intent_id": intent_id}})), error: None },
                         Ok(false) => result_error(id, BridgeError::new("invalid_state", "The launcher no longer owns an eligible Core")),
                         Err(_) => result_error(id, BridgeError::new("unconfirmed", "The launcher did not confirm admission")),
                     };

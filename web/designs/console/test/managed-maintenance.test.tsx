@@ -19,7 +19,7 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
   let launcher = initial;
   let storage = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
   const inputs = () => ({ owner, lifecycle: launcher, storage, enabled: true });
-  const send = vi.fn((_intent: string, _instance: string, canSend: () => boolean) => {
+  const send = vi.fn((_intent: { action: "vacuum" | "clear_logs"; intent_id: string }, _instance: string, canSend: () => boolean) => {
     expect(canSend()).toBe(true);
     return new Promise<undefined>(() => {});
   });
@@ -38,17 +38,22 @@ it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome s
     act(() => { confirm()!.focus(); confirm()!.click(); });
     expect(confirm()).toBeUndefined();
     expect(document.activeElement).toBe(opener);
-    expect(send).toHaveBeenCalledWith("vacuum", "i1", expect.any(Function));
+    const intent = send.mock.calls[0]![0];
+    expect(intent.action).toBe("vacuum");
+    expect(send).toHaveBeenCalledWith(intent, "i1", expect.any(Function));
+    act(() => { launcher = { ...initial, maintenance: { attempt_id: "different-intent", action: "vacuum", phase: "ready", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
-    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: "run-1", action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
+    expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
+    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { attempt_id: intent.intent_id, action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
     act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
-      attempt_id: "run-1", action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", report: {
+      attempt_id: intent.intent_id, action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", truncated: true, report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
     } }; draw(); });
     expect(host.textContent).toContain(t("storage.maintenanceBytes", { freed: "4 KiB", before: "8 KiB", after: "4 KiB" }));
     expect(host.textContent).toContain(t("storage.maintenancePhase.start_failed"));
     expect(host.textContent).not.toContain(t("storage.maintenanceWaiting"));
+    expect(host.textContent).toContain(t("storage.maintenanceTruncated"));
   } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); }
 });

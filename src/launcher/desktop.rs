@@ -356,7 +356,21 @@ impl Launch {
         use super::{Action, Phase, Request, State, maintenance::MaintenancePhase};
         use crate::launcher::supervisor::{Decision, RestartState};
         let mut restart_state = RestartState::new();
+        // A child whose exit cannot be proved keeps the reservation until Studio quits.
+        let mut maintenance_reserved = false;
         loop {
+            if maintenance_reserved {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => break,
+                    request = self.requests.recv() => match request {
+                        Some(Request::Maintenance { admitted, .. }) => { let _ = admitted.send(false); }
+                        Some(_) => {},
+                        None => break,
+                    },
+                }
+                continue;
+            }
             if self.owner.child.is_none() {
                 tokio::select! {
                     biased;
@@ -398,13 +412,13 @@ impl Launch {
                                 manual = Some(action);
                                 break None;
                             }
-                            Request::Maintenance { action, instance_id, admitted } => {
+                            Request::Maintenance { intent_id, action, instance_id, admitted } => {
                                 if ready && !admitted.is_closed()
                                     && self.owner.instance_id.as_deref() == Some(instance_id.as_str())
                                     && self.owner.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
                                     && let Some(process) = self.owner.maintenance_command(action)
                                 {
-                                    maintenance = Some((action, process, admitted));
+                                    maintenance = Some((intent_id, action, process, admitted));
                                     break None;
                                 }
                                 let _ = admitted.send(false);
@@ -450,9 +464,18 @@ impl Launch {
                     },
                 }
             };
-            if let Some((action, process, admitted)) = maintenance {
+            if let Some((intent_id, action, process, admitted)) = maintenance {
                 restart_state.manual_start();
-                self.maintain(action, process, admitted, &cancel).await;
+                maintenance_reserved = self
+                    .maintain_with(
+                        intent_id,
+                        action,
+                        process,
+                        admitted,
+                        &cancel,
+                        platform::stop_child,
+                    )
+                    .await;
                 continue;
             }
             if let Some(action) = manual {
@@ -568,19 +591,9 @@ impl Launch {
         });
     }
 
-    async fn maintain(
-        &mut self,
-        action: super::maintenance::MaintenanceAction,
-        process: Process,
-        admitted: tokio::sync::oneshot::Sender<bool>,
-        cancel: &CancellationToken,
-    ) {
-        self.maintain_with(action, process, admitted, cancel, platform::stop_child)
-            .await;
-    }
-
     async fn maintain_with(
         &mut self,
+        intent_id: uuid::Uuid,
         action: super::maintenance::MaintenanceAction,
         process: Process,
         admitted: tokio::sync::oneshot::Sender<bool>,
@@ -591,27 +604,28 @@ impl Launch {
             Option<&str>,
             Option<Duration>,
         ) -> Option<bool>,
-    ) {
+    ) -> bool {
         use super::{
             State, StopOutcome,
             maintenance::{Maintenance, MaintenanceOutcome, MaintenancePhase},
         };
         if cancel.is_cancelled() {
             let _ = admitted.send(false);
-            return;
+            return false;
         }
         self.state.send_modify(|state| {
             state.maintenance = Some(Maintenance {
-                attempt_id: uuid::Uuid::new_v4(),
+                attempt_id: intent_id,
                 action,
                 phase: MaintenancePhase::Stopping,
                 outcome: None,
             });
         });
         let _ = admitted.send(true);
-        let reaped = self.drain_owner_with(stop).await;
+        let stopped = self.drain_owner_with(stop).await;
+        let reaped = stopped.is_some();
         self.owner.instance_id = None;
-        let clean = self.state.borrow().stop_outcome == Some(StopOutcome::Clean);
+        let clean = stopped == Some(StopOutcome::Clean);
         let (outcome, may_restart) = if !clean {
             (MaintenanceOutcome::StopUnconfirmed, reaped)
         } else if cancel.is_cancelled() {
@@ -638,10 +652,11 @@ impl Launch {
             self.replace_lifecycle(State::starting());
             self.start().await;
         }
+        !may_restart && !cancel.is_cancelled()
     }
 
-    async fn drain_owner(&mut self) -> bool {
-        self.drain_owner_with(platform::stop_child).await
+    async fn drain_owner(&mut self) {
+        let _ = self.drain_owner_with(platform::stop_child).await;
     }
 
     async fn drain_owner_with(
@@ -652,10 +667,10 @@ impl Launch {
             Option<&str>,
             Option<Duration>,
         ) -> Option<bool>,
-    ) -> bool {
+    ) -> Option<super::StopOutcome> {
         use super::{Phase, StopOutcome};
         let Some(mut child) = self.owner.child.take() else {
-            return true;
+            return Some(StopOutcome::Unconfirmed);
         };
         // Leave startup alone. The ready watch retains the report even if the child exits immediately.
         let reaped_successfully = match wait_for_ready(&mut child, &mut self.owner.ready).await {
@@ -679,7 +694,7 @@ impl Launch {
             self.owner.child = Some(child);
             self.state
                 .send_modify(|state| state.stop_outcome = Some(StopOutcome::Unconfirmed));
-            return false;
+            return None;
         }
         self.owner
             .startup_event(crate::startup_attempt::Event::Exited)
@@ -703,7 +718,7 @@ impl Launch {
             state.ready_at_ms = None;
             state.stop_outcome = Some(outcome);
         });
-        true
+        Some(outcome)
     }
 
     fn publish_crash(&mut self, message: String) {

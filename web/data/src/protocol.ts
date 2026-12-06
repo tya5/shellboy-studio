@@ -70,7 +70,7 @@ export type MaintenanceReport = { kind: "logs"; removed: string[]; failures: { p
   | { kind: "vacuum"; bytes_freed: number; db_file_bytes_before: number; db_file_bytes_after: number; quick_check: string | null };
 export type MaintenanceState = { attempt_id: string; action: MaintenanceAction; phase: typeof maintenancePhases[number]; outcome:
   null | { kind: typeof noMaintenanceReport[number] }
-    | { kind: "exited"; success: boolean; status: string; report: MaintenanceReport | null; error: string | null; stderr: string } };
+    | { kind: "exited"; success: boolean; status: string; report: MaintenanceReport | null; error: string | null; stderr: string; truncated: boolean } };
 
 export function maintenanceActive(state: MaintenanceState | null | undefined): boolean {
   return state?.phase === "stopping" || state?.phase === "running" || state?.phase === "starting" || state?.phase === "exit_unconfirmed";
@@ -83,7 +83,7 @@ function validMaintenance(value: unknown): boolean {
   if (outcome === null) return value.phase === "stopping" || value.phase === "running";
   if (!isObject(outcome)) return false;
   if (noMaintenanceReport.some(kind => kind === outcome.kind)) return true;
-  if (outcome.kind !== "exited" || typeof outcome.success !== "boolean" || typeof outcome.status !== "string"
+  if (outcome.kind !== "exited" || typeof outcome.success !== "boolean" || typeof outcome.status !== "string" || typeof outcome.truncated !== "boolean"
     || typeof outcome.stderr !== "string" || !(outcome.error === null || typeof outcome.error === "string")) return false;
   const report = outcome.report;
   return report === null || (isObject(report) && (value.action === "clear_logs"
