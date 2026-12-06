@@ -164,3 +164,38 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
   expect(commits).toEqual([preview]);
   review.retire();
 });
+
+
+it.each([true, false])("settles a sent Trim after a same-instance epoch roll (accepted: %s)", async accepted => {
+  const owner = signal(connected("first"));
+  const preview = cut("reviewed");
+  const receipt = deferred<Outcome<{ gcJobId: string }>>();
+  const sent = deferred<void>();
+  const failure = { kind: "invalid_response", message: "fixture refusal" } as const;
+  const review = new ThreadTrimReview({
+    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async askThread() { throw new Error("Unexpected Ask"); },
+    confirmThreadTrim(marker, dispatch) {
+      expect(marker).toBe(preview);
+      expect(dispatch.canSend()).toBe(true);
+      dispatch.onSent();
+      sent.settle(undefined);
+      return receipt.result;
+    },
+  }, "core", "thread", () => true, () => () => {});
+  review.observeOwner(owner);
+  try {
+    await review.preview();
+    const confirming = review.confirm(preview);
+    await sent.result;
+    owner.value = connected("replacement");
+    expect(review.confirmation.kind).toBe("confirming");
+    await review.preview();
+    expect(review.view.value.kind).toBe("confirming");
+    receipt.settle(accepted ? { ok: true, value: { gcJobId: "job" } } : { ok: false, error: failure });
+    await confirming;
+    expect(review.view.value).toEqual(accepted ? { kind: "queued", jobId: "job" } : { kind: "failed", error: failure });
+  } finally {
+    review.retire();
+  }
+});

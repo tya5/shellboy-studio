@@ -59,7 +59,8 @@ export class ThreadTrimReview {
         this.ownerScope.value = { selected, epoch };
         if (prior) {
           this.retireExport();
-          if (this.state.peek().kind === "confirming") this.state.value = { kind: "stale" };
+          // An epoch roll fences unsent work, but a sent Trim still owns its receipt.
+          if (!selected && this.state.peek().kind === "confirming") this.state.value = { kind: "stale" };
           this.invalidate();
         }
       });

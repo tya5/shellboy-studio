@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { guideDestinationKey } from "../../../ui-core/src/guide-sources";
-import { translator } from "../../../ui-core/src/i18n";
+import { translator, type Translate } from "../../../ui-core/src/i18n";
 import { ThreadTrimSheet, TrimExtractionDisclosure } from "../screens/ThreadTrim";
 import { WorkSheet, WorkSheetRetiringRegion } from "../system/components/WorkSheet";
 
@@ -103,8 +103,12 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
   const begin = vi.fn();
   const preview: ThreadTrimPreview = { threadId: "thread", sourceIds: ["original"], marker: "reviewed", timeSpan: null,
     logicalBytes: 12, summaries: 1, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false };
+  const saved = "fixture: picker closed";
+  const handedOff = "fixture: browser handoff";
+  const translate: Translate = (key, params) => key === "thread.trimExport.saved" ? saved
+    : key === "thread.trimExport.handedOff" ? handedOff : t(key, params);
   const paint = (exportView: TrimExportView, confirmation: TrimConfirmation) => act(() => render(<OverlayHost>
-    <ThreadTrimSheet t={t} state={{ kind: "ready", preview }} exportView={exportView} confirmation={confirmation}
+    <ThreadTrimSheet t={translate} state={{ kind: "ready", preview }} exportView={exportView} confirmation={confirmation}
       extracting={false} onClose={() => {}} getReturnFocusTarget={() => null} onPreview={() => {}}
       onConfirm={confirm} onExport={begin} />
   </OverlayHost>, host));
@@ -129,7 +133,8 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("rend
       paint({ available: true, kind: outcome }, { kind: "ready", preview });
       expect(confirm).not.toHaveBeenCalled();
       expect(!!host.querySelector('[role="alert"]')).toBe(outcome === "failed");
-      expect(!!host.querySelector('p[role="status"]')).toBe(outcome === "saved" || outcome === "handedOff");
+      expect(host.querySelector('p[role="status"]')?.textContent).toBe(
+        outcome === "saved" ? saved : outcome === "handedOff" ? handedOff : undefined);
       act(() => trim.click());
       expect(confirm).toHaveBeenCalledWith(preview);
     }
