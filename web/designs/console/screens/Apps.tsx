@@ -1,9 +1,11 @@
+import { AppTabToolbar } from "./AppTabToolbar";
+import { useAppFrameRelay } from "./app-frame-relay";
 import { AppLaunch } from "./AppLaunch";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import { Rich } from "./Rich";
 import { appTabKey } from "../../../ui-core/src/apps";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { APP_TEMPLATES, formatRoute, readAppMessage, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
+import { useRef, useState } from "preact/hooks";
+import { APP_TEMPLATES, formatRoute, type AppModel, type DesignContext, type OpenApp } from "../../../ui-core/src";
 import { AppCard } from "../system/components/AppCard";
 import { AppFrame } from "../system/components/AppFrame";
 import { SectionNav, type SectionNavItem } from "../system/components/SectionNav";
@@ -45,7 +47,7 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
   );
 }
 
-function AppFolderField({ model, cwd, onChange, label, error }: { model: PathPickerModel; cwd: string; label?: string; error?: string; onChange(cwd: string): void }) {
+export function AppFolderField({ model, cwd, onChange, label, error }: { model: PathPickerModel; cwd: string; label?: string; error?: string; onChange(cwd: string): void }) {
   const t = model.t.value;
   const owner = pathPickerOwner(model);
   const browse = useRef<HTMLButtonElement>(null);
@@ -120,38 +122,11 @@ export function AppsHost({ context }: { context: DesignContext }) {
   const theme = context.prefs.value.theme;
   const opener = useRef<HTMLAnchorElement>(null);
   const library = useRef<HTMLDivElement>(null);
-  const frames = useRef(new Map<string, HTMLIFrameElement>());
   const showing = route.view === "apps";
   const current = showing ? route.appName : undefined;
   const query = showing ? route.appQuery : undefined;
 
-  useEffect(() => {
-        // An opaque origin has no name to target, so "*": it goes to this frame's window and nowhere else.
-    const send = (frame: HTMLIFrameElement, message: Record<string, unknown>) => frame.contentWindow?.postMessage({ shellboy: true, ...message }, "*");
-    for (const tab of apps.tabs.peek().filter(tab => tab.owner === model.data.owner.peek())) {
-      const frame = frames.current.get(appTabKey(tab.name, tab.query));
-      if (frame) send(frame, { type: "theme", theme });
-    }
-    const onMessage = (e: MessageEvent) => {
-      // The frame identifies the app, never anything the page says.
-      const tab = apps.tabs.peek().find((x) => x.owner === model.data.owner.peek() && frames.current.get(appTabKey(x.name, x.query))?.contentWindow === e.source);
-      if (!tab || e.origin !== "null") return;
-      const frame = frames.current.get(appTabKey(tab.name, tab.query));
-      const message = readAppMessage(e.data);
-      if (!frame || !message) return;
-      if (message.type === "error") apps.report(tab.name, message, tab.query);
-      else if (message.type === "ready") { send(frame, { type: "theme", theme }); }
-      else void apps.call(tab.name, message.op, message.args, tab.query).then((reply) => {
-        if (tab.owner !== model.data.owner.peek()) return;
-        if (message.op === "app.info" && reply.ok && typeof reply.result === "object" && reply.result !== null) {
-          reply = { ...reply, result: { ...reply.result, params: tab.params } };
-        }
-        send(frame, { type: "reply", id: message.id, ...reply });
-      });
-    };
-    addEventListener("message", onMessage);
-    return () => removeEventListener("message", onMessage);
-  }, [apps, theme]);
+  const frames = useAppFrameRelay(model, theme);
 
   if (!showing && tabs.length === 0) return null;
   const open = tabs.find((x) => x.name === current && x.query === (query ?? ""));
@@ -176,7 +151,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
         errorLabel={sections.some(item => item.status) ? t("apps.openErrors") : undefined} /></div> : null}
       <div class="apps-section-content">
       {open?.launchRefusal ? <Notice tone="bad">{t("apps.openFailed", { name: open.name, message: open.launchRefusal.message })}</Notice> : null}
-      {open ? <div class="apps-toolbar"><strong>{open.query ? `${open.title}: ${Object.values(open.params).join(" · ")}` : open.title}</strong><Button variant="ghost" disabled={open.reloading} disabledReason={t("activity.actionPending")} onClick={() => void apps.reload(open.id)}>{t("apps.reloadTab")}</Button></div> : null}
+      {open ? <AppTabToolbar key={open.id} model={model} tab={open} /> : null}
       {open ? <Alerts model={model} tab={open} /> : null}
       {route.appRouteInvalid && <Notice tone="bad">{t("apps.linkInvalid")}</Notice>}
       {showLibrary ? <div ref={library}><AppList context={context} onCard={(name, target) => {

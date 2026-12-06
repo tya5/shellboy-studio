@@ -279,3 +279,11 @@ html:has(dialog:modal){overflow:hidden}
 @container app (min-width:900px){
   .subview:has(> .subview-nav [data-section-layout=collapsed]){grid-template-columns:calc(var(--size-touch) + 2 * var(--space-8)) minmax(0,1fr)}
 }
+
+.standalone-app{display:flex;height:100dvh;min-height:0}
+.studio-no-auth-mode .standalone-app{height:calc(100dvh - var(--space-24) - 1px)}
+.standalone-status{display:grid;justify-items:start;gap:var(--space-16);margin:var(--space-24) auto;padding-inline:var(--space-16);max-width:42rem}
+.apps-toolbar{position:relative}
+.apps-tab-actions{display:flex;flex:none;align-items:center;gap:var(--space-4);width:max-content}
+.apps-toolbar-compact .apps-tab-actions{position:absolute;z-index:3;inset-inline-end:var(--space-16);inset-block-start:100%;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:var(--space-4);flex-direction:column;align-items:stretch}
+.apps-toolbar-compact .apps-tab-actions-closed{visibility:hidden;pointer-events:none}

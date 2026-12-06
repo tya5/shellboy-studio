@@ -1,3 +1,4 @@
+import { parseStandaloneLaunch } from "../ui-core/src/app-launch-route";
 import { browserScheduler } from "../ui-core/browser-scheduler";
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
@@ -41,12 +42,13 @@ async function exchangeToken(token: string): Promise<boolean> {
 
 async function main(): Promise<void> {
   await showAuthMode();
-  const pair = /^#pair=([a-f0-9]{64})$/.exec(location.hash);
+  const standalone = location.pathname.startsWith("/standalone/");
+  const pair = standalone ? null : /^#pair=([a-f0-9]{64})$/.exec(location.hash);
   if (pair?.[1]) {
     history.replaceState(null, "", location.pathname);
     try { await fetch("/pairing/exchange", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: pair[1] }) }); } catch { /* The normal login prompt remains available. */ }
   }
-  const fragment = /^#token=([^&]+)/.exec(location.hash);
+  const fragment = standalone ? null : /^#token=([^&]+)/.exec(location.hash);
   if (fragment?.[1]) {
     await exchangeToken(decodeURIComponent(fragment[1]));
     history.replaceState(null, "", location.pathname);
@@ -85,9 +87,11 @@ async function main(): Promise<void> {
     },
   });
   effect(() => model.insights.rolling.setComparison(prefs.value.analyticsCompare === true));
-  model.applyRoute(parseRoute(location.hash));
-  addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
-  setInterval(() => model.tick(), TICK_MS);
+  if (!standalone) {
+    model.applyRoute(parseRoute(location.hash));
+    addEventListener("hashchange", () => model.applyRoute(parseRoute(location.hash)));
+    setInterval(() => model.tick(), TICK_MS);
+  }
 
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
@@ -115,6 +119,18 @@ async function main(): Promise<void> {
 
   const root = document.getElementById("root");
   if (!root) throw new Error("no #root");
+  if (standalone) {
+    const { mountStandalone } = await import("../designs/console/index");
+    const launch = parseStandaloneLaunch(location.pathname, location.hash);
+    addEventListener("hashchange", () => location.reload());
+    mountStandalone(root, context, launch);
+    if (launch) data.start();
+    return;
+  }
+  const manifest = document.createElement("link");
+  manifest.rel = "manifest";
+  manifest.href = "/assets/manifest.webmanifest";
+  document.head.append(manifest);
   let unmount: (() => void) | undefined;
   let mounted: string | undefined;
   // Switching design replaces it in place. Its folder is fetched once, on selection.
