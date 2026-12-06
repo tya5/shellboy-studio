@@ -1,48 +1,53 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { LauncherState } from "../../../data/src/protocol";
-import { fixtureModel } from "../../../ui-core/test/fixture";
-import { signalArrival } from "../../../test-support/signal-arrival";
-import { StoragePane } from "../screens/Resources";
+import type { OwnerView } from "../../../data/src/store";
+import { translator } from "../../../ui-core/src/i18n";
+import { readStorage } from "../../../ui-core/src/resources";
+import { ManagedMaintenanceReview } from "../screens/ManagedMaintenance";
 
-it.each(["en", "ja"] as const)("keeps the mounted vacuum review through native maintenance and restart failure (%s)", async lang => {
-  const f = await fixtureModel({ desktop: true, lang, ownerResponds: call => call.command !== "storage.status" && call.command !== "bridge.managed_maintenance" });
-  const { model, t } = f;
+it.each(["en", "ja"] as const)("retires Confirm and keeps progress and outcome separate (%s)", lang => {
   const host = document.body.appendChild(document.createElement("div"));
-  const label = model.t.value;
-  const button = (name: Parameters<typeof label>[0]) => [...host.querySelectorAll("button")].find(node => node.textContent === label(name));
+  const elsewhere = document.body.appendChild(document.createElement("button"));
+  const t = translator(lang);
+  const label = t("storage.cleanupShrinkReview");
+  const button = (text: string) => [...host.querySelectorAll("button")].find(node => node.textContent === text);
+  const owner: OwnerView = { state: "connected", info: { protocol_version: 95, instance_id: "i1", capabilities: [] } };
   const initial: LauncherState = { phase: "running", instance_id: "i1", ready_at_ms: 1, automatic_restart_available: true, restarted_after: null, failure: null };
-  const status = t.request("storage.status", () => true);
-  const published = signalArrival(() => model.insights.storage.value.readAt);
+  let launcher = initial;
+  let storage = { loading: false, readAt: "qualified", value: readStorage({ db_bytes: 8192 }), error: undefined };
+  const inputs = () => ({ owner, lifecycle: launcher, storage, enabled: true });
+  const send = vi.fn((_intent: string, _instance: string, canSend: () => boolean) => {
+    expect(canSend()).toBe(true);
+    return new Promise<undefined>(() => {});
+  });
+  const draw = () => render(<ManagedMaintenanceReview t={t} action="vacuum" label={label} facts={inputs()}
+    current={inputs} start={() => {}} send={send} fallback="CLI">Vacuum</ManagedMaintenanceReview>, host);
   try {
-    act(() => {
-      model.navigate({ view: "analytics", section: "storage" });
-      t.push({ t: "launcher_state", state: initial });
-      render(<StoragePane model={model} />, host);
-    });
-    const call = await status;
-    await act(async () => { t.ok(call.id, { db_bytes: 8192 }); await published.promise; });
-    act(() => button("storage.cleanupShrinkReview")!.click());
-    const confirm = button("storage.maintenanceRun")!;
-    expect(confirm).toBeDefined();
-    const sent = t.request("bridge.managed_maintenance", () => true);
-    act(() => { confirm.focus(); confirm.click(); });
-    const request = await sent;
-    expect(request.selected_instance).toBe("i1");
-    expect(request.args).toBe("vacuum");
-    act(() => t.push({ t: "launcher_state", state: { ...initial, phase: "stopping", maintenance: { action: "vacuum", phase: "stopping", outcome: null } } }));
-    expect(button("storage.maintenanceRun")).toBe(confirm);
-    expect(document.activeElement).toBe(confirm);
-    expect(host.textContent).toContain(label("storage.maintenancePhase.stopping"));
-    await act(async () => { t.ok(request.id, { accepted: true }); });
-    act(() => t.push({ t: "launcher_state", state: { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
+    act(draw);
+    const opener = button(label)!;
+    const confirm = () => button(t("storage.maintenanceRun"));
+    act(() => opener.click());
+    act(() => { confirm()!.focus(); elsewhere.focus(); storage = { ...storage }; draw(); });
+    expect(confirm()).toBeUndefined();
+    expect(document.activeElement).toBe(elsewhere);
+    act(() => opener.click());
+    act(() => opener.click());
+    act(() => { confirm()!.focus(); confirm()!.click(); });
+    expect(confirm()).toBeUndefined();
+    expect(document.activeElement).toBe(opener);
+    expect(send).toHaveBeenCalledWith("vacuum", "i1", expect.any(Function));
+    expect(host.textContent).toContain(t("storage.maintenanceWaiting"));
+    act(() => { launcher = { ...initial, phase: "stopping", maintenance: { action: "vacuum", phase: "stopping", outcome: null } }; draw(); });
+    expect(host.textContent).toContain(t("storage.maintenancePhase.stopping"));
+    act(() => { launcher = { ...initial, phase: "failed", instance_id: null, ready_at_ms: null, maintenance: {
       action: "vacuum", phase: "start_failed", outcome: { kind: "exited", success: true, status: "exit status: 0", error: null, stderr: "", report: {
         kind: "vacuum", bytes_freed: 4096, db_file_bytes_before: 8192, db_file_bytes_after: 4096, quick_check: "ok",
       } },
-    } } }));
-    expect(host.textContent).toContain(label("storage.maintenanceBytes", { freed: "4 KiB", before: "8 KiB", after: "4 KiB" }));
-    expect(host.textContent).toContain(label("storage.maintenancePhase.start_failed"));
-  } finally { published.dispose(); act(() => render(null, host)); host.remove(); model.dispose(); f.data.stop(); }
+    } }; draw(); });
+    expect(host.textContent).toContain(t("storage.maintenanceBytes", { freed: "4 KiB", before: "8 KiB", after: "4 KiB" }));
+    expect(host.textContent).toContain(t("storage.maintenancePhase.start_failed"));
+  } finally { act(() => render(null, host)); host.remove(); elsewhere.remove(); }
 });

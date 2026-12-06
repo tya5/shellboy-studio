@@ -1546,6 +1546,182 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "subprocess fixture only"]
+    async fn maintenance_lock_child_fixture() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let data = PathBuf::from(std::env::var_os("STUDIO_MAINT_TEST_DATA").unwrap());
+        let address = std::env::var("STUDIO_MAINT_TEST_ADDRESS").unwrap();
+        let lock = shellboy::app::OwnerLock::acquire(&data).unwrap();
+        let owner = std::env::var_os("STUDIO_MAINT_TEST_OWNER").is_some();
+        let mut term =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+        let mut barrier = tokio::net::TcpStream::connect(address).await.unwrap();
+        barrier.write_u8(1).await.unwrap();
+        if owner {
+            term.recv().await.unwrap();
+            barrier.write_u8(2).await.unwrap();
+        }
+        assert_eq!(barrier.read_u8().await.unwrap(), 3);
+        drop(lock);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn maintenance_supervisor_reaps_then_runs_under_exclusive_lock_then_restarts() {
+        use super::super::{
+            Phase, State, StopOutcome,
+            maintenance::{MaintenanceAction, MaintenanceOutcome, MaintenancePhase},
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let dir = Temp::new();
+        let data = dir.0.join("data");
+        let listeners = (
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            TcpListener::bind("127.0.0.1:0").await.unwrap(),
+        );
+        let command = |listener: &TcpListener| {
+            let mut cmd = Process::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "launcher::desktop::tests::maintenance_lock_child_fixture",
+                "--ignored",
+                "--quiet",
+                "--nocapture",
+            ])
+            .env("STUDIO_MAINT_TEST_DATA", &data)
+            .env(
+                "STUDIO_MAINT_TEST_ADDRESS",
+                listener.local_addr().unwrap().to_string(),
+            )
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+            cmd
+        };
+        let mut child = command(&listeners.0)
+            .env("STUDIO_MAINT_TEST_OWNER", "1")
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let output = tokio::spawn(async move {
+            tokio::io::copy(&mut stdout, &mut tokio::io::sink())
+                .await
+                .unwrap();
+        });
+        let maintenance = command(&listeners.1);
+        let config = dir.0.join("core.toml");
+        fs::write(&config, "").unwrap();
+        crate::guide_preference::set_enabled(&dir.0, false).unwrap();
+        let (send, requests) = mpsc::channel(1);
+        let (state, mut observed) = watch::channel(State::starting());
+        let (diagnostic, receiver) = watch::channel(None);
+        let (setup_warning, warning_rx) = watch::channel(None);
+        let ready_id = Some("fixture-instance".to_owned());
+        let (stopped, stopped_rx) = watch::channel(None);
+        let mut launch = Launch {
+            listener: None,
+            data_dir: data.clone(),
+            auth: None,
+            control: Control {
+                rescue: None,
+                exit_requested: CancellationToken::new(),
+                diagnostic: receiver,
+                requests: send,
+                startup_attempt: None,
+                state: observed.clone(),
+                marker: "fixture".into(),
+                setup_warning: warning_rx,
+                studio_log: None,
+                core_log: None,
+            },
+            setup_warning,
+            marker: dir.0.join("running.json"),
+            rescue: None,
+            owner: ManagedOwner {
+                bundled: dir.0.join("bin/absent"),
+                studio_config: dir.0.clone(),
+                config,
+                cwd: dir.0.clone(),
+                log: dir.0.join("owner.log"),
+                data: data.clone(),
+                env: None,
+                child: Some(child),
+                starting: None,
+                ready: watch::channel(ready_id.clone()).1,
+                stopped: stopped_rx,
+                stop_budget: Some(Duration::from_secs(10)),
+                instance_id: ready_id.clone(),
+                output: Some(output),
+                start_log_offset: Arc::default(),
+                startup_attempt: None,
+            },
+            requests,
+            state,
+            diagnostic,
+            crashes: Default::default(),
+        };
+        let (admit, accepted) = tokio::sync::oneshot::channel::<bool>();
+        let cancel = CancellationToken::new();
+        // Begin stop only after the child has installed its signal handler and taken the profile lock.
+        let (mut original, _) = timeout(Duration::from_secs(10), listeners.0.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(original.read_u8().await.unwrap(), 1);
+        let exercise = async {
+            assert!(accepted.await.unwrap());
+            assert_eq!(original.read_u8().await.unwrap(), 2);
+            assert_eq!(
+                observed.borrow().maintenance.as_ref().unwrap().phase,
+                MaintenancePhase::Stopping
+            );
+            assert!(
+                shellboy::app::OwnerLock::acquire(&data).is_err(),
+                "original child still excludes competitors"
+            );
+            stopped.send_replace(ready_id);
+            original.write_u8(3).await.unwrap();
+            let (mut standalone, _) = listeners.1.accept().await.unwrap();
+            assert_eq!(standalone.read_u8().await.unwrap(), 1);
+            {
+                let running = observed.borrow();
+                assert_eq!(running.phase, Phase::Stopped);
+                assert_eq!(running.stop_outcome, Some(StopOutcome::Clean));
+                let operation = running.maintenance.as_ref().unwrap();
+                assert_eq!(operation.phase, MaintenancePhase::Running);
+                assert!(operation.outcome.is_none());
+            }
+            assert!(
+                shellboy::app::OwnerLock::acquire(&data).is_err(),
+                "standalone excludes a competing owner"
+            );
+            standalone.write_u8(3).await.unwrap();
+            let ended = observed
+                .wait_for(|s| {
+                    s.maintenance
+                        .as_ref()
+                        .is_some_and(|m| m.phase == MaintenancePhase::StartFailed)
+                })
+                .await
+                .unwrap();
+            assert!(matches!(
+                ended.maintenance.as_ref().unwrap().outcome,
+                Some(MaintenanceOutcome::Exited { success: true, .. })
+            ));
+            assert!(shellboy::app::OwnerLock::acquire(&data).is_ok());
+        };
+        timeout(Duration::from_secs(15), async {
+            tokio::join!(
+                launch.maintain(MaintenanceAction::Vacuum, maintenance, admit, &cancel),
+                exercise
+            );
+        })
+        .await
+        .expect("disposable maintenance fixture exceeded its deadline");
+    }
+
     async fn fake_core(owner: &mut ManagedOwner, mode: &str) -> std::process::ExitStatus {
         use shellboy::protocol::{ApiError, Command, ErrorCode, Origin, Response};
         struct Probe;
