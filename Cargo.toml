@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core v0.25.0 release tag commit (native IPC 100).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "f97f064a3dc1417df0604fc059f4ed1a32d2082b" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "f97f064a3dc1417df0604fc059f4ed1a32d2082b" }
+# Core main commit with landed external agent delegation (Core #612).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "5bf0f2e27eb12a6ce1d1e6f57bd3dacc8befb3be" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "5bf0f2e27eb12a6ce1d1e6f57bd3dacc8befb3be" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
