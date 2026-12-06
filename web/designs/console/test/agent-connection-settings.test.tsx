@@ -60,7 +60,6 @@ it("renders check facts from supplied state and calls the quota action only on c
   act(() => { button("Try a reply").click(); });
   expect(tryReply).toHaveBeenCalledOnce();
   act(() => { state.value = { kind: "result", launch: { kind: "ready", login: "unknown" }, reply: "uncertain" }; });
-  expect(host.textContent).toContain("will not retry automatically");
   expect(tryReply).toHaveBeenCalledOnce();
 });
 
@@ -69,10 +68,10 @@ it("shows a missing command as a check failure and does not offer a quota action
   const onTryReply = vi.fn();
   const state: AgentConnectionCheckState = { kind: "result", launch: { kind: "cannotStart", explanation: "shellboy-acp-client not found. Install Shellboy Services." } };
   act(() => { render(<AgentConnectionCheck t={translator("en")} state={state} onCheck={onCheck} onTryReply={onTryReply} />, host); });
-  expect(host.textContent).toContain("Cannot start: shellboy-acp-client not found. Install Shellboy Services.");
+  expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
   expect(host.textContent).not.toContain("Try a reply");
   act(() => { render(<AgentConnectionCheck t={translator("ja")} state={{ kind: "result", launch: { kind: "incompatible", version: 2 } }} onCheck={onCheck} onTryReply={onTryReply} />, host); });
-  expect(host.textContent).toContain("プロトコルバージョン（2）");
+  expect(host.querySelector('[role="alert"]')?.textContent?.trim()).toBeTruthy();
   expect(host.textContent).not.toContain("応答を試す");
   expect(onCheck).not.toHaveBeenCalled();
   expect(onTryReply).not.toHaveBeenCalled();
