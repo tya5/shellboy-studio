@@ -569,15 +569,20 @@ export class Insights {
 
   indexChanged(): void {
     this.indexDemand++;
-    if (this.shown === "storage" || this.shown === "index" || this.shown === "settings:index") this.refreshRead("index");
-    else this.index.value = nothing;
+    this.invalidateDemanded(this.index, "index", this.shown === "storage" || this.shown === "index" || this.shown === "settings:index", false);
   }
 
   retentionChanged(): void {
-    const storage = this.storage.peek();
-    if (storage.readAt !== undefined) this.storage.value = { ...storage, readAt: undefined };
-    // The generation is the retained demand. A running read reconciles it before publishing.
-    if (!storage.loading && (this.shown === "settings:storage" || this.shown === "storage")) this.refreshRead("storage");
+    this.invalidateDemanded(this.storage, "storage", this.shown === "settings:storage" || this.shown === "storage", true);
+  }
+
+  private invalidateDemanded<T>(target: Signal<ReadState<T>>, kind: "index" | "storage", shown: boolean, keepDisplay: boolean): void {
+    batch(() => {
+      const current = target.peek();
+      // Storage totals may remain on display. Index catalogue entries are review choices.
+      target.value = { loading: current.loading, value: keepDisplay ? current.value : undefined, error: undefined };
+      if (shown && !current.loading) this.refreshRead(kind);
+    });
   }
 
   /** A resource section opened or the owner came back. */
