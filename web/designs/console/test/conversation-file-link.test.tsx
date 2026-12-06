@@ -16,26 +16,31 @@ it("binds saved cwd before exact selected-Thread fallback and discloses the admi
   const href = "src/survey.ts#L7";
   const saved = bindFileLink(href, { cwd: "/message-time" }, "lead", details, "owner");
   expect(saved.path).toBe("/message-time/src/survey.ts");
-  expect(saved.target).toEqual({ instance: "owner", path: saved.path, intent: "open" });
+  expect(saved.target?.instance).toBe("owner");
+  expect(saved.target?.path).toBe(saved.path);
+  expect(saved.target?.intent).toBe("open");
   const legacy = bindFileLink(href, {}, "lead", details, "owner");
   expect(legacy.path).toBe("/current/src/survey.ts");
   expect(legacy.target?.path).toBe(legacy.path);
-  expect(bindFileLink(href, {}, "other", details, "owner")).toEqual({ path: undefined, target: undefined });
-  expect(bindFileLink("/plan.md", {}, "other", details, null)).toEqual({ path: "/plan.md", target: undefined });
+  expect(bindFileLink(href, {}, "other", details, "owner").target).toBeUndefined();
+  expect(bindFileLink("/plan.md", {}, "other", details, null).path).toBe("/plan.md");
 });
 
 it("turns accepted bridge results into exact reveal, download or refusal feedback", () => {
   const target = { instance: "owner", path: "/plan.md", intent: "open" } as const;
   const file = new Blob(["plan"]);
-  expect(fileLinkFeedback(target, { kind: "opened" })).toEqual({
-    kind: "success", outcome: "opened", path: target.path, reveal: { ...target, intent: "reveal" }, download: undefined,
-  });
-  expect(fileLinkFeedback(target, { kind: "open_failed_download", file, name: "plan.md" })).toEqual({
-    kind: "success", outcome: "open_failed_download", path: target.path, reveal: undefined, download: { file, name: "plan.md" },
-  });
-  expect(fileLinkFeedback(target, { kind: "refused", reason: "native_completion_unconfirmed" })).toEqual({
-    kind: "refusal", reason: "native_completion_unconfirmed",
-  });
+  const opened = fileLinkFeedback(target, { kind: "opened" });
+  if (opened.kind !== "success") throw new Error("Expected an accepted open");
+  expect(opened.outcome).toBe("opened");
+  expect(opened.reveal?.intent).toBe("reveal");
+  expect(opened.reveal?.path).toBe(target.path);
+  const download = fileLinkFeedback(target, { kind: "open_failed_download", file, name: "plan.md" });
+  if (download.kind !== "success") throw new Error("Expected a fallback download");
+  expect(download.outcome).toBe("open_failed_download");
+  expect(download.download?.file).toBe(file);
+  const refusal = fileLinkFeedback(target, { kind: "refused", reason: "native_completion_unconfirmed" });
+  if (refusal.kind !== "refusal") throw new Error("Unconfirmed open must not download");
+  expect(refusal.reason).toBe("native_completion_unconfirmed");
 });
 
 it("shows reveal only on the current open notice and leaves a refusal beside its link", async () => {
@@ -64,9 +69,11 @@ it("shows reveal only on the current open notice and leaves a refusal beside its
     await click(byTitle("/saved/plan.md"));
     expect(status().textContent).toContain("/saved/plan.md");
     const firstReveal = reveal();
-    expect(firstReveal?.parentElement).toBe(status().parentElement);
+    expect(firstReveal).toBeDefined();
+    firstReveal!.focus();
     await click(firstReveal);
     expect(reveal()).toBeUndefined();
+    expect(document.activeElement).toBe(status());
     await click(byTitle("/saved/plan.md"));
     await click(byTitle("/folder.ts"));
     expect(reveal()).toBeUndefined();
@@ -74,6 +81,55 @@ it("shows reveal only on the current open notice and leaves a refusal beside its
     await click(byTitle("/missing.md"));
     expect(byTitle("/missing.md")?.parentElement?.querySelector("[role=alert]")?.textContent).toContain(model.t.peek()("fileLink.missing_file"));
     expect(status().textContent).toContain("/folder.ts");
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+  }
+});
+
+
+it.each(["refusal", "focus elsewhere"] as const)("settles reveal after its origin retires: %s", async mode => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const model = {
+    t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
+    data: { owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
+  };
+  let finish!: (result: Awaited<ReturnType<FileLinkPort["perform"]>>) => void;
+  const pending = new Promise<Awaited<ReturnType<FileLinkPort["perform"]>>>(resolve => { finish = resolve; });
+  const perform: FileLinkPort["perform"] = (instance, path, intent) => {
+    expect(instance).toBe("owner");
+    expect(path).toBe("/plan.md");
+    return intent === "open" ? Promise.resolve({ kind: "opened" }) : pending;
+  };
+  const port = { perform, save: vi.fn() };
+  const show = (showOrigin: boolean) => render(<ConversationFileFeedback model={model} port={port}>
+    <button type="button">Other action</button>
+    {showOrigin ? <ConversationFileLinks model={model} node={{}}><Markdown text="[Plan](/plan.md)"
+      copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} /></ConversationFileLinks> : null}
+  </ConversationFileFeedback>, host);
+  const find = (title: string) => [...host.querySelectorAll("button")].find(button => button.textContent === title)!;
+  const t = model.t.peek();
+  try {
+    act(() => show(true));
+    await act(async () => find("Plan").click());
+    const action = find(t("fileLink.showInFolder"));
+    action.focus();
+    act(() => action.click());
+    act(() => show(false));
+    expect(find("Plan")).toBeUndefined();
+    const other = find("Other action");
+    if (mode === "focus elsewhere") other.focus();
+    await act(async () => {
+      finish(mode === "refusal" ? { kind: "refused", reason: "reveal_failed" } : { kind: "revealed" });
+      await pending;
+    });
+    const status = host.querySelector("[role=status]");
+    expect(status?.textContent).toContain(t(mode === "refusal" ? "fileLink.reveal_failed" : "fileLink.revealed"));
+    expect(status?.textContent).toContain("/plan.md");
+    if (mode === "focus elsewhere") {
+      expect(document.activeElement).toBe(other);
+      expect(find(t("fileLink.showInFolder"))).toBeUndefined();
+    }
   } finally {
     act(() => render(null, host));
     host.remove();

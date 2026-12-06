@@ -20,12 +20,14 @@ use std::{
     fs::Metadata,
     net::SocketAddr,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
 const MAX_DOWNLOAD: u64 = 32 * 1024 * 1024;
 const NATIVE_TIMEOUT: Duration = Duration::from_secs(5);
 static FILE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+type FileSlot = Arc<tokio::sync::SemaphorePermit<'static>>;
 const OUTCOME: &str = "x-studio-file-outcome";
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]
@@ -64,12 +66,19 @@ trait NativeRunner {
         platform: Platform,
         action: Native,
         path: &Path,
+        slot: &FileSlot,
     ) -> impl Future<Output = NativeCompletion> + Send;
 }
 
 impl NativeRunner for SystemRunner {
-    async fn perform(&self, platform: Platform, action: Native, path: &Path) -> NativeCompletion {
-        native_run(self, platform, action, path).await
+    async fn perform(
+        &self,
+        platform: Platform,
+        action: Native,
+        path: &Path,
+        slot: &FileSlot,
+    ) -> NativeCompletion {
+        native_run(self, platform, action, path, slot).await
     }
 }
 
@@ -183,7 +192,7 @@ async fn act<O: Owner>(
         return Err(Reason::InvalidPath);
     }
     let path = artifact_content::local_path(&link.path).ok_or(Reason::InvalidPath)?;
-    let permit = FILE_SLOTS.try_acquire().map_err(|_| Reason::Busy)?;
+    let permit = Arc::new(FILE_SLOTS.try_acquire().map_err(|_| Reason::Busy)?);
     let path = canonical(&path).await?;
     let meta = tokio::fs::symlink_metadata(&path)
         .await
@@ -208,7 +217,7 @@ async fn act<O: Owner>(
         if !owner_matches(state, &link.instance) {
             return Err(Reason::OwnerChanged);
         }
-        let result = runner.perform(platform, action, &path).await;
+        let result = runner.perform(platform, action, &path, &permit).await;
         if !owner_matches(state, &link.instance) {
             return Err(Reason::OwnerChanged);
         }
@@ -348,6 +357,7 @@ async fn native_run(
     platform: Platform,
     action: Native,
     path: &Path,
+    _slot: &FileSlot,
 ) -> NativeCompletion {
     if action == Native::Reveal {
         #[cfg(windows)]
@@ -372,7 +382,7 @@ async fn native_run(
         Platform::Linux => (Path::new("/usr/bin/xdg-open"), args.to_vec()),
         Platform::Windows => {
             #[cfg(windows)]
-            return windows_open(path).await;
+            return windows_open(path, _slot.clone()).await;
             #[cfg(not(windows))]
             return NativeCompletion::Refused;
         }
@@ -390,8 +400,21 @@ fn ordinary_windows_path(path: &Path) -> Result<PathBuf, ()> {
     Ok(PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text)))
 }
 
+// The blocking call can outlive its observer. Moving the slot into the
+// worker keeps the same admission charged until native work actually ends.
+#[cfg(any(windows, test))]
+fn start_blocking_open(
+    slot: FileSlot,
+    work: impl FnOnce() -> bool + Send + 'static,
+) -> tokio::task::JoinHandle<bool> {
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        work()
+    })
+}
+
 #[cfg(windows)]
-async fn windows_open(path: &Path) -> NativeCompletion {
+async fn windows_open(path: &Path, slot: FileSlot) -> NativeCompletion {
     use std::{
         iter::once,
         os::windows::ffi::OsStrExt,
@@ -404,7 +427,7 @@ async fn windows_open(path: &Path) -> NativeCompletion {
     let file: Vec<u16> = path.as_os_str().encode_wide().chain(once(0)).collect();
     let result = tokio::time::timeout(
         NATIVE_TIMEOUT,
-        tokio::task::spawn_blocking(move || {
+        start_blocking_open(slot, move || {
             let verb: Vec<u16> = "open".encode_utf16().chain(once(0)).collect();
             // Both strings live through the call and are terminated above.
             unsafe {
@@ -427,6 +450,26 @@ async fn windows_open(path: &Path) -> NativeCompletion {
         // The blocking OS call can outlive our wait; it may still open the file.
         Ok(Err(_)) | Err(_) => NativeCompletion::Unconfirmed,
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn blocking_native_open_holds_slot_after_observer_retires() {
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let slot = Arc::new(SLOT.try_acquire().unwrap());
+    let (started, entered) = tokio::sync::oneshot::channel();
+    let (release, leave) = tokio::sync::oneshot::channel();
+    let worker = start_blocking_open(slot.clone(), move || {
+        started.send(()).unwrap();
+        leave.blocking_recv().is_ok()
+    });
+    entered.await.unwrap();
+    drop(worker);
+    drop(slot);
+    let still_charged = SLOT.try_acquire().is_err();
+    release.send(()).unwrap();
+    let _released = SLOT.acquire().await.unwrap();
+    assert!(still_charged);
 }
 
 #[cfg(all(test, unix))]
@@ -505,14 +548,21 @@ mod tests {
             platform: Platform,
             action: Native,
             path: &Path,
+            slot: &FileSlot,
         ) -> NativeCompletion {
-            native_run(self, platform, action, path).await
+            native_run(self, platform, action, path, slot).await
         }
     }
 
     struct UnconfirmedOpen;
     impl NativeRunner for UnconfirmedOpen {
-        async fn perform(&self, _: Platform, action: Native, path: &Path) -> NativeCompletion {
+        async fn perform(
+            &self,
+            _: Platform,
+            action: Native,
+            path: &Path,
+            _: &FileSlot,
+        ) -> NativeCompletion {
             assert_eq!(action, Native::OpenDocument);
             assert_eq!(path.file_name().unwrap(), "field notes.txt");
             NativeCompletion::Unconfirmed
