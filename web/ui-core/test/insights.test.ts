@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { describe, expect, it } from "vitest";
 import { connected, flush, settle } from "../../data/test/harness";
 import {
@@ -191,6 +192,31 @@ describe("Insights over the fake transport", () => {
     const usage = () => t.calls("usage.get");
     expect(usage()).toHaveLength(1);
     expect(model.insights.daily.state.value.status).toBe("loading");
+  });
+
+  it("coalesces an Index hint burst into one successor before publishing the catalogue", async () => {
+    const { t, model, data } = await fixtureModel({ ownerResponds: call => call.command !== "index.status" });
+    const index = () => t.request("index.status", call => call.selected_instance === undefined);
+    let published: ReturnType<typeof signalArrival> | undefined;
+    try {
+      const first = index();
+      model.applyRoute({ view: "analytics", section: "index" });
+      const held = await first;
+      const notify = () => t.push({ t: "changed", thread_ids: [], list: false, config_changed: false, index_changed: true });
+      notify(); notify(); notify();
+      expect(t.calls("index.status").map(call => call.id)).toEqual([held.id]);
+      const next = index();
+      t.ok(held.id, { ...fixtureIndex, done: 41 });
+      const successor = await next;
+      expect(model.insights.index.peek()).toMatchObject({ loading: true, value: undefined });
+      published = signalArrival(() => {
+        const sample = model.insights.index.value;
+        return sample.readAt && sample.value?.done === 42 ? sample : undefined;
+      });
+      t.ok(successor.id, { ...fixtureIndex, done: 42 });
+      await published.promise;
+      expect(t.calls("index.status").map(call => call.id)).toEqual([held.id, successor.id]);
+    } finally { published?.dispose(); model.dispose(); data.stop(); }
   });
 
   it("each section reads only what it shows, when it opens", async () => {

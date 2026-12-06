@@ -565,7 +565,10 @@ export class Insights {
     }
   }
 
+  private indexDemand = 0;
+
   indexChanged(): void {
+    this.indexDemand++;
     if (this.shown === "storage" || this.shown === "index" || this.shown === "settings:index") this.refreshRead("index");
     else this.index.value = nothing;
   }
@@ -730,20 +733,21 @@ export class Insights {
     return { memory: this.memory, storage: this.storage, index: this.index, receipts: this.receipts, bridge: this.bridge }[kind] as Signal<ReadState<unknown>>;
   }
 
-  private async readStorageStatus(): Promise<void> {
-    const previous = this.storage.peek();
+  private async readDemanded<T>(target: Signal<ReadState<T>>, generationNow: () => number,
+    read: (options: ReadOptions) => Promise<Outcome<Record<string, unknown>>>, decode: (value: Record<string, unknown>) => T): Promise<void> {
+    const previous = target.peek();
     if (previous.loading) return;
     const cancel = this.reads;
-    this.storage.value = { ...previous, loading: true };
+    target.value = { ...previous, loading: true };
     // Coalesce hints that arrive during a read into one successor, without publishing its stale sample.
     while (!cancel.cancelled) {
-      const generation = this.options.retentionGeneration();
+      const generation = generationNow();
       const at = new Date(this.options.nowMs()).toISOString();
-      const out = await this.ops.storageStatus({ cancel });
+      const out = await read({ cancel });
       if (cancel.cancelled || (!out.ok && out.error.kind === "cancelled")) return;
-      if (generation !== this.options.retentionGeneration()) continue;
-      this.storage.value = out.ok ? { loading: false, value: readStorage(out.value), error: undefined, readAt: at }
-        : { ...this.storage.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
+      if (generation !== generationNow()) continue;
+      target.value = out.ok ? { loading: false, value: decode(out.value), error: undefined, readAt: at }
+        : { ...target.peek(), loading: false, error: out.error, ownerOperationId: out.ownerOperationId };
       return;
     }
   }
@@ -757,10 +761,10 @@ export class Insights {
         void readInto(this.memory, () => this.ops.memoryStatus(read), value => value, at);
         return;
       case "storage":
-        void this.readStorageStatus();
+        void this.readDemanded(this.storage, () => this.options.retentionGeneration(), options => this.ops.storageStatus(options), readStorage);
         return;
       case "index":
-        void readInto(this.index, () => this.ops.indexStatus(read), readIndex, at);
+        void this.readDemanded(this.index, () => this.indexDemand, options => this.ops.indexStatus(options), readIndex);
         return;
       case "receipts":
         void readInto(this.receipts, () => this.ops.statusSummary(read), readReceipts, at);

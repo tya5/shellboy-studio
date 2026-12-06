@@ -1492,7 +1492,7 @@ describe("Analytics", () => {
       expect(text(el.querySelector(".subview-main pre.log")!)).toContain(message);
     } finally { model.dispose(); }
   });
-  it("copies only selected-profile log and rollback commands and links other maintenance to the CLI reference", async () => {
+  it("binds offline commands to the selected profile and links restricted scratch cleanup to the CLI reference", async () => {
     const { el, model } = await open("storage");
     const t = model.t.value;
     for (const label of ["storage.cleanupLogs", "storage.cleanupReview.rollbacks", "storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum", "storage.cleanupShrinkReview"] as const) {
@@ -1500,12 +1500,15 @@ describe("Analytics", () => {
       act(() => review.click());
     }
     const commands = [...el.querySelectorAll("code")].map(code => text(code)).filter(value => value.startsWith("shellboy --data-dir"));
-    expect(commands).toEqual(["shellboy --data-dir '/temp/owner-a' storage clear --logs", "shellboy --data-dir '/temp/owner-a' storage clear rollbacks"]);
-    for (const section of ["storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum", "storage.cleanupShrinkReview"] as const) {
+    expect(commands).toEqual(["shellboy --data-dir '/temp/owner-a' storage clear --logs", "shellboy --data-dir '/temp/owner-a' storage clear rollbacks", "shellboy --data-dir '/temp/owner-a' storage vacuum --dry-run", "shellboy --data-dir '/temp/owner-a' storage vacuum"]);
+    for (const section of ["storage.cleanupReview.staging", "storage.cleanupReview.installer", "storage.cleanupReview.vacuum"] as const) {
       const review = [...el.querySelectorAll("button")].find(button => text(button) === t(section))!;
       const panel = document.getElementById(review.getAttribute("aria-controls")!);
       expect(panel?.querySelector("a")?.getAttribute("href")).toContain("/docs/guides/cli-reference.md#storage-");
     }
+    const vacuum = [...el.querySelectorAll("button")].find(button => text(button) === t("storage.cleanupShrinkReview"))!;
+    const instructions = document.getElementById(vacuum.getAttribute("aria-controls")!)!;
+    expect([...instructions.querySelectorAll("code")].map(code => text(code))).toEqual(expect.arrayContaining(["/temp/owner-a", "quick_check", "db_file_bytes_after"]));
   });
   it("Index says recreating costs money", async () => {
     const { el, t, db } = await open("index");
