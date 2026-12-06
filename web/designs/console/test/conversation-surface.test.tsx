@@ -15,9 +15,10 @@ import { qualifiedSettingsDestination, transitionConversationSurface } from "../
 
 import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
 import { InstructionList } from "../screens/Instructions";
-import { threadSettingsEntry, useInstructionsBinding, useThreadSettingsDestination } from "../screens/thread-settings-destination";
+import { ThreadInstructionsBinding, useThreadSettingsDestination } from "../screens/thread-settings-destination";
 import { PanelTabs } from "../system/components/PanelTabs";
-import { details } from "../../../data/test/harness";
+import { ThreadHeader } from "../screens/ThreadHeader";
+import { details, summary } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -74,19 +75,19 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
       capabilities: signal([]), pathBrowse: signal("available"), connection: signal("open") },
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
   };
-  function AdmittedConversation() {
-    const { onThreadSettings, instructionRequest, consumeInstructions } = useInstructionsBinding(() => ({ instance: "selected", thread: "lead" }));
+  function AdmittedConversation({ instance }: { instance: string }) {
     const [tab, setTab] = useState<"info" | "settings">("info");
     const [collapsed, setCollapsed] = useState(placement === "dock");
     const [requestedThread, setRequestedThread] = useState<string>();
     const [state, dispatch] = useReducer(transitionConversationSurface, {});
     const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
       open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
-    const { destination } = useThreadSettingsDestination({ request: instructionRequest, consumeRequest: consumeInstructions, instance: "selected", thread: "lead",
+    const { destination } = useThreadSettingsDestination({ instance, thread: "lead",
       tab, requestedDestination: state.destination, dispatch, panel, panelCollapsed: collapsed,
       setTab: next => { if (next === "info" || next === "settings") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
     return <>
-      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[threadSettingsEntry(t, onThreadSettings)]} />
+      <ThreadHeader model={headerModel} actions={actions} fallback={() => null} settings={false} onSettings={noop}
+        onList={noop} listButtonRef={noop} onDelete={unexpected} onEditTags={unexpected} onMove={unexpected} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "info", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
@@ -94,10 +95,30 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
             instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
     </>;
   }
-  act(() => render(<OverlayHost><AdmittedConversation /></OverlayHost>, host));
-  const button = [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === t("thread.rowMenu"))!;
-  act(() => button.click());
-  const item = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === t("instructions.threadSettings"))!;
+  const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
+    t: model.t, details: signal(undefined), data: model.data,
+    selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
+      parentTitle: undefined, pending: 0, pendingExact: true }),
+  };
+  const actions: Parameters<typeof ThreadHeader>[0]["actions"] = { run: unexpected, claimFeedback: unexpected, scope: { key: 1, admit: unexpected } };
+  const show = (scope: { instance?: string; thread?: string }, instance = "selected") => act(() => render(<OverlayHost>
+    <ThreadInstructionsBinding scope={scope}><AdmittedConversation instance={instance} /></ThreadInstructionsBinding>
+  </OverlayHost>, host));
+  const openMenu = () => {
+    const button = [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === t("thread.rowMenu"))!;
+    act(() => button.click());
+    return [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === t("instructions.threadSettings"));
+  };
+  show({ instance: "selected" });
+  expect(openMenu()).toBeUndefined();
+  act(() => { host.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  show({ instance: "selected", thread: "lead" }, "replacement");
+  const replaced = openMenu()!;
+  act(() => replaced.click());
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  expect(host.textContent).not.toContain(t("instructions.title"));
+  show({ instance: "selected", thread: "lead" });
+  const item = openMenu()!;
   act(() => item.click());
   const area = placement === "header" ? host.querySelector("dialog[open]")! : host;
   expect(area.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe(t("threadSettings.tab"));
@@ -194,10 +215,11 @@ it("retains the newer destination across a stale consume and retires it on scope
   const current = { thread: "a", tab: "settings" } as const;
   const switchedThread = { thread: "b", tab: "settings" } as const;
   const switchedTab = { thread: "a", tab: "info" } as const;
+  const switchedOwner = { ...current, instance: "replacement" };
   state = transitionConversationSurface(state, { type: "consume", destination: a });
   expect(qualifiedSettingsDestination(state.destination, current)).toBe(b);
   expect(transitionConversationSurface(state, { type: "consume", destination: b }).destination).toBeUndefined();
-  for (const scope of [switchedThread, switchedTab]) {
+  for (const scope of [switchedThread, switchedTab, switchedOwner]) {
     expect(qualifiedSettingsDestination(state.destination, scope)).toBeUndefined();
     expect(transitionConversationSurface(state, { type: "scope", ...scope }).destination).toBeUndefined();
   }

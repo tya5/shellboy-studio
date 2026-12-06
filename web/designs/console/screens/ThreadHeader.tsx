@@ -1,4 +1,4 @@
-import { threadSettingsEntry } from "./thread-settings-destination";
+import { useThreadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
@@ -14,8 +14,11 @@ import { WorkSheet } from "../system/components/WorkSheet";
 import type { MenuEntry } from "../system/components/Menu";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-export function ThreadHeader({ model, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef, onThreadSettings }: {
-  onThreadSettings(): void; renameRef?: Ref<() => void>; phonePanelToggle?: ComponentChildren; model: AppModel; actions: ThreadActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
+type HeaderModel = Pick<AppModel, "t" | "details" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
+
+export function ThreadHeader({ model, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
+  renameRef?: Ref<() => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -40,8 +43,9 @@ export function ThreadHeader({ model, actions, fallback, settings, onSettings, o
     });
   };
   useImperativeHandle(renameRef ?? null, () => () => open("title"));
+  const settingsEntry = useThreadSettingsEntry(t, id);
   const entries: MenuEntry[] = id ? [
-    threadSettingsEntry(t, onThreadSettings),
+    ...(settingsEntry ? [settingsEntry] : []),
     ...(row ? threadMenuEntries(model, row, (target, opener) => onDelete(target.thread_id, opener), actions, { ...(model.data.capabilities.value.includes(CAPABILITY_TAGS) ? { onEditTags: opener => onEditTags(row.thread_id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => onMove(row.thread_id, row.title, row.parent_thread_id, opener) } : {}) }) : []),
   ] : [];
   if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
@@ -61,7 +65,7 @@ type EditorKind = "title" | "cwd";
 type HeaderEditorHandle = { open: (kind: EditorKind, threadId: string, value: string, opener: HTMLElement | null) => void };
 
 // The header's invoking controls survive owner replacement; only this draft and sheet retire.
-function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallback }: { handle: Ref<HeaderEditorHandle>; cwd?: string; title: string; model: AppModel; actions: ThreadActions; titleButton: RefObject<HTMLButtonElement>; fallback: () => HTMLElement | null }) {
+function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallback }: { handle: Ref<HeaderEditorHandle>; cwd?: string; title: string; model: HeaderModel; actions: HeaderActions; titleButton: RefObject<HTMLButtonElement>; fallback: () => HTMLElement | null }) {
   const t = model.t.value;
   const [edit, setDraft] = useState<{ threadId: string; opener: HTMLElement | null; kind: EditorKind; value: string; busy?: boolean; error?: string }>();
   const editor = edit?.kind;

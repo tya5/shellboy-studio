@@ -1,4 +1,4 @@
-import { useThreadSettingsDestination, type InstructionsRequest } from "./thread-settings-destination";
+import { useThreadSettingsDestination } from "./thread-settings-destination";
 import { Instructions } from "./Instructions";
 import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { CompactValue } from "../system/components/CompactValue";
@@ -1173,7 +1173,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
   }} />;
 }
 
-export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, instructionRequest, consumeInstructions, onExpandDockedPanel }: { instructionRequest?: InstructionsRequest; onExpandDockedPanel?: () => void; consumeInstructions?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+export function Conversation({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1216,7 +1216,6 @@ export function Conversation({ model, phoneLayout = false, panelCollapsed = fals
   const setSheetLabel = useCallback((label: string | undefined) => dispatch({ type: "sheet-label", label }), []);
   const owner = model.data.owner.value;
   const { destination, clearDestination, openThreadPanel, openPhonePanelIfHidden } = useThreadSettingsDestination({
-    request: instructionRequest, consumeRequest: consumeInstructions,
     instance: owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, thread: handle?.threadId,
     tab: model.panelTab.value, requestedDestination, dispatch, panel: panelView, panelCollapsed,
     setTab: next => model.setPanelTab(next), onExpandDockedPanel,

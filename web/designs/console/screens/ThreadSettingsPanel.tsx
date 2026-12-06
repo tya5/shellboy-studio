@@ -17,7 +17,7 @@ const hasOtherEditor = (field: FieldName): field is RoutedThreadSetting => field
 type FieldName = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
 const unreadable = Symbol("unreadable override");
 type Value = string | number | boolean | typeof unreadable | undefined;
-export type SettingsDestination = { thread: string; field: FieldName | "instructions"; consume(): void };
+export type SettingsDestination = { instance?: string; thread: string; field: FieldName | "instructions"; consume(): void };
 type Row = { field: FieldName; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
@@ -58,7 +58,10 @@ export function ThreadSettingsPanel({ model, details, destination, onChangeOwner
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
   useLayoutEffect(() => {
-    if (!destination) return;
+    if (!destination || destination.thread !== details.thread_id) return;
+    const owner = model.data.owner.value;
+    const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
+    if (destination.instance !== instance) return;
     const row = root.current?.querySelector<HTMLElement>(`[data-setting-id="${settingId(destination.field)}"]`);
     if (!row) return;
     setHighlight(destination.field);
