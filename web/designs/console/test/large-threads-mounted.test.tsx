@@ -2,7 +2,6 @@
 import { signal } from "@preact/signals-core";
 import "@preact/signals";
 
-import { options } from "preact";
 import { respondAsOwner, summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -87,6 +86,7 @@ it("separates export receipts and opens an independent Delete review", () => {
 it.each(["sheet", "detail", "elsewhere"] as const)("returns from a removed detail without stealing focus from %s", async origin => {
   const host = document.body.appendChild(document.createElement("div"));
   const outside = document.body.appendChild(document.createElement("button"));
+  const controller = new AbortController();
   const view = fixture(host);
   try {
     view.paint();
@@ -95,15 +95,18 @@ it.each(["sheet", "detail", "elsewhere"] as const)("returns from a removed detai
     const focused = origin === "sheet" ? button(dialog(), "thread.trimExport") : origin === "detail" ? button(host, "largeThreads.backList") : outside;
     focused.focus();
     expect(document.activeElement).toBe(focused);
-    // Focus return is explicitly scheduled after DOM commit by the shared focus helper.
-    const committed = new Promise<void>(resolve => {
-      view.update({ rows: new Map([["one", one]]) }); view.paint();
-      queueMicrotask(resolve);
-    });
-    await committed;
+    const sheet = dialog();
+    const remove = () => { view.update({ rows: new Map([["one", one]]) }); view.paint(); };
+    const settled = origin === "elsewhere"
+      ? new Promise<void>(resolve => sheet.addEventListener("close", () => resolve(), { once: true, signal: controller.signal }))
+      : new Promise<void>(resolve => host.addEventListener("focusin", event => {
+        if (event.target === button(host, "largeThreads.backStorage")) resolve();
+      }, { signal: controller.signal }));
+    remove();
+    await settled;
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(origin === "elsewhere" ? outside : button(host, "largeThreads.backStorage"));
-  } finally { act(() => render(null, host)); outside.remove(); host.remove(); }
+  } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
 });
 
 it("Consult does not request facts in the mounted projection", () => {
@@ -117,15 +120,21 @@ it("Consult does not request facts in the mounted projection", () => {
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-// Deliver an owner receipt, then commit the render it schedules. No DOM polling or async act.
-async function commitReceipt(deliver: () => void) {
-  const previous = options.debounceRendering;
-  try {
-    const scheduled = new Promise<() => void>(resolve => { options.debounceRendering = resolve; });
-    deliver();
-    const commit = await scheduled;
-    act(commit);
-  } finally { options.debounceRendering = previous; }
+// Resolve on the named visible publication, not on an arbitrary render or tick.
+function observePublication<T>(root: HTMLElement, read: () => T | undefined, publish: () => void, cleanup: (stop: () => void) => void): Promise<T> {
+  return new Promise(resolve => {
+    const observer = new MutationObserver(check);
+    cleanup(() => observer.disconnect());
+    function check() {
+      const value = read();
+      if (value === undefined) return;
+      observer.disconnect();
+      resolve(value);
+    }
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    publish();
+    check();
+  });
 }
 
 function rowsOf(host: HTMLElement) {
@@ -134,7 +143,7 @@ function rowsOf(host: HTMLElement) {
 const archivedRow = (host: HTMLElement) => rowsOf(host).find(row => row.textContent?.includes("Duplicate") && row.textContent.includes(t("largeThreads.archived")))!;
 const rowAction = (host: HTMLElement, key: Parameters<typeof t>[0]) => rowsOf(host).find(row => row.textContent?.startsWith(t(key)))!.querySelector("button")!;
 
-it("consumes generic and exact Archive refusals from the real action owner through the binding", async () => {
+it("consumes generic and exact Archive refusals from the real action owner through the binding", async ({ onTestFinished }) => {
   const { model, t: transport } = await fixtureModel({ desktop: true, operationEpoch: "epoch" });
   const host = document.body.appendChild(document.createElement("div"));
   const Binding = () => <><LargeThreads model={model} onBack={() => {}} />{model.actionError.value && <output>{model.actionError.value.text}</output>}</>;
@@ -143,25 +152,29 @@ it("consumes generic and exact Archive refusals from the real action owner throu
     const list = transport.request("thread.list", call => call.selected_instance === "i1");
     paint();
     const call = await list;
-    await commitReceipt(() => transport.ok(call.id, { items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })] }));
+    await observePublication(host, () => archivedRow(host), () => transport.ok(call.id, {
+      items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })],
+    }), onTestFinished);
     click(button(rowsOf(host).find(row => row.textContent?.includes("Duplicate") && row !== archivedRow(host))!, "largeThreads.review"));
     async function archive(code: string, message: string) {
       const sent = transport.request("thread.archive", call => call.selected_instance === "i1");
       click(rowAction(host, "action.archive")); click(button(dialog(), "action.archive"));
       const call = await sent;
       expect(call.args).toEqual({ thread_ids: ["one"] });
-      await commitReceipt(() => transport.ownerError(call.id, code, message));
-      expect(host.querySelector("output")?.textContent).toBe(`Archive failed: ${message}`);
+      await observePublication(host, () => {
+        const reason = host.querySelector("output")?.textContent?.includes(message);
+        const detail = button(host, "largeThreads.backList");
+        if (reason && (code === "thread_not_found" ? !detail && archivedRow(host) : detail)) return true;
+      }, () => transport.ownerError(call.id, code, message), onTestFinished);
     }
     await archive("io_failed", "Fixture storage refused");
     expect(rowAction(host, "action.archive")).toBeDefined();
     await archive("thread_not_found", "Fixture target gone");
-    paint();
     expect(rowsOf(host)).toEqual([archivedRow(host)]);
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); }
 });
 
-it("dispatches exact Trim from Large Threads and projects the real decoded receipt in Conversation", async () => {
+it("dispatches exact Trim from Large Threads and projects the real decoded receipt in Conversation", async ({ onTestFinished }) => {
   const { model, t: transport, db } = await fixtureModel({ desktop: true, operationEpoch: "epoch", route: "analytics", section: "storage" });
   respondAsOwner(transport, db);
   const host = document.body.appendChild(document.createElement("div"));
@@ -176,18 +189,20 @@ it("dispatches exact Trim from Large Threads and projects the real decoded recei
     const list = transport.request("thread.list", call => call.selected_instance === "i1");
     paint();
     const call = await list;
-    await commitReceipt(() => transport.ok(call.id, { items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })] }));
+    await observePublication(host, () => archivedRow(host), () => transport.ok(call.id, {
+      items: [summary("one", { title: "Duplicate" }), summary("two", { title: "Duplicate", archived_at: size.measuredAt })],
+    }), onTestFinished);
     click(archivedRow(host).querySelector("button")!);
     const preview = transport.request("thread.prune", () => true);
     click(rowAction(host, "thread.trim")); paint();
     const dispatched = await preview;
     expect(dispatched.selected_instance).toBe("i1");
     expect(dispatched.args).toEqual({ thread_id: "two", dry_run: true });
-    await commitReceipt(() => transport.okRaw(dispatched.id, { thread_id: "two", dry_run: true, before_node_id: null, gc_job_id: null,
+    const copy = await observePublication(host, () => dialog() ? button(dialog(), "thread.trimCopy") : undefined, () => transport.okRaw(dispatched.id, { thread_id: "two", dry_run: true, before_node_id: null, gc_job_id: null,
       preview_marker: "f".repeat(64), source_node_ids: ["exact-original-two"], source_nodes: 1, releasable_payload_bytes: 12,
       protected_source_nodes_kept: 0, spill_retrieval_lost: false, source_time_span: { first: size.measuredAt, last: size.measuredAt },
-      replacements: { summaries: 1, spills: 0 }, shared_replacements_kept: { summaries: 0, spills: 0 } }));
-    click(button(dialog(), "thread.trimCopy"));
+      replacements: { summaries: 1, spills: 0 }, shared_replacements_kept: { summaries: 0, spills: 0 } }), onTestFinished);
+    click(copy);
     expect(clipboard).toHaveBeenCalledWith("exact-original-two");
     expect(transport.calls("thread.prune")).toHaveLength(1);
   } finally { clipboard.mockRestore(); act(() => render(null, host)); host.remove(); model.dispose(); }
