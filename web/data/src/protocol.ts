@@ -577,6 +577,8 @@ export interface HistoryItem {
 
 /** `history.read` page of one node's body. */
 export interface HistoryBody {
+  /** Effective cwd recorded for this node by Core, absent when not recorded. */
+  cwd?: string;
   /** Same optional admitted provenance as list/window; older absence stays unknown. */
   provenance?: HistoryItem['provenance'];
   /** Explicit replacement sources; absent on older owners, empty is not coverage. */
