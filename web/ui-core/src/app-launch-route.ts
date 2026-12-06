@@ -38,3 +38,25 @@ export function parsePortableAppLink(href: string): { folder: string; values: La
     return parsed.ok ? { folder, values: parsed.values } : undefined;
   } catch { return undefined; }
 }
+
+export interface StandaloneLaunch {
+  name: string;
+  query?: string;
+}
+
+export function standalonePath({ name, query }: StandaloneLaunch): string {
+  return `/standalone/${encodeURIComponent(name)}${query === undefined ? "" : `#?${query}`}`;
+}
+
+export function parseStandaloneLaunch(path: string, hash: string): StandaloneLaunch | undefined {
+  const match = /^\/standalone\/([^/]+)$/.exec(path);
+  if (!match) return;
+  let name: string;
+  try { name = decodeURIComponent(match[1]!); } catch { return; }
+  if (!name || name === "." || name === ".." || /[/\\]/.test(name) || [...name].some(ch => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) return;
+  if (!hash) return { name, query: undefined };
+  if (!hash.startsWith("#?")) return;
+  const parsed = parseLaunchQuery(hash.slice(2));
+  if (!parsed.ok) return;
+  return { name, query: formatLaunchQuery(Object.keys(parsed.values).sort(), parsed.values) };
+}

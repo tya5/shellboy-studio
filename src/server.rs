@@ -88,6 +88,13 @@ pub fn router<O: Owner>(state: AppState<O>) -> Router {
 fn bridge_router<O: Owner>(state: AppState<O>) -> Router {
     let mut router = Router::new()
         .route("/", get(assets::index))
+        .route("/standalone/{name}", get(assets::index))
+        .route(
+            "/standalone/{name}/manifest.webmanifest",
+            get(move |State(state), Path(name), headers| {
+                standalone_manifest::<O>(State(state), Path(name), headers, team)
+            }),
+        )
         .route("/assets/{*path}", get(assets::asset))
         .route(
             "/healthz",
@@ -331,6 +338,64 @@ async fn pairing_exchange<O: Owner>(
 }
 
 /// The path's session is the capability: a sandboxed page sends no cookies.
+async fn standalone_manifest<O: Owner>(
+    State(state): State<AppState<O>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    team: bool,
+) -> Response {
+    // A team backend is reached through the authenticated team front over its Unix socket.
+    if (!team && state.auth.is_disabled()) || !authorized(&state, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let Some(path) = standalone_manifest_path(&name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(spec) = state.apps.launch_spec(&name).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(title) = spec["title"].as_str() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let manifest = serde_json::json!({
+        "id": path, "start_url": path, "scope": "/standalone/", "display": "standalone", "name": title, "short_name": title,
+        "icons": [
+            { "src": "/assets/brand/studio-teal-192.png", "sizes": "192x192", "type": "image/png" },
+            { "src": "/assets/brand/studio-teal-512.png", "sizes": "512x512", "type": "image/png" }
+        ]
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/manifest+json"),
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        manifest.to_string(),
+    )
+        .into_response()
+}
+
+fn standalone_manifest_path(name: &str) -> Option<String> {
+    if name.is_empty()
+        || matches!(name, "." | "..")
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+    {
+        return None;
+    }
+    let mut path = String::from("/standalone/");
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            path.push(char::from(byte));
+        } else {
+            use std::fmt::Write as _;
+            write!(&mut path, "%{byte:02X}").expect("writing into String cannot fail");
+        }
+    }
+    Some(path)
+}
+
 async fn app_file<O: Owner>(
     State(state): State<AppState<O>>,
     Path((session, path)): Path<(String, String)>,
@@ -557,4 +622,20 @@ async fn run_bridge<O: Owner>(
     let _ = poller.await;
     apps.stopped().await;
     result
+}
+
+#[cfg(test)]
+mod standalone_tests {
+    use super::standalone_manifest_path;
+
+    #[test]
+    fn manifest_start_path_has_only_one_encoded_app_segment() {
+        assert_eq!(
+            standalone_manifest_path("Field notes #1").as_deref(),
+            Some("/standalone/Field%20notes%20%231")
+        );
+        for invalid in ["", ".", "..", "../other", "a\\b", "line\nbreak"] {
+            assert!(standalone_manifest_path(invalid).is_none());
+        }
+    }
 }

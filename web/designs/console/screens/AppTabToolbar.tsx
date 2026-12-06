@@ -1,0 +1,40 @@
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { AppModel, OpenApp } from "../../../ui-core/src";
+import { standalonePath } from "../../../ui-core/src/app-launch-route";
+import { Button, IconButton } from "../system/components/Button";
+
+export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp }) {
+  const t = model.t.value;
+  const bar = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [open, setOpen] = useState(false);
+  const text = tab.query ? `${tab.title}: ${Object.values(tab.params).join(" · ")}` : tab.title;
+  useLayoutEffect(() => {
+    const row = bar.current!, label = title.current!, buttons = actions.current!;
+    const measure = () => {
+      const css = getComputedStyle(row);
+      const available = row.clientWidth - parseFloat(css.paddingInlineStart) - parseFloat(css.paddingInlineEnd) - parseFloat(css.columnGap);
+      const gap = parseFloat(getComputedStyle(buttons).gap);
+      const inlineWidth = [...buttons.children].reduce((sum, child) => sum + (child as HTMLElement).scrollWidth, 0) + gap * (buttons.children.length - 1);
+      setCompact(matchMedia("(max-width: 620px)").matches && label.scrollWidth + inlineWidth > available);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(buttons);
+    return () => observer.disconnect();
+  }, [text, t]);
+  return <div ref={bar} class={`apps-toolbar${compact ? " apps-toolbar-compact" : ""}`} onFocusOut={e => { if (!bar.current?.contains(e.relatedTarget as Node)) setOpen(false); }}
+    onKeyDown={e => { if (compact && open && e.key === "Escape") { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
+    <strong ref={title}>{text}</strong>
+    {compact && <IconButton buttonRef={trigger} glyph="nav.more" label={t("apps.tabActions")} aria-expanded={open} onClick={() => setOpen(!open)} />}
+    <div ref={actions} class={`apps-tab-actions${compact && !open ? " apps-tab-actions-closed" : ""}`}>
+      <Button variant="ghost" disabled={tab.reloading} disabledReason={t("activity.actionPending")} onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); void model.apps.reload(tab.id); }}>{t("apps.reloadTab")}</Button>
+      {!tab.launchRefusal && <Button variant="ghost" href={standalonePath(tab)} target="_blank" rel="noopener" onClick={() => { if (compact) trigger.current?.focus(); setOpen(false); }}>{t("apps.openStandalone")}</Button>}
+    </div>
+  </div>;
+}

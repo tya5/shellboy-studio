@@ -743,7 +743,10 @@ async fn handle(State(front): State<Arc<Front>>, request: Request<Body>) -> Resp
     if path == STATUS_PATH {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let entry = path == "/" && request.method() == Method::GET;
+    let standalone_entry = path
+        .strip_prefix("/standalone/")
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'));
+    let entry = (path == "/" || standalone_entry) && request.method() == Method::GET;
     if path.starts_with("/assets/") {
         // The assets are identical for every account and contain no owner data.
         let asset = path.trim_start_matches("/assets/");

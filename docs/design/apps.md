@@ -161,3 +161,18 @@ The request cache retains ordinary scope/cursor pages under the shared tab
 budget and list or Thread hints invalidate them, including in-flight reads.
 Displayed pages stay pinned until replaced or the scope closes. There is no
 separate catalogue cap, cross-Thread registry, or list merge.
+
+### Open standalone
+
+An open app tab offers **Open standalone** (on a narrow screen, under the app
+header's more-actions button when the title and actions do not fit). It opens
+an ordinary browser tab, including when Studio was started by the desktop
+launcher. The Studio tab stays open.
+
+The standalone address identifies the app and its accepted launch values; it
+is bookmarkable. It does not contain a file-session address or sign-in data.
+The app fills the new tab in the same sandbox as inside Studio, with a fresh
+file session. If the owner connection changes, the page stops rather than
+silently reopening on the successor. On supported phones, the app can be
+added to the Home Screen under its own name with the Studio icon. That shortcut
+starts the app without saved launch values; it does not provide offline access.

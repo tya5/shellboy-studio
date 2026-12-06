@@ -5,7 +5,8 @@ import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { WorkSheet } from "../system/components/WorkSheet";
 
-export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel;
+export function AppLaunch({ model, folderField, returnFocus, onClose = () => model.navigate({ view: "apps" }) }: { model: AppModel;
+  onClose?(): void;
   returnFocus(): HTMLElement | null;
   folderField(label: string, value: string, set: (value: string) => void, error?: string): ComponentChild }) {
   const t = model.t.value;
@@ -17,7 +18,7 @@ export function AppLaunch({ model, folderField, returnFocus }: { model: AppModel
   const fieldError = error && spec?.params.some(param => param.name === state.field) ? state.field : undefined;
   const unknown = spec && Object.keys(draft).filter(key => !spec.params.some(param => param.name === key));
   return <WorkSheet open committedReturn title={spec?.title ?? t("apps.open")} close={{ label: t("apps.cancelLaunch"), placement: "compact-footer" }}
-    onClose={() => model.navigate({ view: "apps" })} getReturnFocusTarget={returnFocus}>
+    onClose={onClose} getReturnFocusTarget={returnFocus}>
     {error && !fieldError ? <Notice tone="bad">{error}</Notice> : null}
     {unknown?.length ? <Notice>{t("apps.obsoleteFields", { keys: unknown.join(", ") })}</Notice> : null}
     {spec && <form class="stack" aria-label={spec.title} onSubmit={event => {

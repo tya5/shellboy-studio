@@ -1,0 +1,71 @@
+// @vitest-environment happy-dom
+import { signal } from "@preact/signals-core";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { signalArrival } from "../../../test-support/signal-arrival";
+import { render } from "../../../test/mounted-render";
+import type { DesignContext, Prefs } from "../../../ui-core/src";
+import { DESIGNS } from "../../registry";
+import { StandaloneApp } from "../screens/StandaloneApp";
+import { AppTabToolbar } from "../screens/AppTabToolbar";
+
+it("opens a sandboxed app from accepted launch values, and does not open it again on an owner change", async () => {
+  const { model, t } = await fixtureModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const url = location.href;
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+  const context: DesignContext = { model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const params = { project: "North Hall" };
+  const request = t.request("apps.open", call => {
+    const args = call.args as { name?: string; params?: typeof params };
+    return args.name === "board" && args.params?.project === params.project;
+  });
+  const arrival = signalArrival(() => model.apps.tabs.value.find(tab => tab.name === "board" && tab.params.project === params.project));
+  try {
+    act(() => render(<StandaloneApp context={context} launch={{ name: "board", query: "project=North%20Hall" }} />, host));
+    const call = await request;
+    expect(host.querySelector("iframe")).toBeNull();
+    await act(async () => {
+      t.ok(call.id, { name: "board", title: "Board", url: "/a/fresh/index.html", params });
+      await arrival.promise;
+    });
+    const frame = host.querySelector("iframe")!;
+    expect(frame.title).toBe("Board");
+    expect(frame.getAttribute("src")).toBe("/a/fresh/index.html");
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(host.querySelector("a, .apps-toolbar, aside")).toBeNull();
+    expect(location.pathname + location.hash).toBe("/standalone/board#?project=North%20Hall");
+    act(() => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id: "successor", protocol_version: 5, capabilities: [] } } }));
+    expect(host.querySelector("iframe")).toBeNull();
+    expect(host.textContent).toContain(model.t.value("apps.standaloneRetired"));
+    expect(t.calls("apps.open").filter(call => (call.args as { name?: string }).name === "board")).toHaveLength(1);
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+    history.replaceState(null, "", url);
+    model.dispose();
+  }
+});
+
+it("links to the accepted app identity in a separate ordinary browser tab", async () => {
+  const { model, t } = await fixtureModel({ lang: "ja" });
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    const request = t.request("apps.open", packet => (packet.args as { name?: string }).name === "board");
+    const opening = model.apps.open("board", "project=North%20Hall");
+    t.ok((await request).id, { name: "board", title: "Board", url: "/a/private/index.html", params: { project: "North Hall" } });
+    const opened = await opening;
+    if (opened.kind !== "accepted") throw new Error("Expected accepted app");
+    act(() => render(<AppTabToolbar model={model} tab={opened.tab} />, host));
+    const link = host.querySelector("a")!;
+    expect(link.textContent).toBe("単独で開く");
+    expect(link.getAttribute("href")).toBe("/standalone/board#?project=North%20Hall");
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toBe("noopener");
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+    model.dispose();
+  }
+});
