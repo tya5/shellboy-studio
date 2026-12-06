@@ -168,6 +168,8 @@ async fn export_download<O: Owner>(
     let response = crate::thread_export::stream(state, request).await;
     if response.status().is_success() {
         attach(response, "shellboy-thread.jsonl")
+    } else if response.status() == StatusCode::NOT_FOUND {
+        StatusCode::NOT_FOUND.into_response()
     } else {
         response
     }
