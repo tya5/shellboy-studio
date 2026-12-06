@@ -53,7 +53,7 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
     document.title = tab.title;
     const manifest = document.createElement("link");
     manifest.rel = "manifest";
-    manifest.href = `${standalonePath({ name: tab.name, query: undefined })}/manifest.webmanifest`;
+    manifest.href = `${standalonePath({ name: tab.name, query: undefined })}manifest.webmanifest`;
     document.head.append(manifest);
     return () => { manifest.remove(); document.title = "Shellboy Studio"; };
   }, [ready, tab]);

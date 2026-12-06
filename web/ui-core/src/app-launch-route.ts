@@ -45,11 +45,11 @@ export interface StandaloneLaunch {
 }
 
 export function standalonePath({ name, query }: StandaloneLaunch): string {
-  return `/standalone/${encodeURIComponent(name)}${query === undefined ? "" : `#?${query}`}`;
+  return `/standalone/${encodeURIComponent(name)}/${query === undefined ? "" : `#?${query}`}`;
 }
 
 export function parseStandaloneLaunch(path: string, hash: string): StandaloneLaunch | undefined {
-  const match = /^\/standalone\/([^/]+)$/.exec(path);
+  const match = /^\/standalone\/([^/]+)\/?$/.exec(path);
   if (!match) return;
   let name: string;
   try { name = decodeURIComponent(match[1]!); } catch { return; }
