@@ -18,9 +18,9 @@ export function tabStops(root: ParentNode): HTMLElement[] {
 type FocusDisposition = "preserved" | "restored" | "unavailable";
 type ResolveFocus = () => HTMLElement | null;
 
-function commitFocus(resolve: ResolveFocus, previous: Element | null): FocusDisposition {
+function commitFocus(resolve: ResolveFocus, owns: (element: Element) => boolean): FocusDisposition {
   const active = document.activeElement;
-  if (active && active !== document.body && active !== previous && active.isConnected) return "preserved";
+  if (active && active !== document.body && !owns(active) && active.isConnected) return "preserved";
   const target = visibleFocusTarget(resolve());
   if (!target) return "unavailable";
   target.focus();
@@ -29,26 +29,42 @@ function commitFocus(resolve: ResolveFocus, previous: Element | null): FocusDisp
 
 /** Resolve after Preact's synchronous DOM commit, not while a surface unmounts. */
 export function returnFocusAfterCommit(resolve: ResolveFocus, previous: Element | null = null) {
-  return Promise.resolve().then(() => commitFocus(resolve, previous));
+  return Promise.resolve().then(() => commitFocus(resolve, element => element === previous));
 }
 
 /** One decision for surfaces that can retire together in the same commit. */
 export function createCommittedFocusReturn() {
-  let origin: { previous: Element; resolve: ResolveFocus } | undefined;
+  const origins = new Set<Element>();
+  let sheetOpener: ResolveFocus | undefined;
+  let detail: { surface: HTMLElement; back: ResolveFocus } | undefined;
   let pending = false;
   let completion: Promise<FocusDisposition> | undefined;
+  const submit = (origin: Element | null) => {
+    if (origin) origins.add(origin);
+    if (pending) return;
+    pending = true;
+    completion = Promise.resolve().then(() => {
+      try {
+        if (!origins.size) return "preserved";
+        const destination = detail && !detail.surface.isConnected ? detail.back : sheetOpener;
+        return destination ? commitFocus(destination, element => origins.has(element)) : "unavailable";
+      } finally {
+        sheetOpener = undefined;
+        detail = undefined;
+        origins.clear();
+        pending = false;
+      }
+    });
+  };
   return {
     get completion() { return completion; },
-    request(previous: Element | null, resolve: ResolveFocus) {
-      if (previous && !origin) origin = { previous, resolve };
-      if (pending) return;
-      pending = true;
-      completion = Promise.resolve().then(() => {
-        const selected = origin;
-        origin = undefined;
-        pending = false;
-        return selected ? commitFocus(selected.resolve, selected.previous) : "preserved";
-      });
+    retireSheet(origin: Element | null, opener: ResolveFocus) {
+      sheetOpener = opener;
+      submit(origin);
+    },
+    retireDetail(origin: Element | null, surface: HTMLElement, back: ResolveFocus) {
+      detail = { surface, back };
+      submit(origin);
     },
   };
 }

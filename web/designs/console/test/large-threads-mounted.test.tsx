@@ -129,6 +129,40 @@ it.each(["sheet", "detail", "elsewhere with sheet", "elsewhere without sheet"] a
   } finally { controller.abort(); act(() => render(null, host)); outside.remove(); host.remove(); }
 });
 
+it("returns to the surviving opener when only the sheet closes", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const view = fixture(host);
+  try {
+    view.paint();
+    click(view.archivedRow()!.querySelector("button")!);
+    const opener = view.rowAction("largeThreads.exportDelete");
+    click(opener);
+    click(dialog().querySelector<HTMLButtonElement>(`button[aria-label="${t("thread.deleteCancel")}"]`)!);
+    expect(await view.focusReturn.completion).toBe("restored");
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it.each(["sheet first", "detail first"] as const)("chooses the committed list after both surfaces retire (%s)", async order => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const surface = host.appendChild(document.createElement("section"));
+  const sheetOrigin = host.appendChild(document.createElement("button"));
+  const detailOrigin = surface.appendChild(document.createElement("button"));
+  const opener = host.appendChild(document.createElement("button"));
+  const back = host.appendChild(document.createElement("button"));
+  const focusReturn = createCommittedFocusReturn();
+  try {
+    sheetOrigin.focus();
+    const sheet = () => focusReturn.retireSheet(sheetOrigin, () => opener);
+    const detail = () => focusReturn.retireDetail(detailOrigin, surface, () => back);
+    if (order === "sheet first") { sheet(); detail(); } else { detail(); sheet(); }
+    surface.remove();
+    expect(await focusReturn.completion).toBe("restored");
+    expect(document.activeElement).toBe(back);
+  } finally { host.remove(); }
+});
+
 it("submits the Storage Consult goal without requesting facts", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const consult = vi.fn<LargeThreadsViewProps["commands"]["consult"]>(async () => undefined);
@@ -147,10 +181,17 @@ it("submits the Storage Consult goal without requesting facts", () => {
 
 it("renders Archive refusal and exact-row retirement from typed snapshot values", () => {
   const host = document.body.appendChild(document.createElement("div"));
-  const view = fixture(host);
+  const archive = vi.fn<(id: string) => void>();
+  const view = fixture(host, { commands: { archive } });
   try {
     view.paint();
     click([...host.querySelectorAll<HTMLElement>(".setting-row")].find(row => row !== view.archivedRow())!.querySelector("button")!);
+    expect(archive).not.toHaveBeenCalled();
+    click(view.rowAction("action.archive"));
+    expect(dialog()).not.toBeNull();
+    expect(archive).not.toHaveBeenCalled();
+    click(button(dialog(), "action.archive"));
+    expect(archive).toHaveBeenCalledExactlyOnceWith("one");
     view.update({ error: "Fixture storage refused" });
     view.paint();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Fixture storage refused");
