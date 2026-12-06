@@ -263,7 +263,6 @@ export class AppsModel {
     const owner = this.data.owner.peek();
     const tab = this.tabs.peek().find(candidate => candidate.id === id && candidate.owner === owner);
     if (!tab || tab.reloading) return retired;
-    this.cancelCalls(appTabKey(tab.name, tab.query));
     this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? { ...candidate, reloading: true } : candidate);
     const settled = await this.mint(owner, tab.name, tab.params, undefined, id);
     if (owner !== this.data.owner.peek() || !this.tabs.peek().some(candidate => candidate.id === id)) {
