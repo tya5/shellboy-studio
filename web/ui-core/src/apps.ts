@@ -266,7 +266,14 @@ export class AppsModel {
     this.cancelCalls(appTabKey(tab.name, tab.query));
     this.tabs.value = this.tabs.peek().map(candidate => candidate.id === id ? { ...candidate, reloading: true } : candidate);
     const settled = await this.mint(owner, tab.name, tab.params, undefined, id);
-    if (owner !== this.data.owner.peek() || !this.tabs.peek().some(candidate => candidate.id === id)) return retired;
+    if (owner !== this.data.owner.peek() || !this.tabs.peek().some(candidate => candidate.id === id)) {
+      if (settled.kind === "accepted") this.retireViewer(settled.tab);
+      return retired;
+    }
+    if (settled.kind === "accepted") {
+      this.cancelCalls(appTabKey(tab.name, tab.query));
+      this.retireViewer(tab);
+    }
     this.tabs.value = this.tabs.peek().map(candidate => candidate.id !== id ? candidate : settled.kind === "accepted"
       ? settled.tab : { ...candidate, reloading: false, launchRefusal: settled.kind === "refused" ? settled.refusal : undefined });
     return settled;
@@ -366,18 +373,23 @@ export class AppsModel {
     return { ok: false, error: { code: out.error.kind === "owner" ? out.error.code : out.error.kind, message: out.error.message } };
   }
 
-  private cancelCalls(name: string): void {
-    const tab = this.tabs.peek().find(tab => appTabKey(tab.name, tab.query) === name);
+  private retireViewer(tab: OpenApp): void {
     const owner = this.data.owner.peek();
     if (tab?.viewerSession && tab.owner === owner && owner.state === "connected" && owner.info.instance_id) {
       void this.ops.appsCall(tab.name, "file.retire", {}, { selectedInstance: owner.info.instance_id }, tab.viewerSession);
     }
+  }
+
+  private cancelCalls(name: string): void {
     this.calls.get(name)?.cancel.cancel();
     this.calls.delete(name);
   }
 
   close(name: string, query?: string): void {
-    this.cancelCalls(appTabKey(name, query));
+    const key = appTabKey(name, query);
+    this.cancelCalls(key);
+    const tab = this.tabs.peek().find(candidate => appTabKey(candidate.name, candidate.query) === key);
+    if (tab) this.retireViewer(tab);
     this.tabs.value = this.tabs.peek().filter((t) => t.name !== name || t.query !== (query ?? ""));
   }
 
