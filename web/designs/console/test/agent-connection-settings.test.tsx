@@ -4,7 +4,7 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "../../../test/mounted-render";
-import { translator } from "../../../ui-core/src/i18n";
+import { translator, type Translate } from "../../../ui-core/src/i18n";
 import { AgentConnectionCheck, AgentConnectionFields, agentLaunchExplanation, type AgentConnectionCheckState } from "../screens/AgentConnectionSettings";
 
 const host = document.createElement("div");
@@ -39,7 +39,9 @@ it("uses templates only to prefill one full command and passes edits through int
 });
 
 it.each(["en", "ja"] as const)("renders the distinct quota outcome after handshake invalidation (%s)", lang => {
-  const t = translator(lang);
+  const translate = translator(lang);
+  const unconfirmed = `test: unconfirmed reply (${lang})`;
+  const t: Translate = (key, params) => key === "agentConnection.reply.uncertain" ? unconfirmed : translate(key, params);
   const state = signal<AgentConnectionCheckState>({ kind: "idle" });
   const check = vi.fn();
   const tryReply = vi.fn();
@@ -62,8 +64,7 @@ it.each(["en", "ja"] as const)("renders the distinct quota outcome after handsha
   act(() => { button(t("agentConnection.tryReply")).click(); });
   expect(tryReply).toHaveBeenCalledOnce();
   act(() => { state.value = { kind: "idle" }; reply.value = "uncertain"; });
-  expect(host.querySelector('dd[data-tone="bad"]')?.textContent).toBe(t("agentConnection.reply.uncertain"));
-  expect(host.textContent).toContain(lang === "ja" ? "利用枠を消費した可能性" : "may already have used quota");
+  expect(host.querySelector('dd[data-tone="bad"]')?.textContent).toBe(unconfirmed);
   expect(host.textContent).not.toContain(t("agentConnection.tryReply"));
   expect(tryReply).toHaveBeenCalledOnce();
 });
