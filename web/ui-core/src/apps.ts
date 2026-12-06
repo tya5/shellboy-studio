@@ -287,29 +287,42 @@ export class AppsModel {
     const admission = { owner, cancel };
     this.opening.set(key, admission);
     try {
-      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId, portable);
+      if (portable && tab?.folderKey === portable.folderKey) {
+        const checked = await this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, { ...portable, focusOnly: true });
+        if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
+        if (!checked.ok) return this.launchFailure(checked.error);
+        if (checked.value.name !== name || checked.value.folder_key !== portable.folderKey) return refused("Studio returned invalid folder validation");
+        const existing = find(query);
+        return existing?.id === tab.id && existing.folderKey === portable.folderKey ? { kind: "accepted", tab: existing } : retired;
+      }
+      const settled = await this.mint(owner, name, values, cancel, tab?.id ?? ++this.nextTabId, portable);
       if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
       if (settled.kind !== "accepted") return settled;
       const existing = find(settled.tab.query ?? "");
-      if (existing && (!portable || existing.folderKey === portable.folderKey)) return { kind: "accepted", tab: existing };
-      this.tabs.value = existing ? this.tabs.peek().map(tab => tab === existing ? settled.tab : tab)
-        : [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
+      if (tab) {
+        if (existing?.id !== tab.id) return retired;
+        this.cancelCalls(key);
+        this.tabs.value = this.tabs.peek().map(candidate => candidate.id === tab.id ? settled.tab : candidate);
+      } else if (existing) return { kind: "accepted", tab: existing };
+      else this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
       return settled;
     } finally {
       if (this.opening.get(key) === admission) this.opening.delete(key);
     }
   }
 
+  private launchFailure(error: import("../../data/src").OpError): LaunchSettlement {
+    if (error.kind === "owner" && error.code === "app_link_expired") return { kind: "refused", refusal: { message: error.message, expiredLink: true } };
+    const details = error.kind === "owner" && error.code === "invalid_params" ? error.details : undefined;
+    const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
+    return refused(error.message, field);
+  }
+
   private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
-    const out = await (portable ? this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, portable.folderKey)
+    const out = await (portable ? this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, portable)
       : this.ops.appsOpen(name, values, { cancel }));
     if (cancel?.cancelled || owner !== this.data.owner.peek()) return retired;
-    if (!out.ok) {
-      if (out.error.kind === "owner" && out.error.code === "app_link_expired") return { kind: "refused", refusal: { message: out.error.message, expiredLink: true } };
-      const details = out.error.kind === "owner" && out.error.code === "invalid_params" ? out.error.details : undefined;
-      const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
-      return refused(out.error.message, field);
-    }
+    if (!out.ok) return this.launchFailure(out.error);
     const url = str(out.value.url);
     if (!url) return refused("Studio returned no address");
     const raw = out.value.params;

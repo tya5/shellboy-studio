@@ -304,9 +304,9 @@ impl<O: Owner> Apps<O> {
         self: &Arc<Self>,
         name: &str,
         values: Option<&Value>,
-        portable: Option<(&str, &str)>,
+        portable: Option<(&str, &str, bool)>,
     ) -> Result<Value, LaunchFail> {
-        let latest = if let Some((instance, folder_key)) = portable {
+        let latest = if let Some((instance, folder_key, focus_only)) = portable {
             let latest = catalog::latest(
                 &|command| self.owner_value_at(command, Some(instance)),
                 name,
@@ -325,6 +325,9 @@ impl<O: Owner> Apps<O> {
                     "This app no longer matches the resolved folder".into(),
                 )
                     .into());
+            }
+            if focus_only {
+                return Ok(json!({"name": name, "folder_key": folder_key}));
             }
             latest
         } else {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Operations, ShellboyData } from "../../data/src";
+import { Cancel, Operations, ShellboyData } from "../../data/src";
 import { RetainedBudget } from "../../data/src/retained-budget";
 
 import { AppsModel } from "../src/apps";
@@ -451,6 +451,29 @@ describe("owner-qualified Apps admission", () => {
     accept((await latest).id, "/a/second/index.html");
     expect(await replacement).toMatchObject({ kind: "accepted", tab: { url: "/a/second/index.html" } });
     expect(apps.tabs.value.find(tab => tab.id === opened.tab.id)).toBeUndefined();
+    data.stop();
+  });
+  it("validates focus without minting and replaces a moved folder at the same tab ID", async () => {
+    const { apps, data, t } = owner();
+    const selected = data.owner.peek();
+    if (selected.state !== "connected") throw new Error("Expected selected Core");
+    const launch = async (folderKey: string, focusOnly: boolean, reply: Record<string, unknown>) => {
+      const request = t.request("apps.open", call => (call.args as { folder_key?: string }).folder_key === folderKey);
+      const result = apps.openResolvedLink(selected, { name: "board", folderKey }, { note: "one" }, new Cancel());
+      const receipt = await request;
+      expect(receipt.args).toEqual({ name: "board", folder_key: folderKey, params: { note: "one" }, ...(focusOnly ? { focus_only: true } : {}) });
+      expect(receipt.selected_instance).toBe("first");
+      t.ok(receipt.id, { name: "board", folder_key: folderKey, ...reply });
+      const settled = await result;
+      if (settled.kind !== "accepted") throw new Error("Expected accepted app");
+      return settled.tab;
+    };
+    const params = { note: "one" };
+    const tab = await launch("old", false, { url: "/a/old", params });
+    expect(await launch("old", true, {})).toBe(tab);
+    const replacement = await launch("new", false, { url: "/a/new", params });
+    expect(replacement.id).toBe(tab.id);
+    expect(apps.tabs.value).toEqual([replacement]);
     data.stop();
   });
   it("settles two different parameter sets independently", async () => {

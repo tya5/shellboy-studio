@@ -22,3 +22,5 @@ The menu state belongs to the mounted phone action slot. Switching to desktop re
 Conversation can render portable app destinations through `MessageAppLinks`. The Markdown renderer emits an inert placeholder, not an anchor; other surfaces render just its label. The Conversation binding uses the system Button and the WAI-ARIA APG button pattern (https://www.w3.org/WAI/ARIA/apg/patterns/button/) for an action that resolves only after activation. Ordinary web and mail links remain anchors.
 
 Keep resolved choices mounted while a launch is pending or refused. If their folder identity expires, return focus to the original action before retiring the choices.
+
+When a selected Core changes, retire its choices and restore focus to the surviving app button only if a retiring choice had focus.

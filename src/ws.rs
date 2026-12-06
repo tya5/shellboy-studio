@@ -512,8 +512,12 @@ fn handle_frame<O: Owner>(
                     "layer.add" | "layer.update" | "layer.remove"
                 );
             let portable_app = command == "apps.link.resolve"
-                || (command == "apps.open" && args.as_ref().is_some_and(|a| a.get("folder_key").is_some()));
-            let selected_required = portable_app || docs
+                || (command == "apps.open"
+                    && args.as_ref().is_some_and(|a| {
+                        a.get("folder_key").is_some() || a.get("focus_only").is_some()
+                    }));
+            let selected_required = portable_app
+                || docs
                 || picker_write
                 || attachment_maintenance
                 || index_maintenance
@@ -902,7 +906,8 @@ fn apps_call<O: Owner>(
         let text = |key: &str| args.as_ref().and_then(|a| a.get(key)).and_then(Value::as_str).unwrap_or_default().to_owned();
         let result = if name == "open" {
             let key = text("folder_key");
-            let portable = selected_instance.as_deref().map(|instance| (instance, key.as_str()));
+            let focus_only = args.as_ref().and_then(|a| a.get("focus_only")).and_then(Value::as_bool).unwrap_or(false);
+            let portable = selected_instance.as_deref().map(|instance| (instance, key.as_str(), focus_only));
             apps.open_at(&text("name"), args.as_ref().and_then(|a| a.get("params")), portable).await
         } else if name == "link.resolve" {
             apps.resolve_link(selected_instance.as_deref().expect("selected app lookup"), &text("folder")).await
