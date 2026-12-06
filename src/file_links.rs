@@ -50,6 +50,28 @@ enum Native {
     OpenFolder,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NativeCompletion {
+    Accepted,
+    Refused,
+    Unconfirmed,
+}
+
+trait NativeRunner {
+    fn perform(
+        &self,
+        platform: Platform,
+        action: Native,
+        path: &Path,
+    ) -> impl Future<Output = NativeCompletion> + Send;
+}
+
+impl NativeRunner for SystemRunner {
+    async fn perform(&self, platform: Platform, action: Native, path: &Path) -> NativeCompletion {
+        native_run(self, platform, action, path).await
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Reason {
@@ -61,6 +83,7 @@ enum Reason {
     FolderNotDownloadable,
     RemoteCore,
     RevealFailed,
+    NativeCompletionUnconfirmed,
     OwnerChanged,
     Busy,
     Forbidden,
@@ -79,6 +102,7 @@ impl Reason {
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::OwnerChanged => StatusCode::CONFLICT,
             Self::RevealFailed => StatusCode::BAD_GATEWAY,
+            Self::NativeCompletionUnconfirmed => StatusCode::GATEWAY_TIMEOUT,
         };
         (
             status,
@@ -135,7 +159,7 @@ async fn act<O: Owner>(
     peer: Option<SocketAddr>,
     headers: &HeaderMap,
     link: FileLink,
-    runner: &impl RevealRunner,
+    runner: &impl NativeRunner,
 ) -> Result<Response, Reason> {
     if state.rescue_thread.is_some()
         || (!team && state.auth.is_disabled())
@@ -183,12 +207,12 @@ async fn act<O: Owner>(
         if !owner_matches(state, &link.instance) {
             return Err(Reason::OwnerChanged);
         }
-        let result = native_run(runner, platform, action, &path).await;
+        let result = runner.perform(platform, action, &path).await;
         if !owner_matches(state, &link.instance) {
             return Err(Reason::OwnerChanged);
         }
         match (action, result) {
-            (action, Ok(())) => {
+            (action, NativeCompletion::Accepted) => {
                 let kind = match action {
                     Native::OpenDocument => "opened",
                     Native::Reveal | Native::OpenFolder => "revealed",
@@ -199,8 +223,9 @@ async fn act<O: Owner>(
                 )
                     .into_response());
             }
-            (Native::OpenDocument, Err(())) => fallback_file = verified,
-            (_, Err(())) => return Err(Reason::RevealFailed),
+            (Native::OpenDocument, NativeCompletion::Refused) => fallback_file = verified,
+            (_, NativeCompletion::Refused) => return Err(Reason::RevealFailed),
+            (_, NativeCompletion::Unconfirmed) => return Err(Reason::NativeCompletionUnconfirmed),
         }
     } else if link.intent == Intent::Reveal {
         return Err(Reason::Forbidden);
@@ -321,13 +346,22 @@ async fn native_run(
     platform: Platform,
     action: Native,
     path: &Path,
-) -> Result<(), ()> {
+) -> NativeCompletion {
     if action == Native::Reveal {
         #[cfg(windows)]
-        let path = ordinary_windows_path(path)?;
+        let Ok(path) = ordinary_windows_path(path) else {
+            return NativeCompletion::Refused;
+        };
         #[cfg(windows)]
         let path = path.as_path();
-        return artifact_content::run_reveal(runner, platform, path).await;
+        return if artifact_content::run_reveal(runner, platform, path)
+            .await
+            .is_ok()
+        {
+            NativeCompletion::Accepted
+        } else {
+            NativeCompletion::Refused
+        };
     }
     let args = [path.as_os_str().to_os_string()];
     let (program, args) = match platform {
@@ -341,14 +375,14 @@ async fn native_run(
             #[cfg(windows)]
             return windows_open(path).await;
             #[cfg(not(windows))]
-            return Err(());
+            return NativeCompletion::Refused;
         }
     };
-    let status = tokio::time::timeout(NATIVE_TIMEOUT, runner.run(program, &args))
-        .await
-        .map_err(|_| ())?
-        .map_err(|_| ())?;
-    status.success().then_some(()).ok_or(())
+    match tokio::time::timeout(NATIVE_TIMEOUT, runner.run(program, &args)).await {
+        Ok(Ok(status)) if status.success() => NativeCompletion::Accepted,
+        Ok(_) => NativeCompletion::Refused,
+        Err(_) => NativeCompletion::Unconfirmed,
+    }
 }
 
 #[cfg(windows)]
@@ -358,18 +392,17 @@ fn ordinary_windows_path(path: &Path) -> Result<PathBuf, ()> {
 }
 
 #[cfg(windows)]
-async fn windows_open(path: &Path) -> Result<(), ()> {
+async fn windows_open(path: &Path) -> NativeCompletion {
     use std::{
         iter::once,
         os::windows::ffi::OsStrExt,
         ptr::{null, null_mut},
     };
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let file: Vec<u16> = ordinary_windows_path(path)?
-        .as_os_str()
-        .encode_wide()
-        .chain(once(0))
-        .collect();
+    let Ok(path) = ordinary_windows_path(path) else {
+        return NativeCompletion::Refused;
+    };
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain(once(0)).collect();
     let result = tokio::time::timeout(
         NATIVE_TIMEOUT,
         tokio::task::spawn_blocking(move || {
@@ -388,10 +421,13 @@ async fn windows_open(path: &Path) -> Result<(), ()> {
             }
         }),
     )
-    .await
-    .map_err(|_| ())?
-    .map_err(|_| ())?;
-    result.then_some(()).ok_or(())
+    .await;
+    match result {
+        Ok(Ok(true)) => NativeCompletion::Accepted,
+        Ok(Ok(false)) => NativeCompletion::Refused,
+        // The blocking OS call can outlive our wait; it may still open the file.
+        Ok(Err(_)) | Err(_) => NativeCompletion::Unconfirmed,
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -461,6 +497,26 @@ mod tests {
                 .unwrap()
                 .push((program.to_owned(), args.to_vec()));
             Ok(ExitStatus::from_raw(if self.fail { 1 << 8 } else { 0 }))
+        }
+    }
+
+    impl NativeRunner for Runner {
+        async fn perform(
+            &self,
+            platform: Platform,
+            action: Native,
+            path: &Path,
+        ) -> NativeCompletion {
+            native_run(self, platform, action, path).await
+        }
+    }
+
+    struct UnconfirmedOpen;
+    impl NativeRunner for UnconfirmedOpen {
+        async fn perform(&self, _: Platform, action: Native, path: &Path) -> NativeCompletion {
+            assert_eq!(action, Native::OpenDocument);
+            assert_eq!(path.file_name().unwrap(), "field notes.txt");
+            NativeCompletion::Unconfirmed
         }
     }
 
@@ -548,6 +604,22 @@ mod tests {
                 .as_ref(),
             b"Atlas"
         );
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_open_does_not_download() {
+        let (state, headers) = setup(true, "localhost:8751");
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        let dir = Scratch::new();
+        let path = dir.path().join("field notes.txt");
+        tokio::fs::write(&path, b"Atlas").await.unwrap();
+        let reason = act(&state, false, peer, &headers, link(&path), &UnconfirmedOpen)
+            .await
+            .unwrap_err();
+        assert_eq!(reason, Reason::NativeCompletionUnconfirmed);
+        let response = reason.response();
+        assert!(!response.headers().contains_key(OUTCOME));
+        assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
     }
 
     #[tokio::test]
