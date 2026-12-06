@@ -14,7 +14,7 @@ import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
 import { largeThreadsConsultText } from "../../../ui-core/src/large-threads-consult";
-import { visibleFocusTarget } from "../system/focus";
+import { returnFocusAfterCommit, visibleFocusTarget } from "../system/focus";
 
 export function LargeThreads({ model, onBack }: { model: AppModel; onBack(): void }) {
   const owner = model.data.owner.value;
@@ -107,16 +107,21 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
   const selectedButton = useRef<HTMLButtonElement>(null);
   const progress = useRef<HTMLDivElement>(null);
   const focus = useRef<{ returnTo: "all" | "selected"; from: HTMLElement; waitUntilIdle?: boolean }>();
-  const returnFocus = () => visibleFocusTarget(opener.current);
+  const detail = useRef<HTMLDivElement>(null);
+  const listBack = useRef<HTMLButtonElement>(null);
+  const listFocus = () => visibleFocusTarget(listBack.current);
+  const returnFocus = () => visibleFocusTarget(opener.current) ?? listFocus();
   const rows = [...snapshot.rows.values()];
   const { sizes, unreadable, loading, pending, selected } = snapshot;
   const target = targetId ? snapshot.rows.get(targetId) : undefined;
+  const retiringFocus = targetId && !target && detail.current?.contains(document.activeElement) ? document.activeElement : null;
   useLayoutEffect(() => {
     if (!targetId || target) return;
+    if (retiringFocus) returnFocusAfterCommit(listFocus, retiringFocus);
     commands.retire();
     setAction(undefined);
     setTarget(undefined);
-  }, [targetId, target, commands]);
+  }, [targetId, target, commands, retiringFocus]);
   const canMeasure = !pending && !loading && !blocked;
   useLayoutEffect(() => {
     const handoff = focus.current;
@@ -149,7 +154,7 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
         if (kind === "trim") commands.trim(target.thread_id);
         else if (kind === "delete") deleteReview(); else setAction(kind);
       }}>{t("largeThreads.review")}</Button>} />;
-    return <>
+    return <div ref={detail}>
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {actionRow("trim", t("thread.trim"), t("largeThreads.trimNote"))}
@@ -167,14 +172,14 @@ export function LargeThreadsView({ t, snapshot, onBack, blocked, exportState, co
           {(exportState === "saved" || exportState === "handedOff") && <Button variant="ghost" onClick={deleteReview}>{t("largeThreads.reviewDelete")}</Button>}
         </div>}
       </WorkSheet>}
-    </>;
+    </div>;
   }
   const measure = (all: boolean) => <Button variant="ghost" buttonRef={all ? allButton : selectedButton} onClick={event => {
     if (document.activeElement === event.currentTarget) focus.current = { from: event.currentTarget, returnTo: all ? "all" : "selected" };
     commands.measure(all);
   }}>{t(all ? "largeThreads.all" : "largeThreads.selected")}</Button>;
   return <>
-    <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={back(onBack,t("largeThreads.backStorage"))} />
+    <PageHeader title={t("largeThreads.title")} description={t("largeThreads.intro")} actions={<Button variant="ghost" buttonRef={listBack} onClick={onBack}>{t("largeThreads.backStorage")}</Button>} />
     <div class="stack">
       <div class="band">
         {canMeasure && (rows.length || snapshot.cursor) ? measure(true) : <span class="muted caption">{t("largeThreads.all")}</span>}
