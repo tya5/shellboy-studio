@@ -201,7 +201,7 @@ When Studio starts its bundled Core, it supplies the Studio guide pointer if pre
 
 **Settings > Docs** manages Docs search sources separately from instructions. If Core lists the `studio-recipes` source, ask a Thread to search it or run `shellboy docs search --source studio-recipes --query team`. If you registered it yourself under a different name, use that name.
 
-Check `extra_instructions_move` and `docs_source_move` separately in `shellboy config get` or `shellboy status`. Remove the corresponding old `config.toml` key by hand only when Core reports `moved_remove_from_config`. `changed_after_move` means the move already happened and later TOML edits are ignored; use Core commands instead. For `not_applied_*`, keep that key, correct the reported problem, and restart Core if you intend to retry the move. Studio never edits that file for its guides. Removing the keys or opting out of launch inputs does not disable registrations already stored in Core. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
+Check `extra_instructions_move` and `docs_source_move` separately in `shellboy config get` or `shellboy status`. Remove the corresponding old `config.toml` key by hand only when Core reports `moved_remove_from_config`. `changed_after_move` means the move already happened and later TOML edits are ignored; use Core commands instead. For `not_applied_*`, keep that key, correct the reported problem, and restart Core if you intend to retry the move. Studio never edits that file for its guides. Removing the keys does not disable registrations already stored in Core. Use the Instructions switch to disable the Studio guide layer. Inspect them with `shellboy layer list --global` and `shellboy docs source list`; remove only your own obsolete entries with `shellboy layer remove --global --id ID` and `shellboy docs source remove --name NAME`.
 
 ## Studio retained data
 
@@ -446,15 +446,15 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 Studio は公開済みの起動失敗レポートだけを集計・削除します。別のランチャーがまだ書き込んでいる可能性があるため、作成途中の `.part` ファイルには触れません。システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
 
-#### 同梱ガイドを切り替える
+#### 指示と Docs ソースを管理する
 
-**設定 > エージェント**で同梱ガイドを有効または無効にできます。次回 Studio が Core を起動するときに適用され、無効の場合は案内ファイルも Docs ソースも渡しません。
+**設定 > 指示**では、選択中の Core のグローバル指示を確認し、各行のスイッチで有効・無効を切り替えられます。**スレッド設定 > 指示**では、現在の応答に適用済みの指示、次の応答から適用される指示、無効な指示を確認できます。行を開くと内容をプレビューできます。
 
-自分で Core を起動する場合は、Studio を接続して **設定 > エージェント** を開きます。**エージェントへの案内**の隣にある、実際のパスを含む `shellboy serve` の一行をコピーします。Windows では PowerShell を使います。既存の起動フラグがあればそのまま残し、案内用のフラグを加えてください。フラグは起動した Core プロセスにだけ適用され、稼働中の Core や設定は変更されません。この一行は、Studio が起動していない Core に接続した場合にのみ表示されます。案内用のファイルがない場合は、プロジェクト用の **エージェントへの案内** の一行を使えます。
+Studio が同梱の Core を起動する場合は、Studio ガイドの案内ファイルがあれば渡します。Core はその指示の有効・無効の状態を再起動後も保持します。すでに稼働中の Core に接続するだけでは、指示は変更されません。
 
-選択中の Core に `studio-recipes` ソースがある場合（レシピが同梱され、ガイドを有効にして Studio が Core を起動した場合など）、スレッドにそのソースを検索するよう頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。手動で設定した場合は、登録したソース名を使います。
+Docs の検索ソースは **設定 > Docs** で指示とは別に管理します。Core に `studio-recipes` ソースがある場合は、スレッドに検索を頼むか、`shellboy docs search --source studio-recipes --query team` を実行します。別の名前で登録した場合は、その名前を使います。
 
-`shellboy config get` または `shellboy status` で `extra_instructions_move` と `docs_source_move` を個別に確認します。`moved_remove_from_config` と報告された項目に限り、対応する旧キーを `config.toml` から手動で削除できます。`changed_after_move` は移行済みで、その後の TOML の変更が無視されたという意味です。変更にはCore のコマンドを使います。`not_applied_*` の場合はそのキーを残し、報告された問題を直してから、移行をやり直す場合に Core を再起動します。Studio はガイドのためにこのファイルを編集しません。旧キーを削除したり、起動時の同梱ガイドを無効にしたりしても、Core に保存済みの登録は有効なままです。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
+`shellboy config get` または `shellboy status` で `extra_instructions_move` と `docs_source_move` を個別に確認します。`moved_remove_from_config` と報告された項目に限り、対応する旧キーを `config.toml` から手動で削除できます。`changed_after_move` は移行済みで、その後の TOML の変更が無視されたという意味です。変更にはCore のコマンドを使います。`not_applied_*` の場合はそのキーを残し、報告された問題を直してから、移行をやり直す場合に Core を再起動します。Studio はガイドのためにこのファイルを編集しません。旧キーを削除しても、Core に保存済みの登録は無効になりません。Studio ガイドの指示を無効にするには、指示一覧のスイッチを使います。`shellboy layer list --global` と `shellboy docs source list` で確認し、自分の不要な登録だけを `shellboy layer remove --global --id ID` と `shellboy docs source remove --name NAME` で削除できます。
 
 ### Studio の保持データ
 

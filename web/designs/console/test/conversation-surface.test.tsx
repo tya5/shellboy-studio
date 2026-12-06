@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
-import { useState } from "preact/hooks";
+import { useReducer, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { activityLabel, statusLabel, translator } from "../../../ui-core/src";
@@ -13,6 +13,11 @@ import { ConversationStatusView } from "../screens/ConversationStatusView";
 import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
+import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
+import { InstructionList } from "../screens/Instructions";
+import { threadSettingsEntry, useThreadSettingsDestination, type InstructionsRequest } from "../screens/thread-settings-destination";
+import { PanelTabs } from "../system/components/PanelTabs";
+import { details } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -58,6 +63,47 @@ it.each(["header", "footer"] as const)("qualifies the %s sheet to the admitted T
     expect(opener.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(opener);
   }
+});
+
+it.each(["dock", "header"] as const)("opens Instructions from the header menu (%s)", placement => {
+  const accepted = details("lead", { title: "Lead" });
+  const unexpected = () => { throw new Error("panel navigation must not use I/O"); };
+  const model: Parameters<typeof ThreadSettingsPanel>[0]["model"] = {
+    t: signal(t), lang: signal("en"), details: signal(accepted), handle: { peek: () => ({ threadId: "lead" }) },
+    data: { owner: signal({ state: "connected", info: { instance_id: "selected", protocol_version: 95, capabilities: [] } }),
+      capabilities: signal([]), pathBrowse: signal("available"), connection: signal("open") },
+    guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
+  };
+  function AdmittedConversation() {
+    const [request, setRequest] = useState<InstructionsRequest>();
+    const [tab, setTab] = useState<"info" | "settings">("info");
+    const [collapsed, setCollapsed] = useState(placement === "dock");
+    const [requestedThread, setRequestedThread] = useState<string>();
+    const [state, dispatch] = useReducer(transitionConversationSurface, {});
+    const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
+      open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
+    const { destination } = useThreadSettingsDestination({ request, consumeRequest: () => setRequest(undefined), instance: "selected", thread: "lead",
+      tab, requestedDestination: state.destination, dispatch, panel, panelCollapsed: collapsed,
+      setTab: next => { if (next === "info" || next === "settings") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
+    return <>
+      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[threadSettingsEntry(t, () => setRequest({ instance: "selected", thread: "lead", field: "instructions" }))]} />
+      <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
+        panel={<><PanelTabs label={t("panel.title")} items={[{ id: "info", label: t("threadSettings.appearance"), icon: "panel.information" },
+          { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
+          {tab === "settings" && !collapsed && <ThreadSettingsPanel model={model} details={accepted} destination={destination}
+            instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
+    </>;
+  }
+  act(() => render(<OverlayHost><AdmittedConversation /></OverlayHost>, host));
+  const button = [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === t("thread.rowMenu"))!;
+  act(() => button.click());
+  const item = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === t("instructions.threadSettings"))!;
+  act(() => item.click());
+  const area = placement === "header" ? host.querySelector("dialog[open]")! : host;
+  expect(area.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim()).toBe(t("threadSettings.tab"));
+  const title = [...area.querySelectorAll("h2, h3")].find(node => node.textContent === t("instructions.title"));
+  expect(title).toBeDefined();
+  expect(document.activeElement?.contains(title!)).toBe(true);
 });
 
 it("updates one visible status and polite announcement as accepted activity completes", () => {
