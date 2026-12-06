@@ -9,8 +9,9 @@ type Changes = Parameters<Operations["setThreadModel"]>[1];
 export type PickerScope = { route: Route; owner: OwnerView; handle: Pick<ThreadHandle, "threadId"> };
 type Receipt = { scope: PickerScope };
 type Catalogue = { connection: string; ids: string[] };
-type Demand = { owner: OwnerView; definitions: ReadonlyMap<string, object>; kinds: Kinds };
-type ListReceipt = Receipt & { demand: Demand };
+type Demand = { owner: OwnerView; qualified: boolean; definitions: ReadonlyMap<string, string>; kinds: Kinds };
+type ListReceipt = Receipt & { connection: string; definition: string };
+type Listing = { receipt: ListReceipt; outcome?: { ids: string[] } | { error: string } };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
 export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds): Choice[] {
   return catalogue.flatMap(({ connection, ids }) => {
@@ -20,16 +21,33 @@ export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds):
   });
 }
 type View = { open: boolean; thread: string; connection?: string; catalogue: Catalogue[]; catalogErrors: string[]; loading: boolean; saving: boolean; error?: string | undefined };
-export type PickerState = { session?: Receipt | undefined; list?: ListReceipt | undefined; demand?: Demand; write?: Receipt | undefined; view: View };
+export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; write?: Receipt | undefined; view: View };
 export const closedPicker: PickerState = { view: { open: false, thread: "", catalogue: [], catalogErrors: [], loading: false, saving: false } };
 type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope; connection?: string } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand }
-  | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; catalogue: Catalogue[]; errors: string[] }
+  | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: NonNullable<Listing["outcome"]> }
   | { type: "write"; scope: PickerScope | undefined; permitted: boolean; demand: Demand; choice: { kind: "catalog"; choice: Choice } | { kind: "typed"; id: string; connection?: string | undefined } | { kind: "effort"; effort: string } }
   | { type: "written"; scope: PickerScope | undefined; receipt: Receipt; error?: string | undefined };
 
 function sameScope(a: PickerScope, b: PickerScope | undefined) {
   return b && a.owner === b.owner && a.handle === b.handle && a.route === b.route;
+}
+
+// Config is decoded JSON. Compare definitions by content, not by publication allocation or key order.
+function identity(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+  if (Array.isArray(value)) return `[${value.map(identity).join(",")}]`;
+  const fields = value as Record<string, unknown>;
+  return `{${Object.keys(fields).sort().map(key => `${JSON.stringify(key)}:${identity(fields[key])}`).join(",")}}`;
+}
+
+function listView(view: View, listings: ReadonlyMap<string, Listing>): View {
+  const catalogue: Catalogue[] = [], catalogErrors: string[] = [];
+  for (const [connection, { outcome }] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
+    if (outcome && "ids" in outcome) catalogue.push({ connection, ids: outcome.ids });
+    if (outcome && "error" in outcome) catalogErrors.push(outcome.error);
+  }
+  return { ...view, catalogue, catalogErrors, loading: [...listings.values()].some(entry => !entry.outcome) };
 }
 
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes } } {
@@ -41,15 +59,30 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   if (!session) return { state: previous };
   switch (event.type) {
     case "scope": return { state: previous };
-    case "list": if (event.demand.owner !== session.scope.owner) return { state: previous }; else return { state: { ...previous, demand: event.demand, list: { scope: session.scope, demand: event.demand }, view: { ...view, catalogue: [], catalogErrors: [], loading: true } } };
-    case "listed": return { state: previous.list === event.receipt && event.receipt.demand === event.demand ? { ...previous, list: undefined,
-      view: { ...view, loading: false, catalogue: event.catalogue, catalogErrors: event.errors } } : previous };
+    case "list": {
+      if (!event.demand.qualified || event.demand.owner !== session.scope.owner) return { state: previous };
+      const listings = new Map<string, Listing>();
+      for (const [connection, definition] of event.demand.definitions) {
+        const existing = previous.listings?.get(connection);
+        listings.set(connection, existing?.receipt.definition === definition ? existing : { receipt: { scope: session.scope, connection, definition } });
+      }
+      return { state: { ...previous, listings, view: listView(view, listings) } };
+    }
+    case "listed": {
+      if (previous.listings?.get(event.receipt.connection)?.receipt !== event.receipt
+        || event.demand.qualified && event.demand.definitions.get(event.receipt.connection) !== event.receipt.definition) return { state: previous };
+      const listings = new Map(previous.listings).set(event.receipt.connection, { receipt: event.receipt, outcome: event.outcome });
+      return { state: { ...previous, listings, view: event.demand.qualified ? listView(view, listings) : view } };
+    }
     case "write": {
-      if (!event.permitted || previous.write) return { state: previous };
+      if (!event.permitted || !event.demand.qualified || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
       const { choice } = event;
       let changes: Changes;
       if (choice.kind === "catalog") {
-        if (!catalogueChoices(previous.demand === event.demand ? view.catalogue : [], event.demand.kinds).some(row => row.connection === choice.choice.connection && row.model === choice.choice.model)) return { state: previous };
+        const connection = choice.choice.connection;
+        const entry = previous.listings?.get(connection);
+        if (!entry || entry.receipt.definition !== event.demand.definitions.get(connection) || !entry.outcome || !("ids" in entry.outcome)
+          || !catalogueChoices([{ connection, ids: entry.outcome.ids }], event.demand.kinds).some(row => row.model === choice.choice.model)) return { state: previous };
         changes = choice.choice;
       } else if (choice.kind === "typed") {
         const model = choice.id.trim();
@@ -79,25 +112,29 @@ export class ModelPicker {
   });
   private readonly demand = computed<Demand>(() => {
     const owner = this.data.owner.value, config = this.loaded.value;
-    const definitions = new Map<string, object>();
+    const definitions = new Map<string, string>();
     const kinds = new Map<string, "agent" | "http">();
-    if (config && typeof config === "object" && !Array.isArray(config)) {
-      for (const [name, entry] of Object.entries(config)) {
+    const raw = config?.definitions;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [name, entry] of Object.entries(raw)) {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
         const kind = (entry as { kind?: unknown }).kind;
         if (kind === "agent" || kind === "http" || kind === undefined) {
-          definitions.set(name, entry);
+          definitions.set(name, identity(entry));
           kinds.set(name, kind ?? "http");
         }
       }
     }
-    return { owner, definitions, kinds };
+    return { owner, qualified: config?.qualified === true, definitions, kinds };
   });
   readonly view = computed(() => {
     const state = this.state.value, demand = this.demand.value;
-    return { ...state.view, ...(state.demand !== demand ? { catalogue: [], catalogErrors: [] } : {}), kinds: demand.kinds };
+    const catalogue = !demand.qualified ? state.view.catalogue : state.view.catalogue.filter(row =>
+      state.listings?.get(row.connection)?.receipt.definition === demand.definitions.get(row.connection));
+    return { ...state.view, catalogue, kinds: demand.kinds, qualified: demand.qualified };
   });
   private readonly session = computed(() => this.state.value.session);
+  private readonly requests = new Map<ListReceipt, Cancel>();
   private observation?: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
   private readonly stop: () => void;
 
@@ -105,7 +142,7 @@ export class ModelPicker {
     const stopList = effect(() => {
       const session = this.session.value;
       const demand = this.demand.value;
-      if (session) return untracked(() => this.load(demand));
+      untracked(() => { if (session) this.load(demand); else this.retireRequests(); });
     });
     const stopScope = effect(() => {
       this.session.value;
@@ -113,7 +150,7 @@ export class ModelPicker {
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
-    this.stop = () => { stopList(); stopScope(); };
+    this.stop = () => { stopList(); stopScope(); this.retireRequests(); };
   }
   private scope() {
     const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();
@@ -136,26 +173,43 @@ export class ModelPicker {
   }
   close() { this.observation = undefined; this.advance({ type: "close" }); }
   dispose() { this.close(); this.stop(); }
+  private retireRequests(keep?: ReadonlyMap<string, Listing>) {
+    for (const [receipt, cancel] of this.requests) {
+      if (keep?.get(receipt.connection)?.receipt === receipt) continue;
+      this.requests.delete(receipt);
+      cancel.cancel();
+    }
+  }
   private load(demand: Demand) {
     const { state } = this.advance({ type: "list", scope: this.scope(), demand });
-    const receipt = state.list;
-    if (!receipt) return;
-    const cancel = new Cancel();
-    void Promise.all([...demand.definitions.keys()].sort().map(async (connection): Promise<{ entry: Catalogue } | { error: string }> => {
-      const out = await this.data.operations.modelList({ thread_id: state.view.thread, connection }, { cancel });
-      if (!out.ok) return { error: `${connection}: ${out.error.message}` };
-      if (out.value.connection !== connection) {
-        return { error: `${connection}: invalid model catalog identity` };
-      }
-      return { entry: { connection, ids: [...new Set(out.value.models)].sort() } };
-    })).then(results => this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(),
-      catalogue: results.flatMap(result => "entry" in result ? [result.entry] : []), errors: results.flatMap(result => "error" in result ? [result.error] : []) }));
-    return () => cancel.cancel();
+    this.retireRequests(state.listings);
+    if (!demand.qualified) return;
+    for (const { receipt, outcome } of state.listings?.values() ?? []) {
+      if (outcome || this.requests.has(receipt)) continue;
+      const cancel = new Cancel();
+      this.requests.set(receipt, cancel);
+      void this.readModels(state.view.thread, receipt, cancel);
+    }
+  }
+  private async readModels(thread: string, receipt: ListReceipt, cancel: Cancel) {
+    const connection = receipt.connection;
+    const out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
+    this.requests.delete(receipt);
+    if (cancel.cancelled) return;
+    const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }
+      : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
+      : { ids: [...new Set(out.value.models)].sort() };
+    this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
-    const { write } = this.advance({ type: "write", scope: this.scope(), demand: this.demand.peek(), permitted: this.data.capabilities.peek().includes("thread.settings"), choice });
+    const demand = this.demand.peek();
+    const permitted = () => this.data.capabilities.peek().includes("thread.settings");
+    const { write } = this.advance({ type: "write", scope: this.scope(), demand, permitted: permitted(), choice });
     if (!write) return;
-    const out = await this.data.operations.setThreadModel(write.thread, write.changes);
+    const out = await this.data.operations.setThreadModel(write.thread, write.changes, {
+      canSend: () => sameScope(write.receipt.scope, this.scope()) === true && this.demand.peek() === demand && permitted(),
+      onSent() {},
+    });
     const error = out.ok ? undefined : out.error.message;
     this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
   }
