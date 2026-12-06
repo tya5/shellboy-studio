@@ -6,7 +6,7 @@ import { MonitorPopover } from "../MonitorPopover";
 import { Field } from "../Field";
 
 export type ConnectionModel = { connection: string; model: string };
-export const modelLabel = ({ connection, model }: ConnectionModel) => `${connection} / ${model}`;
+export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
 export function ConnectionModelList({ choices, selected, searchLabel, emptyLabel, disabled, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
