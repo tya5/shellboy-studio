@@ -623,6 +623,19 @@ export class Operations {
       isObject(raw) && raw.attachment_id === attachmentId && raw.removed === true
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid attachment removal result" }), { dispatch });
   }
+  collectRawStorage(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("storage.collect", { category: "raw" }, outcomeDecoder(decodeRecord), { dispatch });
+  }
+  previewIndexRemoval(space_id: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
+    return this.run("index.remove", { space_id, dry_run: true }, outcomeDecoder(raw =>
+      isObject(raw) && raw.space_id === space_id && raw.dry_run === true && typeof raw.removable === "boolean"
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal preview" }), undefined, { selectedInstance, cancel });
+  }
+  removeIndexSpace(space_id: string, dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
+    return this.run("index.remove", { space_id, dry_run: false }, outcomeDecoder(raw =>
+      isObject(raw) && raw.space_id === space_id && raw.removed === true
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal result" }), { dispatch });
+  }
   collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
     return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(decodeRecord), { dispatch });
   }

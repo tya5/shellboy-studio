@@ -89,7 +89,10 @@ pub fn access(command: &Command) -> Access {
         Command::AttachmentList(..) => Access::Denied,
         Command::AttachmentRemove(args) if args.thread_id.as_ref().is_some_and(|id| !id.trim().is_empty())
             && !args.attachment_id.trim().is_empty() => Access::Mutation,
-        Command::StorageCollect(args) if args.category == Some(StorageCategory::ManagedImages) => Access::Mutation,
+        Command::StorageCollect(args) if matches!(args.category, Some(StorageCategory::Raw | StorageCategory::ManagedImages)) => Access::Mutation,
+        Command::IndexRemove(args) if !args.space_id.trim().is_empty() => {
+            if args.dry_run { Access::Read } else { Access::Mutation }
+        }
         Command::AttachmentAdd(args) if args.thread_id.as_ref().is_some_and(|id| !id.is_empty()) &&
             args.paths.len() == 1 && std::path::Path::new(&args.paths[0]).is_absolute() => Access::Mutation,
 
@@ -147,6 +150,7 @@ pub fn access(command: &Command) -> Access {
         | Command::DocsSourceGet(..)
         | Command::DocsSourceUpdate(..)
         | Command::StorageCollect(..)
+        | Command::IndexRemove(..)
         | Command::ConfigAdopt(..)
         | Command::LayerAdd(..)
         | Command::LayerGet(..)
@@ -167,7 +171,6 @@ pub fn access(command: &Command) -> Access {
         | Command::HistoryRecall(..)
         | Command::HistoryReceived(..)
         | Command::IndexShrink(..)
-        | Command::IndexRemove(..)
         | Command::ThreadImport(..)
         | Command::HistoryExport(..)
         | Command::ServiceAdd(..)

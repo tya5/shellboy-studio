@@ -12,6 +12,7 @@ import { PageHeader } from "../system/components/PageHeader";
 import { Section, SectionBody } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { ManagedAttachmentStorage } from "./ManagedAttachmentStorage";
+import { StorageCommands, StorageConsult, StorageIndexReview, StorageRawReview, StorageReview } from "./StorageActions";
 import { StudioStorage } from "./StudioStorage";
 import { useClockText } from "./clock-display";
 
@@ -66,6 +67,7 @@ export function StoragePane({ model }: { model: AppModel }) {
         {s ? (
           <>
             <SectionBody>
+              <StorageConsult model={model} facts={s} />
               <h4>{t("res.db")} <span class="mono">{s.dbBytes !== undefined ? formatBytes(s.dbBytes) : missing}</span></h4>
               {coherent && s.dbBytes! > 0 ? <CompositionBar total={s.dbBytes!} subtotal={s.liveBytes!} parts={s.categories.map(c => ({ key: c.name, value: c.bytes! }))} /> : null}
               <div class="caption">{t("res.logicalSubtotal")} <span class="mono">{s.liveBytes !== undefined ? formatBytes(s.liveBytes) : missing}</span></div>
@@ -73,10 +75,9 @@ export function StoragePane({ model }: { model: AppModel }) {
                 ...s.categories.map(c => ({ label: t(`res.cat.${c.name}`),
                   labelDecoration: coherent ? <CompositionKey part={c.name} label={t(`res.cat.${c.name}`)} /> : undefined,
                   ...bytes(c.bytes), note: c.name === "raw" ? <>
-                    {t("res.reclaimable")}: {s.reclaimableBytes !== undefined ? formatBytes(s.reclaimableBytes) : missing}
-                    {s.reclaimableIsLowerBound ? <> · {t("res.reclaimableLower")}</> : null}{" "}
+                    <StorageReview label={t("storage.cleanupRaw")}><StorageRawReview model={model} facts={s} /></StorageReview>
                     <Button variant="ghost" onClick={() => model.navigateToSettingFocus({ view: "settings", section: "storage" }, "retention.tool_raw_days")}>{t("res.rawSettings")}</Button>
-                  </> : c.name === "index" ? <Button variant="ghost" href={formatRoute({ view: "analytics", section: "index" })}>{t("res.openIndex")}</Button> : undefined })),
+                  </> : c.name === "index" ? <StorageReview label={t("storage.cleanupIndex")}><StorageIndexReview model={model} /></StorageReview> : undefined })),
                 { label: t("res.overhead"), labelDecoration: coherent ? <CompositionKey part="overhead" label={t("res.overhead")} /> : undefined,
                   ...bytes(overhead), note: <>{t("res.overheadNote")}<br />{t("res.reusable")}: {s.reusableBytes !== undefined ? formatBytes(s.reusableBytes) : missing}</> },
               ]} />
@@ -92,7 +93,13 @@ export function StoragePane({ model }: { model: AppModel }) {
               <h4>{t("res.outsideFiles")}</h4>
               <FactList missing={missing} facts={[
                 { label: t("res.wal"), ...bytes(s.walBytes) },
-                { label: t("res.logs"), ...bytes(s.logBytes) },
+                { label: t("res.logs"), ...bytes(s.logBytes), note: <StorageReview label={t("storage.cleanupLogs")}>
+                  <p>{t("storage.cleanupReported", { amount: s.rotatedLogBytes === undefined ? t("storage.cleanupUnknown") : formatBytes(s.rotatedLogBytes) })}</p>
+                  <p>{t("storage.cleanupLogsEffect")}</p><StorageCommands t={t} commands={["shellboy storage clear --logs"]} />
+                </StorageReview> },
+                { label: t("storage.cleanupRollback"), ...bytes(s.rollbackBytes), note: <StorageReview label={t("storage.cleanupScratch")}>
+                  <p>{t("storage.cleanupScratchEffect")}</p><StorageCommands t={t} commands={["shellboy storage clear rollbacks"]} />
+                </StorageReview> },
                 { label: t("res.files"), ...bytes(s.managedFileBytes) },
               ]} />
             </SectionBody>
@@ -107,7 +114,7 @@ export function StoragePane({ model }: { model: AppModel }) {
         ) : null}
       </Section>
 
-      <ManagedAttachmentStorage model={model} />
+      <ManagedAttachmentStorage model={model} inline />
       {model.data.desktop.value && model.data.coreManagement.value && model.data.rescue.value !== null ? <StudioStorage model={model} /> : null}
 
       <Section title={t("res.receipts")} source={<>{t("common.source", { source: "" })}<code>status</code></>}>
@@ -118,17 +125,12 @@ export function StoragePane({ model }: { model: AppModel }) {
         ) : null}
       </Section>
 
-      <Section title={t("res.largest")}>
-        <div class="muted"><Rich text={t("res.largestMissing")} /></div>
-      </Section>
+      {s && <Section title={t("storage.cleanupShrink")}><SectionBody>
+        <StorageReview label={t("storage.cleanupShrinkReview")}><p>{t("storage.cleanupShrinkEffect")}</p>
+          <StorageCommands t={t} commands={["shellboy storage vacuum --dry-run", "shellboy storage vacuum"]} />
+        </StorageReview>
+      </SectionBody></Section>}
 
-      <Section title={t("res.actions")} sub={t("res.actionsSub")}>
-        <ul class="steps-list">
-          <li><h4>{t("res.collectTitle")}</h4><span class="muted"><Rich text={t("res.collectBody")} /></span></li>
-          <li><h4>{t("res.vacuumTitle")}</h4><span class="muted"><Rich text={t("res.vacuumBody")} /></span></li>
-          <li><h4>{t("res.pruneTitle")}</h4><span class="muted"><Rich text={t("res.pruneBody")} /></span></li>
-        </ul>
-      </Section>
     </>
   );
 }

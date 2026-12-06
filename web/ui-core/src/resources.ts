@@ -11,6 +11,8 @@ export interface StorageFacts {
   dbBytes: number | undefined;
   walBytes: number | undefined;
   managedFileBytes: number | undefined;
+  rollbackBytes: number | undefined;
+  rotatedLogBytes: number | undefined;
   logBytes: number | undefined;
   reclaimableBytes: number | undefined;
   reclaimableIsLowerBound: boolean;
@@ -36,6 +38,8 @@ export function readStorage(v: Record<string, unknown>): StorageFacts {
     dbBytes: num(v.db_bytes),
     walBytes: num(v.wal_bytes),
     managedFileBytes: num(v.managed_bytes),
+    rollbackBytes: num(obj(obj(v.scratch)?.rollbacks)?.bytes),
+    rotatedLogBytes: num(v.rotated_log_bytes),
     logBytes: num(v.log_bytes),
     reclaimableBytes: num(v.reclaimable_bytes),
     reclaimableIsLowerBound: v.reclaimable_is_lower_bound === true,
@@ -58,6 +62,7 @@ export interface IndexSpace {
   vectorBytes: number | undefined;
   state: string | undefined;
   selected: boolean;
+  retained: boolean;
 }
 
 export interface IndexFacts {
@@ -90,7 +95,7 @@ export function readIndex(v: Record<string, unknown>): IndexFacts {
       const o = obj(s);
       const id = str(o?.space_id);
       if (!o || !id) return [];
-      return [{ id, connection: str(o.connection), model: str(o.model), dimension: num(o.dimension), segments: num(o.segments), vectorBytes: num(o.vector_payload_bytes), state: str(o.state), selected: o.selected === true }];
+      return [{ id, connection: str(o.connection), model: str(o.model), dimension: num(o.dimension), segments: num(o.segments), vectorBytes: num(o.vector_payload_bytes), state: str(o.state), selected: o.selected === true, retained: typeof o.retained_remove_with === "string" }];
     }),
     spacesTotal: num(v.spaces_total) ?? spaces.length,
     truncated: v.spaces_truncated === true,

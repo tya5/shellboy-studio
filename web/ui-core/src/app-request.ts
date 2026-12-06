@@ -4,7 +4,7 @@ import type { DispatchHooks } from "../../data/src/operations";
 import type { Translate } from "./i18n";
 
 type Qualification = { owner: OwnerView; instance: string };
-type Request = { cwd: string; text: string; qualification: Qualification };
+type Request = { cwd: string | undefined; text: string; qualification: Qualification };
 export type AppRequestSettlement = { kind: "not_started" } | { kind: "accepted"; thread: string }
   | { kind: "failed" | "unconfirmed"; message: string; thread?: string } | { kind: "partial"; thread: string; message: string };
 
@@ -12,7 +12,7 @@ type Failure = { kind: "failed" | "unconfirmed"; error: OpError; thread?: string
   | { kind: "partial"; error: OpError; thread: string };
 type AppRequest = { kind: "idle" } | { kind: "creating"; request: Request }
   | { kind: "sending"; request: Request; thread: string } | { kind: "accepted"; thread: string } | Failure;
-type Event = { type: "start"; cwd: string; text: string; qualification: Qualification | undefined } | { type: "created"; request: Request; thread: string; owner: OwnerView; ownerChanged: string }
+type Event = { type: "start"; cwd: string | undefined; text: string; qualification: Qualification | undefined } | { type: "created"; request: Request; thread: string; owner: OwnerView; ownerChanged: string }
   | { type: "sent"; request: Request; owner: OwnerView } | { type: "refused"; request: Request; error: OpError };
 type Decision = { state: AppRequest; accepted?: { thread: string; navigate: boolean } };
 function transitionAppRequest(state: AppRequest, event: Event): Decision {
@@ -26,8 +26,8 @@ function transitionAppRequest(state: AppRequest, event: Event): Decision {
 
 function nextState(state: AppRequest, event: Exclude<Event, { type: "sent" }>): AppRequest {
   if (event.type === "start") {
-    const cwd = event.cwd.trim();
-    return !event.qualification || !cwd || !event.text.trim() || state.kind === "creating" || state.kind === "sending" || state.kind === "unconfirmed"
+    const cwd = event.cwd?.trim();
+    return !event.qualification || (event.cwd !== undefined && !cwd) || !event.text.trim() || state.kind === "creating" || state.kind === "sending" || state.kind === "unconfirmed"
       ? state : { kind: "creating", request: { cwd, text: event.text, qualification: event.qualification } };
   }
   if ((state.kind !== "creating" && state.kind !== "sending") || state.request !== event.request) return state;
@@ -63,7 +63,7 @@ export class AppRequests {
     this.state.value = out.state;
     return out;
   }
-  async create(text: string, cwd: string): Promise<AppRequestSettlement> {
+  async create(text: string, cwd?: string): Promise<AppRequestSettlement> {
     const before = this.state.peek();
     const owner = this.owner();
     const instance = owner.state === "connected" ? owner.info.instance_id : null;
@@ -72,7 +72,7 @@ export class AppRequests {
     const { request } = next;
     const dispatch: DispatchHooks = { selectedInstance: request.qualification.instance,
       canSend: () => this.owner() === request.qualification.owner, onSent() {} };
-    const created = await this.ops.threadCreate({ cwd: request.cwd }, undefined, dispatch);
+    const created = await this.ops.threadCreate(request.cwd === undefined ? {} : { cwd: request.cwd }, undefined, dispatch);
     if (!created.ok) return this.settlement(this.advance({ type: "refused", request, error: created.error }).state);
     const { state: pending } = this.advance({ type: "created", request, thread: created.value.thread_id, owner: this.owner(), ownerChanged: this.translate()("apps.createOwnerChanged") });
     if (pending.kind !== "sending" || pending.request !== request) return this.settlement(pending);
