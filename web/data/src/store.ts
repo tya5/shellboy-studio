@@ -678,20 +678,87 @@ export class ShellboyData {
     }
   }
 
-  pinMeasurementRows(ids: readonly string[]): () => void {
+  private measurementList?: {
+    ids: Signal<readonly string[]>;
+    revision: Signal<number>;
+    deleted: Signal<readonly string[]>;
+    loading: Signal<boolean>;
+    cursor: Signal<string | undefined>;
+    append: boolean;
+    cancel: Cancel;
+    pins: Map<string, () => void>;
+  };
+
+  trackMeasurementList() {
+    const list = { ids: signal<readonly string[]>([]), revision: signal(0), deleted: signal<readonly string[]>([]),
+      loading: signal(false), cursor: signal<string>(), append: false, cancel: new Cancel(), pins: new Map<string, () => void>() };
+    this.measurementList = list;
+    return {
+      ids: list.ids, revision: list.revision, deleted: list.deleted, loading: list.loading, cursor: list.cursor,
+      first: () => list === this.measurementList ? this.refresher.requestFresh("measurement-list") : Promise.resolve(),
+      more: () => {
+        if (list !== this.measurementList || list.loading.peek() || !list.cursor.peek()) return Promise.resolve();
+        list.append = true;
+        return this.refresher.request("measurement-list");
+      },
+      walk: async (cursor: string | undefined, cancel: Cancel) => {
+        const out = await this.readMeasurementPage(cursor, cancel);
+        if (out.ok && list === this.measurementList) this.publishMeasurementIds(list, out.value.items);
+        return out;
+      },
+      close: () => {
+        if (list === this.measurementList) this.measurementList = undefined;
+        list.cancel.cancel();
+        for (const unpin of list.pins.values()) unpin();
+      },
+    };
+  }
+
+  private publishMeasurementIds(list: NonNullable<ShellboyData["measurementList"]>, ids: readonly string[]): void {
+    const next = [...list.ids.peek()];
+    for (const id of ids) if (!list.pins.has(id)) {
+      list.pins.set(id, this.retainedRows.pin(id));
+      next.push(id);
+    }
+    list.ids.value = next;
+  }
+
+  private hintMeasurementList(): void {
+    const list = this.measurementList;
+    if (!list) return;
+    list.revision.value++;
+    list.append = false;
+    if (this.canRead()) this.refresher.hint("measurement-list", true);
+  }
+
+  private async refreshMeasurementList(onSent: () => void): Promise<void> {
+    const list = this.measurementList;
+    if (!list || !this.canRead()) return;
+    const cursor = list.append ? list.cursor.peek() : undefined;
+    list.append = false;
+    list.loading.value = true;
+    try {
+      const out = await this.readMeasurementPage(cursor, list.cancel, onSent);
+      if (list !== this.measurementList || !out.ok) return;
+      this.publishMeasurementIds(list, out.value.items);
+      list.cursor.value = out.value.next_cursor;
+    } finally { list.loading.value = false; }
+  }
+
+  private pinMeasurementRows(ids: readonly string[]): () => void {
     const release = ids.map(id => this.retainedRows.pin(id));
     return () => { for (const unpin of release) unpin(); };
   }
 
   /** Borrow one creation-order page for the explicit size walk; titles live in the shared row cache. */
-  async readMeasurementPage(cursor: string | undefined, cancel: Cancel): Promise<Outcome<Page<string>>> {
+  private async readMeasurementPage(cursor: string | undefined, cancel: Cancel, onSent?: () => void): Promise<Outcome<Page<string>>> {
     const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
     const hint = this.listHint.peek(), exact = this.deletionHint.peek();
     const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
     try {
       const result = await this.operations.threadList({ archived: "include", order: "created", limit: PAGE_LIMIT,
-        ...(cursor ? { cursor } : {}) }, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+        ...(cursor ? { cursor } : {}) }, { cancel, onSent, retain: { scope: LIST_READ_SCOPE, lease } });
       if (cancel.cancelled || epoch !== this.readQualificationEpoch || generation !== this.listFactGeneration
         || hint !== this.listHint.peek() || exact !== this.deletionHint.peek())
         return { ok: false, error: { kind: "cancelled", message: "Thread list changed during the read" } };
@@ -941,7 +1008,13 @@ export class ShellboyData {
           this.refreshCoreWork();
           if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
         }
-        if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
+        if (f.thread_ids.length) {
+          this.deletionHint.value = { ids: f.thread_ids };
+          if (!f.list && this.measurementList?.loading.peek()) {
+            this.listCacheWatch?.();
+            this.hintMeasurementList();
+          }
+        }
         // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
         if (f.config_changed) this.configChanged.value++;
@@ -949,6 +1022,7 @@ export class ShellboyData {
         if (f.list) {
           this.listCacheWatch?.();
           this.listHint.value++;
+          this.hintMeasurementList();
           if (!this.listRefs) this.markListsStale();
           else {
             replaceMain = this.requestHintedIndex("list", listOnly || !this.listPages.state.peek().loaded);
@@ -960,7 +1034,7 @@ export class ShellboyData {
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
-          const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
+          const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id) || this.measurementList?.pins.has(id));
           if (rows.length) void this.refreshThreadRows(rows, f.list, replaceMain, replaceArchive); }
         for (const id of f.thread_ids) {
           this.invalidateThreadReads(id);
@@ -1028,6 +1102,7 @@ export class ShellboyData {
           this.trimChange.value = {};
         });
         this.listHint.value++;
+        this.hintMeasurementList();
         break;
       case "closed":
         batch(() => {
@@ -1194,6 +1269,7 @@ export class ShellboyData {
   }
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
+    if (key === "measurement-list") return this.refreshMeasurementList(onSent);
     if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "inbox-rows") return this.readInboxRows();
     if (key === "open-rows") { await this.refreshActiveRows([...this.entries.keys()], this.readQualificationEpoch); return; }
@@ -1656,6 +1732,16 @@ export class ShellboyData {
       const release = this.listRefs ? accepted.filter(isActiveSummary).map(row => this.retainedRows.pin(row.thread_id)) : [];
       this.applyExactToCuts(facts, exact, epoch);
       admitted = this.admitThreadFacts(facts, exact);
+      const list = this.measurementList;
+      if (list) {
+        const absent = facts.filter(([id, row]) => !row && list.pins.has(id)).map(([id]) => id);
+        if (absent.length) {
+          for (const id of absent) { list.pins.get(id)?.(); list.pins.delete(id); }
+          list.ids.value = list.ids.peek().filter(id => !absent.includes(id));
+          list.deleted.value = absent;
+          list.revision.value++;
+        }
+      }
       this.pinRows();
       for (const close of release) close();
     });

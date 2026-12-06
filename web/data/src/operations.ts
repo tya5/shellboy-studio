@@ -700,19 +700,18 @@ export class Operations {
   threadList(args: ThreadListArgs = {}, read?: ReadOptions): Promise<Outcome<Page<ThreadSummary, ThreadListFilters>>> {
     return this.run("thread.list", args, outcomeDecoder(decodeThreadPage), undefined, read);
   }
+  measurementBlocked(instance: string): boolean { return this.link.measurementBlocked(instance); }
+
   threadSize(threadId: string, selectedInstance: string, epoch: string, lifetime: Cancel) {
     const operationId = `${epoch}:${this.newId()}`;
-    let sent = false;
-    const handle = this.link.call("thread.size", { thread_id: threadId }, {
-      selectedInstance, operationId, mutation: false, onSent: () => { sent = true; },
-    });
-    const forget = lifetime.add(() => handle.cancel());
-    const promise = handle.promise.then((result): Outcome<ThreadSize | null> => {
+    const call = this.link.measurementCall(threadId, selectedInstance, operationId);
+    const forget = lifetime.add(call.cancelUnsent);
+    const promise = call.promise.then((reply): Outcome<ThreadSize | null> => {
       forget();
-      return result.ok ? unwrap(result.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : result;
+      return reply.ok ? unwrap(reply.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : reply;
     });
     return { promise, stop: () => {
-      if (!sent) { handle.cancel(); return; }
+      if (!call.wasSent()) { call.cancelUnsent(); return; }
       return this.run("operation.cancel", { operation_id: operationId }, outcomeDecoder(decodeRecord), undefined, { selectedInstance, waits: true });
     } };
   }
