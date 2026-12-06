@@ -7,10 +7,12 @@ export type FileLinkResult =
   | { kind: "download" | "open_failed_download"; file: Blob; name: string }
   | { kind: "refused"; reason: FileLinkReason };
 
-export async function openFileLink(instance: string, path: string, signal: AbortSignal): Promise<FileLinkResult> {
+export type FileLinkIntent = "open" | "reveal";
+
+export async function openFileLink(instance: string, path: string, intent: FileLinkIntent, signal: AbortSignal): Promise<FileLinkResult> {
   const response = await fetch("/file-link", {
     method: "POST", credentials: "same-origin", cache: "no-store", signal,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instance, path, intent: "open" }),
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ instance, path, intent }),
   });
   const kind = response.headers.get("x-studio-file-outcome");
   if (response.ok && (kind === "download" || kind === "open_failed_download")) {

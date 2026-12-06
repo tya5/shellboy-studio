@@ -1,3 +1,4 @@
+import { Button } from "../Button";
 import type { MenuEntry } from "../Menu";
 import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
@@ -36,14 +37,18 @@ type AppLinkRenderer = (destination: string, children: ComponentChildren) => Com
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<AppLinkRenderer | undefined>(undefined);
 
-export function MessageFileAction({ path, available, busy, activate, noBase, status, error, children }: {
+export function MessageFileAction({ path, available, busy, activate, noBase, reveal, error, children }: {
   path?: string; available: boolean; busy: boolean; activate: () => void; noBase: string;
-  status?: string; error?: string; children: ComponentChildren;
+  reveal?: { label: string; activate: () => void }; error?: string; children: ComponentChildren;
 }) {
   return <>{path && available ? <button type="button" class="message-file-link" title={path} aria-busy={busy}
     onClick={activate}>{children}</button> : <span title={path ?? noBase}>{children}</span>}
-    <span role="status" class={status ? "message-file-toast" : undefined}>{status}</span>
+    {reveal ? <Button variant="ghost" aria-busy={busy} onClick={reveal.activate}>{reveal.label}</Button> : null}
     {error ? <span role="alert" class="caption"> {error}</span> : null}</>;
+}
+
+export function MessageFileNotice({ status, outcome }: { status?: string; outcome?: string }) {
+  return <div role="status" data-file-outcome={outcome} class={status ? "message-file-toast" : undefined}>{status}</div>;
 }
 
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer, fileLink?: AppLinkRenderer): ComponentChildren {

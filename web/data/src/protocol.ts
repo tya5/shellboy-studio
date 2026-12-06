@@ -551,6 +551,8 @@ export type MessageProvenance =
 export type AttemptId = string & { readonly __attemptId: unique symbol };
 
 export interface HistoryItem {
+  /** Effective cwd recorded on the originating Turn (Core #611), absent for legacy history. */
+  cwd?: string;
   spill_tools?: SpillToolSources | null;
   /** Absent on legacy owners/reads; null is a deferred whole node, never prose. */
   items?: readonly HistorySavedItem[] | null;

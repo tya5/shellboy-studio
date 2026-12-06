@@ -36,6 +36,16 @@ After making or updating an app, or when the person asks to see something the ap
 
 Use the app's declared keys and its stable choice values, not their labels. Any Thread can offer the link. Studio shows the folder name and parameter values as written, and looks up the folder only when the person activates the link. It reports missing apps and offers a choice when multiple registrations match. The selected app opens or gets focus in Studio, not a new window. If a parameter is rejected, Studio shows the reason beside the button; use the app’s declared values. Never put secrets in the link. Studio does not remember opened parameter sets; if your app offers recents, manage them in the app's own `data/`.
 
+## File references
+
+Use explicit Markdown links for files, for example `[read the plan](/work/docs/plan.md)`
+or `[survey code](./src/survey.ts#L7)`. Studio resolves a relative path against the working directory recorded for the
+message. For older history without that fact, Studio uses the current Thread folder
+and shows the resolved path in the link title. Prefer an absolute path when the
+reference must stay fixed independently of that folder.
+The optional `#L7` identifies the line in the reference; Studio does not promise
+a native editor jump. Backticks and paths in prose do not create file actions.
+
 ## Protocol compatibility
 
 Studio v0.9.1 pairs with Core v0.23.0 (IPC 85); its desktop packages
