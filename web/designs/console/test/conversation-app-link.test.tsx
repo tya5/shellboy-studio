@@ -4,15 +4,14 @@ import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
-import { signalArrival } from "../../../test-support/signal-arrival";
-import { domPublication } from "../../../test-support/dom-publication";
-import type { AppLinkOwner, AppLinkTarget, LaunchSettlement } from "../../../ui-core/src/apps";
+import type { AppLinkOwner, AppLinkResolution, AppLinkTarget, LaunchSettlement } from "../../../ui-core/src/apps";
+import type { OwnerState } from "../../../data/src";
 import { translator, type Route } from "../../../ui-core/src";
-import { ConversationAppLinks } from "../screens/ConversationAppLink";
+import { ConversationAppLinkBinding } from "../screens/ConversationAppLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 
-it.each(["unique", "missing", "duplicate", "refused", "expired"] as const)("settles a saved Conversation app action: %s", async mode => {
+it.each(["unique", "missing", "duplicate", "refused", "expired", "owner-change", "unrelated-focus"] as const)("settles a saved Conversation app action: %s", mode => {
   const host = document.body.appendChild(document.createElement("div"));
   const owner: AppLinkOwner = { state: "connected", info: { protocol_version: 95, instance_id: "selected", capabilities: [] } };
   const chosen = { name: "new-board", folderKey: "new-folder" };
@@ -20,45 +19,42 @@ it.each(["unique", "missing", "duplicate", "refused", "expired"] as const)("sett
   let activated = false;
   let selected: AppLinkTarget | undefined;
   let settle!: (result: LaunchSettlement) => void;
-  const launched = new Promise<LaunchSettlement>(resolve => { settle = resolve; });
+  let resolve!: (result: AppLinkResolution) => void;
   const route = signal<Route>({ view: "conversation", threadId: "lead" });
-  const model = { data: { owner: signal(owner) }, t: signal(translator("en")), selectedId: signal("lead"),
-    navigate: (next: Route) => { route.value = next; },
-    apps: {
-      async resolveLink(folder: string) {
-        expect(activated).toBe(true);
-        expect(folder).toBe("repo-board");
-        if (mode === "missing") return { kind: "missing" } as const;
-        if (mode === "unique") return { kind: "unique", target: chosen, owner } as const;
-        return { kind: "duplicate", owner, candidates: [
-          { ...other, title: "First candidate", thread: "elsewhere" }, { ...chosen, title: "Preferred candidate", thread: "lead" },
-        ] } as const;
-      },
-      openResolvedLink(resolvedOwner: AppLinkOwner, target: AppLinkTarget, values: Readonly<Record<string, string>>) {
-        expect(resolvedOwner).toBe(owner);
-        expect(values).toEqual({ view: "checks" });
-        selected = target;
-        return launched;
-      },
+  const selectedOwner = signal<OwnerState>(owner);
+  const model = { data: { owner: selectedOwner }, t: signal(translator("en")), selectedId: signal("lead"),
+    navigate: (next: Route) => { route.value = next; } };
+  const commands: Parameters<typeof ConversationAppLinkBinding>[0]["commands"] = {
+    resolve(folder, _cancel, accept) {
+      expect(activated).toBe(true);
+      expect(folder).toBe("repo-board");
+      resolve = accept;
+    },
+    launch(resolvedOwner, target, values, _cancel, accept) {
+      expect(resolvedOwner).toBe(owner);
+      expect(values).toEqual({ view: "checks" });
+      selected = target;
+      settle = accept;
     },
   };
   const facts = { text: "[Open checks](#/apps/repo-board?view=checks)" };
   try {
-    act(() => render(<ConversationAppLinks model={model}>
+    act(() => render(<ConversationAppLinkBinding model={model} commands={commands}>
       <Markdown {...facts} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
-    </ConversationAppLinks>, host));
+    <button>Other action</button></ConversationAppLinkBinding>, host));
     const opener = host.querySelector("button")!;
     expect(opener).toBeInstanceOf(HTMLButtonElement);
     expect(host.querySelector("a")).toBeNull();
     expect(opener.getAttribute("href")).toBeNull();
     const candidate = () => [...host.querySelectorAll("button")].find(item => item.textContent?.includes("Preferred candidate"));
-    const ready = domPublication(host, () => mode === "missing" ? !opener.hasAttribute("aria-busy") && !!host.querySelector('[role="status"]')
-      : mode === "unique" ? false : !!candidate());
     activated = true;
     act(() => opener.click());
-    if (mode !== "unique") await ready.promise;
-    else ready.dispose();
+    act(() => resolve(mode === "missing" ? { kind: "missing" } : mode === "unique" ? { kind: "unique", target: chosen, owner }
+      : { kind: "duplicate", owner, candidates: [
+        { ...other, title: "First candidate", thread: "elsewhere" }, { ...chosen, title: "Preferred candidate", thread: "lead" },
+      ] }));
     if (mode === "missing") {
+      expect(host.querySelector('[role="status"]')).not.toBeNull();
       expect(selected).toBeUndefined();
       expect(route.value.view).toBe("conversation");
       return;
@@ -69,18 +65,21 @@ it.each(["unique", "missing", "duplicate", "refused", "expired"] as const)("sett
       act(() => candidate()!.click());
       expect(document.activeElement).toBe(candidate());
     }
-    if (mode === "refused" || mode === "expired") {
-      const alert = domPublication(host, () => !!host.querySelector('[role="alert"]'));
-      settle({ kind: "refused", refusal: { message: "Typed launch refusal", expiredLink: mode === "expired" } });
-      await alert.promise;
+    if (mode === "owner-change" || mode === "unrelated-focus") {
+      const unrelated = [...host.querySelectorAll("button")].find(node => node.textContent === "Other action")!;
+      if (mode === "unrelated-focus") unrelated.focus();
+      act(() => { selectedOwner.value = { ...owner, info: { ...owner.info, instance_id: "replacement" } }; });
+      expect(candidate()).toBeUndefined();
+      expect(document.activeElement).toBe(mode === "owner-change" ? opener : unrelated);
+    } else if (mode === "refused" || mode === "expired") {
+      act(() => settle({ kind: "refused", refusal: { message: "Typed launch refusal", expiredLink: mode === "expired" } }));
+      expect(host.querySelector('[role="alert"]')).not.toBeNull();
       expect(document.activeElement).toBe(mode === "expired" ? opener : candidate());
       expect(!!candidate()).toBe(mode !== "expired");
       expect(route.value.view).toBe("conversation");
     } else {
-      const ready = signalArrival(() => route.value.view === "apps" ? true : undefined);
-      settle({ kind: "accepted", tab: { id: 1, owner, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" },
-        url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } });
-      await ready.promise;
+      act(() => settle({ kind: "accepted", tab: { id: 1, owner, name: chosen.name, title: "Board", query: "view=checks", params: { view: "checks" },
+        url: "/a/accepted/index.html", thread: undefined, threadTitle: undefined, threadState: "unbound", errors: [], send: { kind: "idle" } } }));
       expect(route.value).toEqual({ view: "apps", appName: chosen.name, appQuery: "view=checks" });
     }
     expect(selected).toMatchObject(chosen);
