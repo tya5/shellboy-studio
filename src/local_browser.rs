@@ -2,7 +2,97 @@
 use axum::http::{HeaderMap, header, uri::Authority};
 use std::net::SocketAddr;
 
-pub(crate) fn direct_browser(
+use crate::{
+    owner::Owner,
+    server::{AppState, authorized},
+};
+
+#[derive(Clone, Copy)]
+pub(crate) enum RequestKind {
+    Post,
+    TeamPost,
+    Read,
+    Navigation,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum BrowserAccess {
+    Local,
+    Remote,
+}
+
+pub(crate) fn admit<O: Owner>(
+    state: &AppState<O>,
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+    request: RequestKind,
+) -> Option<BrowserAccess> {
+    if state.rescue_thread.is_some() || !authorized(state, headers) {
+        return None;
+    }
+    let team = matches!(request, RequestKind::TeamPost);
+    // Team requests already passed the authenticated front and are never local.
+    let no_auth = state.auth.is_disabled() && !team;
+    let site = headers.get("sec-fetch-site");
+    let same_origin = site.is_some_and(|v| v == "same-origin");
+    let safe_read = same_origin || site.is_some_and(|v| v == "none");
+    let single_site = headers.get_all("sec-fetch-site").iter().count() <= 1;
+    let post = matches!(request, RequestKind::Post | RequestKind::TeamPost);
+    let valid = match request {
+        RequestKind::Post | RequestKind::TeamPost => {
+            headers.get_all(header::ORIGIN).iter().count() == 1
+                && headers
+                    .get(header::ORIGIN)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|o| o.starts_with("http://") || o.starts_with("https://"))
+                && (!no_auth || (single_site && (site.is_none() || same_origin)))
+        }
+        RequestKind::Read => single_site && (safe_read || (!no_auth && site.is_none())),
+        RequestKind::Navigation => {
+            single_site
+                && (same_origin || (no_auth && safe_read))
+                && headers.get_all("sec-fetch-mode").iter().count() == 1
+                && headers
+                    .get("sec-fetch-mode")
+                    .is_some_and(|v| v == "navigate")
+        }
+    };
+    if !valid {
+        return None;
+    }
+    if !team && direct_browser(state.config.listen, peer, headers, post) {
+        return Some(BrowserAccess::Local);
+    }
+    if !no_auth {
+        return Some(BrowserAccess::Remote);
+    }
+    // Only an explicitly configured extra host can retain the no-auth remote file path.
+    if !post || headers.get_all(header::HOST).iter().count() != 1 {
+        return None;
+    }
+    let host = headers
+        .get(header::HOST)?
+        .to_str()
+        .ok()?
+        .parse::<Authority>()
+        .ok()?;
+    let name = host.host().trim_matches(['[', ']']);
+    if name.eq_ignore_ascii_case("localhost")
+        || name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    {
+        return None;
+    }
+    state
+        .config
+        .extra_hosts
+        .iter()
+        .any(|extra| extra.eq_ignore_ascii_case(name))
+        .then_some(BrowserAccess::Remote)
+}
+
+fn direct_browser(
     listen: SocketAddr,
     peer: Option<SocketAddr>,
     headers: &HeaderMap,

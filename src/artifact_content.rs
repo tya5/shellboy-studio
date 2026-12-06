@@ -221,30 +221,25 @@ impl Platform {
     }
 }
 
-fn direct_local(
-    listen: SocketAddr,
-    peer: Option<SocketAddr>,
-    headers: &HeaderMap,
-    mutation: bool,
-) -> bool {
-    let authority = listen.to_string();
-    crate::local_browser::direct_browser(listen, peer, headers, mutation)
-        && headers
-            .get(header::HOST)
-            .is_some_and(|value| value == authority.as_str())
-}
-
 fn reveal_platform<O: Owner>(
     state: &AppState<O>,
     peer: SocketAddr,
     headers: &HeaderMap,
     mutation: bool,
 ) -> Option<Platform> {
-    if state.auth.is_disabled()
-        || !state.owner.is_local_ipc()
-        || !state.config.extra_hosts.is_empty()
-        || !direct_local(state.config.listen, Some(peer), headers, mutation)
-        || !crate::server::authorized(state, headers)
+    use crate::local_browser::{BrowserAccess, RequestKind, admit};
+    let request = if mutation {
+        RequestKind::Post
+    } else {
+        RequestKind::Read
+    };
+    if !state.owner.is_local_ipc()
+        || admit(state, Some(peer), headers, request) != Some(BrowserAccess::Local)
+        || (!state.auth.is_disabled()
+            && (!state.config.extra_hosts.is_empty()
+                || !headers
+                    .get(header::HOST)
+                    .is_some_and(|value| value == state.config.listen.to_string().as_str())))
     {
         return None;
     }
@@ -604,27 +599,49 @@ mod reveal_tests {
     use std::ffi::OsString;
 
     #[test]
-    fn reveal_accepts_only_exact_direct_local_requests() {
+    fn no_auth_artifact_reveal_requires_a_direct_same_origin_browser() {
+        use crate::{
+            auth::Auth,
+            hub::Hub,
+            owner::IpcOwner,
+            server::{ServerConfig, Shared},
+        };
+        use std::sync::Arc;
         let listen = "127.0.0.1:8751".parse().unwrap();
-        let local = Some("127.0.0.1:50000".parse().unwrap());
+        let peer = "127.0.0.1:50000".parse().unwrap();
+        let state = Shared::new(
+            Arc::new(IpcOwner::new(PathBuf::new())),
+            Hub::new(),
+            Auth::disabled(),
+            ServerConfig {
+                listen,
+                extra_hosts: vec!["tail.test".into()],
+                debug: false,
+                data_dir: PathBuf::new(),
+                config_dir: PathBuf::new(),
+            },
+        );
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, "127.0.0.1:8751".parse().unwrap());
-        assert!(direct_local(listen, local, &headers, false));
-        assert!(!direct_local(listen, local, &headers, true));
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        assert_eq!(
+            reveal_platform(&state, peer, &headers, false).is_some(),
+            Platform::current().is_some()
+        );
+        assert!(reveal_platform(&state, peer, &headers, true).is_none());
         headers.insert(header::ORIGIN, "http://127.0.0.1:8751".parse().unwrap());
-        assert!(direct_local(listen, local, &headers, true));
-        assert!(!direct_local(listen, None, &headers, true));
-        assert!(!direct_local(
-            listen,
-            Some("192.0.2.1:50000".parse().unwrap()),
-            &headers,
-            true
-        ));
-        headers.insert("x-forwarded-for", "192.0.2.1".parse().unwrap());
-        assert!(!direct_local(listen, local, &headers, true));
-        headers.remove("x-forwarded-for");
-        headers.insert(header::ORIGIN, "https://example.test".parse().unwrap());
-        assert!(!direct_local(listen, local, &headers, true));
+        assert_eq!(
+            reveal_platform(&state, peer, &headers, true).is_some(),
+            Platform::current().is_some()
+        );
+        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        assert!(reveal_platform(&state, peer, &headers, false).is_none());
+        assert!(reveal_platform(&state, peer, &headers, true).is_none());
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        headers.insert(header::HOST, "tail.test".parse().unwrap());
+        headers.insert(header::ORIGIN, "https://tail.test".parse().unwrap());
+        assert!(reveal_platform(&state, peer, &headers, false).is_none());
+        assert!(reveal_platform(&state, peer, &headers, true).is_none());
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Explicit, owner-bound export. Studio never opens a destination file.
 use crate::{envelope::OwnerState, owner::Owner, server::AppState};
 use axum::{
-    Json,
+    Extension, Json,
     body::{Body, Bytes},
-    extract::{DefaultBodyLimit, State},
+    extract::{ConnectInfo, DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::MethodRouter,
@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 use shellboy::protocol::PROTOCOL_VERSION;
 use shellboy_protocol::thread_export;
-use std::io;
+use std::{io, net::SocketAddr};
 use tokio::sync::{Semaphore, mpsc};
 
 static EXPORT_SLOT: Semaphore = Semaphore::const_new(1);
@@ -65,10 +65,15 @@ pub(crate) fn route<O: Owner>() -> MethodRouter<AppState<O>> {
 
 async fn export<O: Owner>(
     State(state): State<AppState<O>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Response {
-    if !crate::file_links::export_post_admitted(&state, &headers) {
+    if !crate::file_links::export_post_admitted(
+        &state,
+        peer.map(|Extension(ConnectInfo(peer))| peer),
+        &headers,
+    ) {
         return StatusCode::FORBIDDEN.into_response();
     }
     stream(state, request).await
@@ -264,12 +269,23 @@ mod tests {
             })
         };
         assert_eq!(
-            export(State(state.clone()), headers.clone(), request("retired"))
-                .await
-                .status(),
+            export(
+                State(state.clone()),
+                None,
+                headers.clone(),
+                request("retired")
+            )
+            .await
+            .status(),
             StatusCode::CONFLICT
         );
-        let response = export(State(state.clone()), headers.clone(), request("epoch")).await;
+        let response = export(
+            State(state.clone()),
+            None,
+            headers.clone(),
+            request("epoch"),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = axum::body::to_bytes(response.into_body(), 4096)
             .await
@@ -283,6 +299,52 @@ mod tests {
         assert_eq!(records.last().unwrap()["type"], "trailer");
         assert_eq!(records.last().unwrap()["change_position"], 42);
         use tower::ServiceExt;
+        let no_auth = Shared::new(
+            owner.clone(),
+            state.hub.clone(),
+            Auth::disabled(),
+            ServerConfig {
+                listen: state.config.listen,
+                extra_hosts: vec!["tail.test".into()],
+                debug: false,
+                data_dir: Default::default(),
+                config_dir: Default::default(),
+            },
+        );
+        let no_auth_router = crate::server::router(no_auth);
+        for (host, site, expected) in [
+            ("127.0.0.1:8751", "same-origin", StatusCode::OK),
+            ("127.0.0.1:8751", "cross-site", StatusCode::FORBIDDEN),
+            ("tail.test", "same-origin", StatusCode::FORBIDDEN),
+        ] {
+            let mut req = axum::http::Request::get(
+                "/file-link?instance=instance&epoch=epoch&thread_id=thread",
+            )
+            .header(header::HOST, host)
+            .header("sec-fetch-site", site)
+            .header("sec-fetch-mode", "navigate")
+            .body(Body::empty())
+            .unwrap();
+            req.extensions_mut().insert(ConnectInfo(
+                "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
+            ));
+            let response = no_auth_router.clone().oneshot(req).await.unwrap();
+            assert_eq!(response.status(), expected);
+            assert_eq!(
+                response.headers().contains_key(header::CONTENT_DISPOSITION),
+                expected == StatusCode::OK
+            );
+            if expected == StatusCode::OK {
+                let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap();
+                let trailer = std::str::from_utf8(&bytes).unwrap().lines().last().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(trailer).unwrap()["type"],
+                    "trailer"
+                );
+            }
+        }
         let router = crate::server::router(state);
         let wrong_origin = axum::http::Request::builder()
             .method("POST")

@@ -2,9 +2,9 @@
 use crate::{
     artifact_content::{self, Platform, ReadFileError, RevealError, RevealRunner, SystemRunner},
     envelope::OwnerState,
-    local_browser::direct_browser,
+    local_browser::{BrowserAccess, RequestKind, admit},
     owner::Owner,
-    server::{AppState, authorized},
+    server::AppState,
 };
 use axum::{
     Extension, Json,
@@ -139,46 +139,22 @@ fn owner_matches<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
 }
 
-enum Admission {
-    Post { team: bool },
-    Download,
-}
-
-fn admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap, admission: Admission) -> bool {
-    if state.rescue_thread.is_some() || !authorized(state, headers) {
-        return false;
-    }
-    let exactly = |name, value| {
-        headers.get_all(name).iter().count() == 1
-            && headers.get(name).is_some_and(|header| header == value)
-    };
-    match admission {
-        Admission::Post { team } => {
-            (team || !state.auth.is_disabled())
-                && headers.get_all(header::ORIGIN).iter().count() == 1
-                && headers
-                    .get(header::ORIGIN)
-                    .and_then(|value| value.to_str().ok())
-                    .is_some_and(|origin| {
-                        origin.starts_with("http://") || origin.starts_with("https://")
-                    })
-        }
-        Admission::Download => {
-            !state.auth.is_disabled()
-                && exactly("sec-fetch-site", "same-origin")
-                && exactly("sec-fetch-mode", "navigate")
-        }
-    }
-}
-
-pub(crate) fn export_post_admitted<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
+pub(crate) fn export_post_admitted<O: Owner>(
+    state: &AppState<O>,
+    peer: Option<SocketAddr>,
+    headers: &HeaderMap,
+) -> bool {
     headers.contains_key(header::HOST)
-        && crate::server::origin_ok(headers)
-        && admitted(state, headers, Admission::Post { team: false })
+        && match admit(state, peer, headers, RequestKind::Post) {
+            Some(BrowserAccess::Local) => true,
+            Some(BrowserAccess::Remote) => !state.auth.is_disabled(),
+            None => false,
+        }
 }
 
 async fn export_download<O: Owner>(
     State(state): State<AppState<O>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     method: Method,
     headers: HeaderMap,
     RawQuery(query): RawQuery,
@@ -186,7 +162,14 @@ async fn export_download<O: Owner>(
     if method != Method::GET {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    if !admitted(&state, &headers, Admission::Download) {
+    if admit(
+        &state,
+        peer.map(|Extension(ConnectInfo(peer))| peer),
+        &headers,
+        RequestKind::Navigation,
+    )
+    .is_none()
+    {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(request) = query
@@ -248,9 +231,12 @@ async fn act<O: Owner>(
     link: FileLink,
     runner: &impl NativeRunner,
 ) -> Result<Response, Reason> {
-    if !admitted(state, headers, Admission::Post { team }) {
-        return Err(Reason::Forbidden);
-    }
+    let request = if team {
+        RequestKind::TeamPost
+    } else {
+        RequestKind::Post
+    };
+    let access = admit(state, peer, headers, request).ok_or(Reason::Forbidden)?;
     if !owner_matches(state, &link.instance) {
         return Err(Reason::OwnerChanged);
     }
@@ -269,7 +255,7 @@ async fn act<O: Owner>(
     if !meta.is_dir() && !meta.is_file() {
         return Err(Reason::Unavailable);
     }
-    let native = (!team && direct_browser(state.config.listen, peer, headers, true))
+    let native = (access == BrowserAccess::Local)
         .then(Platform::current)
         .flatten();
     if !owner_matches(state, &link.instance) {
@@ -671,6 +657,49 @@ mod tests {
             },
         );
         (state, headers)
+    }
+
+    #[tokio::test]
+    async fn no_auth_loopback_opens_and_extra_host_only_downloads() {
+        let (mut state, mut headers) = setup(true, "localhost:8751");
+        Arc::get_mut(&mut state).unwrap().auth = Arc::new(Auth::disabled());
+        headers.remove(header::COOKIE);
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        let dir = Scratch::new();
+        let path = dir.path().join("field notes.txt");
+        tokio::fs::write(&path, b"Atlas").await.unwrap();
+        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        let runner = Runner::default();
+        assert_eq!(
+            act(&state, false, peer, &headers, link(&path), &runner)
+                .await
+                .unwrap_err(),
+            Reason::Forbidden
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        let opened = act(&state, false, peer, &headers, link(&path), &runner)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(
+                &to_bytes(opened.into_body(), 1024).await.unwrap()
+            )
+            .unwrap()["kind"],
+            "opened"
+        );
+        headers.insert(header::HOST, "example.test:8751".parse().unwrap());
+        headers.insert(header::ORIGIN, "https://example.test:8751".parse().unwrap());
+        let remote = Runner::default();
+        let response = act(&state, false, peer, &headers, link(&path), &remote)
+            .await
+            .unwrap();
+        assert_eq!(response.headers()[OUTCOME], "download");
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+            b"Atlas"
+        );
+        assert!(remote.calls.lock().unwrap().is_empty());
     }
 
     fn link(path: &Path) -> FileLink {
