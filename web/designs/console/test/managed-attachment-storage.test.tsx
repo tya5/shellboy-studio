@@ -1,10 +1,7 @@
-import { SectionLayoutContext } from "../system/components/SectionNav";
 import { domPublication } from "../../../test-support/dom-publication";
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { signal } from "@preact/signals-core";
-import { loadPrefs } from "../../../ui-core/src/prefs";
-import { SettingsView } from "../screens/SettingsView";
+import { StoragePane } from "../screens/Resources";
 import type { ComponentChildren } from "preact";
 import { render as drawFixture } from "../../../test/mounted-render";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -18,10 +15,11 @@ it("publishes a held Storage reply across retention hints and keeps those bytes 
   const f = await fixtureModel({ route: "settings", section: "general", ownerResponds: call => call.command !== "storage.status" });
   const host = document.createElement("div");
   document.body.append(host);
-  const context = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} },
-    [{ name: "console", themes: [{ name: "light" }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
-  const open = async (section: "storage" | "general") => {
-    await act(async () => f.model.navigate({ view: "settings", section }));
+  const open = async (view: "storage" | "general") => {
+    await act(async () => {
+      f.model.navigate(view === "storage" ? { view: "analytics", section: "storage" } : { view: "settings", section: "general" });
+      render(view === "storage" ? <StoragePane model={f.model} /> : null, host);
+    });
   };
   const status = () => f.t.request("storage.status", call => call.selected_instance === undefined && Object.keys(call.args as object).length === 0);
   const row = () => [...host.querySelectorAll(".setting-row")].find(row =>
@@ -36,10 +34,8 @@ it("publishes a held Storage reply across retention hints and keeps those bytes 
     const initial = status();
     await act(async () => {
       f.t.push({ t: "hello", bridge_version: "test", core_management: true, owner: { state: "connected", info: { protocol_version: 85, instance_id: "i1", capabilities: [] } } });
-      render(<SectionLayoutContext.Provider value={{ ...context, t: context.model.t.value, narrow: false }}><SettingsView context={context} /></SectionLayoutContext.Provider>, host);
-      f.model.navigate({ view: "settings", section: "storage" });
-
     });
+    await open("storage");
     const first = await initial;
     expect(row()?.textContent).toContain(f.model.t.value("common.loading"));
     // The owner is still doing the same slow read when retention notifications arrive.

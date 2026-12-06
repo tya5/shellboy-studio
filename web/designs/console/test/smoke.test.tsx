@@ -1473,8 +1473,7 @@ describe("Analytics", () => {
     try {
       model.applyRoute({ view: "analytics", section: "storage" });
       const el = draw(model);
-      const sections = [...el.querySelectorAll(".subview-main section")].slice(0, 2);
-      expect(sections).toHaveLength(2);
+      const sections = (["res.cat", "res.receipts"] as const).map(key => el.querySelector(`section[aria-label="${model.t.value(key)}"]`)!);
       for (const section of sections) expect(section.querySelector('.loadrows[role="status"]')).toBeTruthy();
       const refresh = el.querySelector<HTMLButtonElement>("button[aria-label]");
       expect(refresh?.getAttribute("aria-label")).toBeTruthy();
@@ -1493,15 +1492,14 @@ describe("Analytics", () => {
       expect(text(el.querySelector(".subview-main pre.log")!)).toContain(message);
     } finally { model.dispose(); }
   });
-  it("Storage offers no destructive action, and explains why", async () => {
-    const { el, t, db } = await open("storage");
-    await act(async () => {
-      await settle(t, db);
-    });
-    const body = text(el);
-    for (const phrase of ["no preview", "needs Core stopped", "no bounded read of storage by Thread", "3.7 GiB"]) expect(body, phrase).toContain(phrase);
-    const buttons = [...el.querySelectorAll("button")].map((b) => text(b).toLowerCase());
-    for (const word of ["collect", "vacuum", "prune", "delete"]) expect(buttons.some((b) => b.includes(word)), word).toBe(false);
+  it("shows standalone shrink commands only after opening their Storage review", async () => {
+    const { el, model } = await open("storage");
+    const t = model.t.value;
+    expect(text(el)).not.toContain("shellboy storage vacuum");
+    const review = [...el.querySelectorAll("button")].find(button => text(button) === t("storage.cleanupShrinkReview"))!;
+    act(() => review.click());
+    expect(text(el)).toContain(t("storage.cleanupShrinkEffect"));
+    expect([...el.querySelectorAll("code")].map(code => text(code))).toEqual(expect.arrayContaining(["shellboy storage vacuum --dry-run", "shellboy storage vacuum"]));
   });
   it("Index says recreating costs money", async () => {
     const { el, t, db } = await open("index");
