@@ -7,8 +7,9 @@ import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/
 import { translator, type AppModel } from "../../../ui-core/src";
 import { ConfigEditor, readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { ConnectionsDetailBinding, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
+import { ConnectionsDetailBinding, ConnectionModelBinding, ModelCatalogView, SecretEntries } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { modelCatalogView, transitionModelCatalog } from "../screens/settings-model-state";
@@ -36,7 +37,7 @@ const configReply = (hash: string, { valid = true, endpoint = hash, source = "st
   return { loaded: { values, credential_source: { proxy: source } }, file: { valid, content_hash: hash, values } };
 };
 
-function connectionsHarness(language: "en" | "ja" = "en") {
+function connectionsHarness(language: "en" | "ja" = "en", mutations: Partial<Pick<ConstructorParameters<typeof ConfigEditor>[0], "credentialsClear" | "configSet">> = {}) {
   type Get = Outcome<Record<string, unknown>>;
   type Check = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["connectionTest"]>>;
   const reads = new Map<string, (result: Get) => void>();
@@ -48,7 +49,7 @@ function connectionsHarness(language: "en" | "ja" = "en") {
     options.onSent?.();
     return pendingCheck = new Promise(resolve => { answerCheck = resolve; });
   });
-  const config = new ConfigEditor({ configGet: unexpected, configSet: unexpected, credentialsClear: unexpected, connectionTest: check },
+  const config = new ConfigEditor({ configGet: unexpected, configSet: unexpected, credentialsClear: unexpected, connectionTest: check, ...mutations },
     (request, accept) => reads.set(request.selectedInstance, accept));
   const tr = translator(language);
   const model = { config, t: signal(tr), lang: signal(language) };
@@ -69,19 +70,32 @@ function connectionsHarness(language: "en" | "ja" = "en") {
 }
 
 it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on the same-name owner swap", surface => mount(async (host, draw) => {
-  const h = connectionsHarness(surface === "menu" ? "ja" : "en");
+  type Clear = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>>;
+  let answerClear!: (reply: Clear) => void;
+  const clear = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["credentialsClear"]>((name, _operationId, dispatch) => {
+    expect(name).toBe("proxy");
+    expect(dispatch).toMatchObject({ selectedInstance: "A" });
+    dispatch?.onSent();
+    return new Promise(resolve => { answerClear = resolve; });
+  });
+  const h = connectionsHarness(surface === "menu" ? "ja" : "en", { credentialsClear: clear });
   const { tr, check, config } = h;
   const menuButton = () => button(host, tr("config.connectionActions", { name: "proxy" }));
   const checkButton = () => button(host, tr("config.check"));
   const status = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === tr("config.connectionCheck"));
   const back = () => button(host, tr("panel.backToTab", { tab: tr("set.section.connections") }));
   h.publish("A", "a");
-  draw(<ConnectionsDetailBinding model={h.model} selectedName="proxy" settings={[]} getSurvivingFocusTarget={back}
-    toolbar={<button>{tr("panel.backToTab", { tab: tr("set.section.connections") })}</button>}>{detail => detail ?? <button>{tr("panel.backToTab", { tab: tr("set.section.connections") })}</button>}</ConnectionsDetailBinding>);
+  draw(<><button>Other Settings control</button><ConnectionsDetailBinding model={h.model} selectedName="proxy" settings={[]} getSurvivingFocusTarget={back}
+    toolbar={<button>{tr("panel.backToTab", { tab: tr("set.section.connections") })}</button>}>{detail => detail ?? <button>{tr("panel.backToTab", { tab: tr("set.section.connections") })}</button>}</ConnectionsDetailBinding></>);
   click(menuButton());
   const removal = () => button(host, tr("config.removeConnection"));
   if (surface === "sheet") click(removal());
-  if (surface === "key") click(button(host, tr("config.clearKey")));
+  const clearAttempt = vi.spyOn(config, "clearCredential");
+  if (surface === "key") {
+    click(button(host, tr("config.clearKey")));
+    click(button(host, tr("config.confirmClear")));
+    expect(clear).toHaveBeenCalledTimes(1);
+  }
   if (surface === "sheet") expect(sheet(host)).toBeDefined();
   config.configChanged();
   if (surface === "menu") {
@@ -109,7 +123,16 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
   } else if (surface === "key") {
     expect(checkButton()).toBeUndefined();
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(tr("config.clearKeyExpired", { name: "proxy" }));
-    click(button(host, tr("common.close")));
+    const close = button(host, tr("common.close"));
+    expect(document.activeElement).toBe(close);
+    const other = button(host, "Other Settings control");
+    other.focus();
+    answerClear({ ok: true, value: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "test", changed_by: null } });
+    await clearAttempt.mock.results[0]?.value;
+    expect(button(host, tr("common.close"))).toBe(close);
+    expect(document.activeElement).toBe(other);
+    close.focus();
+    click(close);
     expect(document.activeElement).toBe(back());
   } else {
     expect(status()?.textContent).toBe(tr("config.checkIdle"));
@@ -121,6 +144,38 @@ it.each(["sheet", "menu", "key"] as const)("expires the old Connections %s on th
     expect(status()?.textContent).toBe(tr("config.action.ok"));
   }
   config.leave();
+}));
+
+it.each(["before-send", "unconfirmed"] as const)("applies the editor's secret draft disposition: %s", mode => mount(async (host, draw) => {
+  type Reply = Awaited<ReturnType<ConstructorParameters<typeof ConfigEditor>[0]["configSet"]>>;
+  let reply!: (result: Reply) => void;
+  const set = vi.fn<ConstructorParameters<typeof ConfigEditor>[0]["configSet"]>((_hash, _changes, _id, dispatch) => {
+    if (mode === "unconfirmed") dispatch?.onSent();
+    return new Promise(resolve => { reply = resolve; });
+  });
+  const { config, model, publish } = connectionsHarness("en", { configSet: set });
+  publish("A", "a");
+  draw(<SecretEntries model={model} path={["connections", "proxy", "headers"]} label="Headers" json={false} />);
+  click(button(host, t("config.add")));
+  const input = (node: HTMLInputElement, value: string) => act(() => { node.value = value; node.dispatchEvent(new Event("input", { bubbles: true })); });
+  input(host.querySelector("input")!, "sample");
+  const draft = () => host.querySelector<HTMLInputElement>('input[type="password"]')!;
+  input(draft(), "draft");
+  const enter = () => act(() => { draft().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  const attempt = vi.spyOn(config, "saveField");
+  enter();
+  expect(set).toHaveBeenCalledTimes(1);
+  const expected = mode === "unconfirmed" ? t("config.writeUnconfirmed") : "Queue full";
+  const settled = domPublication(host, () => host.querySelector('[role="alert"]')?.textContent === expected);
+  reply({ ok: false, error: { kind: mode === "unconfirmed" ? "unconfirmed" : "busy", message: "Queue full" } });
+  expect(await attempt.mock.results[0]?.value).toBe(mode === "unconfirmed" ? "unconfirmed" : "preserve");
+  await settled.promise;
+  expect(host.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe(mode === "unconfirmed" ? "" : "draft");
+  if (mode === "unconfirmed") {
+    enter();
+    act(() => { draft().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    expect(set).toHaveBeenCalledTimes(1);
+  }
 }));
 
 it("shows the Check refusal but retires same-name results on endpoint replacement", () => mount(async (host, draw) => {

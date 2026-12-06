@@ -283,7 +283,7 @@ describe("config editing", () => {
     const edit = ["connections", "proxy", "ssl_verify"];
     const saving = editor.saveField(edit, "false", "bool", editor.connectionAdmission("edit", "proxy", edit).intent);
     finish({ ok: false, error: { kind: "not_connected", message: "Connection closed" } });
-    expect(await saving).toBe(false);
+    expect(await saving).toBe("preserve");
     expect(editor.fieldError.value).toEqual({ field: fieldOf(edit), reason: "Connection closed", preserveDraft: true });
   });
 

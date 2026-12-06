@@ -25,3 +25,5 @@ Use a description with the Appearance external-image switch (#385) to explain th
 Connections uses ConfigEditor admission for its Check and write controls. Keep current availability or refusal in the owning row; the saved-key confirmation shows expiry beside Close rather than retargeting a different owner. The connection-removal dialog carries its own expiry.
 
 A saved-key confirmation names its original connection when it expires. If that detail retires, the Connections binding keeps the notice and Close with the surviving selection surface. Dispatch refusal keeps the confirmation available rather than reporting that its target changed.
+
+A sent but unconfirmed secret write consumes the draft and displays uncertainty; a pre-send refusal preserves the draft. An expired saved-key confirmation remains until Close, even if its earlier request settles.

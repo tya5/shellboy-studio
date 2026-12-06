@@ -12,3 +12,5 @@ Open **Select Threads** from the Thread header’s overflow menu.
 Owner lifetime: the accepted-owner transition retires the shared Thread action controller before exposing the replacement. Submit through that controller; any follow-on operation must also be admitted by it. Retirement discards local intent and late receipts, not mutations already sent to Core. The Console remains mounted. If focus was inside the retired action surface, return it to its surviving opener or the Thread list.
 
 At the selection limit show one in-flow caption after the SelectionBar, visible without hover or focus. All capped unchecked boxes reference it and remain focusable without toggling; checked boxes stay operable. Do not repeat the limit in every row or show it below the cap. Archive and Delete use the shared icon Button tooltip for their own blockers.
+
+The descendants checkbox returns the Menu `keep` disposition so the item and its focus remain in place after toggling.

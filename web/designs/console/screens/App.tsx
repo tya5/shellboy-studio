@@ -335,8 +335,8 @@ function AppSurface({ context }: { context: DesignContext }) {
       disabled: selectedTags.includes(tag) || selectedTags.length >= MAX_SELECTED_TAGS,
       onSelect: () => changeFilters({ tags: [...selectedTags, tag] }),
     })) : []),
-    ...(moreTags ? [{ key: "more-tags", icon: "sidebar.moreFilters" as const, label: t("org.moreTags"), keepOpen: true, onSelect: moreTags }] : []),
-    ...(moreDirectories ? [{ key: "more-cwds", icon: "sidebar.moreFilters" as const, label: t("org.moreDirs"), keepOpen: true, onSelect: moreDirectories }] : []),
+    ...(moreTags ? [{ key: "more-tags", icon: "sidebar.moreFilters" as const, label: t("org.moreTags"), onSelect: () => { moreTags(); return "keep" as const; } }] : []),
+    ...(moreDirectories ? [{ key: "more-cwds", icon: "sidebar.moreFilters" as const, label: t("org.moreDirs"), onSelect: () => { moreDirectories(); return "keep" as const; } }] : []),
   ];
 
   const selected = model.selectedId.value;

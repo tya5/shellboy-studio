@@ -7,3 +7,5 @@ Use the [APG breadcrumb](https://www.w3.org/WAI/ARIA/apg/patterns/breadcrumb/) l
 Styles: style.css in this directory.
 
 Ordinary dismissal restores the overflow trigger. Selecting an ancestor or widening the layout hands focus directly to the stable address field, not to a disappearing menu or trigger.
+
+The overflow menu returns a transfer disposition when choosing an ancestor, so the address control receives focus without restoring focus to the overflow trigger.

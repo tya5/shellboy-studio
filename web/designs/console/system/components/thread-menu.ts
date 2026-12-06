@@ -34,14 +34,15 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
   const intent = (work: (opener: HTMLElement | null) => void) => (opener: HTMLElement | null) => actions.scope.admit(() => work(opener));
   const pinned = row.tags?.includes(SIDEBAR_PIN_TAG) ?? false;
   const pinLabel = model.t.value(pinned ? "sidebar.unpin" : "sidebar.pin");
+  const transfer = (action: Parameters<typeof intent>[0]) => (focus: HTMLElement | null) => ({ transfer: () => intent(action)(focus) });
   return [
-    ...(opts?.onMove ? [{ key: "move", modalHandoff: true, icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: intent(opts.onMove) }] : []),
+    ...(opts?.onMove ? [{ key: "move", icon: "thread.move" as const, label: model.t.value("org.move"), onSelect: transfer(opts.onMove) }] : []),
     ...(opts?.onEditTags ? [
       { key: "pin", icon: "thread.pinned" as const, label: pinLabel, onSelect: () => void report(pinLabel, async ops => {
         const result = await ops.threadTag({ thread_ids: [row.thread_id], ...(pinned ? { remove: [SIDEBAR_PIN_TAG] } : { add: [SIDEBAR_PIN_TAG] }) });
         return result.ok && result.value.not_found.includes(row.thread_id) ? { ok: false } : result;
       }, false) },
-      { key: "edit-tags", modalHandoff: true, icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), onSelect: intent(opts.onEditTags) },
+      { key: "edit-tags", icon: "action.editTags" as const, label: model.t.value("sidebar.editTags"), onSelect: transfer(opts.onEditTags) },
     ] : []),
     { key: "archive", icon: archived ? "action.unarchive" : "action.archive", label: archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), onSelect: () => void report(archived ? model.t.value("org.unarchive") : model.t.value("action.archive"), ops => archived ? ops.threadUnarchive([row.thread_id], { descendants: false }) : ops.threadArchive([row.thread_id], { descendants: false })) },
     { key: "stop", icon: "action.stop", label: model.t.value("action.stop"), disabled: !liveRun, onSelect: () => runAction("stop") },

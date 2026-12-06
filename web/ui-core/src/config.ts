@@ -172,7 +172,7 @@ const parseInt10 = (raw: string): number | undefined => {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"; error?: OpError } | { kind: "not-submitted" };
+type ConfigWriteOutcome = { kind: "admitted"; hash: string } | { kind: "refused"; error?: OpError; unconfirmed?: boolean } | { kind: "not-submitted" };
 type ConfigWrite = { field: string; value?: unknown };
 const configWrite = (field: string, value: unknown): ConfigWrite => value === undefined ? { field } : { field, value };
 
@@ -195,7 +195,7 @@ export class ConfigEditor {
   private readonly activeConnectionLease = signal<ConnectionLease>();
   getConnectionFeedback(name: string) {
     const feedback = this.feedback.value;
-    return feedback?.intent.name === name && this.matchesProvenance(feedback.intent) ? feedback.value : undefined;
+    return feedback?.intent.name === name && this.matchesConnectionProvenance(feedback.intent) ? feedback.value : undefined;
   }
 
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
@@ -284,7 +284,7 @@ export class ConfigEditor {
   }
 
   // Read status governs admission, not the identity of the last accepted target.
-  private matchesProvenance(intent: ConnectionIntent) {
+  matchesConnectionProvenance(intent: ConnectionIntent) {
     const scope = this.authority.value;
     const value = this.read.value.value;
     return scope === intent.scope && this.acceptedScope === scope && !!value && same(this.connectionBasis(intent.kind, intent.name, value), intent.basis);
@@ -303,12 +303,12 @@ export class ConfigEditor {
   }
 
   private qualifiesConnection(intent: ConnectionIntent) {
-    return this.matchesProvenance(intent) && !!this.connectionTarget(intent.kind, intent.name, intent.field).intent;
+    return this.matchesConnectionProvenance(intent) && !!this.connectionTarget(intent.kind, intent.name, intent.field).intent;
   }
 
   connectionConfirmation(intent: ConnectionIntent): { expired: boolean; reason?: MessageKey } {
     const target = this.connectionTarget(intent.kind, intent.name);
-    if (!this.matchesProvenance(intent) || (!target.intent && target.reason !== "config.readonlyError")) return { expired: true, reason: "config.connectionExpired" };
+    if (!this.matchesConnectionProvenance(intent) || (!target.intent && target.reason !== "config.readonlyError")) return { expired: true, reason: "config.connectionExpired" };
     return { expired: false, reason: this.connectionAdmission(intent.kind, intent.name).reason };
   }
 
@@ -335,14 +335,14 @@ export class ConfigEditor {
 
   private settleAttempt(lease: ConnectionLease, error?: OpError): AttemptOutcome {
     if (lease.phase === "sent") return { kind: "sent" };
-    if (lease.phase === "retired" || !this.matchesProvenance(lease.intent)) return { kind: "expired" };
+    if (lease.phase === "retired" || !this.matchesConnectionProvenance(lease.intent)) return { kind: "expired" };
     return { kind: "dispatch-refused", reason: error?.message ?? "Command was not sent" };
   }
 
   private settleConnectionFeedback(lease: ConnectionLease, value: ConnectionFeedback, outcome: AttemptOutcome) {
     if (this.activeConnectionLease.peek() !== lease) return;
     batch(() => {
-      this.feedback.value = outcome.kind !== "expired" && !lease.replaced && this.matchesProvenance(lease.intent)
+      this.feedback.value = outcome.kind !== "expired" && !lease.replaced && this.matchesConnectionProvenance(lease.intent)
         ? { intent: lease.intent, value: outcome.kind === "dispatch-refused" ? { action: value.action, name: value.name, state: lease.intent.kind === "check" ? "testUnavailable" : "failed", reason: outcome.reason } : value }
         : undefined;
       this.releaseConnection(lease);
@@ -453,21 +453,21 @@ export class ConfigEditor {
       if (out.ok) {
         const lease = this.activeConnectionLease.peek();
         if (lease?.phase === "queued" && !this.qualifiesConnection(lease.intent)) lease.phase = "retired";
-        if (lease?.phase === "sent" && !this.matchesProvenance(lease.intent)) lease.replaced = true;
+        if (lease?.phase === "sent" && !this.matchesConnectionProvenance(lease.intent)) lease.replaced = true;
         const feedback = this.feedback.peek();
-        if (feedback && !this.matchesProvenance(feedback.intent)) this.feedback.value = undefined;
+        if (feedback && !this.matchesConnectionProvenance(feedback.intent)) this.feedback.value = undefined;
       }
     });
     return true;
   }
 
   /** Save a single setting using the same write/read path as a model pair. */
-  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<boolean> {
-    if (!this.admitField(path, intent)) return false;
-    if (this.fieldSaving.peek()) return false;
+  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", intent?: ConnectionIntent): Promise<"preserve" | "confirmed" | "unconfirmed"> {
+    if (!this.admitField(path, intent)) return "preserve";
+    if (this.fieldSaving.peek()) return "preserve";
     const field = fieldOf(path);
     const sensitive = kind === "secret" || kind === "secret-json";
-    if (sensitive && !raw) return false;
+    if (sensitive && !raw) return "preserve";
     const before = valueAt(this.read.peek().value?.file.values, path);
     let value: unknown = raw;
     let error: string | undefined;
@@ -481,10 +481,10 @@ export class ConfigEditor {
       try { value = JSON.parse(raw); } catch { error = "json"; }
       if (isHidden(value)) error = "placeholder";
     } else if (!sensitive && !raw.trim()) value = undefined;
-    if (error) { this.fieldError.value = { field, reason: error }; return false; }
-    if (!sensitive && same(before, value)) return false;
+    if (error) { this.fieldError.value = { field, reason: error }; return "preserve"; }
+    if (!sensitive && same(before, value)) return "preserve";
     const result = await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before), undefined, false, intent);
-    return result.kind === "admitted";
+    return result.kind === "admitted" ? "confirmed" : result.kind === "refused" && result.unconfirmed ? "unconfirmed" : "preserve";
   }
 
   async saveModelPair(connectionPath: readonly string[], modelPath: readonly string[], connection: string, model: string): Promise<void> {
@@ -572,8 +572,10 @@ export class ConfigEditor {
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
     try {
-      const out = await this.ops.configSet(file.contentHash, changes, undefined, lease ? this.dispatchConnection(lease) : { selectedInstance: scope.instance, canSend: () => this.fileWrite === reservation && scope === this.authority.peek() && this.read.peek().value?.file.contentHash === file.contentHash, onSent() {} });
-      if (!this.shown || session !== this.session) return { kind: "refused" };
+      let sent = false;
+      const out = await this.ops.configSet(file.contentHash, changes, undefined, lease ? this.dispatchConnection(lease) : { selectedInstance: scope.instance, canSend: () => this.fileWrite === reservation && scope === this.authority.peek() && this.read.peek().value?.file.contentHash === file.contentHash, onSent() { sent = true; } });
+      const uncertain = !out.ok && (lease ? lease.phase === "sent" : sent) && (out.error.kind === "unconfirmed" || out.error.kind === "connection_lost");
+      if (!this.shown || session !== this.session) return { kind: "refused", unconfirmed: uncertain };
       if (lease) {
         const attempt = this.settleAttempt(lease, out.ok ? undefined : out.error);
         if (attempt.kind === "expired") { this.changedElsewhere.value = field; return { kind: "not-submitted" }; }
@@ -584,8 +586,8 @@ export class ConfigEditor {
         }
       }
       if (!out.ok) {
-        if (!reportOutcome && !lease?.replaced) this.fieldError.value = { field, reason: out.error.message };
-        return { kind: "refused", error: out.error };
+        if (!reportOutcome && !lease?.replaced) this.fieldError.value = { field, reason: uncertain ? "write-unconfirmed" : out.error.message };
+        return { kind: "refused", error: out.error, unconfirmed: uncertain };
       }
       if (out.value.written === false) return { kind: "refused" };
       const hash = out.value.content_hash;

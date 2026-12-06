@@ -28,7 +28,7 @@ export function useSidebarThreadSelection(model: AppModel, actions: ThreadAction
   const opener = useRef<HTMLButtonElement>(null);
   const label = t("sidebar.threadActions");
   const menu = useRowMenu(!selecting ? { label, entries: [{ key: "select", label: t("thread.deleteSetSelect"), icon: "action.selectThreads", onSelect: () => { if (actions.startSelection()) returnFocusAfterCommit(getHeading, document.activeElement); } }] } : undefined);
-  const more = useRowMenu(selecting ? { label, entries: [{ key: "descendants", label: t("org.descendants"), checked: includeDescendants, keepOpen: true, onSelect: () => actions.toggleSelectionDescendants(session) }] } : undefined);
+  const more = useRowMenu(selecting ? { label, entries: [{ key: "descendants", label: t("org.descendants"), checked: includeDescendants, onSelect: () => { actions.toggleSelectionDescendants(session); return "keep"; } }] } : undefined);
   return {
     selecting,
     // App callbacks share a render scope with this object. Keep mounted VNodes out of it.
