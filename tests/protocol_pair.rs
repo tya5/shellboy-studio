@@ -19,50 +19,6 @@ fn thread_size_is_not_exposed_to_the_browser() {
 }
 
 #[test]
-fn history_keeps_optional_node_cwd_distinct_from_the_current_thread_cwd() {
-    use shellboy_protocol::history_reply::{HistoryBody, HistorySnippet};
-    let provenance = json!({"kind":"assistant_response","created_at":"2026-01-01T00:00:00Z","source_revision":1});
-    let context = json!({"state":"completed"});
-    let mut snippet = json!({
-        "node_id":"n", "kind":"assistant_response", "excerpt":"response", "provenance":provenance,
-        "context":context, "selection":{"thread_id":"t","ordinal":0,"current_cwd":"/current"},
-        "execution_count":0,"executions_truncated":false
-    });
-    let mut body = json!({
-        "node_id":"n", "kind":"assistant_response", "text":"response", "provenance":provenance,
-        "context":context, "source_node_ids":[], "previous_node_ids":[], "next_node_ids":[]
-    });
-    assert_eq!(
-        serde_json::from_value::<HistorySnippet>(snippet.clone())
-            .unwrap()
-            .cwd,
-        None
-    );
-    assert_eq!(
-        serde_json::from_value::<HistoryBody>(body.clone())
-            .unwrap()
-            .cwd,
-        None
-    );
-    snippet["cwd"] = json!("/recorded");
-    body["cwd"] = json!("/recorded");
-    assert_eq!(
-        serde_json::from_value::<HistorySnippet>(snippet)
-            .unwrap()
-            .cwd
-            .as_deref(),
-        Some("/recorded")
-    );
-    assert_eq!(
-        serde_json::from_value::<HistoryBody>(body)
-            .unwrap()
-            .cwd
-            .as_deref(),
-        Some("/recorded")
-    );
-}
-
-#[test]
 fn thread_list_accepts_created_order_and_cursor() {
     use shellboy::protocol::{ThreadListArgs, ThreadListOrder};
     let args: ThreadListArgs =

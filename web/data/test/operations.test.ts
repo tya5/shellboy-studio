@@ -404,6 +404,19 @@ describe("Operations", () => {
 });
 
 describe("Operations added for the presentation", () => {
+  it.each(["/recorded/project", undefined])("history.read preserves the optional node cwd: %s", async cwd => {
+    const { t, ops } = setup();
+    const body = ops.historyGet({ node_id: "n" });
+    t.ok(t.calls("history.read")[0]!.id, {
+      node_id: "n", kind: "assistant_response", text: "full",
+      ...(cwd === undefined ? {} : { cwd }),
+    });
+    const result = await body;
+    if (!result.ok) throw new Error(result.error.message);
+    expect(Object.hasOwn(result.value, "cwd")).toBe(cwd !== undefined);
+    expect(result.value.cwd).toBe(cwd);
+  });
+
   it("history.read, shell.list and shell.read decode what the owner returns", async () => {
     const { t, ops } = setup();
     const body = ops.historyGet({ node_id: "n" });
