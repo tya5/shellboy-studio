@@ -114,7 +114,9 @@ impl From<artifact_content::ReadFileError> for ReadFail {
         use artifact_content::ReadFileError;
         match error {
             ReadFileError::Missing => Self::Missing,
-            ReadFileError::Refused => Self::Status(StatusCode::NOT_FOUND),
+            ReadFileError::Refused | ReadFileError::Permission => {
+                Self::Status(StatusCode::NOT_FOUND)
+            }
             ReadFileError::TooLarge => Self::Status(StatusCode::PAYLOAD_TOO_LARGE),
         }
     }
