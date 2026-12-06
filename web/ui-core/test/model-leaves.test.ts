@@ -129,7 +129,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
   type Config = Awaited<ReturnType<Operations["configGet"]>>;
   const initial = deferred<Config>(), unrelated = deferred<Config>(), replacement = deferred<Config>();
-  const publishConfig = (connections: object): Config => ({ ok: true, value: { loaded: { values: { connections } }, file: {} } });
+  const publishConfig = (connections: object): Config => ({ ok: true, value: { loaded: { values: { connections }, redacted_fields: ["connections.stable.base_url", "connections.accepted.base_url"] }, file: {} } });
   const configGet = vi.fn<Operations["configGet"]>().mockReturnValueOnce(initial.promise).mockReturnValueOnce(unrelated.promise).mockReturnValueOnce(replacement.promise);
   const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
@@ -146,7 +146,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
   const effort = { kind: "effort", effort: "high" } as const;
   const accepted = { kind: "catalog", choice: { connection: "accepted", model: "keep" } } as const;
-  const same = () => ({ provider: { api: "responses" }, stable: { api: "responses" }, accepted: { api: "responses" } });
+  const same = () => ({ provider: { api: "responses", definition_id: "provider-v1" }, stable: { api: "responses", definition_id: "stable-id", base_url: "https://stable.example/" }, accepted: { api: "responses", definition_id: "accepted-id", base_url: "https://accepted.example/" } });
   try {
     picker.open();
     expect(modelList).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     expect(picker.view.value.catalogue).toEqual([{ connection: "accepted", ids: ["keep"] }]);
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();
-    await publication(picker.view, view => view.qualified && view.kinds.get("provider") === "agent", () => replacement.resolve(publishConfig({ ...same(), provider: { kind: "agent", handler: { command: ["replacement"] } } })));
+    await publication(picker.view, view => view.qualified && view.kinds.get("provider") === "agent", () => replacement.resolve(publishConfig({ ...same(), provider: { definition_id: "provider-v2", kind: "agent", handler: { command: ["replacement"] } } })));
     expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "accepted", "provider"]);
     old.resolve(delivered("provider", "old"));
     await old.promise;
@@ -179,18 +179,18 @@ it("holds picker writes during a config hint and retires only the replaced defin
   } finally { picker.dispose(); config.leave(); }
 });
 
-it("cannot reuse a redacted definition across publications, and distinguishes config refusal from pending", async () => {
+it("replaces a redacted definition only when the loaded ID changes, not on a refusal or file change", async () => {
   const owner = signal<OwnerView>(connected("a"));
   type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
   type Config = Awaited<ReturnType<Operations["configGet"]>>;
   // The hidden component was removed from the URL, not replaced by a marker.
-  const wire = (change: string): Config => ({ ok: true, value: { loaded: {
-    content_hash: change, values: { connections: { provider: { base_url: "https://provider.example/" }, stable: { api: "responses" } } },
+  const wire = (change: string, loadedId: string): Config => ({ ok: true, value: { loaded: {
+    content_hash: change, values: { connections: { provider: { base_url: "https://provider.example/", definition_id: loadedId }, stable: { api: "responses", definition_id: "stable-id" }, missing: { kind: "http" } } },
     redacted_fields: ["connections.provider.base_url"],
-  }, file: {} } });
-  const refused = deferred<Config>(), replaced = deferred<Config>();
-  const configGet = vi.fn<Operations["configGet"]>().mockResolvedValueOnce(wire("before-rotation"))
-    .mockReturnValueOnce(refused.promise).mockReturnValueOnce(replaced.promise);
+  }, file: { values: { connections: { provider: { definition_id: change }, missing: { definition_id: "file-only" } } } } } });
+  const refused = deferred<Config>(), unchanged = deferred<Config>(), replaced = deferred<Config>();
+  const configGet = vi.fn<Operations["configGet"]>().mockResolvedValueOnce(wire("saved-before", "loaded-before"))
+    .mockReturnValueOnce(refused.promise).mockReturnValueOnce(unchanged.promise).mockReturnValueOnce(replaced.promise);
   const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
   const fresh = deferred<Catalog>();
@@ -217,7 +217,12 @@ it("cannot reuse a redacted definition across publications, and distinguishes co
     expect(setThreadModel).not.toHaveBeenCalled();
     expect(configGet).toHaveBeenCalledTimes(2);
     config.configChanged();
-    await publication(picker.view, view => view.configStatus === "ready", () => replaced.resolve(wire("after-rotation")));
+    await publication(picker.view, view => view.configStatus === "ready", () => unchanged.resolve(wire("saved-changed", "loaded-before")));
+    expect(picker.view.value.catalogue).toEqual(catalogue.catalogue);
+    expect(picker.view.value.kinds.has("missing")).toBe(false);
+    expect(modelList).toHaveBeenCalledTimes(2);
+    config.configChanged();
+    await publication(picker.view, view => view.configStatus === "ready", () => replaced.resolve(wire("saved-changed", "loaded-after")));
     expect(picker.view.value.catalogue).toEqual([{ connection: "stable", ids: ["unchanged"] }]);
     expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "provider"]);
     await picker.write(old);
