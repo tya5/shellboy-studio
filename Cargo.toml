@@ -43,8 +43,8 @@ next-cwds = ["next-tags"]
 
 [dependencies]
 # Task-only Core #598 pin for Trim; release pins are unchanged.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "e3157129a658944f9a5d000b1498b77ba2f67a8c" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "e3157129a658944f9a5d000b1498b77ba2f67a8c" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "a0b2aa34b8195e706975d2d629028eddde223b65" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "a0b2aa34b8195e706975d2d629028eddde223b65" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "ws", "json"] }
