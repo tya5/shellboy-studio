@@ -134,12 +134,28 @@ impl<O: Owner> Apps<O> {
 
     /// One owner read or call, under the bridge's shared call bound.
     pub(crate) async fn owner_value(&self, command: Command) -> Result<Value, Value> {
+        self.owner_value_at(command, None).await
+    }
+
+    async fn owner_value_at(
+        &self,
+        command: Command,
+        instance: Option<&str>,
+    ) -> Result<Value, Value> {
         let _permit = self
             .global
             .acquire()
             .await
             .map_err(|_| json!({"code":"shutting_down","message":"Studio is stopping"}))?;
-        match self.owner.call(command, None, None).await {
+        let response = match instance {
+            Some(instance) => {
+                self.owner
+                    .call_selected(instance, command, None, None)
+                    .await
+            }
+            None => self.owner.call(command, None, None).await,
+        };
+        match response {
             Ok(response) => {
                 let value = serde_json::to_value(&response).unwrap_or(Value::Null);
                 if value["ok"] == true {
@@ -223,12 +239,20 @@ impl<O: Owner> Apps<O> {
         Ok(json!({ "name": name, "title": latest.title, "params": params }))
     }
 
-    pub(crate) async fn resolve_link(&self, folder: &str) -> Result<Value, LaunchFail> {
-        let found = catalog::resolve_folder(&|command| self.owner_value(command), folder).await?;
+    pub(crate) async fn resolve_link(
+        &self,
+        instance: &str,
+        folder: &str,
+    ) -> Result<Value, LaunchFail> {
+        let found = catalog::resolve_folder(
+            &|command| self.owner_value_at(command, Some(instance)),
+            folder,
+        )
+        .await?;
         if found.len() != 1 {
             let candidates: Vec<_> = found
                 .iter()
-                .map(|app| json!({"name": app.artifact, "title": app.title, "thread": app.thread}))
+                .map(|app| json!({"name": app.artifact, "title": app.title, "thread": app.thread, "folder_key": app.folder_key()}))
                 .collect();
             return Err(LaunchFail(
                 "duplicate_app",
@@ -237,7 +261,9 @@ impl<O: Owner> Apps<O> {
             ));
         }
         let latest = &found[0];
-        Ok(json!({ "name": latest.artifact, "title": latest.title }))
+        Ok(
+            json!({ "name": latest.artifact, "title": latest.title, "folder_key": latest.folder_key() }),
+        )
     }
 
     async fn launch_declarations(
@@ -269,17 +295,41 @@ impl<O: Owner> Apps<O> {
     /// A relative URL that serves the artifact's latest version: a fresh session in the path. An app
     /// gets a host (and the API); a `text/html` artifact of any other kind is one static page.
     pub async fn open(self: &Arc<Self>, name: &str) -> Result<Value, Fail> {
-        self.open_with_params(name, None)
+        self.open_at(name, None, None)
             .await
             .map_err(|LaunchFail(code, message, _)| (code, message))
     }
 
-    pub(crate) async fn open_with_params(
+    pub(crate) async fn open_at(
         self: &Arc<Self>,
         name: &str,
         values: Option<&Value>,
+        portable: Option<(&str, &str)>,
     ) -> Result<Value, LaunchFail> {
-        let latest = self.latest(name).await?;
+        let latest = if let Some((instance, folder_key)) = portable {
+            let latest = catalog::latest(
+                &|command| self.owner_value_at(command, Some(instance)),
+                name,
+            )
+            .await
+            .map_err(|error| match owner_fail(error) {
+                ("app_not_found", _) => (
+                    "app_link_expired",
+                    "The resolved app is no longer registered".into(),
+                ),
+                other => other,
+            })?;
+            if !latest.folder_key().is_some_and(|key| key == folder_key) {
+                return Err((
+                    "app_link_expired",
+                    "This app no longer matches the resolved folder".into(),
+                )
+                    .into());
+            }
+            latest
+        } else {
+            self.latest(name).await?
+        };
         if !self.owner.is_local_ipc() {
             return Err(content_unreachable().into());
         }
@@ -333,7 +383,7 @@ impl<O: Owner> Apps<O> {
             ));
         }
         Ok(
-            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params}),
+            json!({"name": name, "url": app_url(&session, ENTRY), "thread": latest.thread, "title": latest.title, "page": page, "params": params, "folder_key": latest.folder_key()}),
         )
     }
 

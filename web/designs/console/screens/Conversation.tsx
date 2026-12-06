@@ -28,8 +28,8 @@ import type { HandoffRecord } from "../../../data/src/handoff";
 import { speakerOf, type Speaker } from "../../../ui-core/src/conversation";
 import { CANONICAL_CASES, scopeIssuedWorkFacts, type CanonicalCase, projectHistoryWindowItems, projectSavedItems, withPresentationContainers, normalizeLiveWorkFacts, projectOwnedHandoffFacts, workDisplayMetadata, type NormalizedSavedItem } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
-import { Markdown, MessageAppLinks } from "../system/components/Message";
-import { ConversationAppLink } from "./ConversationAppLink";
+import { Markdown } from "../system/components/Message";
+import { ConversationAppLinks } from "./ConversationAppLink";
 import type { RecoveryRunTarget } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
@@ -1175,8 +1175,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
 }
 
 export function Conversation(props: Parameters<typeof ConversationContent>[0]) {
-  const renderLink = useCallback((href: string, children: ComponentChildren) => <ConversationAppLink model={props.model} href={href}>{children}</ConversationAppLink>, [props.model]);
-  return <MessageAppLinks.Provider value={renderLink}><ConversationContent {...props} /></MessageAppLinks.Provider>;
+  return <ConversationAppLinks model={props.model}><ConversationContent {...props} /></ConversationAppLinks>;
 }
 
 function ConversationContent({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {

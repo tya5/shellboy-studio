@@ -31,7 +31,14 @@ export interface AppErrorReport {
 export type AppSendState = { kind: "idle" } | { kind: "sending" } | { kind: "sent" } | { kind: "failed"; message: string };
 
 type OwnerFact = ReturnType<ShellboyData["owner"]["peek"]>;
-type LaunchRefusal = { message: string; field?: string };
+export type AppLinkTarget = { name: string; folderKey: string };
+export type AppLinkOwner = Extract<OwnerFact, { state: "connected" }>;
+export type AppLinkResolution =
+  | { kind: "unique"; owner: AppLinkOwner; target: AppLinkTarget }
+  | { kind: "duplicate"; owner: AppLinkOwner; candidates: readonly (AppLinkTarget & { title: string; thread: string })[] }
+  | { kind: "disconnected" | "retired" | "missing" }
+  | { kind: "failed"; message: string };
+type LaunchRefusal = { message: string; field?: string; expiredLink?: boolean };
 export type LaunchSettlement = { kind: "accepted"; tab: OpenApp } | { kind: "refused"; refusal: LaunchRefusal } | { kind: "retired" };
 const retired: LaunchSettlement = { kind: "retired" };
 const refused = (message: string, field?: string): LaunchSettlement => ({ kind: "refused", refusal: { message, field } });
@@ -52,6 +59,7 @@ export interface OpenApp {
   launchRefusal?: LaunchRefusal;
   owner: OwnerFact;
   name: string;
+  folderKey?: string;
   query?: string;
   title: string;
   params: LaunchValues;
@@ -217,30 +225,33 @@ export class AppsModel {
     } else if (this.launch.peek()) this.launch.value = { ...this.launch.peek()!, busy: false };
   }
 
-  async resolveLink(folder: string, cancel: Cancel) {
+  async resolveLink(folder: string, cancel: Cancel): Promise<AppLinkResolution> {
     const owner = this.data.owner.peek();
-    if (owner.state !== "connected") return { kind: "disconnected" } as const;
-    const out = await this.ops.appsResolveLink(folder, { cancel });
+    if (owner.state !== "connected" || !owner.info.instance_id) return { kind: "disconnected" } as const;
+    const out = await this.ops.appsResolveLink(folder, { cancel, selectedInstance: owner.info.instance_id });
     if (cancel.cancelled || owner !== this.data.owner.peek()) return { kind: "retired" } as const;
     if (out.ok) {
       const name = str(out.value.name);
-      return name ? { kind: "unique", owner, name } as const : { kind: "failed", message: "Invalid app resolution" } as const;
+      const folderKey = str(out.value.folder_key);
+      return name && folderKey ? { kind: "unique", owner, target: { name, folderKey } } as const : { kind: "failed", message: "Invalid app resolution" } as const;
     }
     if (out.error.kind === "owner" && out.error.code === "unknown_app") return { kind: "missing" } as const;
     if (out.error.kind === "owner" && out.error.code === "duplicate_app") {
       const details = out.error.details;
       const rows = details && typeof details === "object" && "candidates" in details ? details.candidates : undefined;
       if (Array.isArray(rows)) {
-        const candidates = rows.flatMap(row => row && typeof row.name === "string" && typeof row.title === "string" && typeof row.thread === "string"
-          ? [{ name: row.name as string, title: row.title as string, thread: row.thread as string }] : []);
+        const candidates = rows.flatMap(row => row && typeof row.name === "string" && typeof row.title === "string" && typeof row.thread === "string" && typeof row.folder_key === "string" && row.folder_key.length > 0
+          ? [{ name: row.name as string, title: row.title as string, thread: row.thread as string, folderKey: row.folder_key as string }] : []);
         if (candidates.length > 1 && candidates.length === rows.length) return { kind: "duplicate", owner, candidates } as const;
       }
     }
     return { kind: "failed", message: out.error.message } as const;
   }
 
-  openResolvedLink(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
-    return owner === this.data.owner.peek() && !cancel.cancelled ? this.admitOpen(name, values, cancel) : Promise.resolve(retired);
+  openResolvedLink(owner: AppLinkOwner, target: AppLinkTarget, values: LaunchValues, cancel: Cancel): Promise<LaunchSettlement> {
+    const instance = owner.info.instance_id;
+    return instance && owner === this.data.owner.peek() && !cancel.cancelled
+      ? this.admitOpen(target.name, values, cancel, { instance, folderKey: target.folderKey }) : Promise.resolve(retired);
   }
 
   open(name: string, query?: string): Promise<LaunchSettlement> {
@@ -261,7 +272,7 @@ export class AppsModel {
     return settled;
   }
 
-  private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel): Promise<LaunchSettlement> {
+  private async admitOpen(name: string, values: LaunchValues, cancel?: Cancel, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
     const owner = this.data.owner.peek();
     let query: string;
     try { query = canonicalQuery(values); }
@@ -269,29 +280,32 @@ export class AppsModel {
     if (query.length > 4096) return refused("Launch values are too large for a bookmark");
     const find = (query: string) => this.tabs.peek().find(tab => tab.owner === owner && tab.name === name && tab.query === query);
     const tab = find(query);
-    if (tab) return { kind: "accepted", tab };
+    if (tab && !portable) return { kind: "accepted", tab };
     const key = appTabKey(name, query);
     const pending = this.opening.get(key);
     if (pending?.owner === owner && !pending.cancel?.cancelled) return retired;
     const admission = { owner, cancel };
     this.opening.set(key, admission);
     try {
-      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId);
+      const settled = await this.mint(owner, name, values, cancel, ++this.nextTabId, portable);
       if (owner !== this.data.owner.peek() || cancel?.cancelled) return retired;
       if (settled.kind !== "accepted") return settled;
       const existing = find(settled.tab.query ?? "");
-      if (existing) return { kind: "accepted", tab: existing };
-      this.tabs.value = [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
+      if (existing && (!portable || existing.folderKey === portable.folderKey)) return { kind: "accepted", tab: existing };
+      this.tabs.value = existing ? this.tabs.peek().map(tab => tab === existing ? settled.tab : tab)
+        : [...this.tabs.peek().filter(tab => tab.owner === owner), settled.tab];
       return settled;
     } finally {
       if (this.opening.get(key) === admission) this.opening.delete(key);
     }
   }
 
-  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number): Promise<LaunchSettlement> {
-    const out = await this.ops.appsOpen(name, values, { cancel });
+  private async mint(owner: OwnerFact, name: string, values: LaunchValues, cancel: Cancel | undefined, id: number, portable?: { instance: string; folderKey: string }): Promise<LaunchSettlement> {
+    const out = await (portable ? this.ops.appsOpen(name, values, { cancel, selectedInstance: portable.instance }, portable.folderKey)
+      : this.ops.appsOpen(name, values, { cancel }));
     if (cancel?.cancelled || owner !== this.data.owner.peek()) return retired;
     if (!out.ok) {
+      if (out.error.kind === "owner" && out.error.code === "app_link_expired") return { kind: "refused", refusal: { message: out.error.message, expiredLink: true } };
       const details = out.error.kind === "owner" && out.error.code === "invalid_params" ? out.error.details : undefined;
       const field = details && typeof details === "object" && "parameter" in details ? str(details.parameter) : undefined;
       return refused(out.error.message, field);
@@ -303,7 +317,7 @@ export class AppsModel {
     const accepted = Object.freeze(Object.fromEntries(Object.entries(raw))) as LaunchValues;
     const query = canonicalQuery(accepted);
     const thread = str(out.value.thread);
-    const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
+    const made: OpenApp = { id, owner, name, folderKey: str(out.value.folder_key), title: str(out.value.title) ?? name, query, params: accepted, url, thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
       const got = await this.ops.threadGet(thread);
       if (got.ok) {
