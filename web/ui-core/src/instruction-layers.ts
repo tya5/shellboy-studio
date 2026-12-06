@@ -14,18 +14,47 @@ const sameGeneration = (a: { hint: number; turn?: unknown } | undefined, b: Dema
 export const resolveInstruction = (rows: readonly InstructionLayer[] | undefined, target: InstructionLayer) =>
   rows?.find(row => layerIdentity(row) === layerIdentity(target) && row.registration === target.registration);
 
-type WriteEvent = { kind: 'receipt'; result: Receipt | OpError }
-  | { kind: 'publication'; afterWrite: boolean; accepted: boolean };
+type Read = { demand: Demand };
+type State = { demand?: Demand; read?: Read; publication?: Publication; write: WriteState };
+type Event = { type: 'demand'; demand?: Demand; cached?: Publication }
+  | { type: 'submit'; target: string }
+  | { type: 'receipt'; result: Receipt | OpError }
+  | { type: 'publication'; read: Read; result: { rows: readonly InstructionLayer[] } | { error: OpError } };
+export const initialInstructionState: State = { write: { kind: 'done' } };
 
-export function settleInstruction(state: WriteState, event: WriteEvent): WriteState {
-  if (event.kind === 'publication') {
-    if (state.kind !== 'awaiting' || !event.afterWrite) return state;
-    return event.accepted ? { kind: 'done' } : { kind: 'unavailable', target: state.target };
+/** One current walk; only its accepted publication can settle an awaiting write. */
+export function transitionInstructionLayers(state: State, event: Event): { state: State; read?: Read } {
+  const start = (next: State, demand: Demand) => {
+    const read = { demand };
+    return { state: { ...next, read }, read };
+  };
+  switch (event.type) {
+    case 'demand': {
+      const demand = event.demand;
+      if (!demand) return { state: initialInstructionState };
+      const sameScope = !!state.demand && keyOf(state.demand) === keyOf(demand);
+      if (sameScope && sameGeneration(state.demand, demand)) return { state };
+      const next = { ...(sameScope ? state : initialInstructionState), demand, read: undefined,
+        publication: sameScope ? state.publication : event.cached };
+      return !sameScope && sameGeneration(event.cached, demand) ? { state: next } : start(next, demand);
+    }
+    case 'submit':
+      return { state: { ...state, write: { kind: 'writing', target: event.target } } };
+    case 'receipt': {
+      const { write, demand } = state;
+      if (write.kind !== 'writing' || !demand) return { state };
+      if (event.result === 'changed') return start({ ...state, write: { ...write, kind: 'awaiting' } }, demand);
+      return { state: { ...state, write: event.result === 'unchanged' ? { kind: 'done' }
+        : { kind: 'failed', target: write.target, error: event.result } } };
+    }
+    case 'publication': {
+      if (state.read !== event.read) return { state };
+      const { hint, turn } = event.read.demand;
+      const { write } = state;
+      return { state: { ...state, read: undefined, publication: { hint, turn, ...event.result },
+        write: write.kind !== 'awaiting' ? write : 'error' in event.result ? { kind: 'unavailable', target: write.target } : { kind: 'done' } } };
+    }
   }
-  if (state.kind !== 'writing') return state;
-  if (event.result === 'unchanged') return { kind: 'done' };
-  if (event.result === 'changed') return { ...state, kind: 'awaiting' };
-  return { kind: 'failed', target: state.target, error: event.result };
 }
 
 /** Demand owns I/O; the shared budget owns displayed cuts and cold retention. */
@@ -34,7 +63,7 @@ export class InstructionLayers {
   readonly publication = signal<Publication>();
   readonly loading = signal(false);
   private readonly retained: RetainedMap<string, Extract<Publication, { rows: unknown }>>;
-  private demand?: Demand;
+  private state = initialInstructionState;
   private flight?: Cancel;
   private release?: () => void;
   private operation?: object;
@@ -47,28 +76,36 @@ export class InstructionLayers {
   }
 
   observe(next?: Demand) {
-    const previous = this.demand;
+    const previous = this.state.demand;
     const key = next && keyOf(next);
-    const sameScope = !!key && !!previous && key === keyOf(previous);
-    if (sameScope && next && sameGeneration(previous, next)) return;
-    this.demand = next;
-    if (sameScope && this.write.peek().kind === 'awaiting') return;
-    this.flight?.cancel();
-    if (!sameScope) {
-      this.release?.();
+    if ((previous && keyOf(previous)) !== key) {
+      const release = this.release;
       this.release = key ? this.retained.pin(key) : undefined;
+      release?.();
       this.operation = undefined;
-      this.write.value = { kind: 'done' };
-      this.publication.value = key ? this.retained.peek(key) : undefined;
     }
-    const cached = key && this.retained.peek(key);
-    this.loading.value = !!next && (!cached || !sameGeneration(cached, next));
-    if (next && key && this.loading.peek()) void this.load(next, key);
+    this.advance({ type: 'demand', demand: next, cached: key ? this.retained.peek(key) : undefined });
   }
 
   dispose() { this.observe(); this.retained.clear(); }
 
-  private async load(demand: Demand, key: string, afterWrite = false) {
+  private advance(event: Event) {
+    const previous = this.state;
+    const { state, read } = transitionInstructionLayers(previous, event);
+    if (state === previous) return;
+    this.state = state;
+    if (previous.read !== state.read) this.flight?.cancel();
+    batch(() => {
+      this.write.value = state.write;
+      this.publication.value = state.publication;
+      this.loading.value = !!state.read;
+      if (read) void this.load(read);
+    });
+  }
+
+  private async load(read: Read) {
+    const { demand } = read;
+    const key = keyOf(demand);
     const cancel = this.flight = new Cancel();
     const rows: InstructionLayer[] = [];
     const seen = new Set<string>();
@@ -78,19 +115,12 @@ export class InstructionLayers {
     let temporaryBytes = 0;
     const staging = this.budget.reserve(bytes, () => cancel.cancel());
     const publish = (result: { rows: readonly InstructionLayer[] } | { error: OpError }) => batch(() => {
+      if (this.state.read !== read) return;
       staging?.release();
-      const publication = { hint: demand.hint, turn: demand.turn, ...result };
-      if ('rows' in publication && !this.retained.set(key, publication, bytes)) {
-        this.publication.value = { hint: demand.hint, turn: demand.turn, error: invalid('Instruction list exceeds retained capacity') };
-      } else this.publication.value = publication;
-      this.loading.value = false;
-      const accepted = this.publication.peek();
-      this.write.value = settleInstruction(this.write.peek(), { kind: 'publication', afterWrite, accepted: !!accepted && 'rows' in accepted });
-      const next = this.demand;
-      if (afterWrite && next && keyOf(next) === key && !sameGeneration(demand, next)) {
-        this.loading.value = true;
-        void this.load(next, key);
+      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, turn: demand.turn, ...result }, bytes)) {
+        result = { error: invalid('Instruction list exceeds retained capacity') };
       }
+      this.advance({ type: 'publication', read, result });
     });
     const capacity = () => publish({ error: invalid('Instruction list exceeds retained capacity') });
     if (!staging) { capacity(); return; }
@@ -121,7 +151,7 @@ export class InstructionLayers {
   }
 
   submit(change: LayerWrite, selectedInstance: string): boolean {
-    const demand = this.demand;
+    const demand = this.state.demand;
     const publication = this.publication.peek();
     if (!demand || demand.instance !== selectedInstance || !publication || !('rows' in publication) || this.loading.peek() || this.operation) return false;
     if (['writing', 'awaiting'].includes(this.write.peek().kind)) return false;
@@ -133,7 +163,7 @@ export class InstructionLayers {
     if (demand.thread ? change.kind !== 'toggle' || change.row.thread !== demand.thread
       : change.kind !== 'add' && (change.row.thread || (change.kind !== 'toggle' && change.row.readOnly))) return false;
     const operation = this.operation = {};
-    this.write.value = { kind: 'writing', target: target(change) };
+    this.advance({ type: 'submit', target: target(change) });
     void this.ops.writeInstruction(change, { selectedInstance, canSend: () => {
       const accepted = this.publication.peek();
       return this.operation === operation && !!accepted && 'rows' in accepted &&
@@ -143,15 +173,7 @@ export class InstructionLayers {
       this.operation = undefined;
       const receipt = !result.ok ? result.error : result.value.outcome === 'changed' || result.value.outcome === 'unchanged'
         ? result.value.outcome : invalid('Invalid instruction write outcome');
-      batch(() => {
-        this.write.value = settleInstruction(this.write.peek(), { kind: 'receipt', result: receipt });
-        const current = this.demand;
-        if (receipt === 'changed' && current) {
-          this.flight?.cancel();
-          this.loading.value = true;
-          void this.load(current, keyOf(current), true);
-        }
-      });
+      this.advance({ type: 'receipt', result: receipt });
     });
     return true;
   }

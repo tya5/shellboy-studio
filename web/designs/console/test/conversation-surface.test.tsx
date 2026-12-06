@@ -15,7 +15,7 @@ import { qualifiedSettingsDestination, transitionConversationSurface } from "../
 
 import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
 import { InstructionList } from "../screens/Instructions";
-import { threadSettingsEntry, useThreadSettingsDestination, type InstructionsRequest } from "../screens/thread-settings-destination";
+import { threadSettingsEntry, useInstructionsBinding, useThreadSettingsDestination } from "../screens/thread-settings-destination";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { details } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
@@ -75,18 +75,18 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
   };
   function AdmittedConversation() {
-    const [request, setRequest] = useState<InstructionsRequest>();
+    const { onThreadSettings, instructionRequest, consumeInstructions } = useInstructionsBinding(() => ({ instance: "selected", thread: "lead" }));
     const [tab, setTab] = useState<"info" | "settings">("info");
     const [collapsed, setCollapsed] = useState(placement === "dock");
     const [requestedThread, setRequestedThread] = useState<string>();
     const [state, dispatch] = useReducer(transitionConversationSurface, {});
     const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
       open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
-    const { destination } = useThreadSettingsDestination({ request, consumeRequest: () => setRequest(undefined), instance: "selected", thread: "lead",
+    const { destination } = useThreadSettingsDestination({ request: instructionRequest, consumeRequest: consumeInstructions, instance: "selected", thread: "lead",
       tab, requestedDestination: state.destination, dispatch, panel, panelCollapsed: collapsed,
       setTab: next => { if (next === "info" || next === "settings") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
     return <>
-      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[threadSettingsEntry(t, () => setRequest({ instance: "selected", thread: "lead", field: "instructions" }))]} />
+      <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[threadSettingsEntry(t, onThreadSettings)]} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "info", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />

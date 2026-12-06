@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import type { Translate } from "../../../ui-core/src/i18n";
 import type { RightPanelTab } from "../../../ui-core/src/model";
 import type { MenuEntry } from "../system/components/Menu";
@@ -7,6 +7,18 @@ import { qualifiedSettingsDestination, type ConversationSurfaceIntent } from "./
 import type { SettingsDestination } from "./ThreadSettingsPanel";
 
 export type InstructionsRequest = { instance: string; thread: string; field: "instructions" };
+
+export function useInstructionsBinding(readScope: () => { thread?: string; instance?: string | null }) {
+  const [instructionRequest, setRequest] = useState<InstructionsRequest>();
+  return {
+    onThreadSettings: () => {
+      const { thread, instance } = readScope();
+      if (thread && instance) setRequest({ thread, instance, field: "instructions" });
+    },
+    instructionRequest,
+    consumeInstructions: () => setRequest(undefined),
+  };
+}
 
 export function threadSettingsEntry(t: Translate, onSelect: () => void): MenuEntry {
   return { key: "thread-settings", icon: "settings.applicationPanel", label: t("instructions.threadSettings"), onSelect };
