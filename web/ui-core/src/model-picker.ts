@@ -95,7 +95,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
 
 type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
-type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel"> };
+type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   private readonly loaded = computed(() => {
@@ -189,7 +189,18 @@ export class ModelPicker {
   }
   private async readModels(thread: string, receipt: ListReceipt, cancel: Cancel) {
     const connection = receipt.connection;
-    const out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
+    let out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
+    // An agent publishes its models only from a connection check. Opening the
+    // picker runs that launch-and-handshake check once; it never sends a prompt.
+    if (out.ok && !out.value.models.length && this.demand.peek().kinds.get(connection) === "agent" && !cancel.cancelled) {
+      const instance = receipt.scope.owner.state === "connected" ? receipt.scope.owner.info.instance_id : undefined;
+      const checked = await this.data.operations.agentConnectionTest(connection, {
+        ...(instance && { selectedInstance: instance }),
+        canSend: () => !cancel.cancelled && this.requests.get(receipt) === cancel,
+        onSent() {},
+      });
+      if (checked.ok && !cancel.cancelled) out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
+    }
     this.requests.delete(receipt);
     if (cancel.cancelled) return;
     const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }

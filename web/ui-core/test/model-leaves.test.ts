@@ -140,7 +140,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     : args?.connection === "provider" ? ++providerReads === 1 ? old.promise : fresh.promise
     : Promise.resolve(delivered("accepted", "keep")));
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn() } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
@@ -179,6 +179,33 @@ it("holds picker writes during a config hint and retires only the replaced defin
   } finally { picker.dispose(); config.leave(); }
 });
 
+it("checks an agent connection once when its catalogue is empty, then lists and saves its models", async () => {
+  const owner = signal<OwnerView>(connected("a"));
+  type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
+  type Config = Awaited<ReturnType<Operations["configGet"]>>;
+  const loaded: Config = { ok: true, value: { loaded: { values: { connections: { claude: { kind: "agent", definition_id: "claude-v1", handler: { command: ["handler"] } } } }, redacted_fields: [] }, file: {} } };
+  const config = new ConfigEditor({ configGet: vi.fn<Operations["configGet"]>().mockResolvedValue(loaded), configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
+  config.observeInstance("a");
+  let reads = 0;
+  const modelList = vi.fn<Operations["modelList"]>(async (): Promise<Catalog> => ({ ok: true, value: { connection: "claude", api: "agent", models: ++reads === 1 ? [] : ["sonnet", "haiku"] } }));
+  const agentConnectionTest = vi.fn<Operations["agentConnectionTest"]>(async (connection, hooks) => {
+    expect([connection, hooks.selectedInstance, hooks.canSend()]).toEqual(["claude", "a", true]);
+    return { ok: true, value: {} as never };
+  });
+  const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest } }, config,
+    { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
+  try {
+    const view = await publication(picker.view, next => next.catalogue.some(entry => entry.ids.length > 0), () => picker.open());
+    expect(view.catalogue).toEqual([{ connection: "claude", ids: ["haiku", "sonnet"] }]);
+    expect(agentConnectionTest).toHaveBeenCalledTimes(1);
+    expect(modelList).toHaveBeenCalledTimes(2);
+    await picker.write({ kind: "catalog", choice: { connection: "claude", model: "sonnet" } });
+    expect(setThreadModel.mock.calls.map(([thread, changes]) => [thread, changes])).toEqual([["lead", { connection: "claude", model: "sonnet" }]]);
+  } finally { picker.dispose(); config.leave(); }
+});
+
 it("replaces a redacted definition only when the loaded ID changes, not on a refusal or file change", async () => {
   const owner = signal<OwnerView>(connected("a"));
   type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
@@ -200,7 +227,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     ? ++providerReads === 1 ? Promise.resolve(delivered("provider", "old")) : fresh.promise
     : Promise.resolve(delivered("stable", "unchanged")));
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn() } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
