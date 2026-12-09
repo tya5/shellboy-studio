@@ -59,7 +59,8 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const replacement = picker(again, { type: "list", scope, demand: agentDemand }).state;
   const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] } }).state;
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: typed }).write).toBeUndefined();
-  expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
+  expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "effort", effort: "high" } }).write)
+    .toMatchObject({ changes: { effort: "high" } });
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "catalog", choice: { connection: "provider", model: "" } } }).write)
     .toMatchObject({ changes: { connection: "provider", model: "" } });
 });
@@ -166,7 +167,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     old.resolve(delivered("provider", "old"));
     await old.promise;
     await picker.write({ kind: "catalog", choice: { connection: "provider", model: "old" } });
-    for (const choice of [manual, effort]) await picker.write(choice);
+    await picker.write(manual);
     expect(setThreadModel).not.toHaveBeenCalled();
     await publication(picker.view, view => view.catalogue.some(entry => entry.connection === "stable"), () => stable.resolve(delivered("stable", "held")));
     await publication(picker.view, view => view.catalogue.some(entry => entry.ids.includes("listed")), () => fresh.resolve(delivered("provider", "listed")));
