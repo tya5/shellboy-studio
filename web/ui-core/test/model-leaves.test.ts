@@ -198,7 +198,7 @@ it("checks an agent connection once when its catalogue is empty, then lists and 
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
   try {
     const view = await publication(picker.view, next => next.catalogue.some(entry => entry.ids.length > 0), () => picker.open());
-    expect(view.catalogue).toEqual([{ connection: "claude", ids: ["haiku", "sonnet"] }]);
+    expect(view.catalogue).toEqual([{ connection: "claude", ids: ["sonnet", "haiku"] }]);
     expect(agentConnectionTest).toHaveBeenCalledTimes(1);
     expect(modelList).toHaveBeenCalledTimes(2);
     await picker.write({ kind: "catalog", choice: { connection: "claude", model: "sonnet" } });
