@@ -193,10 +193,10 @@ export class ModelPicker {
     // An agent publishes its models only from a connection check. Opening the
     // picker runs that launch-and-handshake check once; it never sends a prompt.
     if (out.ok && !out.value.models.length && this.demand.peek().kinds.get(connection) === "agent" && !cancel.cancelled) {
-      const instance = receipt.scope.owner.state === "connected" ? receipt.scope.owner.info.instance_id : undefined;
+      // A diagnostic, not Core management: it targets the connected owner, so it
+      // also works where Studio runs without authentication.
       const checked = await this.data.operations.agentConnectionTest(connection, {
-        ...(instance && { selectedInstance: instance }),
-        canSend: () => !cancel.cancelled && this.requests.get(receipt) === cancel,
+        canSend: () => !cancel.cancelled && this.requests.get(receipt) === cancel && this.data.owner.peek() === receipt.scope.owner,
         onSent() {},
       });
       if (checked.ok && !cancel.cancelled) out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
