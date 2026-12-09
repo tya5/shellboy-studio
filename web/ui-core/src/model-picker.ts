@@ -205,7 +205,8 @@ export class ModelPicker {
     if (cancel.cancelled) return;
     const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }
       : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
-      : { ids: [...new Set(out.value.models)].sort() };
+      // An agent lists its models in its own preference order; HTTP catalogues are sorted.
+      : { ids: this.demand.peek().kinds.get(connection) === "agent" ? [...new Set(out.value.models)] : [...new Set(out.value.models)].sort() };
     this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
