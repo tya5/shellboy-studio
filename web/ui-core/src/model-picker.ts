@@ -82,7 +82,8 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         if (!model || !choice.connection || event.demand.kinds.get(choice.connection) !== "http") return { state: previous };
         changes = { connection: choice.connection, model };
       } else {
-        if (!view.connection || event.demand.kinds.get(view.connection) !== "http") return { state: previous };
+        // An agent applies effort through its own thought-level option before the next prompt.
+        if (!view.connection || !event.demand.kinds.has(view.connection)) return { state: previous };
         changes = { effort: choice.effort };
       }
       const receipt = { scope: session.scope };

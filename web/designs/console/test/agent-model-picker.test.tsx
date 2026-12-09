@@ -100,10 +100,10 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(hasEffort()).toBe(true);
   act(() => { details.value = { connection: "claude-local", model: "Sonnet", effort: "high" }; });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
-  expect(hasEffort()).toBe(false);
+  expect(hasEffort()).toBe(true);
   expect(host.querySelector(`input[aria-label="${t("model.search")}"]`)).toBe(search);
   filter("no-match");
-  expect(host.querySelector('[role="group"] [role="status"]')?.textContent).toBe(t("model.empty"));
+  expect(host.querySelector(`[role="group"]:not([aria-label="${t("model.effort")}"]) [role="status"]`)?.textContent).toBe(t("model.empty"));
   expect(host.textContent).not.toContain(t("model.emptyManual"));
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
@@ -116,5 +116,6 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(onSelect).toHaveBeenLastCalledWith({ connection: "custom-local", model: "" });
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(document.activeElement).toBe(trigger);
-  expect(trigger.textContent).not.toContain("high");
+  // An agent Thread shows its effort beside the model, as an HTTP Thread does.
+  expect(trigger.textContent).toContain("high");
 });
