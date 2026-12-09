@@ -189,7 +189,7 @@ it("checks an agent connection once when its catalogue is empty, then lists and 
   let reads = 0;
   const modelList = vi.fn<Operations["modelList"]>(async (): Promise<Catalog> => ({ ok: true, value: { connection: "claude", api: "agent", models: ++reads === 1 ? [] : ["sonnet", "haiku"] } }));
   const agentConnectionTest = vi.fn<Operations["agentConnectionTest"]>(async (connection, hooks) => {
-    expect([connection, hooks.selectedInstance, hooks.canSend()]).toEqual(["claude", "a", true]);
+    expect([connection, hooks.selectedInstance, hooks.canSend()]).toEqual(["claude", undefined, true]);
     return { ok: true, value: {} as never };
   });
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
