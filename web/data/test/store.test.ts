@@ -389,7 +389,7 @@ describe("history capability is required", () => {
 });
 
 describe("resync, restart and loss", () => {
-  it("recovers the demanded child scope across restart, gap and a reconnect hello", async () => {
+  it("refreshes a disconnected child scope on hello and dispatches its explicit Retry", async () => {
     const { data, t, db } = await setup();
     respondAsOwner(t, db);
     const key = childPageKey("parent", "exclude");
@@ -398,7 +398,6 @@ describe("resync, restart and loss", () => {
       const query = args as { parent?: string; archived?: string; cursor?: string };
       return query.parent === "parent" && query.archived === "exclude" && query.cursor === undefined;
     });
-    const replacement = { state: "connected" as const, info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } };
     const accept = async (reserved: ReturnType<typeof first>, id: string, cursor?: string) => {
       const call = await reserved;
       const arrived = signalArrival(() => page()?.items.includes(id) ? true : undefined);
@@ -416,40 +415,34 @@ describe("resync, restart and loss", () => {
       t.open();
       t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
       t.ok(interrupted.id, { items: [summary("obsolete-first")] });
-      await accept(firstHello, "original");
-      expect(page()?.items).toEqual(["original"]);
-      const restart = first();
-      t.push({ t: "owner", event: "restarted", owner: replacement });
-      await accept(restart, "prefix", "more-children");
-      expect(page()).toMatchObject({ partial: true, action: "more", nextCursor: "more-children" });
+      await accept(firstHello, "prefix", "more-children");
+      expect(page()).toMatchObject({ items: ["prefix"], partial: true, action: "more", nextCursor: "more-children" });
 
-      const held = first();
+      const refresh = first();
       t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
-      const obsolete = await held;
-      const gap = first();
-      t.push({ t: "resync" });
-      const current = await gap;
-      t.ok(obsolete.id, { items: [summary("obsolete", { parent_thread_id: "parent" })] });
+      const current = await refresh;
       const refusal = signalArrival(() => page()?.error);
       try { t.ownerError(current.id, "io_failed"); await refusal.promise; }
       finally { refusal.dispose(); }
       expect(page()).toMatchObject({ items: ["prefix"], partial: true, nextCursor: undefined,
         action: "retry", loading: false, loadingMore: false, error: { kind: "owner", code: "io_failed" } });
 
+      t.drop();
+      expect(page()).toMatchObject({ items: ["prefix"], action: "offline" });
+      expect(await data.loadMoreParentChildren("parent", "exclude")).toBeUndefined();
+      const reconnect = first();
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+      const reconnectCall = await reconnect;
+      const rejected = signalArrival(() => page()?.action === "retry" ? true : undefined);
+      try { t.ownerError(reconnectCall.id, "io_failed"); await rejected.promise; }
+      finally { rejected.dispose(); }
       const retry = first();
       const retried = data.loadMoreParentChildren("parent", "exclude");
       await accept(retry, "retried");
       expect(await retried).toEqual(["retried"]);
       expect(page()).toMatchObject({ items: ["retried"], partial: false, error: undefined });
 
-      t.drop();
-      expect(page()).toMatchObject({ items: ["retried"], action: "offline" });
-      expect(await data.loadMoreParentChildren("parent", "exclude")).toBeUndefined();
-      const reconnect = first();
-      t.open();
-      t.push({ t: "hello", bridge_version: "0.1.0", owner: replacement });
-      await accept(reconnect, "reconnected");
-      expect(page()).toMatchObject({ items: ["reconnected"], partial: false, action: undefined, error: undefined });
     } finally { children.close(); list.close(); data.stop(); }
   });
 
