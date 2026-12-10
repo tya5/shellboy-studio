@@ -1612,31 +1612,56 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
   } finally { await act(async () => { render(null, host); }); style.remove(); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("shows exact counts on a collapsed parent and retires the running mark after a list hint", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "parent", ownerResponds: () => true, configure(db) {
-    db.threads = { parent: summary("parent"),
-      one: summary("one", { parent_thread_id: "parent", activity: "running" }),
-      two: summary("two", { parent_thread_id: "parent" }) };
-    db.details.parent = details("parent");
-  } });
-  const host = document.body.appendChild(document.createElement("div"));
-  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
-  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
-  const chip = () => host.querySelector('a[href="#/conversation/parent"]')?.closest('[data-thread-row]')?.querySelector('.children-chip');
-  const running = domPublication(host, () => chip()?.getAttribute('data-urgency') === 'running');
+it.each([
+  { lang: "en", countLabel: "2 children", available: "Children available", active: "1 running", stopped: "0 running", zero: "0 children" },
+  { lang: "ja", countLabel: "子 2", available: "子があります", active: "実行中 1", stopped: "実行中 0", zero: "子 0" },
+] as const)("renders independent child totals through fold and settlement ($lang)", ({ lang, countLabel, available, active, stopped, zero }) => {
+  const parent = summary("parent", { has_children: true });
+  const key = childPageKey("parent", "exclude");
+  const host = document.createElement("div");
+  let open = false;
+  let totals: { count?: number; running?: number } | undefined = { count: 2, running: 1 };
+  const publish = () => {
+    const { groups } = sidebarTree({ pages: new Map<string, ChildPageState>(), totals: totals ? new Map([[key, totals]]) : undefined,
+      pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
+      open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
+    const node = groups.find(group => group.key === "all")!.roots[0]!;
+    render(<AppSidebarOccurrence node={node} live={node.row} flat={false} t={translator(lang)} lang={lang}
+      onFold={next => { open = next; publish(); }} />, host);
+  };
   try {
-    act(() => render(<App context={context} />, host));
-    await running.promise;
-    const fold = chip()?.querySelector('button');
-    expect(fold?.getAttribute('aria-expanded')).toBe('false');
-    expect(fold?.getAttribute('aria-label')).toContain('2');
-    const finished = domPublication(host, () => !!chip()?.querySelector('button[aria-label*="2"]') && !chip()?.hasAttribute('data-urgency'));
-    try {
-      f.db.threads.one = { ...f.db.threads.one!, activity: 'idle' };
-      act(() => f.t.push({ t: 'changed', list: true, thread_ids: ['one'], config_changed: false }));
-      await finished.promise;
-      expect(chip()?.querySelector('button')).toBe(fold);
-      expect(fold?.getAttribute('aria-expanded')).toBe('false');
-    } finally { finished.dispose(); }
-  } finally { running.dispose(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+    act(publish);
+    const fold = host.querySelector<HTMLButtonElement>(".children-chip button")!;
+    const label = () => fold.getAttribute("aria-label");
+    const runningMark = () => fold.querySelector('[data-status="running"]');
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(label()).toContain(countLabel);
+    expect(label()).toContain(active);
+    expect(runningMark()).not.toBeNull();
+    for (const expanded of [true, false]) {
+      act(() => fold.click());
+      expect(host.querySelector(".children-chip button")).toBe(fold);
+      expect(fold.getAttribute("aria-expanded")).toBe(String(expanded));
+      expect(fold.querySelector("[data-icon-label]")?.textContent).toBe("2");
+    }
+    totals = { count: 2, running: 0 };
+    act(publish);
+    expect(label()).toContain(countLabel);
+    expect(label()).toContain(stopped);
+    expect(runningMark()).toBeNull();
+    totals = { count: 2 };
+    act(publish);
+    expect(label()).toBe(countLabel);
+    expect(runningMark()).toBeNull();
+    totals = { running: 1 };
+    act(publish);
+    expect(label()).toContain(available);
+    expect(label()).toContain(active);
+    expect(label()).not.toContain(zero);
+    expect(runningMark()).not.toBeNull();
+    totals = undefined;
+    act(publish);
+    expect(label()).toBe(available);
+    expect(fold.querySelector("[data-icon-label]")).toBeNull();
+  } finally { act(() => render(null, host)); }
 });

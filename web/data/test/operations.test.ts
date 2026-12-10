@@ -15,6 +15,25 @@ function setup() {
 }
 
 describe("Operations", () => {
+  it("dispatches only the count query and rejects non-count envelopes", async () => {
+    const { t, ops } = setup();
+    for (const [state, result, expected] of [
+      [undefined, { items: [], total: 2 }, { ok: true, value: 2 }],
+      ["running", { items: [], total: 0 }, { ok: true, value: 0 }],
+      [undefined, { items: [], filters: {}, limit: 50 }, { ok: false, error: { kind: "invalid_response" } }],
+      ["running", { items: [summary("child")], total: 1 }, { ok: false, error: { kind: "invalid_response" } }],
+      ["running", { items: [], total: 1, next_cursor: "next" }, { ok: false, error: { kind: "invalid_response" } }],
+    ] as const) {
+      const sent = t.request("thread.list", () => true);
+      const pending = ops.childCount("parent", "only", state, { selectedInstance: "i1" });
+      const call = await sent;
+      expect(call.selected_instance).toBe("i1");
+      expect(call.args).toEqual({ parent: "parent", archived: "only", count_only: true, ...(state && { state }) });
+      t.okRaw(call.id, result);
+      await expect(pending).resolves.toMatchObject(expected);
+    }
+  });
+
   it.each(["io_failed", "thread_not_found"] as const)("preserves the exact selected-owner Archive refusal %s", async code => {
     const { t, ops } = setup();
     const sent = t.request("thread.archive", () => true);

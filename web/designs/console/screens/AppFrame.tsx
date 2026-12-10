@@ -72,9 +72,12 @@ export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFo
   const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
   const number = (value: number) => formatNumber(value, lang);
   const count = node.totals?.count;
-  const running = node.totals?.running ?? 0;
-  const label = count === undefined ? t("sidebar.childrenAvailable")
-    : t("sidebar.children", { n: number(count), awaiting: number(node.awaiting), running: number(running) });
+  const running = node.totals?.running;
+  const label = [
+    count === undefined ? t("sidebar.childrenAvailable") : t("sidebar.children", { n: number(count) }),
+    ...(node.awaiting ? [t("sidebar.childrenAwaiting", { n: number(node.awaiting) })] : []),
+    ...(running === undefined ? [] : [t("sidebar.childrenRunning", { n: number(running) })]),
+  ].join(lang === "ja" ? "、" : ", ");
   return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
