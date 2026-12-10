@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main commit with landed external agent delegation (Core #612).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "1fe6b67f79bd3ba4e1e8cf43aefbdfcc0fbcf71c" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "1fe6b67f79bd3ba4e1e8cf43aefbdfcc0fbcf71c" }
+# Core main includes typed agent Turn failure reasons (Core #620, protocol 104).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "9b24c02e7ebad90ce81caba1229a160f7109eef1" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "9b24c02e7ebad90ce81caba1229a160f7109eef1" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
