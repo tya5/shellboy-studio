@@ -1,7 +1,7 @@
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
-import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildAction, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -316,8 +316,15 @@ export class ShellboyData {
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
     const canonical = this.threadRowsSig.value;
-    return new Map([...cuts].map(([key, { shape, leasedRows, exactRows, continuation, ...state }]) => [key, { ...state,
-      nextCursor: continuation?.cursor, rows: projectRows(state.items, shape, canonical, leasedRows, exactRows) }]));
+    const readable = this.connection.value === "open" && this.owner.value.state === "connected";
+    const epoch = this.session.value.readEpoch, hint = this.listHint.value;
+    return new Map([...cuts].map(([key, cut]) => {
+      const { shape, leasedRows, exactRows, continuation, ...state } = cut;
+      const cursor = this.childCursor(cut, epoch, hint);
+      return [key, { ...state, partial: !state.loaded || continuation !== undefined,
+        nextCursor: readable ? cursor : undefined, action: this.childAction(cut, readable, cursor),
+        rows: projectRows(state.items, shape, canonical, leasedRows, exactRows) }];
+    }));
   });
   private readonly listPages: ListPages = { state: this.listSig, depth: 1, displayed: [], cancel: undefined, args: listArgs };
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
@@ -568,12 +575,25 @@ export class ShellboyData {
     } };
   }
 
+  private childCursor(state: ThreadListState, epoch: number, hint: number): string | undefined {
+    const boundary = state.continuation;
+    return !state.stale && !state.error && boundary?.receipt.epoch === epoch && boundary.receipt.hint === hint
+      ? boundary.cursor : undefined;
+  }
+
+  private childAction(state: ThreadListState, readable: boolean, cursor: string | undefined): ChildAction | undefined {
+    if (state.loading || state.loadingMore) return "busy";
+    if (state.error) return readable ? "retry" : "offline";
+    if (readable && cursor !== undefined) return "more";
+  }
+
   loadMoreParentChildren(parentId: string, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
     const pages = this.childPages.get(childPageKey(parentId, archiveMode));
-    if (!pages || !this.canRead() || pages.finishChildMore) return Promise.resolve(undefined);
+    if (!pages || pages.finishChildMore) return Promise.resolve(undefined);
     const state = pages.state.peek();
-    if (state.loading || state.loadingMore || !state.continuation && !state.error) return Promise.resolve(undefined);
-    pages.moreFor = state.loaded && !state.error ? state.filter ?? {} : undefined;
+    const action = this.childAction(state, this.canRead(), this.childCursor(state, this.readQualificationEpoch, this.listHint.peek()));
+    if (action !== "more" && action !== "retry") return Promise.resolve(undefined);
+    pages.moreFor = action === "more" ? state.filter ?? {} : undefined;
     return new Promise(resolve => {
       pages.finishChildMore = resolve;
       void this.refresher.requestFresh(this.indexKey(pages));
@@ -596,7 +616,7 @@ export class ShellboyData {
       pages.moreFor = undefined;
       this.finishChildMore(pages);
       const state = pages.state.peek();
-      pages.state.value = { ...state, continuation: undefined, stale: state.loaded, loading: false, loadingMore: false };
+      pages.state.value = { ...state, stale: state.loaded, loading: false, loadingMore: false };
     }
     this.publishChildLists();
   }

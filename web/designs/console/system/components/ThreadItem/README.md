@@ -50,3 +50,5 @@ An expanded group's child-page refusal uses a plain status line next to its
 continuation action. Label that action Retry; do not use a disabled Load more
 row as a placeholder when there is no continuation. The store owns read
 settlement; the button never retries automatically (#392).
+When Core is disconnected, the status explains that recovery is waiting for
+reconnect and no Retry action is offered.

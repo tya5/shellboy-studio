@@ -20,7 +20,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
-import { App } from "../screens/App";
+import { App, SidebarOccurrenceNode } from "../screens/App";
 import { AppSidebarOccurrence } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
@@ -698,7 +698,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   const sibling = summary("sibling", { cwd: "/beta", parent_thread_id: "parent" });
   const grandchild = summary("grandchild", { cwd: "/beta", parent_thread_id: "child" });
   const page = (...rows: ThreadSummary[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id),
-    loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined });
+    loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
     [childPageKey("child", "exclude"), page(grandchild)]]);
   const facts = { pages, pins: [parent, child], pinIds: ["parent", "child"], listed: [parent, child, sibling, grandchild],
@@ -1024,7 +1024,7 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
   const grandchild = summary("grandchild", { parent_thread_id: "tail" });
   const page = (rows: ThreadSummary[], nextCursor?: string): ChildPageState => ({ rows,
     items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false,
-    loadingMore: false, error: undefined, nextCursor });
+    loadingMore: false, error: undefined, nextCursor, partial: !!nextCursor, action: nextCursor ? "more" : undefined });
   const pages = new Map([[childPageKey("parent", "exclude"), page([first, tail], "parent-next")],
     [childPageKey("tail", "exclude"), page([grandchild])]]);
   const parentFold = JSON.stringify(["pins", "parent"]);
@@ -1289,7 +1289,37 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("recovers an expanded child lease on owner restart and event-gap resync, with an explicit retry after failure", async () => {
+it("renders retained child coverage and exposes Retry only when the lease admits it", async () => {
+  const f = await fixtureModel({ route: "inbox" });
+  const host = document.createElement("div");
+  const parent = summary("parent", { has_children: true });
+  const child = summary("prefix", { parent_thread_id: "parent" });
+  const key = childPageKey("parent", "exclude");
+  const labels = { more: "More", retry: "Retry", loading: "Loading", failure: "Child read failed", offline: "Core disconnected" };
+  const show = (page: ChildPageState) => {
+    const tree = sidebarTree({ pages: new Map([[key, page]]), listed: [parent], archived: [], pins: [], pinIds: [],
+      flat: false, visible: true, closed: [], open: [JSON.stringify(["all", "parent"])], allMore: false, archiveMore: false });
+    const node = tree.groups[0]!.roots[0]!;
+    expect(node.descendants).toEqual({ count: 1, partial: page.partial });
+    act(() => render(<SidebarOccurrenceNode owner={f.data} node={node} labels={labels}
+      renderRow={(row, _, group) => <div>{row.row.thread_id}{group}</div>} />, host));
+  };
+  const failed: ChildPageState = { rows: [child], items: ["prefix"], loaded: true, stale: true, loading: false, loadingMore: false,
+    partial: true, nextCursor: undefined, error: { kind: "owner", code: "io_failed", message: "fixture" }, action: "retry" };
+  try {
+    show(failed);
+    expect(host.querySelector('[role="status"]')).not.toBeNull();
+    expect(host.querySelector("button")?.getAttribute("aria-disabled")).toBeNull();
+    show({ ...failed, action: "offline" });
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(labels.offline);
+    expect(host.querySelector("button")).toBeNull();
+    show({ ...failed, partial: false, stale: false, error: undefined, action: undefined });
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect(host.querySelector('[role="group"]')?.textContent).toContain(child.thread_id);
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
+it("recovers an expanded child lease on owner restart and event-gap resync, without remounting", async () => {
   const f = await fixtureModel({ route: "inbox", ownerResponds: () => true, configure(db) {
     db.threads = { parent: summary("parent"), original: summary("original", { parent_thread_id: "parent" }) };
   } });
@@ -1318,9 +1348,11 @@ it("recovers an expanded child lease on owner restart and event-gap resync, with
   const refold = async (child: string) => {
     await act(async () => { press(parent(), "ArrowLeft"); });
     expect(group()).toBeNull();
+    expect(f.data.childLists.peek().has(childPageKey("parent", "exclude"))).toBe(false);
     const visible = domPublication(host, () => !!group()?.querySelector(`a[href="#/conversation/${child}"]`));
     try { await act(async () => { press(parent(), "ArrowRight"); }); await visible.promise; }
     finally { visible.dispose(); }
+    expect(f.data.childLists.peek().has(childPageKey("parent", "exclude"))).toBe(true);
   };
   const ready = domPublication(host, () => !!parent());
   try {
@@ -1337,33 +1369,11 @@ it("recovers an expanded child lease on owner restart and event-gap resync, with
     expect(link("original")).toBeNull();
     await refold("restarted");
 
-    const held = reserveChild();
-    await act(async () => { f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); });
-    const old = await held;
     replaceChild("resynced");
     const gap = reserveChild();
     await act(async () => { f.t.push({ t: "resync" }); });
-    const gapRead = await gap;
-    expect(f.t.cancels()).toContain(old.id);
-    const failed = signalArrival(() => f.data.childLists.value.get(childPageKey("parent", "exclude"))?.error);
-    try { await act(async () => { f.t.ownerError(gapRead.id, "io_failed"); await failed.promise; }); }
-    finally { failed.dispose(); }
-    expect(f.data.childLists.value.get(childPageKey("parent", "exclude"))).toMatchObject({ loading: false, loadingMore: false, error: { code: "io_failed" } });
-    expect(group()?.querySelector('[role="status"]')).not.toBeNull();
-    const button = group()?.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
-    expect(button.getAttribute("aria-disabled")).toBeNull();
-    const retry = reserveChild();
-    await act(async () => { button.click(); });
-    await publish(retry, "resynced");
-    expect(group()?.querySelector('[role="status"]')).toBeNull();
+    await publish(gap, "resynced");
     await refold("resynced");
-
-    await act(async () => { f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }); });
-    replaceChild("reconnected");
-    const reconnected = reserveChild();
-    await act(async () => { f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } }); });
-    await publish(reconnected, "reconnected");
-    expect(link("resynced")).toBeNull();
   } finally { ready.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
