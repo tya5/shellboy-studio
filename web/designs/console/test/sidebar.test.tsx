@@ -352,6 +352,30 @@ it("closes nested and later sibling continuations at their own branch boundaries
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+it("closes the phone drawer when a destination is chosen", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
+    db.threads = { lead: summary("lead") };
+    db.details.lead = details("lead");
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const style = document.createElement("style"); style.textContent = ".shell{--thread-sidebar-mode:drawer}"; document.head.append(style);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const open = () => [...host.querySelectorAll("button")].find(element => element.getAttribute("aria-label") === f.model.t.value("threads.open"))!;
+  const drawer = () => host.querySelector<HTMLDialogElement>("dialog");
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    for (const view of ["settings", "conversation"] as const) {
+      await act(async () => { open().click(); await flush(); });
+      expect(drawer()?.open).toBe(true);
+      const link = drawer()!.querySelector<HTMLAnchorElement>(`.nav a.nav-item[aria-label="${f.model.t.value(`view.${view}`)}"]`)!;
+      await act(async () => { link.click(); await flush(); });
+      expect(drawer()?.open ?? false).toBe(false);
+    }
+  } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("gates child reads behind the hidden phone drawer", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
     db.threads = { parent: summary("parent", { tags: ["pin"], has_children: true }), child: summary("child", { parent_thread_id: "parent" }) };
