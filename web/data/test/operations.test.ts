@@ -34,6 +34,24 @@ describe("Operations", () => {
     }
   });
 
+  it.each(["config.set", "connection.test", "credentials.clear"] as const)("sends the exact Settings precondition for %s and preserves typed refusal", async command => {
+    const { t, ops } = setup();
+    const sent = t.request(command, () => true);
+    let crossed = false;
+    const dispatch = { selectedInstance: "i1", canSend: () => true, onSent: () => { crossed = true; } };
+    const token = "opaque-opening-revision";
+    const changes = [{ field: "connections.shared.base_url", value: "https://example.invalid" }];
+    const pending = command === "config.set" ? ops.configSet("opening-file", changes, undefined, dispatch, token)
+      : command === "connection.test" ? ops.settingsConnectionTest("shared", token, dispatch)
+      : ops.credentialsClear("shared", undefined, { settingsPrecondition: token, dispatch });
+    const call = await sent;
+    expect(call.selected_instance).toBe("i1");
+    expect(call.args).toEqual({ settings_precondition: token, ...(command === "config.set" ? { expected_hash: "opening-file", changes } : { connection: "shared" }) });
+    expect(crossed).toBe(true);
+    t.ownerError(call.id, "operation_conflict", "Target changed", { reason: "target_changed", request_may_have_been_applied: false });
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "owner", code: "operation_conflict", details: { reason: "target_changed", request_may_have_been_applied: false } } });
+  });
+
   it.each(["io_failed", "thread_not_found"] as const)("preserves the exact selected-owner Archive refusal %s", async code => {
     const { t, ops } = setup();
     const sent = t.request("thread.archive", () => true);
