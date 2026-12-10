@@ -27,7 +27,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     db.answer = (call) => {
       if (call.command === "config.get") {
         const side = { present: true, valid: true, content_hash: removed ? "after" : "before", values: { connections: removed ? {} : { [name]: {} } } };
-        return { ok: true, result: { loaded: side, file: side, settings_precondition: removed ? "after-token" : "before-token" } };
+        return { ok: true, result: { loaded: side, file: side } };
       }
       return original(call);
     };

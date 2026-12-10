@@ -195,13 +195,14 @@ function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"):
 
 export type ConnectionActionKind = "check" | "clear" | "remove" | "edit" | "undo" | "agent-save" | "agent-check" | "agent-try";
 export type ConnectionAdmission = "ready" | "waiting" | "unavailable" | "expired" | "busy";
-type ConnectionStamp = Readonly<{ owner: object; instance: string; hash: string; loadedHash: string; credential: unknown }>;
+type ConnectionStamp = Readonly<{ owner: object; instance: string; hash: string; loadedHash: string; credential: unknown; agentDefinition?: string | undefined }>;
 export type ConnectionIntent = Readonly<{
   kind: ConnectionActionKind;
   name: string;
   path: readonly string[];
   stamp: ConnectionStamp;
   undo?: ConnectionReceipt;
+  handshake?: ConnectionReceipt;
   receipt: Signal<ConnectionReceipt | undefined>;
 }>;
 export type ConnectionReceipt = Readonly<{
@@ -239,8 +240,6 @@ export class ConfigEditor {
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
     this.connectionGeneration.value++;
-    this.agentAction.value = undefined;
-    this.agentReply.value = undefined;
     if (this.shown) void this.refresh();
   }
 
@@ -281,8 +280,6 @@ export class ConfigEditor {
 
   constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">) {}
 
-  readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | "refused" | AgentCheckFacts }>();
-  readonly agentReply = signal<{ instance: string; name: string; state: "pending" | AgentReplyResult }>();
   private readonly agentContext = signal<{ instance: string; epoch: string }>();
   private configInstance: string | undefined;
   private acceptedInstance: string | undefined;
@@ -294,7 +291,6 @@ export class ConfigEditor {
     this.lastSaved.value = undefined;
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
-    this.agentReply.value = undefined;
     this.fileAttempt = undefined;
     this.configInstance = instance;
     this.acceptedInstance = undefined;
@@ -306,8 +302,6 @@ export class ConfigEditor {
     const before = this.agentContext.peek();
     if (context?.instance === before?.instance && context?.epoch === before?.epoch) return;
     this.agentContext.value = context;
-    this.agentAction.value = undefined;
-    this.agentReply.value = undefined;
   }
   agentDraftOwner(): string | undefined { return this.agentContext.value?.instance; }
   agentNameOccupied(name: string): boolean {
@@ -338,41 +332,34 @@ export class ConfigEditor {
     }));
   }
 
-  agentReady(name: string, hash: string): boolean {
-    const read = this.read.value;
-    const context = this.agentContext.value;
-    return !!context && this.acceptedInstance === context.instance
-      && !read.loading && !read.error && read.value?.file.contentHash === hash
-      && valueAt(read.value.loaded.values, ["connections", name, "kind"]) === "agent"
-      && valueAt(read.value.file.values, ["connections", name, "kind"]) === "agent";
-  }
-  agentCwdSupported(name: string): boolean | undefined {
-    const receipt = this.agentAction.value;
-    return receipt?.name === name && typeof receipt.state === "object" && receipt.state.launchable
-      && receipt.state.protocolSupported && this.agentReady(name, receipt.hash) ? receipt.state.cwdChange : undefined;
-  }
-  async checkAgent(name: string, hash: string): Promise<void> {
-    const intent = this.openConnectionAction(name, "agent-check");
-    if (!intent || intent.stamp.hash !== hash) return;
-    const pending = { name, hash, state: "checking" as const };
-    this.agentAction.value = pending;
-    await this.submitConnectionAction(intent);
-    if (this.agentAction.peek() !== pending) return;
-    const receipt = intent.receipt.peek();
-    this.agentAction.value = { ...pending, state: receipt?.agentCheck ?? (receipt?.state === "rejected" ? "refused" : "unavailable") };
+  // Keep a reference to the original attempt, not a second copy of its result.
+  private readonly agentIntent = signal<ConnectionIntent>();
+
+  agentReceipts(name: string): { check?: ConnectionReceipt; reply?: ConnectionReceipt } {
+    const intent = this.agentIntent.value;
+    if (!intent || intent.name !== name || this.connectionAdmission(name, intent.kind, intent, true) !== "ready") return {};
+    const receipt = intent.receipt.value;
+    if (intent.kind === "agent-check") return receipt ? { check: receipt } : {};
+    const check = intent.handshake;
+    if (!check || this.connectionAdmission(name, "agent-check", check.intent, true) !== "ready") return {};
+    return { check, ...(receipt && { reply: receipt }) };
   }
 
-  async tryAgentReply(name: string, hash: string): Promise<void> {
+  agentCwdSupported(name: string): boolean | undefined {
+    const facts = this.agentReceipts(name).check?.agentCheck;
+    return facts?.launchable && facts.protocolSupported ? facts.cwdChange : undefined;
+  }
+
+  async checkAgent(name: string): Promise<void> {
+    const intent = this.openConnectionAction(name, "agent-check");
+    if (intent) await this.submitConnectionAction(intent);
+  }
+
+  async tryAgentReply(name: string): Promise<void> {
     const intent = this.openConnectionAction(name, "agent-try");
-    const handshake = this.agentAction.peek();
-    if (!intent || intent.stamp.hash !== hash || handshake?.name !== name || handshake.hash !== hash
-      || typeof handshake.state !== "object" || !handshake.state.launchable || !handshake.state.protocolSupported) return;
-    const pending = { instance: intent.stamp.instance, name, state: "pending" as const };
-    this.agentReply.value = pending;
-    await this.submitConnectionAction(intent);
-    if (this.agentReply.peek() !== pending) return;
-    const receipt = intent.receipt.peek();
-    this.agentReply.value = { ...pending, state: receipt?.agentReply ?? (receipt?.state === "unconfirmed" ? "uncertain" : "failed") };
+    const handshake = this.agentReceipts(name).check;
+    if (!intent || !handshake?.agentCheck?.launchable || !handshake.agentCheck.protocolSupported) return;
+    await this.submitConnectionAction({ ...intent, handshake });
   }
 
   private readonly currentSlot = signal<AttemptSlot>();
@@ -442,6 +429,8 @@ export class ConfigEditor {
   }
 
   private retireOpeningIntents(): void {
+    const agent = this.agentIntent.peek();
+    if (agent && this.connectionAdmission(agent.name, agent.kind, agent, true) === "expired") this.agentIntent.value = undefined;
     const draft = this.commandDraft.peek();
     if (draft && "intent" in draft && this.connectionAdmission(draft.intent.name, "agent-save", draft.intent) === "expired") {
       this.commandDraft.value = { name: draft.intent.name, expired: true };
@@ -514,6 +503,9 @@ export class ConfigEditor {
     const target = valueAt(facts?.file.values ?? facts?.loaded.values, path);
     const targetKind = record(target)?.kind;
     const agent = kind.startsWith("agent-");
+    const checkingAgent = kind === "agent-check" || kind === "agent-try";
+    const context = this.agentContext.value;
+    if (checkingAgent && (!facts || !this.loadedAgentDefinition(facts, name) || context?.instance !== owner.instance || context.epoch !== owner.epoch)) return intent ? "expired" : "unavailable";
     const loadedKind = valueAt(facts?.loaded.values, [...path, "kind"]);
     if (!facts?.file.contentHash || !target || (agent ? targetKind !== "agent" || kind !== "agent-save" && loadedKind !== "agent" : targetKind !== undefined && targetKind !== "http" && !(kind === "remove" && targetKind === "agent"))
       || (kind === "clear" && facts.loaded.credentialSource?.[name] !== "stored")
@@ -528,7 +520,7 @@ export class ConfigEditor {
     const owner = this.settingsOwner.peek()!;
     const facts = this.read.peek().value!;
     if (kind === "undo" && (!undo?.undo || undo !== this.settingsReceipt.peek() || this.connectionReceiptState(undo) !== "confirmed" || undo.hash !== facts.file.contentHash)) return;
-    return { kind, name, path: [...path], stamp: { owner, instance: owner.instance, hash: facts.file.contentHash, loadedHash: facts.loaded.contentHash, credential: facts.loaded.credentialSource?.[name] }, ...(undo && { undo }), receipt: signal() };
+    return { kind, name, path: [...path], stamp: { owner, instance: owner.instance, hash: facts.file.contentHash, loadedHash: facts.loaded.contentHash, credential: facts.loaded.credentialSource?.[name], ...(kind === "agent-check" || kind === "agent-try" ? { agentDefinition: this.loadedAgentDefinition(facts, name) } : {}) }, ...(undo && { undo }), receipt: signal() };
   }
 
   bindConnectionField(intent: ConnectionIntent, path: readonly string[]): ConnectionIntent | undefined {
@@ -536,9 +528,15 @@ export class ConfigEditor {
     return { ...intent, path: [...path], receipt: signal() };
   }
 
+  private loadedAgentDefinition(facts: ConfigFacts, name: string): string | undefined {
+    const id = valueAt(facts.loaded.values, ["connections", name, "definition_id"]);
+    return typeof id === "string" && id.trim() ? id : undefined;
+  }
+
   private matchesStamp(intent: ConnectionIntent, facts: ConfigFacts) {
     return intent.stamp.hash === facts.file.contentHash && intent.stamp.loadedHash === facts.loaded.contentHash
-      && intent.stamp.credential === facts.loaded.credentialSource?.[intent.name];
+      && intent.stamp.credential === facts.loaded.credentialSource?.[intent.name]
+      && (intent.stamp.agentDefinition === undefined || intent.stamp.agentDefinition === this.loadedAgentDefinition(facts, intent.name));
   }
 
   connectionReceiptBelongs(receipt: ConnectionReceipt): boolean {
@@ -589,6 +587,7 @@ export class ConfigEditor {
     };
     if (admission !== "ready") { if (admission === "expired") consume?.(); publish({ state: admission === "expired" ? "expired" : "notSent" }); return; }
     const { stamp, kind, name, path } = intent;
+    if (kind === "agent-try" && (!intent.handshake || this.agentReceipts(name).check !== intent.handshake)) return;
     const writesFile = kind === "remove" || kind === "edit" || kind === "undo" || kind === "agent-save";
     const before = valueAt(this.read.peek().value?.file.values, path);
     let value: unknown;
@@ -603,9 +602,11 @@ export class ConfigEditor {
     batch(() => {
       publish({ state: "queued" });
       this.currentSlot.value = { attempt, pending: true };
+      if (kind === "agent-check" || kind === "agent-try") this.agentIntent.value = intent;
     });
     const dispatch = { selectedInstance: stamp.instance,
-      canSend: () => this.currentSlot.peek()?.attempt === attempt && intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready",
+      canSend: () => this.currentSlot.peek()?.attempt === attempt && intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready"
+        && (kind !== "agent-try" || this.agentIntent.peek() === intent && this.agentReceipts(name).check === intent.handshake),
       onSent: () => { publish({ state: "sent" }); consume?.(); },
     };
     try {
