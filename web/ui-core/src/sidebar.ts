@@ -99,7 +99,7 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
       return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
-        footer: expanded && (!page?.loaded || page.nextCursor !== undefined || !!page.error), page, position,
+        footer: expanded && (page?.nextCursor !== undefined || !!page?.error || !!page?.loadingMore), page, position,
         descendants, awaiting, running };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.
