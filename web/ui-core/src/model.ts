@@ -460,9 +460,11 @@ export class AppModel {
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-      if (instance) this.config.observeInstance(instance);
-      this.config.observeAgentOwner(this.data.coreManagement.value && owner.state === "connected" && instance && owner.info.operation_epoch
+      const settingsOwner = (owner.state === "connected" && instance && owner.info.operation_epoch
         && this.data.connection.value === "open" ? { instance, epoch: owner.info.operation_epoch } : undefined);
+      this.config.observeAgentOwner(this.data.coreManagement.value ? settingsOwner : undefined);
+      untracked(() => this.config.observeSettingsOwner(this.data.capabilities.peek().includes(CAPABILITY_CONFIG) ? settingsOwner : undefined));
+      if (instance) untracked(() => this.config.observeInstance(instance));
     }));
     this.disposers.push(effect(() => {
       if (this.data.configChanged.value > 0 && this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) {

@@ -33,13 +33,14 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
   const m = await fixtureModel({
     route: "settings",
     section: "connections",
+    operationEpoch: "settings-epoch",
     capabilities: ["config.edit"],
     configure(db) {
       const before = db.answer.bind(db);
       db.answer = (call) => {
         if (call.command === "config.get") {
           const current = snapshot();
-          return { ok: true, result: { loaded: { values: current }, file: { present: true, valid: true, content_hash: hash, values: current }, differs: false } };
+          return { ok: true, result: { settings_precondition: `revision-${hash}`, loaded: { values: current }, file: { present: true, valid: true, content_hash: hash, values: current }, differs: false } };
         }
         if (call.command === "config.set") {
           const changes = (call.args as { changes: { field: string; value?: unknown }[] }).changes;
@@ -83,7 +84,7 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
   const inherit = [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Inherit")!;
   act(() => inherit.click());
   await act(async () => { await settle(m.t, m.db); void m.model.config.configChanged(); await settle(m.t, m.db); });
-  expect(m.t.calls("config.set")[0]!.args).toEqual({ expected_hash: "initial", changes: [{ field: "connections.proxy.spill" }] });
+  expect(m.t.calls("config.set")[0]!.args).toEqual({ expected_hash: "initial", settings_precondition: "revision-initial", changes: [{ field: "connections.proxy.spill" }] });
   expect((values.connections as Record<string, Record<string, unknown>>).proxy).not.toHaveProperty("spill");
 
   const refreshedThreshold = root.querySelector<HTMLInputElement>('input[aria-label="Auto-summary threshold (tokens)"]')!;
@@ -94,6 +95,6 @@ it("shows all connection summary overrides and removes numeric and spill keys wh
     refreshedThreshold.blur();
   });
   await act(async () => { await settle(m.t, m.db); void m.model.config.configChanged(); await settle(m.t, m.db); });
-  expect(m.t.calls("config.set")[1]!.args).toEqual({ expected_hash: "saved-1", changes: [{ field: "connections.proxy.auto_at_tokens" }] });
+  expect(m.t.calls("config.set")[1]!.args).toEqual({ expected_hash: "saved-1", settings_precondition: "revision-saved-1", changes: [{ field: "connections.proxy.auto_at_tokens" }] });
   expect((values.connections as Record<string, Record<string, unknown>>).proxy).not.toHaveProperty("auto_at_tokens");
 });

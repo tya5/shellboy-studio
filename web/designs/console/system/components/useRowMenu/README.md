@@ -25,3 +25,5 @@ References: Radix `dropdown-menu`/`menu` and `context-menu` source, shadcn/ui
 `SidebarMenuAction`, and WAI-ARIA APG Menu Button/Menu patterns.
 
 Styles: style.css in this directory
+
+Use captureIntent for scoped Settings menu destinations. Live labels and disabled reasons still come from the current owner.
