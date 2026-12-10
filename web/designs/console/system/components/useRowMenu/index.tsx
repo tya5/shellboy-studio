@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 import { tabStops } from "../../focus";
 import { Menu, type MenuEntry } from "../Menu";
 
-type RowMenuOptions = { label: string; entries: MenuEntry[] };
+type RowMenuOptions = { label: string; entries: MenuEntry[]; captureIntent?: boolean };
 export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; trigger: ComponentChildren; menu: ComponentChildren } {
   const [open, setOpen] = useState(false);
   const [openMethod, setOpenMethod] = useState<"pointer" | "keyboard">("pointer");
@@ -15,7 +15,9 @@ export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean
   const menuId = `row-menu-${id}`;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
+  const [opening, setOpening] = useState<MenuEntry[]>();
   const show = (placement: HTMLElement, returnTo: HTMLElement | null) => {
+    setOpening(options?.captureIntent ? options.entries : undefined);
     setAnchor(placement);
     setReturnFocusTo(returnTo);
     setOpen(true);
@@ -39,6 +41,9 @@ export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean
       if (open) setOpen(false);
       else { setOpenMethod(event.detail === 0 ? "keyboard" : "pointer"); setPointerPosition(null); show(event.currentTarget, event.currentTarget); }
     }}><Icon role="row.menu" size="small" /></Button></span> : null,
-    menu: options ? <Menu open={open} anchor={anchor} returnFocusTo={returnFocusTo} entries={options.entries} tabExit={tabExit} onClose={() => setOpen(false)} id={menuId} labelledBy={triggerId} openMethod={openMethod} pointerPosition={pointerPosition} /> : null,
+    menu: options ? <Menu open={open} anchor={anchor} returnFocusTo={returnFocusTo} entries={open && opening ? options.entries.map(entry => {
+      const old = opening.find(candidate => candidate.key === entry.key);
+      return "establish" in entry ? { ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false } : entry;
+    }) : options.entries} tabExit={tabExit} onClose={() => setOpen(false)} id={menuId} labelledBy={triggerId} openMethod={openMethod} pointerPosition={pointerPosition} /> : null,
   };
 }

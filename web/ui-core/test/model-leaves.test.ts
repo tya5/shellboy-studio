@@ -132,7 +132,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const initial = deferred<Config>(), unrelated = deferred<Config>(), replacement = deferred<Config>();
   const publishConfig = (connections: object): Config => ({ ok: true, value: { loaded: { values: { connections }, redacted_fields: ["connections.stable.base_url", "connections.accepted.base_url"] }, file: {} } });
   const configGet = vi.fn<Operations["configGet"]>().mockReturnValueOnce(initial.promise).mockReturnValueOnce(unrelated.promise).mockReturnValueOnce(replacement.promise);
-  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
   const old = deferred<Catalog>(), fresh = deferred<Catalog>(), stable = deferred<Catalog>();
   const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });
@@ -213,7 +213,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   const refused = deferred<Config>(), unchanged = deferred<Config>(), replaced = deferred<Config>();
   const configGet = vi.fn<Operations["configGet"]>().mockResolvedValueOnce(wire("saved-before", "loaded-before"))
     .mockReturnValueOnce(refused.promise).mockReturnValueOnce(unchanged.promise).mockReturnValueOnce(replaced.promise);
-  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), connectionTest: vi.fn(), credentialsClear: vi.fn() });
+  const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
   const fresh = deferred<Catalog>();
   const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });

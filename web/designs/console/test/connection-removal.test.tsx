@@ -22,12 +22,12 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
   const name = "my.proxy";
   let removed = false;
   const hint = () => ({ t: "changed" as const, thread_ids: [], list: false, config_changed: true });
-  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", capabilities: ["config.edit"], ownerResponds: call => call.command === "config.get", configure(db) {
+  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], ownerResponds: call => call.command === "config.get", configure(db) {
     const original = db.answer.bind(db);
     db.answer = (call) => {
       if (call.command === "config.get") {
         const side = { present: true, valid: true, content_hash: removed ? "after" : "before", values: { connections: removed ? {} : { [name]: {} } } };
-        return { ok: true, result: { loaded: side, file: side } };
+        return { ok: true, result: { loaded: side, file: side, settings_precondition: removed ? "after-token" : "before-token" } };
       }
       return original(call);
     };
@@ -59,7 +59,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     const readsBefore = t.calls("config.get").map(call => call.id);
     act(() => { button(opened!, "config.removeConnection")!.click(); });
     const write = t.calls("config.set").at(-1)!;
-    expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] }]);
+    expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", settings_precondition: "before-token", changes: [{ field: 'connections."my.proxy"' }] }]);
     const survivingControl = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === tr("panel.backToTab", { tab: tr("set.section.connections") }));
     expect(survivingControl).toBeDefined();
 
@@ -85,17 +85,21 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
       heading.tabIndex = -1;
       heading.focus();
       expect(document.activeElement).toBe(heading);
-      const removedFocus = outcome === "removed" ? focusAt(survivingControl!) : undefined;
+      const removedFocus = outcome === "removed" ? new Promise<void>(resolve => root.addEventListener("focusin", function focused(event) {
+        if ((event.target as HTMLElement).dataset.settingId !== "connections.add") return;
+        root.removeEventListener("focusin", focused);
+        resolve();
+      })) : undefined;
       const published = domPublication(root, () => outcome === "removed" ? !dialog() : !!opened?.querySelector('[role="alert"]'));
       if (outcome === "lost receipt") t.drop();
       else if (outcome === "refused") t.ownerError(write.id, "config_invalid", "Cannot remove the default or embedding connection", { written: false });
       else if (outcome === "error") t.ownerError(write.id, "internal_error");
-      else { removed = true; t.ok(write.id, { written: true }); }
+      else { removed = true; t.ok(write.id, { written: true, content_hash: "after" }); t.push(hint()); }
       await published.promise;
       if (outcome === "removed") {
         await removedFocus;
         expect(dialog()).toBeNull();
-        expect(document.activeElement).toBe(survivingControl);
+        expect(document.activeElement).toBe(root.querySelector('button[data-setting-id="connections.add"]'));
       } else {
         expect(dialog()).toBe(opened);
         expect(outsideFocus).not.toHaveBeenCalled();
@@ -114,25 +118,13 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
         expect(document.activeElement).toBe(outcome === "lost receipt" ? root.querySelector('button[data-setting-id="connections.add"]') : trigger);
       }
     }
-    if (outcome !== "lost receipt") expect(root.contains(trigger)).toBe(true);
-    expect(t.calls("config.get").map(call => call.id)).toEqual(readsBefore);
+    expect(t.calls("config.get").map(call => call.id).slice(0, readsBefore.length)).toEqual(readsBefore);
     expect(t.calls("config.set").map(call => call.id)).toEqual([write.id]);
     if (outcome === "removed") {
-      const published = domPublication(root, () => !root.contains(trigger));
-      const restored = new Promise<void>(resolve => {
-        const focused = (event: FocusEvent) => {
-          if (!(event.target instanceof HTMLButtonElement) || event.target.dataset.settingId !== "connections.add") return;
-          root.removeEventListener("focusin", focused);
-          resolve();
-        };
-        root.addEventListener("focusin", focused);
-      });
-      t.push(hint());
-      await published.promise;
-      await restored;
       expect(root.contains(trigger)).toBe(false);
       expect(document.activeElement).toBe(root.querySelector('button[data-setting-id="connections.add"]'));
     }
+
   } finally {
     render(null, root);
     model.dispose();

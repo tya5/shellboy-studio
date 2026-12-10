@@ -26,3 +26,5 @@ Use `first` when an action group starts immediately after a page header, without
 For an owner-declared read-only setting, use `read` for the accepted value, `description` for the reason, and `control={null}`; do not leave a disabled edit action in the row (External agent cwd, Studio #388).
 
 Use `layout="check"` for a connection test with progress or result facts (#388). Put the action after the description in DOM order, aligned right at wide widths and above feedback at narrow widths. Keep the read/edit slot for editable settings.
+
+For Connections, an expired saved-key confirmation stays in the API key row until Close. Key source is always an owner fact.

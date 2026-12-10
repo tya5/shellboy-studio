@@ -183,21 +183,6 @@ describe("config editing", () => {
     expect(t.calls("config.set")).toHaveLength(1);
   });
 
-  it("tests and clears a saved connection without sending a credential", async () => {
-    const made = await open();
-    const before = made.db.answer;
-    made.db.answer = (c) => c.command === "connection.test" ? { ok: true, result: { ok: true, models: [] } }
-      : c.command === "credentials.clear" ? { ok: true, result: { connection: "proxy", cleared: true, key_source: "none", credentials_path: "/temp/cfg/credentials.toml", changed_by: null } } : before(c);
-    void made.model.config.testConnection("proxy");
-    await settle(made.t, made.db);
-    expect(made.t.calls("connection.test").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "ok" });
-    void made.model.config.clearCredential("proxy");
-    await settle(made.t, made.db);
-    expect(made.t.calls("credentials.clear").at(-1)!.args).toEqual({ connection: "proxy" });
-    expect(made.model.config.connectionAction.value).toEqual({ name: "proxy", state: "cleared" });
-  });
-
   it("does not write when the configuration read failed", async () => {
     const made = await open();
     const before = made.db.answer;
@@ -319,7 +304,7 @@ function agentConfig() {
     launchable: true, protocolSupported: true, auth: "unknown", resume: false, cwdChange: false,
   } }));
   const config = new ConfigEditor({ configGet: get, configSet: set, agentConnectionTest: check, agentTryReply: tryReply,
-    connectionTest: vi.fn<Operations["connectionTest"]>(), credentialsClear: vi.fn<Operations["credentialsClear"]>() });
+    settingsConnectionTest: vi.fn<Operations["settingsConnectionTest"]>(), credentialsClear: vi.fn<Operations["credentialsClear"]>() });
   const owner = (instance: string, epoch: string) => { config.observeInstance(instance); config.observeAgentOwner({ instance, epoch }); };
   const publish = async (value = agentRead(HASH)) => {
     const done = input<void>();

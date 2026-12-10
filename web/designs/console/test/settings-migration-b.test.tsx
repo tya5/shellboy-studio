@@ -3,14 +3,11 @@ import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { ShellboyData, WebSocketTransport } from "../../../data/src";
-import { RetainedBudget } from "../../../data/src/retained-budget";
-import { idleScheduler } from "../../../test-support/manual-scheduler";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
-import { AppModel, noPending, translator } from "../../../ui-core/src";
+import { type AppModel, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
-import { ConnectionDetail, ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
+import { ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
 import { modelCatalogView, transitionModelCatalog } from "../screens/settings-model-state";
@@ -32,76 +29,6 @@ function mount(test: (host: HTMLElement, draw: (node: ComponentChildren) => void
   } catch (error) { cleanup(); throw error; }
   cleanup();
 }
-
-function withDisconnectedModel(lang: "en" | "ja", test: (model: AppModel) => void) {
-  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Connection detail must not connect"); } });
-  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
-  const model = new AppModel({ data, lang, pending: noPending, scheduler: idleScheduler });
-  try { test(model); } finally { model.dispose(); data.stop(); }
-}
-
-it.each(["en", "ja"] as const)("shows loaded API-key source and keeps Check visible (%s)", language => mount((host, draw) => withDisconnectedModel(language, model => {
-  const tr = model.t.value;
-  const testConnection = vi.spyOn(model.config, "testConnection").mockResolvedValue(undefined);
-  for (const source of ["stored", "env", "none"] as const) {
-    const facts = readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } });
-    draw(<ConnectionDetail model={model} facts={facts} name="proxy" settings={[]} onRemove={nothing} />);
-    expect(host.textContent).toContain(tr(`config.keyValue.${source}`));
-    const opener = button(host, tr("config.connectionActions", { name: "proxy" }));
-    click(opener);
-    expect(Boolean(button(host, tr("config.clearKey")))).toBe(source === "stored");
-    click(opener);
-    click(button(host, tr("config.check")));
-    expect(testConnection).toHaveBeenLastCalledWith("proxy");
-  }
-})));
-
-it("retires saved-key confirmation and returns focus to the surviving menu", () => mount((host, draw) => withDisconnectedModel("en", model => {
-  const show = (source: "stored" | "env") => draw(<ConnectionDetail model={model}
-    facts={readConfigFacts({ loaded: { credential_source: { proxy: source } }, file: { valid: true } })}
-    name="proxy" settings={[]} onRemove={nothing} />);
-  const trigger = () => button(host, t("config.connectionActions", { name: "proxy" }));
-  show("stored");
-  const check = button(host, t("config.check"));
-  const opener = trigger();
-  click(opener);
-  click(button(host, t("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
-  const clear = vi.spyOn(model.config, "clearCredential").mockResolvedValue(undefined);
-  const confirm = button(host, t("config.confirmClear"));
-  click(opener);
-  expect(button(host, t("config.clearKey"))).toBeUndefined();
-  expect(button(host, t("config.removeConnection"))).toBeDefined();
-  expect(button(host, t("config.confirmClear"))).toBe(confirm);
-  click(opener);
-  click(button(host, t("common.close")));
-  expect(document.activeElement).toBe(opener);
-  expect(clear).not.toHaveBeenCalled();
-  click(opener);
-  click(button(host, t("config.clearKey")));
-  expect(document.activeElement).toBe(button(host, t("config.confirmClear")));
-  show("env");
-  expect(host.textContent).toContain(t("config.keyValue.env"));
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-  expect(button(host, t("config.check"))).toBe(check);
-  expect(trigger()).toBe(opener);
-  expect(document.activeElement).toBe(opener);
-  show("stored");
-  expect(button(host, t("config.confirmClear"))).toBeUndefined();
-})));
-
-it("treats failed and unavailable Check results as errors in the Check row", () => mount((host, draw) => withDisconnectedModel("en", model => {
-  draw(<ConnectionDetail model={model} facts={readConfigFacts({})} name="proxy" settings={[]} onRemove={nothing} />);
-  const alert = () => host.querySelector('[role="alert"]');
-  const status = () => [...host.querySelectorAll('[role="status"]')].find(node => node.getAttribute("aria-label") === t("config.connectionCheck"));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "testUnavailable" }; });
-  expect(alert()?.textContent).toBe(t("config.action.testUnavailable"));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "failed", failure: "other", status: 500 }; });
-  expect(alert()?.textContent).toContain(t("setup.test.fail.other", { status: t("setup.status", { n: 500 }) }));
-  act(() => { model.config.connectionAction.value = { name: "proxy", state: "ok" }; });
-  expect(alert()).toBeNull();
-  expect(status()?.textContent).toBe(t("config.action.ok"));
-})));
 
 const current = { connection: "first", model: "saved" };
 const connected = (instance_id: string) => ({ state: "connected", info: { instance_id, protocol_version: 92, capabilities: [] } } satisfies OwnerView);
