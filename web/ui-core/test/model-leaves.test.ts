@@ -141,7 +141,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     : args?.connection === "provider" ? ++providerReads === 1 ? old.promise : fresh.promise
     : Promise.resolve(delivered("accepted", "keep")));
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
@@ -222,7 +222,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     ? ++providerReads === 1 ? Promise.resolve(delivered("provider", "old")) : fresh.promise
     : Promise.resolve(delivered("stable", "unchanged")));
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
-  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel } }, config,
+  const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: details }), captureDetail: () => ({ value: details, isCurrent: () => true }) }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;

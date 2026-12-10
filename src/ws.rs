@@ -659,6 +659,16 @@ fn handle_frame<O: Owner>(
             let thread_ask = command == "message.ask";
             let selected_connection_action = selected_instance.is_some()
                 && matches!(command.as_str(), "connection.test" | "config.set");
+            let selected_model_list = command == "model.list"
+                && selected_instance.is_some()
+                && operation_id.is_none()
+                && args.as_ref().is_some_and(|args| {
+                    ["thread_id", "connection"].into_iter().all(|key| {
+                        args.get(key)
+                            .and_then(Value::as_str)
+                            .is_some_and(|value| !value.is_empty())
+                    })
+                });
             let selected_required = viewer_read
                 || portable_app
                 || docs
@@ -686,6 +696,7 @@ fn handle_frame<O: Owner>(
                         || selected_thread_list
                         || selected_single_archive
                         || selected_connection_action
+                        || selected_model_list
                         || matches!(
                             command.as_str(),
                             "attachment.add"
