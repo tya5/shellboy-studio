@@ -42,6 +42,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   const connectionRows = useRef(new Map<string, HTMLButtonElement>());
   const origin = useRef<{ name: string; scrollTop: number }>();
   const [selectedConnection, selectConnection] = useState<string>();
+  useEffect(() => () => { if (selectedConnection) model.config.discardCommandDraft(selectedConnection); }, [model, selectedConnection]);
   const [shareOpen, setShareOpen] = useState(false);
   const section = settingsSection(model.route.value);
   const returnToConversation = formatRoute({ view: "conversation", threadId: model.selectedId.value });
@@ -53,11 +54,18 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     return () => document.removeEventListener("keydown", key);
   }, [returnToConversation]);
   const [confirmation, setConfirmation] = useState<ConnectionConfirmation>();
+  const present = (opening: ConnectionConfirmation) => {
+    if (!model.config.presentConfirmation(opening.intent)) return false;
+    setConfirmation(opening);
+    return true;
+  };
   useEffect(() => {
     if (section === "connections") return;
     origin.current = undefined;
     selectConnection(undefined);
     setShareOpen(false);
+    const presented = model.config.presentedConfirmation.peek();
+    if (presented) model.config.closeConnectionAction(presented.intent);
     setConfirmation(undefined);
   }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
@@ -157,16 +165,18 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
         const detached = model.config.detachedConnectionReceipt();
+        const retiredCurrent = model.config.currentConnectionNotice();
         const detailName = activeConnection;
         const detail = detailName ? <ConnectionDetail key={detailName} model={model} {...(activeConnection === detailName && facts ? { facts } : {})} name={detailName} settings={settings}
           toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
-          onRemove={(_name, opener, intent) => setConfirmation({ intent, opener })} onClear={setConfirmation} /> : null;
+          onConfirm={present} /> : null;
         return <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
             </>} />}
           {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
+          {retiredCurrent && retiredCurrent.intent !== confirmation?.intent && <Notice><strong>{retiredCurrent.intent.name}</strong>: {receiptLabel(model, retiredCurrent)}</Notice>}
           <div ref={connectionsHost}><ConfigPanel model={model}>{detail ? detail : connectionNames.length ? connectionNames.map(name => {
             const isDefault = name === config?.default_connection;
             const modelName = isDefault && typeof config?.default_model === "string" ? config.default_model : undefined;

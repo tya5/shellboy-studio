@@ -1,7 +1,7 @@
 // Settings editing: `config.get` and `config.set` (#266). Needs an owner newer than v0.10.0, so it
 // sits behind a capability. Only fields the person changed are sent. Nothing the owner hid is ever
 // sent back: a value containing the placeholder never becomes a change, here or on the owner.
-import { signal, type Signal } from "@preact/signals-core";
+import { batch, computed, signal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations, type AgentCheckFacts, type AgentReplyResult, type DispatchHooks, type TestFacts } from "../../data/src";
 import type { ConfigKey } from "./resources";
 import type { MessageKey } from "./i18n";
@@ -216,6 +216,10 @@ export type ConnectionReceipt = Readonly<{
   undo?: ConfigWrite;
 }>;
 
+type ConnectionAttempt = { intent: ConnectionIntent };
+type AttemptSlot = { attempt: ConnectionAttempt; pending: boolean };
+type CommandDraft = { intent: ConnectionIntent; value: string } | { name: string; expired: true };
+
 export class ConfigEditor {
   readonly read: Signal<ConfigRead> = signal({ loading: false, value: undefined, error: undefined });
   readonly lastSaved: Signal<SavedSetting | undefined> = signal(undefined);
@@ -371,36 +375,101 @@ export class ConfigEditor {
     this.agentReply.value = { ...pending, state: receipt?.agentReply ?? (receipt?.state === "unconfirmed" ? "uncertain" : "failed") };
   }
 
-  readonly settingsReceipt = signal<ConnectionReceipt>();
-  private readonly detachedReceipt = signal<ConnectionReceipt>();
-  private readonly currentAttempt = signal<{ intent: ConnectionIntent }>();
-  private readonly detachedAttempt = signal<{ intent: ConnectionIntent }>();
-  private fileAttempt?: { intent: ConnectionIntent };
+  private readonly currentSlot = signal<AttemptSlot>();
+  private readonly detachedSlot = signal<AttemptSlot>();
+  readonly settingsReceipt = computed(() => this.currentSlot.value?.attempt.intent.receipt.value);
+  private fileAttempt?: ConnectionAttempt;
 
-  private releaseAttempt(attempt: { intent: ConnectionIntent }) {
-    if (this.currentAttempt.peek() === attempt) this.currentAttempt.value = undefined;
-    if (this.detachedAttempt.peek() === attempt) {
-      this.detachedAttempt.value = undefined;
-      this.detachRetiredAttempt();
+  private releaseAttempt(attempt: ConnectionAttempt) {
+    batch(() => {
+      if (this.currentSlot.peek()?.attempt === attempt) this.currentSlot.value = { attempt, pending: false };
+      if (this.detachedSlot.peek()?.attempt === attempt) {
+        const current = this.currentSlot.peek();
+        const settled = { attempt, pending: false };
+        if (current?.pending && current.attempt.intent.stamp.owner !== this.settingsOwner.peek()) {
+          // Keep the just-settled result visible while freeing the current owner to act.
+          this.detachedSlot.value = current;
+          this.currentSlot.value = settled;
+          if (this.fileAttempt === current.attempt) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
+        } else this.detachedSlot.value = settled;
+      }
+      if (this.fileAttempt === attempt) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
+
+    });
+  }
+
+  readonly commandDraft = signal<CommandDraft>();
+  readonly presentedConfirmation = signal<{ intent: ConnectionIntent; expired: boolean }>();
+
+  changeCommandDraft(name: string, value: string): boolean {
+    const draft = this.commandDraft.peek();
+    if (draft && "expired" in draft && draft.name === name) return false;
+    const intent = draft && "intent" in draft && draft.intent.name === name ? draft.intent
+      : this.openConnectionAction(name, "agent-save", ["connections", name, "handler", "command"]);
+    if (!intent || this.connectionAdmission(name, "agent-save", intent) !== "ready") return false;
+    this.commandDraft.value = { intent, value };
+    return true;
+  }
+
+  reopenCommandDraft(name: string): boolean {
+    const draft = this.commandDraft.peek();
+    if (draft && "expired" in draft && draft.name === name && this.connectionAdmission(name, "agent-save") === "ready") {
+      this.commandDraft.value = undefined;
+      return true;
     }
-    if (this.fileAttempt === attempt) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
+    return false;
+  }
+
+  discardCommandDraft(name: string): void {
+    const draft = this.commandDraft.peek();
+    if (draft && ("intent" in draft ? draft.intent.name : draft.name) === name) this.commandDraft.value = undefined;
+  }
+
+  saveCommandDraft(name: string, argv: string[]): void {
+    if (!/^[A-Za-z0-9_-]+$/.test(name) || looksLikeCredential(name) || isHidden(argv)) return;
+    const draft = this.commandDraft.peek();
+    if (!draft || !("intent" in draft) || draft.intent.name !== name) return;
+    void this.submitConnectionAction(draft.intent, undefined, () => {
+      if (this.commandDraft.peek() === draft) this.commandDraft.value = undefined;
+    }, argv);
+  }
+
+  presentConfirmation(intent: ConnectionIntent): boolean {
+    if (this.presentedConfirmation.peek() || (intent.kind !== "clear" && intent.kind !== "remove")
+      || this.connectionAdmission(intent.name, intent.kind, intent) !== "ready") return false;
+    this.presentedConfirmation.value = { intent, expired: false };
+    return true;
+  }
+
+  private retireOpeningIntents(): void {
+    const draft = this.commandDraft.peek();
+    if (draft && "intent" in draft && this.connectionAdmission(draft.intent.name, "agent-save", draft.intent) === "expired") {
+      this.commandDraft.value = { name: draft.intent.name, expired: true };
+    }
+    const confirmation = this.presentedConfirmation.peek();
+    if (!confirmation || confirmation.expired) return;
+    const { intent } = confirmation;
+    const state = intent.receipt.peek()?.state;
+    if (intent.stamp.owner !== this.settingsOwner.peek()
+      || ((!state || state === "queued" || state === "notSent") && this.connectionAdmission(intent.name, intent.kind, intent) === "expired")) {
+      this.presentedConfirmation.value = { intent, expired: true };
+    }
   }
 
   private readonly settingsOwner = signal<{ instance: string; epoch: string }>();
   private settingsPublishedOwner: object | undefined;
   private readonly closedConnectionIntents = new WeakSet<ConnectionIntent>();
 
-  closeConnectionAction(intent: ConnectionIntent): void { this.closedConnectionIntents.add(intent); }
+  closeConnectionAction(intent: ConnectionIntent): void {
+    this.closedConnectionIntents.add(intent);
+    if (this.presentedConfirmation.peek()?.intent === intent) this.presentedConfirmation.value = undefined;
+  }
 
   confirmationPhase(intent: ConnectionIntent): "open" | "expired" | "settling" | "settled" {
-    if (this.closedConnectionIntents.has(intent)) return "expired";
     const receipt = intent.receipt.value;
     const state = receipt && this.connectionReceiptState(receipt);
-    if (this.settingsOwner.value !== intent.stamp.owner || state === "expired"
-      || ((!state || state === "notSent" || state === "queued") && this.connectionAdmission(intent.name, intent.kind, intent) === "expired")) {
-      this.closedConnectionIntents.add(intent);
-      return "expired";
-    }
+    const presented = this.presentedConfirmation.value;
+    if (presented?.intent === intent && presented.expired || state === "expired") return "expired";
     if (state === "queued" || state === "sent" || state === "readback") return "settling";
     return state && state !== "notSent" ? "settled" : "open";
   }
@@ -408,9 +477,11 @@ export class ConfigEditor {
   observeSettingsOwner(context?: { instance: string; epoch: string }): void {
     const before = this.settingsOwner.peek();
     if (before?.instance === context?.instance && before?.epoch === context?.epoch) return;
-    this.settingsOwner.value = context;
-    this.detachRetiredAttempt();
-    this.settingsReceipt.value = undefined;
+    batch(() => {
+      this.settingsOwner.value = context;
+      this.retireOpeningIntents();
+      this.detachRetiredAttempt();
+    });
     if (context && this.shown && this.configInstance === context.instance) {
       this.connectionGeneration.value++;
       void this.refresh();
@@ -418,17 +489,16 @@ export class ConfigEditor {
   }
 
   private detachRetiredAttempt() {
-    const current = this.currentAttempt.peek();
-    if (!current || current.intent.stamp.owner === this.settingsOwner.peek()) return;
-    const receipt = current.intent.receipt.peek();
-    if (receipt?.state === "sent") {
-      // Keep both original attempts until one settles; a third owner must wait.
-      if (this.detachedAttempt.peek()) return;
-      this.detachedAttempt.value = current;
-      this.detachedReceipt.value = receipt;
-    }
-    this.currentAttempt.value = undefined;
-    if (this.fileAttempt === current) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
+    const slot = this.currentSlot.peek();
+    if (!slot || slot.attempt.intent.stamp.owner === this.settingsOwner.peek()) return;
+    const { attempt, pending } = slot;
+    const receipt = attempt.intent.receipt.peek();
+    if (pending && receipt?.state === "sent") {
+      if (this.detachedSlot.peek()?.pending) return;
+      this.detachedSlot.value = slot;
+    } else if (!pending && receipt && receipt.state !== "queued" && receipt.state !== "notSent") return;
+    this.currentSlot.value = undefined;
+    if (this.fileAttempt === attempt) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
   }
 
   connectionAdmission(name: string, kind: ConnectionActionKind, intent?: ConnectionIntent, reserved = false): ConnectionAdmission {
@@ -436,7 +506,7 @@ export class ConfigEditor {
     const read = this.read.value;
     const generation = this.connectionGeneration.value;
     const facts = read.value;
-    if (intent && (this.closedConnectionIntents.has(intent) || owner !== intent.stamp.owner || read.error)) return "expired";
+    if (intent && (this.closedConnectionIntents.has(intent) || (this.presentedConfirmation.value?.intent === intent && this.presentedConfirmation.value.expired) || owner !== intent.stamp.owner || read.error)) return "expired";
     if (!owner || read.error) return "unavailable";
     if (this.settingsPublishedOwner !== owner || read.loading || this.connectionPublished !== generation) return "waiting";
     if (intent && (!facts || !this.matchesStamp(intent, facts))) return "expired";
@@ -449,7 +519,7 @@ export class ConfigEditor {
       || (kind === "clear" && facts.loaded.credentialSource?.[name] !== "stored")
       || ((kind === "edit" || kind === "undo" || kind === "remove" || kind === "agent-save") && !facts.file.valid)) return intent ? "expired" : "unavailable";
     if (intent?.undo && (this.settingsReceipt.value !== intent.undo && !reserved || this.connectionReceiptState(intent.undo) !== "confirmed")) return "expired";
-    if (!reserved && (this.fieldSaving.value || this.currentAttempt.value)) return "busy";
+    if (!reserved && (this.fieldSaving.value || this.currentSlot.value?.pending)) return "busy";
     return "ready";
   }
 
@@ -478,8 +548,10 @@ export class ConfigEditor {
   }
 
   detachedConnectionReceipt(): ConnectionReceipt | undefined {
-    const original = this.detachedReceipt.value;
-    if (original) return original;
+    return this.detachedSlot.value?.attempt.intent.receipt.value;
+  }
+
+  currentConnectionNotice(): ConnectionReceipt | undefined {
     const receipt = this.settingsReceipt.value;
     if (!receipt || receipt.state === "queued" || receipt.state === "notSent") return;
     const { kind, path } = receipt.intent;
@@ -513,8 +585,7 @@ export class ConfigEditor {
     const publish = (next: Omit<ConnectionReceipt, "intent">) => {
       const receipt = { intent, ...next };
       intent.receipt.value = receipt;
-      if (this.currentAttempt.peek() === attempt && intent.stamp.owner === this.settingsOwner.peek()) this.settingsReceipt.value = receipt;
-      if (this.detachedAttempt.peek() === attempt) this.detachedReceipt.value = receipt;
+
     };
     if (admission !== "ready") { if (admission === "expired") consume?.(); publish({ state: admission === "expired" ? "expired" : "notSent" }); return; }
     const { stamp, kind, name, path } = intent;
@@ -529,10 +600,12 @@ export class ConfigEditor {
     }
     if (writesFile && !this.reserveGuardedWrite()) { publish({ state: "notSent" }); return; }
     if (writesFile) this.fileAttempt = attempt;
-    this.currentAttempt.value = attempt;
-    publish({ state: "queued" });
+    batch(() => {
+      publish({ state: "queued" });
+      this.currentSlot.value = { attempt, pending: true };
+    });
     const dispatch = { selectedInstance: stamp.instance,
-      canSend: () => this.currentAttempt.peek() === attempt && intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready",
+      canSend: () => this.currentSlot.peek()?.attempt === attempt && intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready",
       onSent: () => { publish({ state: "sent" }); consume?.(); },
     };
     try {
@@ -591,8 +664,11 @@ export class ConfigEditor {
     if (!this.shown) return;
     this.shown = false;
     this.session++;
-    this.settingsReceipt.value = undefined;
-    this.detachedReceipt.value = undefined;
+    if (!this.currentSlot.peek()?.pending) this.currentSlot.value = undefined;
+    if (!this.detachedSlot.peek()?.pending) this.detachedSlot.value = undefined;
+    this.commandDraft.value = undefined;
+    const presented = this.presentedConfirmation.peek();
+    if (presented) this.closeConnectionAction(presented.intent);
     if (this.confirmation) this.fieldSaving.value = false;
     this.confirmation = undefined;
     this.pendingField.value = undefined;
@@ -629,7 +705,10 @@ export class ConfigEditor {
         this.acceptedInstance = instance;
         this.settingsPublishedOwner = settingsOwner;
         const hash = value.file.contentHash;
-        this.read.value = { loading: false, value, error: undefined };
+        batch(() => {
+          this.read.value = { loading: false, value, error: undefined };
+          this.retireOpeningIntents();
+        });
         const saved = this.lastSaved.peek();
         if (saved && hash !== saved.hash) this.lastSaved.value = undefined;
         const pending = this.confirmation;
@@ -638,9 +717,13 @@ export class ConfigEditor {
           this.confirmWrite();
         }
       } else {
-        this.read.value = { ...this.read.peek(), loading: false, error: out.error };
+        batch(() => {
+          this.read.value = { ...this.read.peek(), loading: false, error: out.error };
+          this.retireOpeningIntents();
+        });
       }
-      const attempt = this.currentAttempt.peek();
+      const slot = this.currentSlot.peek();
+      const attempt = slot?.pending ? slot.attempt : undefined;
       const receipt = attempt?.intent.receipt.peek();
       if (attempt && receipt?.state === "confirmed" && this.connectionReceiptState(receipt) !== "readback") this.releaseAttempt(attempt);
     } while (!cancel.cancelled && this.readAgain);
@@ -674,7 +757,7 @@ export class ConfigEditor {
 
   private reserveGuardedWrite() {
     const read = this.read.peek();
-    if (this.fieldSaving.peek() || this.currentAttempt.peek() || read.error || !read.value?.file.valid) return;
+    if (this.fieldSaving.peek() || this.currentSlot.peek()?.pending || read.error || !read.value?.file.valid) return;
     this.fieldSaving.value = true;
     return read.value.file;
   }

@@ -1,4 +1,4 @@
-import type { ConnectionIntent } from "../../../ui-core/src/config";
+import type { ComponentChildren } from "preact";
 import type { AgentCheckFacts } from "../../../data/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fieldOf, type AppModel } from "../../../ui-core/src";
@@ -102,12 +102,12 @@ export function AgentConnectionCheck({ t, state, reply, disabled, onCheck, onTry
 }
 
 /** The same Command field for an add draft and an accepted saved connection. */
-export function AgentCommandEditor({ model, name, accepted, hash }: {
-  model: AppModel; name?: string; accepted?: unknown; hash: string;
+export function AgentCommandEditor({ model, name, accepted, hash, feedback }: {
+  model: AppModel; name?: string; accepted?: unknown; hash: string; feedback?: ComponentChildren;
 }) {
   const t = model.t.value;
   const [template, setTemplate] = useState<Template | "">("");
-  const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string; intent?: ConnectionIntent | undefined }>();
+  const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string }>();
   const [named, setNamed] = useState<{ owner: string | undefined; value: string }>();
   const owner = model.config.agentDraftOwner();
   const newName = named && named.owner === owner ? named.value : "";
@@ -116,39 +116,41 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
   const adding = name === undefined;
   const target = name ?? newName;
   const current = adding ? "" : displayCommand(accepted);
-  const raw = (draft && draft.owner === owner && draft.hash === hash ? draft.value : current) ?? "";
+  const config = model.config;
+  const opening = config.commandDraft.value;
+  const expired = !adding && opening && "expired" in opening && opening.name === target;
+  const active = !adding && opening && "intent" in opening && opening.intent.name === target ? opening : undefined;
+  const raw = (adding && draft?.owner === owner && draft?.hash === hash ? draft.value : active?.value ?? current) ?? "";
   const argv = parseCommand(raw);
-  const editPath = ["connections", target, "handler", "command"];
-  const admission = adding ? undefined : model.config.connectionAdmission(target, "agent-save", draft?.intent);
-  const writable = adding ? model.config.agentWritable(hash) : admission === "ready";
-  const changeDraft = (value: string) => {
-    const intent = draft?.intent ?? (!adding ? model.config.openConnectionAction(target, "agent-save", editPath) : undefined);
-    setDraft({ owner, hash, value, intent });
-  };
-  const busy = model.config.fieldSaving.value;
+  const writable = adding ? config.agentWritable(hash) : config.connectionAdmission(target, "agent-save", active?.intent) === "ready";
+  const changeDraft = (value: string) => adding ? (setDraft({ owner, hash, value }), true) : config.changeCommandDraft(target, value);
+  const busy = config.fieldSaving.value;
   const field = fieldOf(["connections", target, "handler", "command"]);
-  const error = model.config.fieldError.value;
+  const error = adding ? config.fieldError.value : undefined;
+  if (expired) return <div class="stack"><Notice tone="wait">{t("agentConnection.commandChanged")}</Notice>
+    <Button variant="ghost" disabled={!writable} onClick={() => { if (config.reopenCommandDraft(target)) setTemplate(""); }}>{t("agentConnection.reopenCommand")}</Button>
+  </div>;
   const occupied = adding && model.config.agentNameOccupied(target);
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
   const save = async () => {
-    if (!argv || !owner || occupied) return;
+    if (!argv || occupied) return;
     if (!adding) {
-      if (draft?.intent) await model.config.submitConnectionAction(draft.intent, undefined, () => setDraft(undefined), argv);
+      config.saveCommandDraft(target, argv);
       return;
     }
-    await model.config.saveAgent(target, argv, hash, adding, owner, adding
-      ? () => { if (mounted.current) model.navigate({ view: "settings", section: "connections" }); } : undefined);
+    if (owner) await model.config.saveAgent(target, argv, hash, true, owner,
+      () => { if (mounted.current) model.navigate({ view: "settings", section: "connections" }); });
   };
   return <div class="stack">
     <AgentConnectionFields t={t} template={template} command={raw} disabled={!writable || busy}
       onTemplate={(choice, text) => {
+        if (!changeDraft(text)) return;
         setTemplate(choice);
-        changeDraft(text);
         if (adding) setNamed({ owner, value: newName || suggestedNames[choice] });
       }} onCommand={changeDraft} />
     {adding && <Field label={t("setup.name.label")} value={newName} disabled={!writable || busy}
       onInput={event => setNamed({ owner, value: event.currentTarget.value })} />}
-    {admission === "expired" && <Notice tone="wait">{t("config.targetExpired")}</Notice>}
+    {feedback}
     {occupied && <Notice tone="bad">{t("agentConnection.nameOccupied")}</Notice>}
     {error?.field === field && <Notice tone="bad">{error.reason}</Notice>}
     <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || occupied || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}

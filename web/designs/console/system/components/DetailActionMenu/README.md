@@ -7,3 +7,5 @@ Follows [row actions](../../patterns/row-actions.md), [Apple HIG Menus](https://
 Styles: style.css in this directory.
 
 Scoped Settings menus retain the action intent captured when opened. Reopening captures the next qualified target.
+
+When a Settings action hands off to an existing confirmation, the confirmation owner must accept the captured intent before the menu relinquishes focus. Do not replace a presented confirmation from the menu; the person closes the original surface first.
