@@ -75,9 +75,9 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
       const page = expanded ? pages.get(pageKey) : undefined;
       if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id) && isChildOccurrence(child)) ?? [];
-      const setsize = page?.nextCursor === undefined ? direct.length : -1;
+      const setsize = page?.partial ? -1 : direct.length;
       const directIds = new Set<string>();
-      const descendants = { count: 0, partial: !!row.has_children && !flat && (!page?.loaded || page.nextCursor !== undefined) };
+      const descendants = { count: 0, partial: !!row.has_children && !flat && (!page || page.partial) };
       let awaiting = 0, running = 0;
       const addUrgency = (candidate: ThreadSummary) => {
         const status = rowStatus(candidate);
@@ -99,7 +99,7 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
       return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
-        footer: expanded && (page?.nextCursor !== undefined || !!page?.error || !!page?.loadingMore), page, position,
+        footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
         descendants, awaiting, running };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.

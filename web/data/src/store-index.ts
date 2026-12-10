@@ -13,7 +13,12 @@ export interface PagedState<T> {
   error: OpError | undefined;
 }
 
-export interface ChildPageState extends PagedState<string> { rows: readonly ThreadSummary[] }
+export type ChildAction = "more" | "retry" | "offline" | "busy";
+export interface ChildPageState extends PagedState<string> {
+  rows: readonly ThreadSummary[];
+  partial: boolean;
+  action?: ChildAction;
+}
 
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
 

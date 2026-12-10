@@ -7,7 +7,7 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type ListFilter } from "../src/store";
+import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
 import type { ThreadSummary } from "../src/protocol";
 
@@ -389,6 +389,56 @@ describe("history capability is required", () => {
 });
 
 describe("resync, restart and loss", () => {
+  it("recovers the demanded child scope across restart, gap and a reconnect hello", async () => {
+    const { data, t, db } = await setup();
+    respondAsOwner(t, db);
+    const key = childPageKey("parent", "exclude");
+    const page = () => data.childLists.value.get(key);
+    const first = () => t.request("thread.list", ({ args }) => {
+      const query = args as { parent?: string; archived?: string; cursor?: string };
+      return query.parent === "parent" && query.archived === "exclude" && query.cursor === undefined;
+    });
+    const replacement = { state: "connected" as const, info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } };
+    const accept = async (reserved: ReturnType<typeof first>, id: string, cursor?: string) => {
+      const call = await reserved;
+      const arrived = signalArrival(() => page()?.items.includes(id) ? true : undefined);
+      try { t.ok(call.id, { items: [summary(id, { parent_thread_id: "parent" })], next_cursor: cursor }); await arrived.promise; }
+      finally { arrived.dispose(); }
+    };
+    const list = data.trackThreadList();
+    const initial = first();
+    const children = data.trackParentChildren("parent", "exclude");
+    try {
+      await accept(initial, "original");
+      const restart = first();
+      t.push({ t: "owner", event: "restarted", owner: replacement });
+      await accept(restart, "prefix", "more-children");
+      expect(page()).toMatchObject({ partial: true, action: "more", nextCursor: "more-children" });
+
+      const held = first();
+      t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+      const obsolete = await held;
+      const gap = first();
+      t.push({ t: "resync" });
+      const current = await gap;
+      t.ok(obsolete.id, { items: [summary("obsolete", { parent_thread_id: "parent" })] });
+      const refusal = signalArrival(() => page()?.error);
+      try { t.ownerError(current.id, "io_failed"); await refusal.promise; }
+      finally { refusal.dispose(); }
+      expect(page()).toMatchObject({ items: ["prefix"], partial: true, nextCursor: undefined,
+        action: "retry", loading: false, loadingMore: false, error: { kind: "owner", code: "io_failed" } });
+
+      t.drop();
+      expect(page()).toMatchObject({ items: ["prefix"], partial: true, action: "offline" });
+      expect(await data.loadMoreParentChildren("parent", "exclude")).toBeUndefined();
+      const reconnect = first();
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.1.0", owner: replacement });
+      await accept(reconnect, "reconnected");
+      expect(page()).toMatchObject({ items: ["reconnected"], partial: false, action: undefined, error: undefined });
+    } finally { children.close(); list.close(); data.stop(); }
+  });
+
   it("reports partial active Status and stops when the owner repeats a cursor", async () => {
     const { t, data, db } = await setup();
     const answer = db.answer.bind(db);
