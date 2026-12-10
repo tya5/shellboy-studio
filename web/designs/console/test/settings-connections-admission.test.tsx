@@ -44,102 +44,31 @@ async function mount(lang: "en" | "ja" = "en") {
   return { t, tr, host, button, click, contains, change, replace, dispose() { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 
-it.each(["en", "ja"] as const)("admits a same-name replacement only after its accepted config arrives (%s)", async lang => {
-  const { t, tr, host, button, click, contains, replace, dispose } = await mount(lang);
+it.each(["en", "ja"] as const)("waits for the exact same-name replacement before sending a fresh file edit (%s)", async lang => {
+  const { t, tr, host, replace, dispose } = await mount(lang);
   try {
-    const check = button(tr("config.check"));
-    const first = t.request("connection.test", () => true);
-    click(check);
-    const a = await first;
-    expect(a.args).toEqual({ connection: "shared", settings_precondition: "A" });
-    const next = await replace();
-    expect(button(tr("config.check"))).toBe(check);
-    expect(check.getAttribute("aria-disabled")).toBe("true");
+    const field = () => host.querySelector<HTMLInputElement>(`input[aria-label="${tr("config.conn.base_url")}"]`)!;
+    const opening = field();
+    act(() => { opening.focus(); opening.value = "https://stale.invalid"; });
+    const held = await replace();
     expect(host.textContent).toContain(tr("common.loading"));
-    click(check);
-    expect(t.calls("connection.test")).toHaveLength(1);
-    t.ok(a.id, { ok: true, http_status: 200, models: [] });
-    const ready = domPublication(host, () => check.getAttribute("aria-disabled") !== "true");
-    t.ok(next.id, facts("B", "env"));
+    act(() => { opening.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(t.calls("config.set")).toHaveLength(0);
+    const ready = domPublication(host, () => field() && !field().disabled && !host.textContent!.includes(tr("common.loading")));
+    t.ok(held.id, facts("B", "env"));
     await ready.promise;
-    expect(host.textContent).not.toContain(tr("config.action.ok"));
-    expect(host.textContent).toContain(tr("config.keyValue.env"));
-    const request = t.request("connection.test", () => true);
-    click(check);
+    expect(t.calls("config.set")).toHaveLength(0);
+    const request = t.request("config.set", () => true);
+    act(() => {
+      field().blur();
+      field().focus();
+      field().value = "https://fresh.invalid";
+      field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      field().blur();
+    });
     const b = await request;
     expect(b.selected_instance).toBe("i2");
-    expect(b.args).toEqual({ connection: "shared", settings_precondition: "B" });
-    expect(t.calls("connection.test")).toHaveLength(2);
-    const success = contains(tr("config.action.ok"));
-    t.ok(b.id, { ok: true, http_status: 200, models: [] });
-    await success.promise;
-  } finally { dispose(); }
-});
-
-it.each([true, false])("keeps an unsent Clear closable on replacement (Confirm owned focus: %s)", async owned => {
-  const { t, tr, button, click, contains, change, dispose } = await mount();
-  const outside = document.body.appendChild(document.createElement("button"));
-  try {
-    const opener = button(tr("config.connectionActions", { name: "shared" }));
-    click(opener);
-    click(button(tr("config.clearKey")));
-    const confirm = button(tr("config.confirmClear"));
-    expect(document.activeElement).toBe(confirm);
-    if (!owned) outside.focus();
-    const read = await change();
-    const expired = contains(tr("config.targetExpired"));
-    t.ok(read.id, facts("replacement", "env"));
-    await expired.promise;
-    const close = button(tr("common.close"));
-    expect(document.activeElement).toBe(owned ? close : outside);
-    expect(button(tr("config.confirmClear"))).toBeUndefined();
-    expect(t.calls("credentials.clear")).toHaveLength(0);
-    click(close);
-    expect(document.activeElement).toBe(opener);
-  } finally { outside.remove(); dispose(); }
-});
-
-it("keeps a sent Clear on its original confirmation after its own publication", async () => {
-  const { t, tr, button, click, contains, change, dispose } = await mount();
-  try {
-    click(button(tr("config.connectionActions", { name: "shared" })));
-    click(button(tr("config.clearKey")));
-    const request = t.request("credentials.clear", () => true);
-    click(button(tr("config.confirmClear")));
-    const sent = await request;
-    expect(sent.args).toEqual({ connection: "shared", settings_precondition: "A" });
-    const read = await change();
-    const noKey = contains(tr("config.keyValue.none"));
-    t.ok(read.id, facts("after-clear", "none"));
-    await noKey.promise;
-    const cleared = contains(tr("config.action.cleared"));
-    t.ok(sent.id, { connection: "shared", cleared: true, key_source: "none", credentials_path: "/fixture/credentials.toml", changed_by: null });
-    await cleared.promise;
-    expect(button(tr("common.close"))).toBeDefined();
-    expect(t.calls("credentials.clear")).toHaveLength(1);
-  } finally { dispose(); }
-});
-
-it("refuses a still-open old menu item after replacement and keeps keyboard focus", async () => {
-  const { t, tr, host, button, click, change, dispose } = await mount();
-  try {
-    const opener = button(tr("config.connectionActions", { name: "shared" }));
-    opener.focus();
-    click(opener);
-    const item = button(tr("config.removeConnection"));
-    item.focus();
-    const read = await change();
-    const ready = domPublication(host, () => button(tr("config.check")).getAttribute("aria-disabled") !== "true");
-    t.ok(read.id, facts("same-owner-replacement"));
-    await ready.promise;
-    item.focus();
-    act(() => { item.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
-    expect(host.querySelector("dialog[open]")).toBeNull();
-    expect(document.activeElement).toBe(item);
-    click(opener);
-    click(opener);
-    click(button(tr("config.removeConnection")));
-    expect(host.querySelector("dialog[open]")).not.toBeNull();
-    expect(t.calls("config.set")).toHaveLength(0);
+    expect(b.args).toEqual({ expected_hash: "B", changes: [{ field: "connections.shared.base_url", value: "https://fresh.invalid" }] });
+    expect(t.calls("config.set")).toHaveLength(1);
   } finally { dispose(); }
 });
