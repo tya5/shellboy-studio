@@ -1,5 +1,5 @@
 import {sanitizeMessageRelation,validHistoryProvenance} from "./message-provenance";
-import {HISTORY_OBSERVATION_MAX_NODES,type HistoryItem,type HistoryWindowResult,type HistoryPendingOrder} from "./protocol";
+import {HISTORY_OBSERVATION_MAX_NODES,type HistoryItem,type HistoryWindowResult} from "./protocol";
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -100,29 +100,15 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
       }
     }
   }
+  // Older owners return observations without the terminal fact.
   const { observation, ...cut } = v;
   const items = (v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation);
-  if (isObject(observation)) {
-    let ended: string[] = [];
-    if (Object.hasOwn(observation, 'ended_turn_ids')) {
-      const ids = observation.ended_turn_ids;
-      const represented = new Set(items.map(row => row.provenance?.turn_id));
-      if (!Array.isArray(ids) || ids.length > Math.min(items.length, HISTORY_OBSERVATION_MAX_NODES) || new Set(ids).size !== ids.length
-        || ids.some(id => typeof id !== 'string' || id.length === 0 || !represented.has(id))) return bad('invalid ended Turns in history window');
-      ended = ids;
-    }
-    const pending = isObject(observation.pending) ? observation.pending.items : undefined;
-    const pendingOrder: HistoryPendingOrder[] = [];
-    if (Array.isArray(pending) && pending.length <= 128) {
-      for (const row of pending) {
-        if (!isObject(row) || typeof row.operation_id !== 'string' || !row.operation_id || row.operation_id.length > 256
-          || typeof row.message_id !== 'string' || !row.message_id || row.message_id.length > 256
-          || typeof row.created_at !== 'string' || row.created_at.length > 64 || !Number.isFinite(Date.parse(row.created_at))) continue;
-        pendingOrder.push({ operation_id: row.operation_id, message_id: row.message_id, created_at: row.created_at });
-      }
-    }
-    if (Object.hasOwn(observation, 'ended_turn_ids') || pendingOrder.length) return { ok: true, value: {...cut, items,
-      observation: { ended_turn_ids: ended, ...(pendingOrder.length && { pendingOrder }) }} as unknown as HistoryWindowResult };
+  if (isObject(observation) && Object.hasOwn(observation, 'ended_turn_ids')) {
+    const ids = observation.ended_turn_ids;
+    const represented = new Set(items.map(row => row.provenance?.turn_id));
+    if (!Array.isArray(ids) || ids.length > Math.min(items.length, HISTORY_OBSERVATION_MAX_NODES) || new Set(ids).size !== ids.length
+      || ids.some(id => typeof id !== 'string' || id.length === 0 || !represented.has(id))) return bad('invalid ended Turns in history window');
+    return { ok: true, value: {...cut, items, observation: { ended_turn_ids: ids }} as unknown as HistoryWindowResult };
   }
   return { ok: true, value: {...cut, items} as unknown as HistoryWindowResult };
 };

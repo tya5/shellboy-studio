@@ -1,3 +1,4 @@
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -1198,76 +1199,76 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
  }
 });
 
-it.each(['matching', 'other', 'missing', 'accepted before untyped notice'] as const)('keeps the pending send in order from the first notification through save (%s Turn input)', async identity => {
- const input = 'Idle send', answer = 'Streaming answer';
- const textNode = (id: string, text: string, ordinal: number, provenance?: HistoryItem['provenance']): HistoryItem => ({
-  node_id: id, kind: 'user', selection: { ordinal }, provenance,
+it.each(['exact Turn input', 'held behind another Run notice', 'atomic Run start before ACK'] as const)('keeps saved notice order through own-message admission (%s)', async scenario => {
+ const matching = scenario === 'exact Turn input';
+ const input = 'Own queued input';
+ const textNode = (id: string, text: string, ordinal: number, kind = 'user', provenance?: HistoryItem['provenance']): HistoryItem => ({
+  node_id: id, kind, selection: { ordinal }, provenance,
   items: [{ kind: 'text', item_identity: id, text, text_complete: true }],
  });
  const base = textNode('base', 'Earlier message', 0);
- const notification = (input_operation_id?: string): HistoryItem => ({ node_id: 'notice', kind: 'event', selection: { ordinal: 2 }, provenance: { notification: { kind: 'turn_started', ...(input_operation_id === undefined ? {} : { input_operation_id }) } }, items: [{ kind: 'text', item_identity: 'notice-item', text: 'Turn started', text_complete: true }] });
- const scheduled: (() => void)[] = [];
- const f = await fixtureConversation({ nodes: [base], schedule: fn => scheduled.push(fn) });
+ const f = await fixtureConversation({ nodes: [base], ownerResponds: call => call.command !== 'message.send' });
  const host = document.body.appendChild(document.createElement('div'));
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs() {}, designs: [], submitToken: async () => false };
  const order = () => [...host.querySelectorAll('.message-markdown, [data-work-group]')].map(node => node.hasAttribute('data-work-group') ? 'notification' : node.textContent?.trim());
- const save = async (...rows: HistoryItem[]) => {
-  f.db.history.lead = [base, ...rows];
-  f.db.historyRevisions.lead!++;
-  await act(async () => {
-   f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
-   await settle(f.t, f.db);
-  });
+ const pendingCaption = f.model.t.value('composer.pending.waiting');
+ const inputRow = () => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === input);
+ const cut = async (revision: number, rows: HistoryItem[], committed: () => boolean) => {
+  f.db.history.lead = rows;
+  f.db.historyRevisions.lead = revision;
+  const publication = domPublication(host, committed);
+  try {
+   act(() => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
+   await publication.promise;
+   expect(f.model.longReader.peek()!.acceptedView.peek().revision).toBe(revision);
+  } finally { publication.dispose(); }
  };
  try {
-  await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+  const loaded = domPublication(host, () => order().includes('Earlier message'));
+  act(() => render(<App context={context} />, host));
+  await loaded.promise;
+  const request = f.t.request('message.send', () => true);
   const composer = host.querySelector('textarea')!;
-  await act(async () => {
+  act(() => {
    composer.value = input;
    composer.dispatchEvent(new Event('input', { bubbles: true }));
    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-   await flush();
   });
-  const call = f.t.calls('message.send').at(-1)!;
-  f.db.answered.add(call.id); // Hold the send ACK while the fixture serves History.
-  const pending = order();
-  const inputOperationId = receiptId(f.t, call)!;
-  const matching = identity === 'matching';
-  const turnInputId = matching ? inputOperationId : identity === 'other' ? 'another-send-operation' : undefined;
-  const beforeUntyped = identity === 'accepted before untyped notice';
-  const acceptedAt = '2026-12-10T09:48:57.267Z';
-  const notice = beforeUntyped ? { ...notification(), provenance: { created_at: '2026-12-10T09:48:57.303Z' } } : notification(turnInputId);
-  if (beforeUntyped) f.db.historyPendingOrder.lead = [{ operation_id: inputOperationId, message_id: 'input', created_at: acceptedAt }];
-  await save(notice);
-  const notified = order();
-  await act(async () => {
-   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: canonicalAttemptId(101), input_through_node_id: matching || beforeUntyped ? 'notice' : 'input', input_operation_id: turnInputId, gap: false, deltas: [{ offset: 0, reasoning: false, text: answer }] });
-   await flush();
-   scheduled.splice(0).forEach(publish => publish());
-  });
-  const streaming = order();
-  await act(async () => {
-   f.t.ok(call.id, { thread_id: 'lead', message_id: 'input', delivery_status: matching ? 'accepted' : 'held' });
-   await flush();
-  });
-  const acknowledged = order();
-  if (matching || beforeUntyped) {
-   const inputRow = () => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === input);
-   const pendingCaption = f.model.t.value('composer.pending.waiting');
-   expect(inputRow()?.textContent).toContain(pendingCaption);
-   delete f.db.historyPendingOrder.lead;
-   await save(textNode('input', input, 1, { client_operation_id: inputOperationId, ...(beforeUntyped && { created_at: acceptedAt }) }), notice);
-   expect(inputRow()?.textContent).not.toContain(pendingCaption);
+  const call = await request;
+  const operation = receiptId(f.t, call)!;
+  const pending = domPublication(host, () => !!host.querySelector('[data-pending-phase="sending"]'));
+  await pending.promise;
+  expect(order()).toEqual(['Earlier message', input]);
+  if (scenario === 'atomic Run start before ACK') {
+   const saved = textNode('input', input, 1, 'user', { client_operation_id: operation });
+   const runStart = textNode('run-start', 'Run started', 2, 'event');
+   const turnStart = textNode('turn-start', 'Turn started', 3, 'event', { notification: { kind: 'turn_started', input_operation_id: operation } });
+   await cut(2, [base, saved, runStart, turnStart], () => !!host.querySelector('[data-node="input"]'));
+   expect(order()).toEqual(['Earlier message', input, 'notification']);
+   expect(host.querySelector('[data-pending-own-message]')).toBeNull();
+   f.t.ok(call.id, { thread_id: 'lead', message_id: 'input', delivery_status: 'accepted' });
+   return;
   }
-  const afterNotification = matching || beforeUntyped ? [input, 'notification'] : ['notification', input];
-  const afterText = matching || beforeUntyped ? [input, 'notification', answer] : ['notification', answer, input];
-  expect({ pending, notified, streaming, acknowledged, saved: order() }).toEqual({
-   pending: ['Earlier message', input],
-   notified: ['Earlier message', ...afterNotification],
-   streaming: ['Earlier message', ...afterText],
-   acknowledged: ['Earlier message', ...afterText],
-   saved: ['Earlier message', ...afterText],
-  });
+  const accepted = domPublication(host, () => !!host.querySelector('[data-pending-phase="accepted"]'));
+  f.t.ok(call.id, { thread_id: 'lead', message_id: 'input', delivery_status: matching ? 'accepted' : 'held' });
+  await accepted.promise;
+
+  const notice = textNode('notice', 'Turn notice', 1, 'event', { notification: { kind: 'turn_started', input_operation_id: matching ? operation : 'another-operation' } });
+  // A later start must not erase the causal boundary provided by the first one.
+  const later = textNode('later', 'Later saved message', 2);
+  const laterNotice = textNode('later-notice', 'Later Turn notice', 3, 'event', { notification: { kind: 'turn_started', input_operation_id: 'later-operation' } });
+  const previous = matching ? [base, notice, later, laterNotice] : [base, notice];
+  const expected = matching ? ['Earlier message', input, 'notification', 'Later saved message', 'notification'] : ['Earlier message', 'notification', input];
+  await cut(2, previous, () => order().filter(row => row === 'notification').length === (matching ? 2 : 1));
+  expect(order()).toEqual(expected);
+  expect(inputRow()?.textContent).toContain(pendingCaption);
+
+  const saved = textNode('input', input, matching ? 1 : 2, 'user', { client_operation_id: operation });
+  const next = (matching ? [base, saved, notice, later, laterNotice] : [base, notice, saved])
+   .map((row, ordinal) => ({ ...row, selection: { ordinal } }));
+  await cut(3, next, () => !!host.querySelector('[data-node="input"]'));
+  expect(order()).toEqual(expected);
+  expect(inputRow()?.textContent).not.toContain(pendingCaption);
  } finally {
   render(null, host); host.remove(); f.model.dispose(); f.data.stop();
  }

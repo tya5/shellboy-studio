@@ -782,7 +782,6 @@ export interface HistoryWindowArgs {
   after?: number;
   excerpt_chars?: number;
 }
-export type HistoryPendingOrder = Readonly<{ operation_id: string; message_id: string; created_at: string }>;
 export interface HistoryWindowResult {
   thread_id: string;
   /** Advances on append, rewind and compaction. */
@@ -791,7 +790,7 @@ export interface HistoryWindowResult {
   total: number;
   /** selected-path items, ascending; `selection.ordinal` is the position. */
   items: HistoryItem[];
-  observation?: { readonly ended_turn_ids: readonly string[]; readonly pendingOrder?: readonly HistoryPendingOrder[] };
+  observation?: { readonly ended_turn_ids: readonly string[] };
 }
 export interface HistoryReadArgs {
   end_message_only?: boolean;
