@@ -457,8 +457,8 @@ function AppSurface({ context }: { context: DesignContext }) {
           </section>
           {statusFooter}
           <nav class="tabbar" aria-label={t("nav.views")}>
-            <NavItem {...inboxNav} onSelect={closeDrawer} />
-            <NavItem {...conversationNav} onSelect={closeDrawer} />
+            <NavItem {...inboxNav} />
+            <NavItem {...conversationNav} />
             <MoreMenu label={t("nav.more")} items={moreItems} />
           </nav>
         </div>

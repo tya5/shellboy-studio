@@ -30,7 +30,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
     </div>
     <div class="side-middle">
-      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={onClose} />)}</nav> : null}
+      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
       <div class="sidehead">
         <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
         {selection}
