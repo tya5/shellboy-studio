@@ -102,7 +102,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
 
 type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
-type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel"> };
+type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   private readonly loaded = computed(() => {
@@ -138,6 +138,7 @@ export class ModelPicker {
   });
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
+  private checkedSession?: Receipt;
   private observation?: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
   private readonly stop: () => void;
 
@@ -196,7 +197,33 @@ export class ModelPicker {
   }
   private async readModels(thread: string, receipt: ListReceipt, cancel: Cancel) {
     const connection = receipt.connection;
-    const out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
+    const args = { thread_id: thread, connection };
+    let out = await this.data.operations.modelList(args, { cancel });
+    const state = this.state.peek();
+    const session = state.session;
+    const owner = receipt.scope.owner;
+    const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+    const current = () => {
+      const demand = this.demand.peek();
+      return !cancel.cancelled && sameScope(receipt.scope, this.scope()) === true
+        && this.state.peek().listings?.get(connection)?.receipt === receipt
+        && demand.qualified && demand.kinds.get(connection) === "agent"
+        && demand.definitions.get(connection) === receipt.definition;
+    };
+    if (out.ok && out.value.connection === connection && out.value.models.length === 0
+      && session && this.checkedSession !== session && state.view.connection === connection && instance && current()) {
+      this.checkedSession = session;
+      const check = await this.data.operations.agentConnectionTest(connection, {
+        selectedInstance: instance, canSend: current, onSent() {},
+      });
+      if (current()) {
+        if (check.ok) {
+          const reread = await this.data.operations.modelList(args, { cancel, selectedInstance: instance });
+          if (current()) out = reread;
+        }
+        else out = check;
+      }
+    }
     this.requests.delete(receipt);
     if (cancel.cancelled) return;
     const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }

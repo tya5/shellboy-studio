@@ -1,0 +1,71 @@
+// @vitest-environment happy-dom
+import "@preact/signals";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { render } from "../../../test/mounted-render";
+import { domPublication } from "../../../test-support/dom-publication";
+import { signalArrival } from "../../../test-support/signal-arrival";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+import { ModelPicker } from "../system/components/ModelPicker";
+
+const capabilities = ["thread.settings", "config.edit"];
+const checkResult = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
+  auth: "unknown", capabilities: { resume: false, cwd_change: false } };
+const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
+
+it.each([false, true])("opens an empty agent picker and fences discovery on owner replacement (%s)", async replace => {
+  const { t, model, data } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
+    ownerResponds: call => call.command !== "model.list" && call.command !== "connection.test",
+    configure(db) {
+      Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
+      const answer = db.answer.bind(db);
+      db.answer = call => call.command === "config.get" ? { ok: true, result: {
+        loaded: { values: { connections: { "local-agent": { kind: "agent", definition_id: "opaque-definition" } } } },
+      } } : answer(call);
+    } });
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    await signalArrival(() => model.details.value?.connection === "local-agent" ? true : undefined).promise;
+    const Picker = () => model.details.value ? <ModelPicker model={model} details={model.details.value} onThreadSettings={() => {}} /> : null;
+    act(() => { render(<Picker />, host); });
+    const search = () => host.querySelector(`[aria-label="${model.t.value("model.search")}"]`);
+    const first = t.request("model.list", () => true);
+    act(() => host.querySelector("button")!.click());
+    const initial = await first;
+    expect(search()).not.toBeNull();
+    const discovery = t.request("connection.test", () => true);
+    act(() => t.ok(initial.id, catalogue([])));
+    const check = await discovery;
+    expect(check.selected_instance).toBe("i1");
+    expect(check.args).toEqual({ connection: "local-agent" });
+    if (replace) {
+      const closed = domPublication(host, () => !search());
+      act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+        instance_id: "i2", operation_epoch: "epoch-b", protocol_version: 5, capabilities,
+      } } }));
+      await closed.promise;
+      await act(async () => { t.ok(check.id, checkResult); });
+      expect(search()).toBeNull();
+      expect(t.calls("model.list")).toHaveLength(1);
+    } else {
+      const reread = t.request("model.list", () => true);
+      act(() => t.ok(check.id, checkResult));
+      const listed = await reread;
+      expect(listed.selected_instance).toBe("i1");
+      expect(listed.args).toEqual({ thread_id: "lead", connection: "local-agent" });
+      const visible = () => [...host.querySelectorAll("[role=group] button")]
+        .map(button => button.textContent).filter(text => text?.startsWith("local-agent / "));
+      const rows = domPublication(host, () => visible().length === 2);
+      act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));
+      await rows.promise;
+      expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
+      expect(t.calls("model.list")).toHaveLength(2);
+    }
+    expect(t.calls("connection.test")).toHaveLength(1);
+  } finally {
+    act(() => render(null, host));
+    host.remove();
+    model.dispose();
+    data.stop();
+  }
+});
