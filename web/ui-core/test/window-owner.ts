@@ -145,9 +145,9 @@ export async function rig(total: number, options: { capability?: boolean; thread
   } };
   const openWindow = () => {
     let windowRef: ConversationWindow;
-    windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
+    windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot) => {
       const capability = windowRef.acceptedView.currentCapability;
-      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
+      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
     } }, opts);
     return windowRef;
   };
