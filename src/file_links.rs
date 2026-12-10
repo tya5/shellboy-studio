@@ -703,6 +703,38 @@ mod tests {
         assert!(remote.calls.lock().unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn authenticated_file_links_and_team_keep_their_post_admission() {
+        let (mut state, mut headers) = setup(true, "example.test:8751");
+        let peer = Some("127.0.0.1:50000".parse().unwrap());
+        let dir = Scratch::new();
+        let path = dir.path().join("notes.txt");
+        tokio::fs::write(&path, b"notes").await.unwrap();
+        headers.insert("sec-fetch-site", "same-site".parse().unwrap());
+        let runner = Runner::default();
+        let response = act(&state, false, peer, &headers, link(&path), &runner)
+            .await
+            .unwrap();
+        assert_eq!(response.headers()[OUTCOME], "download");
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+            b"notes"
+        );
+
+        // The Team front authenticates independently; its backend has no Studio cookie.
+        Arc::get_mut(&mut state).unwrap().auth = Arc::new(Auth::disabled());
+        headers.remove(header::COOKIE);
+        let response = act(&state, true, peer, &headers, link(&path), &runner)
+            .await
+            .unwrap();
+        assert_eq!(response.headers()[OUTCOME], "download");
+        assert_eq!(
+            to_bytes(response.into_body(), 1024).await.unwrap().as_ref(),
+            b"notes"
+        );
+        assert!(runner.calls.lock().unwrap().is_empty());
+    }
+
     fn link(path: &Path) -> FileLink {
         FileLink {
             instance: "fixture".into(),

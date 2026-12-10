@@ -369,6 +369,42 @@ mod tests {
         );
         owner.missing.store(false, Ordering::Relaxed);
         use tower::ServiceExt;
+        let authenticated_router = crate::server::router(state.clone());
+        for (site, expected) in [
+            ("same-origin", StatusCode::OK),
+            ("none", StatusCode::FORBIDDEN),
+        ] {
+            let response = authenticated_router
+                .clone()
+                .oneshot(
+                    axum::http::Request::get(
+                        "/file-link?instance=instance&epoch=epoch&thread_id=thread",
+                    )
+                    .header(header::HOST, "127.0.0.1:8751")
+                    .header(header::COOKIE, &cookie)
+                    .header("sec-fetch-mode", "navigate")
+                    .header("sec-fetch-site", site)
+                    .body(Body::empty())
+                    .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected);
+            assert_eq!(
+                response.headers().contains_key(header::CONTENT_DISPOSITION),
+                expected == StatusCode::OK
+            );
+            if expected == StatusCode::OK {
+                let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap();
+                let trailer = std::str::from_utf8(&bytes).unwrap().lines().last().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(trailer).unwrap()["type"],
+                    "trailer"
+                );
+            }
+        }
         let no_auth = Shared::new(
             owner.clone(),
             state.hub.clone(),
@@ -399,7 +435,7 @@ mod tests {
                 "tail.test",
                 "https://tail.test",
                 "same-origin",
-                StatusCode::OK,
+                StatusCode::FORBIDDEN,
             ),
         ] {
             for picker in [false, true] {
