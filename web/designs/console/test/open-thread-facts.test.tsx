@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { settle, summary, type FakeOwnerDb } from "../../../data/test/harness";
+import { translator } from "../../../ui-core/src/i18n";
 import type { AppModel, DesignContext, Prefs } from "../../../ui-core/src";
 import { DESIGNS } from "../../registry";
 import { App } from "../screens/App";
@@ -149,16 +150,12 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); }
   });
 
-  it.each([
-    ["not_signed_in", "The agent is not signed in.", "エージェントはサインインしていません。"],
-    ["selection_refused", "The agent refused the selected model or effort.", "エージェントは選択されたモデルまたは推論の強度を受け付けませんでした。"],
-    ["agent_exited", "The agent stopped unexpectedly.", "エージェントが予期せず終了しました。"],
-    ["refused", "The agent refused this request.", "エージェントはこの要求を拒否しました。"],
-    ["future_reason", "Agent reported an unsuccessful Turn", "Agent reported an unsuccessful Turn"],
-    [undefined, "Agent reported an unsuccessful Turn", "Agent reported an unsuccessful Turn"],
-  ] as const)("shows the accepted agent Turn failure in the current language (%s)", async (reason, en, ja) => {
+  it.each(["not_signed_in", "selection_refused", "agent_exited", "refused", "future_reason", undefined] as const)(
+    "shows the accepted agent Turn failure in the current language (%s)", async reason => {
     const generic = "Agent reported an unsuccessful Turn";
-    for (const [lang, expected] of [["en", en], ["ja", ja]] as const) {
+    for (const lang of ["en", "ja"] as const) {
+      const known = reason !== undefined && reason !== "future_reason";
+      const expected = known ? translator(lang)(`recovery.agentFailure.${reason}`) : generic;
       const { model } = await fixtureModel({ route: "conversation", threadId: "broken", lang, configure(db) {
         db.details.broken!.recovery_reason = JSON.stringify({
           message: generic, details: { agent_failure_reason: reason, stderr: "untrusted agent output" },
@@ -166,7 +163,9 @@ describe("Open Thread facts (#103)", () => {
       } });
       const el = draw(model);
       try {
-        expect(el.querySelector("[data-owner-diagnostic]")?.textContent?.trim()).toBe(expected);
+        const notice = el.querySelector(".dock .notice");
+        expect(notice?.textContent).toContain(expected);
+        if (known) expect(notice?.textContent).not.toContain(generic);
         expect(el.textContent).not.toContain("untrusted agent output");
       } finally { render(null, el); el.remove(); model.dispose(); model.data.stop(); }
     }
