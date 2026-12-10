@@ -55,3 +55,8 @@ reconnect and no Retry action is offered.
 An expanded group whose first read was interrupted also shows the reconnect
 status, without a failure message. When a focused continuation retires while
 the group stays open, focus returns to the parent, not to a stale action.
+
+For sidebar parent disclosures (#393), the count and running mark use the
+selected owner's exact direct-child totals for the current archive scope, whether
+folded or open. Omit an unknown count and show the existing running mark only
+for a positive running total. The chip is not a count of the loaded subtree.

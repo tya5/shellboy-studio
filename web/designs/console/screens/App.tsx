@@ -264,10 +264,11 @@ function AppSurface({ context }: { context: DesignContext }) {
   const closedBands = context.prefs.value.sidebarClosedBands ?? DEFAULT_CLOSED_SIDEBAR_BANDS;
   const openParents = context.prefs.value.sidebarOpenParents;
   const childPages = model.data.childLists.value;
-  const { groups, demand: childDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, pins: pinned, pinIds: pinnedIds,
+  const childTotals = model.data.childTotals.value;
+  const { groups, demand: childDemand, totalDemand, revealBands, revealParents } = useMemo(() => sidebarTree({ pages: childPages, totals: childTotals, pins: pinned, pinIds: pinnedIds,
     listed: listed ?? [], archived: archived ?? [], flat, selected: sidebarSelected, visible: sidebarVisible, closed: closedBands, open: openParents ?? [],
     allMore: list.nextCursor !== undefined, archiveMore: archive.nextCursor !== undefined }),
-    [pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages]);
+    [pinned, pinnedIds, listed, list.nextCursor, archived, archive.nextCursor, flat, sidebarSelected, sidebarVisible, closedBands, openParents, childPages, childTotals]);
   const childHandles = useRef<{ owner: typeof model.data; handles: Map<string, Handle> }>({ owner: model.data, handles: new Map() });
   useLayoutEffect(() => {
     const current = childHandles.current;
@@ -279,8 +280,15 @@ function AppSurface({ context }: { context: DesignContext }) {
     for (const [key, query] of childDemand) {
       if (!current.handles.has(key)) current.handles.set(key, current.owner.trackParentChildren(query.parent, query.archiveMode));
     }
-    for (const [key, handle] of current.handles) if (!childDemand.has(key)) { handle.close(); current.handles.delete(key); }
-  }, [model.data, childDemand]);
+    for (const [key, query] of totalDemand) {
+      if (!current.handles.has(`total:${key}`)) current.handles.set(`total:${key}`, current.owner.trackChildTotals(query.parent, query.archiveMode));
+    }
+    for (const [key, handle] of current.handles) {
+      if (key.startsWith("total:") ? totalDemand.has(key.slice(6)) : childDemand.has(key)) continue;
+      handle.close();
+      current.handles.delete(key);
+    }
+  }, [model.data, childDemand, totalDemand]);
   useLayoutEffect(() => () => { for (const handle of childHandles.current.handles.values()) handle.close(); childHandles.current.handles.clear(); }, [model.data]);
   // Apply each proven path once per selection. Disclosure after that is the user's decision.
   const revealed = useRef<{ bands: Set<string>; parents: Set<string> }>();

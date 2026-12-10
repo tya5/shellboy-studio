@@ -71,15 +71,15 @@ export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFo
   const id = row.thread_id;
   const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
   const number = (value: number) => formatNumber(value, lang);
-  const counts = node.descendants.count || node.awaiting || node.running ? {
-    ...(node.descendants.count ? { n: `${number(node.descendants.count)}${node.descendants.partial ? "+" : ""}` } : {}),
-    awaiting: number(node.awaiting), running: number(node.running),
-  } : undefined;
+  const count = node.totals?.count;
+  const running = node.totals?.running ?? 0;
+  const label = count === undefined ? t("sidebar.childrenAvailable")
+    : t("sidebar.children", { n: number(count), awaiting: number(node.awaiting), running: number(running) });
   return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true}
-    childrenFold={!flat && row.has_children ? { count: counts?.n, awaiting: counts && node.awaiting ? counts.awaiting : undefined, running: counts && node.running ? counts.running : undefined, open: node.expanded,
-      label: node.descendants.count ? t("sidebar.children", counts!) : t("sidebar.childrenAvailable"),
+    childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
+      label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
 }

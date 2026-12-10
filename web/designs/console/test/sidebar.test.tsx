@@ -14,7 +14,7 @@ import { act } from "preact/test-utils";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
-import { summary, details, settle, flush, respondAsOwner } from "../../../data/test/harness";
+import { summary, details, settle, flush, respondAsOwner, type FakeTransport } from "../../../data/test/harness";
 import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
@@ -27,6 +27,9 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 
 const treeItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
 const press = (target: HTMLElement, key: string) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+
+const pageCalls = (transport: FakeTransport) => transport.calls("thread.list")
+  .filter(call => !(call.args as { count_only?: boolean }).count_only);
 
 it("keeps theme choices in Appearance, not the header or its quick settings", async () => {
   const f = await fixtureModel({ route: "settings" });
@@ -271,14 +274,14 @@ it("reads an older re-parented child only after its visible parent expands", asy
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(link("old")).toBeNull();
-    expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
+    expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
     const fold = link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!;
     await act(async () => { fold.click(); });
     await act(async () => { await settle(f.t, f.db); });
     expect(treeItem(link("old"))?.getAttribute("aria-level")).toBe("2");
     expect(treeItem(link("old"))?.getAttribute("role")).toBe("treeitem");
     expect(treeItem(link("old"))?.parentElement?.closest('[role="group"]')).not.toBeNull();
-    expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(true);
+    expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(true);
   } finally { await act(async () => { render(null, host); }); host.remove(); }
 });
 
@@ -301,7 +304,7 @@ it("renders the selected pin once and keeps its accepted child expansion", async
     });
     await act(async () => { await settle(f.t, f.db); });
     expect(copy("Pinned")!.closest("section")!.querySelector('a[href="#/conversation/child"]')).not.toBeNull();
-    expect(f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
+    expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -340,14 +343,14 @@ it("closes nested and later sibling continuations at their own branch boundaries
     ]);
     expect(ownedGroup(outer).contains(inner)).toBe(true);
     expect(link("nested-child-50")).toBeNull();
-    const readsBefore = f.t.calls("thread.list").length;
+    const readsBefore = pageCalls(f.t).length;
     expect(footers[0]!.disabled).toBe(false);
     footers[0]!.focus();
     await act(async () => { footers[0]!.click(); });
     await act(async () => { await settle(f.t, f.db); });
     expect(link("nested-child-50")).not.toBeNull();
     expect(document.activeElement).toBe(treeItem(link("nested-child-50")));
-    expect(f.t.calls("thread.list").slice(readsBefore).map(call => call.args)).toEqual([{ parent: "nested", archived: "exclude", limit: 50, cursor: expect.any(String) }]);
+    expect(pageCalls(f.t).slice(readsBefore).map(call => call.args)).toEqual([{ parent: "nested", archived: "exclude", limit: 50, cursor: expect.any(String) }]);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -362,13 +365,13 @@ it("gates child reads behind the hidden phone drawer", async () => {
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(0);
+    expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(0);
     const allCount = () => host.querySelector('section[aria-label="All"] .tgroup-count')?.textContent;
     expect(allCount()).toBe("Threads: 1");
     const open = host.querySelector<HTMLButtonElement>('button[aria-label="Open thread list"]');
     expect(open).not.toBeNull();
     await act(async () => { open!.click(); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
+    expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
     expect(allCount()).toBe("Threads: 1");
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -389,7 +392,7 @@ it("projects the final child continuation treeitem and focuses the first newly a
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     const parent = link("parent")!;
     expect(parent).toBeTruthy();
-    expect(f.t.calls("thread.list").some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
+    expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
     await act(async () => { parent.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click(); });
     await act(async () => { await settle(f.t, f.db); });
     const tree = link("parent")!.closest('[role="tree"]')!;
@@ -990,7 +993,7 @@ it("shows an archived pin only in Archive (#126)", async () => {
 });
 
 it("hides an archived child under a pinned parent and restores it on un-archive (#174)", async () => {
-  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], ownerResponds: () => true, configure(db) {
     db.threads = { parent: summary("parent", { tags: ["pin"] }), child: summary("child", { parent_thread_id: "parent" }) };
     for (const id of Object.keys(db.threads)) db.details[id] = details(id);
   } });
@@ -998,20 +1001,22 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`);
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
-  const hint = async () => { await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true }); await settle(f.t, f.db); }); };
+  const fold = () => band("Pinned")?.querySelector('a[href="#/conversation/parent"]')?.closest('[data-thread-row]')?.querySelector('button[aria-expanded]');
+  const show = async (ready: () => boolean, action: () => void) => {
+    const publication = domPublication(host, ready);
+    try { act(action); await publication.promise; } finally { publication.dispose(); }
+  };
+  const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true });
   try {
-    await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(band("Pinned")!.querySelector('a[href="#/conversation/parent"]')!.parentElement!.querySelector("button[aria-expanded]")?.getAttribute("aria-label")).toBe("Children available");
-    f.db.threads.child = { ...f.db.threads.child!, archived_at: "2026-01-03T00:00:00Z" } as ReturnType<typeof summary>;
-    await hint();
-    expect(band("Pinned")!.querySelector('a[href="#/conversation/parent"]')!.parentElement!.querySelector("button[aria-label*='children']")).toBeNull();
+    await show(() => !!fold(), () => render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host));
+    f.db.threads.child = { ...f.db.threads.child!, archived_at: "2026-01-03T00:00:00Z" };
+    await show(() => !!band("Archived") && (!fold() || fold()?.getAttribute("aria-label")?.startsWith("0 children") === true), hint);
     expect(links("All")).toEqual([]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["child"]);
     const { archived_at: _gone, ...restored } = f.db.threads.child! as ReturnType<typeof summary> & { archived_at?: string };
     f.db.threads.child = restored as ReturnType<typeof summary>;
-    await hint();
-    expect(band("Pinned")!.querySelector('a[href="#/conversation/parent"]')!.parentElement!.querySelector("button[aria-expanded]")?.getAttribute("aria-label")).toBe("Children available");
+    await show(() => !!fold() && !band("Archived"), hint);
     expect(band("Archived")).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -1056,7 +1061,7 @@ it("moves an expanded branch into Archive without showing children from the old 
     setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
   const link = (band: string, id: string) => host.querySelector<HTMLAnchorElement>(`section[aria-label="${band}"] a[href="#/conversation/${id}"]`);
   const branch = (band: string) => treeItem(link(band, "parent"))?.querySelector(':scope > [role="group"]');
-  const reads = () => f.t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent");
+  const reads = () => pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent");
   const expand = async (band: string) => {
     const item = treeItem(link(band, "parent"))!;
     item.focus();
@@ -1096,7 +1101,7 @@ it("reveals only known ancestry through prefs; a subsequent user fold wins", asy
   const all = () => host.querySelector('section[aria-label="All"]')!;
   const link = (id: string) => all().querySelector(`a[href="#/conversation/${id}"]`);
   const toggle = () => all().querySelector<HTMLButtonElement>(".tgroup-toggle")!;
-  const childReads = () => f.t.calls("thread.list").filter(c => (c.args as { parent?: string }).parent).map(c => c.args);
+  const childReads = () => pageCalls(f.t).filter(c => (c.args as { parent?: string }).parent).map(c => c.args);
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     await act(async () => { toggle().click(); f.model.openThread("unknown"); await settle(f.t, f.db); });
@@ -1121,7 +1126,7 @@ it("reveals only known ancestry through prefs; a subsequent user fold wins", asy
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("holds band totals through folds, and marks a nested partial subtree", async () => {
+it("holds band totals through folds and keeps the parent direct-child count", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
     const archived_at = "2026-12-02T00:00:00Z";
     db.threads = { parent: summary("parent"), nested: summary("nested", { parent_thread_id: "parent" }),
@@ -1145,14 +1150,14 @@ it("holds band totals through folds, and marks a nested partial subtree", async 
     expect(count("All")).toBe("Threads: 53");
     await expand("parent");
     await expand("nested");
-    expect(chip()?.getAttribute("aria-label")).toContain("51+");
+    expect(chip()?.getAttribute("aria-label")).toContain("1 children");
     expect(count("All")).toBe("Threads: 53");
     await act(async () => {
       const group = treeItem(link("nested"))!.querySelector(':scope > [role="group"]')!;
       (group.lastElementChild as HTMLButtonElement).click();
       await settle(f.t, f.db);
     });
-    expect(chip()?.getAttribute("aria-label")).toContain("52");
+    expect(chip()?.getAttribute("aria-label")).toContain("1 children");
     expect(chip()?.getAttribute("aria-label")).not.toContain("+");
     await act(async () => { press(treeItem(link("parent"))!, "ArrowLeft"); await settle(f.t, f.db); });
     expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
@@ -1177,7 +1182,7 @@ it("P4-P5: keeps the band root while a scoped copy appears through the off-page 
     await act(async () => { press(treeItem(link(id))!, key); });
     await act(async () => { await settle(f.t, f.db); });
   };
-  const scopedReads = () => f.t.calls("thread.list").map(call => call.args as { parent?: string }).filter(args => args.parent !== undefined);
+  const scopedReads = () => pageCalls(f.t).map(call => call.args as { parent?: string }).filter(args => args.parent !== undefined);
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     const parent = treeItem(link("grandparent"))!;
@@ -1284,7 +1289,7 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
     expect(treeItem(link("All", "sameChild"))?.getAttribute("aria-level")).toBe("1");
     expect(treeItem(link("All", "liveChild"))).toBe(liveRoot);
     expect(treeItem(link("Archived", "archChild"))).toBe(archRoot);
-    expect(f.t.calls("thread.list").map(call => call.args)).not.toContainEqual(expect.objectContaining({ cursor: expect.any(String) }));
+    expect(pageCalls(f.t).map(call => call.args)).not.toContainEqual(expect.objectContaining({ cursor: expect.any(String) }));
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1605,4 +1610,33 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
       expect(document.activeElement).toBe(opener);
     }
   } finally { await act(async () => { render(null, host); }); style.remove(); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("shows exact counts on a collapsed parent and retires the running mark after a list hint", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "parent", ownerResponds: () => true, configure(db) {
+    db.threads = { parent: summary("parent"),
+      one: summary("one", { parent_thread_id: "parent", activity: "running" }),
+      two: summary("two", { parent_thread_id: "parent" }) };
+    db.details.parent = details("parent");
+  } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const chip = () => host.querySelector('a[href="#/conversation/parent"]')?.closest('[data-thread-row]')?.querySelector('.children-chip');
+  const running = domPublication(host, () => chip()?.getAttribute('data-urgency') === 'running');
+  try {
+    act(() => render(<App context={context} />, host));
+    await running.promise;
+    const fold = chip()?.querySelector('button');
+    expect(fold?.getAttribute('aria-expanded')).toBe('false');
+    expect(fold?.getAttribute('aria-label')).toContain('2');
+    const finished = domPublication(host, () => !!chip()?.querySelector('button[aria-label*="2"]') && !chip()?.hasAttribute('data-urgency'));
+    try {
+      f.db.threads.one = { ...f.db.threads.one!, activity: 'idle' };
+      act(() => f.t.push({ t: 'changed', list: true, thread_ids: ['one'], config_changed: false }));
+      await finished.promise;
+      expect(chip()?.querySelector('button')).toBe(fold);
+      expect(fold?.getAttribute('aria-expanded')).toBe('false');
+    } finally { finished.dispose(); }
+  } finally { running.dispose(); render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
