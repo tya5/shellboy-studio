@@ -64,7 +64,13 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     case "listed": {
       if (previous.listings?.get(event.receipt.connection)?.receipt !== event.receipt
         || event.demand.qualified && event.demand.definitions.get(event.receipt.connection) !== event.receipt.definition) return { state: previous };
-      const listings = new Map(previous.listings).set(event.receipt.connection, { receipt: event.receipt, outcome: event.outcome });
+      const { connection } = event.receipt;
+      let outcome = event.outcome;
+      if ("ids" in outcome) {
+        const ids = [...new Set(outcome.ids)];
+        outcome = { ids: event.demand.kinds.get(connection) === "agent" ? ids : ids.sort() };
+      }
+      const listings = new Map(previous.listings).set(connection, { receipt: event.receipt, outcome });
       return { state: { ...previous, listings, view: event.demand.qualified ? listView(view, listings) : view } };
     }
     case "write": {
@@ -96,7 +102,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
 
 type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
-type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
+type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel"> };
 export class ModelPicker {
   private readonly state = signal(closedPicker);
   private readonly loaded = computed(() => {
@@ -190,24 +196,12 @@ export class ModelPicker {
   }
   private async readModels(thread: string, receipt: ListReceipt, cancel: Cancel) {
     const connection = receipt.connection;
-    let out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
-    // An agent publishes its models only from a connection check. Opening the
-    // picker runs that launch-and-handshake check once; it never sends a prompt.
-    if (out.ok && !out.value.models.length && this.demand.peek().kinds.get(connection) === "agent" && !cancel.cancelled) {
-      // A diagnostic, not Core management: it targets the connected owner, so it
-      // also works where Studio runs without authentication.
-      const checked = await this.data.operations.agentConnectionTest(connection, {
-        canSend: () => !cancel.cancelled && this.requests.get(receipt) === cancel && this.data.owner.peek() === receipt.scope.owner,
-        onSent() {},
-      });
-      if (checked.ok && !cancel.cancelled) out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
-    }
+    const out = await this.data.operations.modelList({ thread_id: thread, connection }, { cancel });
     this.requests.delete(receipt);
     if (cancel.cancelled) return;
     const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }
       : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
-      // An agent lists its models in its own preference order; HTTP catalogues are sorted.
-      : { ids: this.demand.peek().kinds.get(connection) === "agent" ? [...new Set(out.value.models)] : [...new Set(out.value.models)].sort() };
+      : { ids: out.value.models };
     this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {

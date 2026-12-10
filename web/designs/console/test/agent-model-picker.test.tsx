@@ -16,13 +16,14 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const details = signal<Props["details"]>({ connection: "team-api", model: "Example" });
   const onSelect = vi.fn<Props["onSelect"]>();
   const onCommitId = vi.fn<Props["onCommitId"]>();
+  const onEffort = vi.fn<Props["onEffort"]>();
   const t = translator("en");
   const catalogue = signal<Props["picker"]["catalogue"]>([]);
   const status = signal<Props["picker"]["configStatus"]>("unavailable");
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
   const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, catalogue: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
     details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
-    onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={() => {}} onThreadSettings={() => {}} />;
+    onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={onEffort} onThreadSettings={() => {}} />;
   document.body.append(host);
   act(() => { render(<Picker />, host); });
   const trigger = host.querySelector("button")!;
@@ -98,10 +99,26 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(onSelect).toHaveBeenCalledWith({ connection: "claude-local", model: "Sonnet" });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("false");
   expect(hasEffort()).toBe(true);
-  act(() => { details.value = { connection: "claude-local", model: "Sonnet", effort: "high" }; });
+  act(() => { details.value = { connection: "claude-local", model: "Sonnet" }; });
   expect(row("claude-local / Sonnet")?.getAttribute("aria-pressed")).toBe("true");
   expect(hasEffort()).toBe(true);
   expect(host.querySelector(`input[aria-label="${t("model.search")}"]`)).toBe(search);
+  const effort = host.querySelector(`[role="group"][aria-label="${t("model.effort")}"]`)!;
+  const high = [...effort.querySelectorAll("button")].find(button => button.textContent === "high")!;
+  act(() => high.click());
+  expect(onEffort).toHaveBeenLastCalledWith("high");
+  expect(high.getAttribute("aria-pressed")).toBe("false");
+  act(() => { details.value = { ...details.peek(), effort: "high" }; });
+  expect(high.getAttribute("aria-pressed")).toBe("true");
+  act(() => [...effort.querySelectorAll("button")].find(button => button.textContent === t("model.effort.other"))!.click());
+  const other = host.querySelector<HTMLInputElement>(`input[aria-label="${t("model.effort.other")}"]`)!;
+  act(() => { other.value = "xhigh"; other.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(onEffort.mock.calls).toEqual([["high"]]);
+  act(() => { other.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(onEffort.mock.calls).toEqual([["high"], ["xhigh"]]);
+  expect(trigger.querySelector(".model-picker-effort")?.textContent).toBe("high");
+  act(() => { details.value = { ...details.peek(), effort: "xhigh" }; });
+  expect(trigger.querySelector(".model-picker-effort")?.textContent).toBe("xhigh");
   filter("no-match");
   expect(host.querySelector(`[role="group"]:not([aria-label="${t("model.effort")}"]) [role="status"]`)?.textContent).toBe(t("model.empty"));
   expect(host.textContent).not.toContain(t("model.emptyManual"));
@@ -117,5 +134,5 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(document.activeElement).toBe(trigger);
   // An agent Thread shows its effort beside the model, as an HTTP Thread does.
-  expect(trigger.textContent).toContain("high");
+  expect(trigger.querySelector(".model-picker-effort")?.textContent).toBe("xhigh");
 });
