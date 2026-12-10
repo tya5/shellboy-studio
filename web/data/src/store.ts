@@ -311,6 +311,53 @@ export class ShellboyData {
     }
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
+  private readonly childTotalDemand = new Map<string, { parent: string; archiveMode: "only" | "exclude"; cancel: Cancel }>();
+  private readonly childTotalCuts = signal(new Map<string, { epoch: number; hint: number; count?: number; running?: number }>());
+  readonly childTotals = computed(() => {
+    const epoch = this.session.value.readEpoch, hint = this.listHint.value;
+    return new Map(this.canRead() ? [...this.childTotalCuts.value].filter(([, cut]) => cut.epoch === epoch && cut.hint === hint) : []);
+  });
+
+  trackChildTotals(parent: string, archiveMode: "only" | "exclude"): Handle {
+    const key = childPageKey(parent, archiveMode);
+    const demand = { parent, archiveMode, cancel: new Cancel() };
+    this.childTotalDemand.set(key, demand);
+    this.refreshChildTotals();
+    return { close: () => {
+      if (this.childTotalDemand.get(key) !== demand) return;
+      this.childTotalDemand.delete(key);
+      demand.cancel.cancel();
+      const cuts = new Map(this.childTotalCuts.peek());
+      cuts.delete(key);
+      this.childTotalCuts.value = cuts;
+    } };
+  }
+
+  private refreshChildTotals(): void {
+    if (this.listRefs && this.childTotalDemand.size && this.canRead()) void this.refresher.requestFresh("child-totals");
+  }
+
+  private async readChildTotals(onSent: () => void): Promise<void> {
+    const owner = this.owner.peek();
+    if (owner.state !== "connected" || !owner.info.instance_id) return;
+    const epoch = this.readQualificationEpoch, hint = this.listHint.peek();
+    const current = () => this.listRefs > 0 && this.canRead() && epoch === this.readQualificationEpoch && hint === this.listHint.peek();
+    for (const [key, demand] of [...this.childTotalDemand]) {
+      if (!current()) return;
+      if (this.childTotalDemand.get(key) !== demand) continue;
+      const cut = this.childTotalCuts.peek().get(key);
+      if (cut?.epoch === epoch && cut.hint === hint) continue;
+      const read = { selectedInstance: owner.info.instance_id, onSent, cancel: demand.cancel };
+      const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
+      if (!current() || this.childTotalDemand.get(key) !== demand) continue;
+      const running = await this.operations.childCount(demand.parent, demand.archiveMode, "running", read);
+      if (!current() || this.childTotalDemand.get(key) !== demand) continue;
+      this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, {
+        epoch, hint, count: count.ok ? count.value : undefined, running: running.ok ? running.value : undefined,
+      });
+    }
+  }
+
   private readonly childPages = new Map<string, ListPages>();
   private readonly childCuts = signal<ReadonlyMap<string, ThreadListState>>(new Map());
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
@@ -536,6 +583,7 @@ export class ShellboyData {
       this.pinRows();
       this.scheduleWatch();
       if (this.canRead()) {
+        this.refreshChildTotals();
         for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
         void this.refresher.request("list");
         void this.refresher.request("active");
@@ -872,6 +920,7 @@ export class ShellboyData {
   resyncAll(): Promise<void> {
     const jobs: Promise<void>[] = [];
     if (this.listRefs > 0) {
+      this.refreshChildTotals();
       for (const pages of this.childPages.values()) jobs.push(this.refresher.requestFresh(`children:${pages.key}`));
       jobs.push(this.refresher.request("list"));
       jobs.push(this.refresher.request("archive"));
@@ -954,6 +1003,7 @@ export class ShellboyData {
               replaceArchive = this.ensureBandDemand("archive", listOnly);
               if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
             }
+            this.refreshChildTotals();
             for (const pages of this.childPages.values()) this.requestHintedIndex(this.indexKey(pages));
           }
         }
@@ -1193,6 +1243,7 @@ export class ShellboyData {
   }
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
+    if (key === "child-totals") return this.readChildTotals(onSent);
     if (key === "core-work") return this.readCoreWork(onSent);
     if (key === "inbox-rows") return this.readInboxRows();
     if (key === "open-rows") { await this.refreshActiveRows([...this.entries.keys()], this.readQualificationEpoch); return; }

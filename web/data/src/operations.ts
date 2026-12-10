@@ -700,6 +700,14 @@ export class Operations {
   threadList(args: ThreadListArgs = {}, read?: ReadOptions): Promise<Outcome<Page<ThreadSummary, ThreadListFilters>>> {
     return this.run("thread.list", args, outcomeDecoder(decodeThreadPage), undefined, read);
   }
+  childCount(parent: string, archived: "only" | "exclude", state: "running" | undefined, read: ReadOptions): Promise<Outcome<number>> {
+    return this.run("thread.list", { parent, archived, count_only: true, ...(state && { state }) }, outcomeDecoder(raw => {
+      const total = isObject(raw) && Array.isArray(raw.items) && raw.items.length === 0 && raw.next_cursor === undefined ? raw.total : undefined;
+      return typeof total === "number" && Number.isSafeInteger(total) && total >= 0
+        ? { ok: true, value: total } : { ok: false, reason: "Invalid child count result" };
+    }), undefined, read);
+  }
+
   measurementBlocked(instance: string): boolean { return this.link.measurementBlocked(instance); }
 
   threadSize(threadId: string, selectedInstance: string, epoch: string, lifetime: Cancel) {

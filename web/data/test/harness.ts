@@ -194,11 +194,13 @@ export class FakeOwnerDb {
         return this.page(rows, Number(a.limit), a.cursor);
       }
       case "thread.list": {
-        const f = c.args as { thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
+        const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
         const rows = Object.values(this.threads);
         // The fake owner builds a parent index once per request, not once per row.
         const archived = f.thread_ids !== undefined ? "include" : f.archived ?? "exclude";
         const scopedRows = rows.filter(row => archived === "include" || (archived === "only") === isArchived(row));
+        if (f.count_only) return { ok: true, result: { items: [], total: scopedRows.filter(row =>
+          row.parent_thread_id === f.parent && (f.state !== "running" || row.activity === "running")).length } };
         const parents = new Set(scopedRows.map(row => row.parent_thread_id));
         const withChildren = (row: (typeof rows)[number]) => ({ ...row, has_children: parents.has(row.thread_id) });
         if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [withChildren(this.threads[id])] : []) } };

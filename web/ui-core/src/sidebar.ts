@@ -16,13 +16,14 @@ export interface SidebarOccurrence {
   footer: boolean;
   page?: ChildPageState;
   position: { posinset: number; setsize: number };
-  descendants: { count: number; partial: boolean };
+  totals?: { count?: number; running?: number };
   awaiting: number;
   running: number;
 }
 
-export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
+export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, flat, visible, closed, open, allMore, archiveMore, selected }: {
   pages: ReadonlyMap<string, ChildPageState>;
+  totals?: ReadonlyMap<string, { count?: number; running?: number }>;
   pins: readonly ThreadSummary[];
   pinIds: readonly string[];
   listed: readonly ThreadSummary[];
@@ -59,6 +60,7 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
   const pinnedRows = pinIds.flatMap(id => pinsById.get(id) ?? []);
   const pinnedIds = new Set(pinnedRows.map(row => row.thread_id));
   const demand = new Map<string, ChildQuery>();
+  const totalDemand = new Map<string, ChildQuery>();
   function band(key: SidebarBand, rows: readonly ThreadSummary[], partial: boolean, urgencyRows = rows) {
     const enabled = visible && !closed.includes(key);
     const known = new Set(rows.map(row => row.thread_id));
@@ -73,11 +75,11 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
       const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
       const pageKey = childPageKey(query.parent, query.archiveMode);
       const page = expanded ? pages.get(pageKey) : undefined;
+      if (!flat && enabled && row.has_children) totalDemand.set(pageKey, query);
       if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id) && isChildOccurrence(child)) ?? [];
       const setsize = page?.partial ? -1 : direct.length;
       const directIds = new Set<string>();
-      const descendants = { count: 0, partial: !!row.has_children && !flat && (!page || page.partial) };
       let awaiting = 0, running = 0;
       const addUrgency = (candidate: ThreadSummary) => {
         const status = rowStatus(candidate);
@@ -90,8 +92,6 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
         const node = visit(child, path, { posinset: index + 1, setsize });
         awaiting += node.awaiting;
         running += node.running;
-        descendants.count += 1 + node.descendants.count;
-        descendants.partial ||= node.descendants.partial;
         return node;
       });
       // Listed urgency can annotate a branch but cannot admit children or complete a page.
@@ -100,7 +100,7 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
       }
       return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
         footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
-        descendants, awaiting, running };
+        totals: totals?.get(pageKey), awaiting, running };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
@@ -131,5 +131,5 @@ export function sidebarTree({ pages, pins, pinIds, listed, archived, flat, visib
   const pinned = band("pins", pinnedRows, false, liveRows);
   const all = band("all", liveRows, allMore);
   const archive = band("archive", archived, archiveMore);
-  return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };
+  return { groups: [...(pinned.roots.length ? [pinned] : []), all, ...(archive.count || archiveMore ? [archive] : [])], demand, totalDemand, revealBands: [...revealBands].sort(), revealParents: [...revealParents].sort() };
 }
