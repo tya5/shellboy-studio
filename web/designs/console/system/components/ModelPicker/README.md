@@ -16,9 +16,8 @@ current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
 mark follow the existing changed/resync Thread detail readback. The link opens Thread Settings for advanced values; the picker does not edit them.
 
-An agent connection publishes its model IDs only from a connection check. When
-its catalogue is empty, opening the Conversation picker runs that
-launch-and-handshake check once (never a prompt) and reads the list again.
+Opening the picker reads published agent models; it never launches an agent.
+An accepted empty agent catalogue is distinct from a refused catalogue read.
 
 Settings also uses the shared model list and effort control. Its General default model and Index embedding model chooser triggers use Button’s `picker-value` variant via MonitorPopover. Button draws the persistent chevron; MonitorPopover still handles opening and dismissal. Do not apply this variant to read-only facts, Thread Settings’ separate Change action, or the Composer trigger, which already has its own cue. The Settings picker
 uses the shared popover with search focused on open and focus returned to the
@@ -47,7 +46,7 @@ Enter in the model ID and custom effort fields does not commit during IME compos
 
 Place reasons with the blocked chooser, model choice, or effort buttons using the existing read-only or saving state. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.
 
-For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Hide effort for the selected agent, not for HTTP connections. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through the ordinary Core `model.list` catalog; it never probes an agent or fabricates models.
+For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Both agent and HTTP Threads show the effort control and accepted effort label. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through the ordinary Core `model.list` catalog; it never probes an agent or fabricates models.
 
 Only the current owner’s accepted loaded config establishes connection kind (omitted kind is HTTP). `model.list` supplies IDs only. HTTP manual IDs and effort remain available even if listing fails. With unknown kind, show only the current connection row and admit no edits. An empty agent declaration is shown only after a successful list result.
 
