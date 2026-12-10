@@ -38,6 +38,8 @@ impl Delta {
 pub struct Entry {
     pub thread_id: String,
     pub attempt_id: String,
+    pub reply_id: Option<String>,
+    pub position: Option<shellboy_protocol::history_reply::ReplyPosition>,
     pub input_through_node_id: Option<String>,
     pub input_operation_id: Option<String>,
     /// Text after the caller's position was lost.
@@ -47,6 +49,8 @@ pub struct Entry {
 
 struct Attempt {
     id: String,
+    reply_id: Option<String>,
+    position: Option<shellboy_protocol::history_reply::ReplyPosition>,
     input_through_node_id: Option<String>,
     input_operation_id: Option<String>,
     /// Changes whenever earlier text may no longer line up (new attempt, or a gap).
@@ -88,6 +92,8 @@ pub enum Out {
     Text {
         thread_id: String,
         attempt_id: String,
+        reply_id: Option<String>,
+        position: Option<shellboy_protocol::history_reply::ReplyPosition>,
         input_through_node_id: Option<String>,
         input_operation_id: Option<String>,
         gap: bool,
@@ -127,10 +133,12 @@ impl Store {
             changed.push(thread);
         }
         for entry in entries {
-            let same = self
-                .attempts
-                .get(&entry.thread_id)
-                .is_some_and(|a| a.id == entry.attempt_id && !entry.gap);
+            let same = self.attempts.get(&entry.thread_id).is_some_and(|a| {
+                a.id == entry.attempt_id
+                    && a.reply_id == entry.reply_id
+                    && a.position == entry.position
+                    && !entry.gap
+            });
             if !same {
                 if !self.attempts.contains_key(&entry.thread_id)
                     && self.attempts.len() >= MAX_ATTEMPTS
@@ -142,6 +150,8 @@ impl Store {
                     entry.thread_id.clone(),
                     Attempt {
                         id: entry.attempt_id.clone(),
+                        reply_id: entry.reply_id,
+                        position: entry.position,
                         input_through_node_id: entry.input_through_node_id,
                         input_operation_id: entry.input_operation_id,
                         epoch: self.next_epoch,
@@ -199,6 +209,8 @@ impl Store {
         Some(Out::Text {
             thread_id: thread_id.to_owned(),
             attempt_id: attempt.id.clone(),
+            reply_id: attempt.reply_id.clone(),
+            position: attempt.position.clone(),
             input_through_node_id: attempt.input_through_node_id.clone(),
             input_operation_id: attempt.input_operation_id.clone(),
             gap: if fresh { attempt.gap } else { lost },
@@ -222,6 +234,8 @@ mod tests {
         Entry {
             thread_id: thread.into(),
             attempt_id: attempt.into(),
+            reply_id: None,
+            position: None,
             input_through_node_id: None,
             input_operation_id: None,
             gap,

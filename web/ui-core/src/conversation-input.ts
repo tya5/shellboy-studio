@@ -114,7 +114,7 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   const tailComplete = snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1;
   const work = current && tailComplete ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
   const acceptedAttempts = savedAttemptIds(snapshot.rows);
-  const liveTail = work ? input.records.flatMap(record => acceptedAttempts.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
+  const liveTail = work ? input.records.flatMap(record => record.replyId !== undefined || acceptedAttempts.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
   const projected = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
   return { liveTail, isCurrent: input.current,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,

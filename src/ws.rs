@@ -329,6 +329,8 @@ impl From<crate::live::Out> for ServerFrame {
             crate::live::Out::Text {
                 thread_id,
                 attempt_id,
+                reply_id,
+                position,
                 input_through_node_id,
                 input_operation_id,
                 gap,
@@ -336,6 +338,8 @@ impl From<crate::live::Out> for ServerFrame {
             } => ServerFrame::Live {
                 thread_id,
                 attempt_id,
+                reply_id,
+                position,
                 input_through_node_id,
                 input_operation_id,
                 gap,
