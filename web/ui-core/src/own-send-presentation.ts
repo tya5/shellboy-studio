@@ -18,7 +18,6 @@ interface PlacementIndex {
   readonly positions: ReadonlyMap<string | undefined, number>;
   readonly last: number;
   readonly afterByPosition: readonly number[];
-  readonly starts: ReadonlyMap<string, number>;
 }
 const byProjection = new WeakMap<SavedItemProjection, WeakMap<readonly HistoryItem[], PlacementIndex>>();
 function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProjection): PlacementIndex {
@@ -30,20 +29,11 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const items = new Map(projection?.items.map(item => [item.key, item]));
   const groups = new Map(projection?.workGroups?.map(group => [group.key, group.memberKeys]));
   const last = (projection?.sequence?.length ?? 0) - 1;
-  const startByNode = new Map<string, string>();
-  for (const row of rows) {
-    const start = row.provenance?.notification;
-    if (!row.node_id) continue;
-    if (start?.kind === "turn_started" && start.input_operation_id) startByNode.set(row.node_id, start.input_operation_id);
-  }
-  const starts = new Map<string, number>();
   const emitted = (projection?.sequence ?? []).map((entry, index) => {
     const keys = entry.kind === "conversation" ? [entry.itemKey] : groups.get(entry.groupKey) ?? [];
     const nodes = keys.flatMap(key => {
       const source = items.get(key)?.source;
       if (!source || (source.kind === "text" && source.text === "" && source.textComplete === true)) return [];
-      const start = source.nodeId === undefined ? undefined : startByNode.get(source.nodeId);
-      if (start !== undefined && !starts.has(start)) starts.set(start, index);
       const position = positions.get(source.nodeId);
       return position === undefined ? [] : [position];
     });
@@ -52,7 +42,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const afterByPosition = new Array<number>(rows.length).fill(-1);
   emitted.forEach((position, index) => { if (position !== undefined) afterByPosition[position] = index; });
   for (let i = 1; i < afterByPosition.length; i++) afterByPosition[i] = Math.max(afterByPosition[i - 1]!, afterByPosition[i]!);
-  const result = { saved, positions, last, afterByPosition, starts };
+  const result = { saved, positions, last, afterByPosition };
   if (projection) {
     let byRows = byProjection.get(projection);
     if (!byRows) { byRows = new WeakMap(); byProjection.set(projection, byRows); }
@@ -62,7 +52,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
 }
 
 export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
-  const { saved, positions, last, afterByPosition, starts } = placementIndex(rows, projection);
+  const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
   const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
   // A submitted image draft is not a plain send. Retire it only on its exact accepted user node.
   const savedAttachmentNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
@@ -77,24 +67,19 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
     placed.add(row);
     tailRows.push({ kind: "own", row, afterSequenceIndex });
   };
-  // An exact saved Turn start is a causal anchor. Queue acceptance alone
-  // does not put a held input ahead of notices from the current Turn.
-  for (const [input, row] of byInput) {
-    const start = starts.get(input);
-    if (start !== undefined) placeOwn(row, start - 1);
-  }
+  // A Turn start identifies the initiating input, not its admission. Keep
+  // unsaved input after the selected path until the exact saved user appears.
   for (const row of live) {
     if (row.kind !== "live") continue;
     const input = row.inputOperationId;
     const own = input === undefined ? undefined : byInput.get(input);
-    const start = input === undefined ? undefined : starts.get(input);
     // The prompt frontier still places standalone previews among saved rows. It
     // never decides which pending send is the input, or whether to show text.
     const boundary = row.inputThroughNodeId;
     const position = boundary === null ? -1 : boundary === undefined ? undefined : positions.get(boundary);
     const previewSlot = position === undefined ? last : afterByPosition[position] ?? -1;
     const afterSequenceIndex = input === undefined ? previewSlot : last;
-    if (own) placeOwn(own, start === undefined ? afterSequenceIndex : start - 1);
+    if (own) placeOwn(own, last);
     tailRows.push({ ...row, afterSequenceIndex });
   }
   for (const row of localRows) placeOwn(row, last);
