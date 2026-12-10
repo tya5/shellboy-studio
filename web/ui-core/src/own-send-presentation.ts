@@ -1,4 +1,4 @@
-import type { HistoryItem } from "../../data/src/protocol";
+import type { HistoryItem, HistoryPendingOrder } from "../../data/src/protocol";
 import type { ProjectedSavedItem, SavedItemProjection } from "./conversation-items";
 import type { PendingOwnMessage } from "./model";
 
@@ -19,7 +19,7 @@ interface PlacementIndex {
   readonly last: number;
   readonly afterByPosition: readonly number[];
   readonly starts: ReadonlyMap<string, number>;
-  readonly latestStart: string | undefined;
+  readonly notices: readonly { createdAt: string; index: number }[];
 }
 const byProjection = new WeakMap<SavedItemProjection, WeakMap<readonly HistoryItem[], PlacementIndex>>();
 function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProjection): PlacementIndex {
@@ -32,19 +32,22 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const groups = new Map(projection?.workGroups?.map(group => [group.key, group.memberKeys]));
   const last = (projection?.sequence?.length ?? 0) - 1;
   const startByNode = new Map<string, string>();
-  let latestStart: string | undefined;
+  const noticeByNode = new Map<string, string>();
   for (const row of rows) {
     const start = row.provenance?.notification;
-    if (start?.kind !== "turn_started") continue;
-    latestStart = start.input_operation_id;
-    if (row.node_id && latestStart !== undefined) startByNode.set(row.node_id, latestStart);
+    if (!row.node_id) continue;
+    if (start?.kind === "turn_started" && start.input_operation_id) startByNode.set(row.node_id, start.input_operation_id);
+    if ((row.kind === "event" || row.kind === "context" || start) && row.provenance?.created_at) noticeByNode.set(row.node_id, row.provenance.created_at);
   }
   const starts = new Map<string, number>();
+  const notices: { createdAt: string; index: number }[] = [];
   const emitted = (projection?.sequence ?? []).map((entry, index) => {
     const keys = entry.kind === "conversation" ? [entry.itemKey] : groups.get(entry.groupKey) ?? [];
     const nodes = keys.flatMap(key => {
       const source = items.get(key)?.source;
       if (!source || (source.kind === "text" && source.text === "" && source.textComplete === true)) return [];
+      const createdAt = source.nodeId === undefined ? undefined : noticeByNode.get(source.nodeId);
+      if (createdAt) notices.push({ createdAt, index });
       const start = source.nodeId === undefined ? undefined : startByNode.get(source.nodeId);
       if (start !== undefined && !starts.has(start)) starts.set(start, index);
       const position = positions.get(source.nodeId);
@@ -55,7 +58,7 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   const afterByPosition = new Array<number>(rows.length).fill(-1);
   emitted.forEach((position, index) => { if (position !== undefined) afterByPosition[position] = index; });
   for (let i = 1; i < afterByPosition.length; i++) afterByPosition[i] = Math.max(afterByPosition[i - 1]!, afterByPosition[i]!);
-  const result = { saved, positions, last, afterByPosition, starts, latestStart };
+  const result = { saved, positions, last, afterByPosition, starts, notices };
   if (projection) {
     let byRows = byProjection.get(projection);
     if (!byRows) { byRows = new WeakMap(); byProjection.set(projection, byRows); }
@@ -64,8 +67,8 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   return result;
 }
 
-export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
-  const { saved, positions, last, afterByPosition, starts, latestStart } = placementIndex(rows, projection);
+export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, pendingOrder: readonly HistoryPendingOrder[] = []): OwnSendLocalRegion {
+  const { saved, positions, last, afterByPosition, starts, notices } = placementIndex(rows, projection);
   const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
   // A submitted image draft is not a plain send. Retire it only on its exact accepted user node.
   const savedAttachmentNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
@@ -80,11 +83,17 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
     placed.add(row);
     tailRows.push({ kind: "own", row, afterSequenceIndex });
   };
-  // History can publish the start before the first live text. Insert before its
-  // existing sequence entry, so saving the human row does not move the notice.
-  const first = latestStart === undefined ? undefined : byInput.get(latestStart);
-  const firstSlot = latestStart === undefined ? undefined : starts.get(latestStart);
-  if (first && firstSlot !== undefined) placeOwn(first, firstSlot - 1);
+  // Use the same owner cut as the saved rows, not when the browser saw the ACK.
+  for (const row of localRows) {
+    const observed = pendingOrder.find(fact => (row.plainMessageSend && row.receiptId === fact.operation_id
+      && (row.messageId === undefined || row.messageId === fact.message_id))
+      || (row.attachmentDraftSend && row.messageId === fact.message_id));
+    const start = row.plainMessageSend && row.receiptId ? starts.get(row.receiptId) : undefined;
+    const created = observed && Date.parse(observed.created_at);
+    const firstNotice = created === undefined ? undefined : notices.find(notice => Date.parse(notice.createdAt) > created)?.index;
+    const boundary = Math.min(start ?? Infinity, firstNotice ?? Infinity);
+    if (Number.isFinite(boundary)) placeOwn(row, boundary - 1);
+  }
   for (const row of live) {
     if (row.kind !== "live") continue;
     const input = row.inputOperationId;
