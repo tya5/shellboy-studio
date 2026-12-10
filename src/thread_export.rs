@@ -435,6 +435,18 @@ mod tests {
                 "tail.test",
                 "https://tail.test",
                 "same-origin",
+                StatusCode::OK,
+            ),
+            (
+                "tail.test",
+                "https://other.test",
+                "cross-site",
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "unknown.test",
+                "https://unknown.test",
+                "same-origin",
                 StatusCode::FORBIDDEN,
             ),
         ] {
