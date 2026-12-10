@@ -388,6 +388,53 @@ describe("history capability is required", () => {
   });
 });
 
+it.each(["reachability", "operation epoch"] as const)("refreshes demanded lists on Connected after a change in %s", async change => {
+  const { t, data, db } = await setup();
+  const counts = (running: boolean) => t.request("thread.list", call => {
+    const args = call.args as { count_only?: boolean; parent?: string; state?: string };
+    return args.count_only === true && args.parent === "parent" && (args.state === "running") === running;
+  });
+  respondAsOwner(t, db, call => !(call.args as { count_only?: boolean } | undefined)?.count_only);
+  const list = data.trackThreadList();
+  const first = counts(false);
+  const scope = data.trackChildTotals("parent", "exclude");
+  const key = childPageKey("parent", "exclude");
+  const observed: (number | undefined)[] = [];
+  const stop = effect(() => { observed.push(data.childTotals.value.get(key)?.running); });
+  try {
+    const running = counts(true);
+    t.okRaw((await first).id, { items: [], total: 2 });
+    const retired = await running;
+    if (change === "reachability") t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
+    const fresh = counts(false), main = reserveIndex(t, "main");
+    const owner = { state: "connected" as const, info: { protocol_version: 5, instance_id: "i1", capabilities: [], operation_epoch: "fresh" } };
+    t.push({ t: "owner", event: "connected", owner });
+    t.okRaw(retired.id, { items: [], total: 1 });
+    const refreshed = await fresh;
+    await main;
+    expect(data.childTotals.value.has(key)).toBe(false);
+    const nextRunning = counts(true);
+    t.okRaw(refreshed.id, { items: [], total: 2 });
+    const published = signalArrival(() => data.childTotals.value.get(key));
+    try {
+      t.okRaw((await nextRunning).id, { items: [], total: 0 });
+      await expect(published.promise).resolves.toMatchObject({ count: 2, running: 0 });
+    } finally { published.dispose(); }
+    expect(observed.filter(value => value !== undefined)).toEqual([0]);
+
+    const hinted = counts(false), refused = counts(true);
+    t.push({ t: "changed", list: true, thread_ids: [], config_changed: false });
+    t.okRaw((await hinted).id, { items: [], total: 2 });
+    const unknown = signalArrival(() => data.childTotals.value.get(key));
+    try {
+      t.ownerError((await refused).id, "io_failed", "Running total unavailable");
+      const cut = await unknown.promise;
+      expect(cut.count).toBe(2);
+      expect(cut.running).toBeUndefined();
+    } finally { unknown.dispose(); }
+  } finally { stop(); scope.close(); list.close(); data.stop(); }
+});
+
 describe("resync, restart and loss", () => {
   it("refreshes a disconnected child scope on hello and dispatches its explicit Retry", async () => {
     const { data, t, db } = await setup();
