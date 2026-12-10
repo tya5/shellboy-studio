@@ -256,7 +256,7 @@ After pairing, use the phone browser at the same private HTTPS address. Open the
 
 ## Explicit Development Authentication Opt-Out
 
-Keep default authentication for normal use. Explicit `--no-auth` is for disposable development over loopback or deliberately trusted private access through HTTPS with an exact allowed host. Any tailnet peer or local process that can reach Studio in this mode can read conversations, send messages, start or stop runs, delete threads, and browse files and folders on the Core machine when local browsing is available, without signing in. Host and Origin checks are not authentication. Never use this mode on the public internet or via Funnel. Studio does not configure or verify your proxy or VPN. **Authentication off** is visible and phone pairing is disabled. If you enable `/debug`, it also lacks token/session protection in this mode. Use the console CLI for `--no-auth`, not the desktop launcher.
+Keep default authentication for normal use. Explicit `--no-auth` is for disposable development over loopback or deliberately trusted private access through HTTPS with an exact allowed host. Any tailnet peer or local process that can reach Studio in this mode can read conversations, send messages, start or stop runs, delete threads, and browse files and folders on the Core machine when local browsing is available, without signing in. Host and Origin checks are not authentication. Never use this mode on the public internet or via Funnel. Studio does not configure or verify your proxy or VPN. **Authentication off** is visible. Token and session checks are skipped, but normal feature requirements such as exact Core selection and local-only desktop actions still apply. Phone pairing is not needed in this mode. If you enable `/debug`, it also lacks token/session protection in this mode. Use the console CLI for `--no-auth`, not the desktop launcher.
 
 ## Apps, guides, and troubleshooting
 
@@ -498,7 +498,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### 開発時の認証なしモード
 
-通常は既定の認証を使います。`--no-auth` はループバック、または正確な許可ホストと HTTPS を設定した、信頼できる非公開の開発環境向けです。到達できる tailnet 上の端末やローカルプロセスは、ログインなしで会話の閲覧、メッセージの送信、Run の開始・停止、スレッドの削除ができます。ローカル参照が使える場合は、Core のマシン上のファイルやフォルダーも参照できます。Host と Origin の検査は認証ではありません。インターネットや Funnel には絶対に公開しないでください。Studio はプロキシや VPN の設定を検証しません。**認証なし** が表示され、スマホのペアリングは使えなくなります。`/debug` を有効にすると、その画面もトークン・セッションなしで接続できます。このフラグはデスクトップ版ではなく CLI 版で使います。
+通常は既定の認証を使います。`--no-auth` はループバック、または正確な許可ホストと HTTPS を設定した、信頼できる非公開の開発環境向けです。到達できる tailnet 上の端末やローカルプロセスは、ログインなしで会話の閲覧、メッセージの送信、Run の開始・停止、スレッドの削除ができます。ローカル参照が使える場合は、Core のマシン上のファイルやフォルダーも参照できます。Host と Origin の検査は認証ではありません。インターネットや Funnel には絶対に公開しないでください。Studio はプロキシや VPN の設定を検証しません。**認証なし** が表示されます。トークンとセッションの確認だけが省略され、Core インスタンスの指定やローカル専用の操作など、各機能の利用条件は変わりません。スマホのペアリングは不要です。`/debug` を有効にすると、その画面もトークン・セッションなしで接続できます。このフラグはデスクトップ版ではなく CLI 版で使います。
 
 ### アプリ、ガイド、トラブル対応
 

@@ -3381,6 +3381,160 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
 }
 
 #[tokio::test]
+async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core() {
+    use shellboy_studio::{
+        auth::Auth,
+        hub::Hub,
+        launcher::{Control, Phase, State},
+        server::{ServerConfig, Shared, serve as serve_bridge},
+    };
+    use tokio::sync::{mpsc, watch};
+    let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
+    let root = temp_root();
+    let data = root.as_path().join("data");
+    let mut core = start_owner_with(&bin, root.as_path(), &data, &mock_provider().await);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut state = Shared::new(
+        Arc::new(IpcOwner::new(data.clone())),
+        Hub::new(),
+        Auth::disabled(),
+        ServerConfig {
+            listen: addr,
+            extra_hosts: vec![],
+            debug: false,
+            data_dir: data,
+            config_dir: root.as_path().join("studio-config"),
+        },
+    );
+    // Supply the desktop context without launching a GUI or touching an installed launcher.
+    let (_diagnostic, diagnostic) = watch::channel(None);
+    let (_setup, setup_warning) = watch::channel(None);
+    let (requests, _requests) = mpsc::channel(1);
+    let (_lifecycle, lifecycle) = watch::channel(State {
+        phase: Phase::External,
+        ..State::starting()
+    });
+    Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        rescue: None,
+        exit_requested: tokio_util::sync::CancellationToken::new(),
+        setup_warning,
+        studio_log: None,
+        core_log: None,
+        diagnostic,
+        requests,
+        state: lifecycle,
+        marker: "no-auth-test".into(),
+        startup_attempt: None,
+    });
+    let cancel = state.cancel.clone();
+    let task = tokio::spawn(serve_bridge(listener, state, fast_poll(), cancel.clone()));
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    let hello = next_t(&mut client.ws, "hello").await;
+    assert_eq!(hello["core_management"], true);
+    assert_eq!(hello["desktop"], true);
+    let owner = if hello["owner"]["state"] == "connected" {
+        hello["owner"].clone()
+    } else {
+        next_t(&mut client.ws, "owner").await["owner"].clone()
+    };
+    assert_eq!(owner["info"]["instance_id"], core.instance);
+    let wrong = client
+        .call_for_owner(
+            "connection.test",
+            json!({"connection":"local"}),
+            Some("retired"),
+            None,
+        )
+        .await
+        .0;
+    assert_eq!(wrong["error"]["code"], "owner_call_failed");
+    let checked = client
+        .call_for_owner(
+            "connection.test",
+            json!({"connection":"local"}),
+            Some(&core.instance),
+            None,
+        )
+        .await
+        .0;
+    assert_eq!(checked["response"]["ok"], true, "{checked}");
+    let draft = uuid::Uuid::new_v4().to_string();
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
+    let image_args = |action| json!({"instance_id":core.instance,"draft_id":draft,"action":action});
+    let begin = client
+        .ok(
+            "draft.image",
+            image_args(json!({"type":"begin","encoded_bytes":70})),
+        )
+        .await;
+    let upload = begin["upload_id"].as_str().unwrap();
+    let appended = client
+        .ok(
+            "draft.image",
+            image_args(json!({"type":"append","upload_id":upload,"offset":0,"base64":png})),
+        )
+        .await;
+    assert_eq!(appended["received_bytes"], 70);
+    let committed = client
+        .ok(
+            "draft.image",
+            image_args(json!({"type":"commit","upload_id":upload})),
+        )
+        .await;
+    let path = Path::new(committed["attachment"]["path"].as_str().unwrap());
+    assert!(path.starts_with(root.as_path()));
+    assert_eq!(std::fs::read(path).unwrap().len(), 70);
+    let epoch = owner["info"]["operation_epoch"].as_str().unwrap();
+    let operation = || format!("{epoch}:{}", uuid::Uuid::new_v4());
+    let refused = client
+        .call_for_owner(
+            "owner.shutdown",
+            json!({"instance_id":"retired"}),
+            None,
+            Some(&operation()),
+        )
+        .await
+        .0;
+    assert_eq!(refused["error"]["code"], "not_allowed");
+    let accepted = client
+        .call_for_owner(
+            "owner.shutdown",
+            json!({"instance_id":core.instance}),
+            None,
+            Some(&operation()),
+        )
+        .await
+        .0;
+    assert_eq!(
+        accepted["response"]["result"]["state"], "accepted",
+        "{accepted}"
+    );
+    let exit = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::task::spawn_blocking(move || {
+            let result = core.child.wait();
+            drop(core);
+            result
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
+    assert!(exit.success());
+    drop(client);
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn core_management_status_and_shutdown_are_instance_bound() {
     use shellboy::protocol::{Command, ErrorCode, OwnerShutdownArgs};
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN"));

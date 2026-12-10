@@ -103,7 +103,7 @@ pub async fn session<O: Owner>(
         owner: owner_state,
         desktop: state.launcher.as_ref().map(|_| true),
         bundled_services_version: state.launcher.as_ref().map(|_| env!("STUDIO_SERVICES_PIN")),
-        core_management: !state.auth.is_disabled(),
+        core_management: true,
         path_browse: path_browse(&state),
         local_reveal,
     };
@@ -122,8 +122,7 @@ pub async fn session<O: Owner>(
             return;
         }
     }
-    let management = !state.auth.is_disabled();
-    let control = state.launcher.as_ref().filter(|_| management);
+    let control = state.launcher.as_ref();
     let mut rescue = control.and_then(|c| c.rescue.as_ref().map(|r| r.state.clone()));
     if let Some(rx) = &mut rescue {
         let state = rx.borrow_and_update().clone();
@@ -148,11 +147,7 @@ pub async fn session<O: Owner>(
             return;
         }
     }
-    let mut release = state
-        .release_notice
-        .as_ref()
-        .filter(|_| management)
-        .map(|tx| tx.subscribe());
+    let mut release = state.release_notice.as_ref().map(|tx| tx.subscribe());
     if let Some(rx) = &mut release {
         let state = rx.borrow_and_update().clone();
         if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await {
@@ -161,8 +156,7 @@ pub async fn session<O: Owner>(
     }
     let mut stage = state.hub.startup_stages();
     let (initial_stage, progress) = stage.borrow_and_update().clone();
-    if management
-        && (initial_stage.is_some() || progress.is_some())
+    if (initial_stage.is_some() || progress.is_some())
         && !send(
             &mut socket,
             &ServerFrame::StartupStage {
@@ -220,7 +214,7 @@ pub async fn session<O: Owner>(
                 let Some(state) = snapshot else { break };
                 if !send(&mut socket, &ServerFrame::ReleaseNotice { state }).await { break; }
             }
-            changed = stage.changed(), if management => {
+            changed = stage.changed() => {
                 if changed.is_err() { break; }
                 let (stage, progress) = stage.borrow_and_update().clone();
                 if !send(&mut socket, &ServerFrame::StartupStage { stage, progress }).await { break; }
@@ -385,11 +379,7 @@ fn release_preference_result<O: Owner>(
     args: Option<&Value>,
     state: &AppState<O>,
 ) -> ServerFrame {
-    let Some(release) = state
-        .release_notice
-        .as_ref()
-        .filter(|_| !state.auth.is_disabled())
-    else {
+    let Some(release) = state.release_notice.as_ref() else {
         return result_error(
             id,
             BridgeError::new("not_allowed", "release preference is not available"),
@@ -455,12 +445,6 @@ fn handle_frame<O: Owner>(
                     "launcher control is not available",
                 ));
             };
-            if state.auth.is_disabled() {
-                return Some(error_frame(
-                    "not_allowed",
-                    "launcher control requires authentication",
-                ));
-            }
             if matches!(action, crate::launcher::Action::Exit) {
                 control.exit_requested.cancel();
             } else {
@@ -539,11 +523,11 @@ fn handle_frame<O: Owner>(
                 let Some(control) = state
                     .launcher
                     .as_ref()
-                    .filter(|_| !state.auth.is_disabled() && state.rescue_thread.is_none())
+                    .filter(|_| state.rescue_thread.is_none())
                 else {
                     return error(
                         "not_allowed",
-                        "Managed maintenance requires desktop authentication",
+                        "Managed maintenance requires a desktop launcher outside rescue",
                     );
                 };
                 #[derive(serde::Deserialize)]
@@ -719,7 +703,6 @@ fn handle_frame<O: Owner>(
                         || selected_thread_list)
                         && operation_id.is_some())
                     || state.rescue_thread.is_some()
-                    || state.auth.is_disabled()
                     || (picker_write && path_browse(state) != PathBrowse::Available))
             {
                 return Some(result_error(
@@ -755,9 +738,8 @@ fn handle_frame<O: Owner>(
                     .launcher
                     .as_ref()
                     .and_then(|c| c.rescue.as_ref().map(|rescue| (c, rescue)))
-                    .filter(|_| !state.auth.is_disabled())
                 else {
-                    return error("not_allowed", "rescue requires desktop authentication");
+                    return error("not_allowed", "rescue requires a desktop rescue controller");
                 };
                 use crate::launcher::{
                     Phase,
@@ -1026,7 +1008,6 @@ fn handle_frame<O: Owner>(
                         )
                 });
                 if state.rescue_thread.is_some()
-                    || state.auth.is_disabled()
                     || !matches
                     || managed_or_starting
                     || operation_id.is_none()
@@ -1035,7 +1016,7 @@ fn handle_frame<O: Owner>(
                         id,
                         BridgeError::new(
                             "not_allowed",
-                            "shutdown requires an authenticated request for the current external Core",
+                            "shutdown requires a request for the current external Core",
                         ),
                     ));
                 }

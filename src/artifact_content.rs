@@ -235,11 +235,10 @@ fn reveal_platform<O: Owner>(
     };
     if !state.owner.is_local_ipc()
         || admit(state, Some(peer), headers, request) != Some(BrowserAccess::Local)
-        || (!state.auth.is_disabled()
-            && (!state.config.extra_hosts.is_empty()
-                || !headers
-                    .get(header::HOST)
-                    .is_some_and(|value| value == state.config.listen.to_string().as_str())))
+        || !state.config.extra_hosts.is_empty()
+        || !headers
+            .get(header::HOST)
+            .is_some_and(|value| value == state.config.listen.to_string().as_str())
     {
         return None;
     }
@@ -679,7 +678,7 @@ mod reveal_tests {
                 Auth::disabled(),
                 ServerConfig {
                     listen: "127.0.0.1:8751".parse().unwrap(),
-                    extra_hosts: vec!["tail.test".into()],
+                    extra_hosts: Vec::new(),
                     debug: false,
                     data_dir: root.path().into(),
                     config_dir: root.path().into(),

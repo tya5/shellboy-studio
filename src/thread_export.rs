@@ -399,7 +399,7 @@ mod tests {
                 "tail.test",
                 "https://tail.test",
                 "same-origin",
-                StatusCode::FORBIDDEN,
+                StatusCode::OK,
             ),
         ] {
             for picker in [false, true] {
