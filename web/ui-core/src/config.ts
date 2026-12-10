@@ -87,6 +87,7 @@ export interface ConfigSide {
 }
 
 export interface ConfigFacts {
+  settingsPrecondition?: string;
   path: string | undefined;
   loaded: ConfigSide;
   file: ConfigSide & { valid: boolean; error: string | undefined };
@@ -111,6 +112,7 @@ export function readConfigFacts(raw: Record<string, unknown>): ConfigFacts {
   const set: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(record(loaded.credential_env_set) ?? {})) if (typeof v === "boolean") set[k] = v;
   return {
+    ...(typeof raw.settings_precondition === "string" && raw.settings_precondition.trim() ? { settingsPrecondition: raw.settings_precondition } : {}),
     path: typeof raw.config_path === "string" ? raw.config_path : undefined,
     loaded: side(loaded),
     file: { ...side(file), valid: file.valid === true, error: typeof file.error === "string" ? file.error : undefined },

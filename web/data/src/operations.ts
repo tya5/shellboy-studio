@@ -1108,15 +1108,18 @@ export class Operations {
   }
   onConfigWrite?: (fields: readonly string[]) => ((result: Record<string, unknown>) => void) | undefined;
   /** Not cancellable: a started write finishes and is reported. A missing `value` removes the key. */
-  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
+  async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string, dispatch?: DispatchHooks, settingsPrecondition?: string): Promise<Outcome<Record<string, unknown>>> {
     const settle = this.onConfigWrite?.(changes.map(change => change.field));
-    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId, dispatch });
+    const out = await this.run("config.set", { expected_hash: expectedHash, changes, ...(settingsPrecondition === undefined ? {} : { settings_precondition: settingsPrecondition }) }, outcomeDecoder(decodeRecord), { operationId, dispatch });
     if (out.ok) settle?.(out.value);
     return out;
   }
   /** One model-list GET against a saved connection or a candidate. Needs the `connection.setup` capability. */
   connectionTest(target: TestTarget, read?: ReadOptions): Promise<Outcome<TestFacts>> {
     return this.run("connection.test", encodeTest(target), outcomeDecoder(decodeTest), undefined, read);
+  }
+  settingsConnectionTest(connection: string, settingsPrecondition: string, dispatch: DispatchHooks): Promise<Outcome<TestFacts>> {
+    return this.run("connection.test", { connection, settings_precondition: settingsPrecondition }, outcomeDecoder(decodeTest), { dispatch });
   }
   agentConnectionTest(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentCheckFacts>> {
     return this.run("connection.test", { connection }, outcomeDecoder(decodeAgentCheck), { dispatch });
@@ -1128,8 +1131,8 @@ export class Operations {
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {
     return this.run("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
   }
-  credentialsClear(connection: string, operationId?: string): Promise<Outcome<CredentialsClearResult>> {
-    return this.run("credentials.clear", encodeCredentialsClear(connection), outcomeDecoder(decodeCredentialsClear), { operationId });
+  credentialsClear(connection: string, operationId?: string, guard?: { settingsPrecondition: string; dispatch: DispatchHooks }): Promise<Outcome<CredentialsClearResult>> {
+    return this.run("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard ? { settings_precondition: guard.settingsPrecondition } : {}) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
   }
   threadSetTitle(threadId: string, title: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
     return this.run("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });
