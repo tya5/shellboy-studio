@@ -56,6 +56,7 @@ pub fn access(command: &Command) -> Access {
         | Command::StorageStatus(..)
         // Branches view.
         | Command::ThreadBranches(..) => Access::Read,
+        Command::ConversationObserve(..) => Access::Denied,
         Command::LayerList(args) if args.thread_id.as_deref().is_none_or(nonempty) && (1..=50).contains(&args.limit) => Access::Read,
         Command::LayerRead(args) if nonempty(&args.expected_path) && nonempty(&args.id)
             && args.thread_id.as_deref().is_none_or(nonempty)

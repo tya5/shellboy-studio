@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function draw(model: AppModel) {
-  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } });
+  const prefs = signal<Prefs>({ design: "console", theme: "console", lang: model.lang.value, weights: { cached: 0.1, output: 5 } });
   const context: DesignContext = { model, designs: DESIGNS, prefs, setPrefs(change) { prefs.value = { ...prefs.value, ...change }; }, submitToken: async () => true };
   host = document.createElement("div");
   document.body.append(host);
@@ -147,6 +147,29 @@ describe("Open Thread facts (#103)", () => {
       await act(async () => { retryButtons(el)[0]!.click(); await settle(t, db); });
       expect(t.calls("run.retry").map(call => call.args)).toEqual([expect.objectContaining({ run_id: "run-2" })]);
     } finally { model.dispose(); }
+  });
+
+  it.each([
+    ["not_signed_in", "The agent is not signed in.", "エージェントはサインインしていません。"],
+    ["selection_refused", "The agent refused the selected model or effort.", "エージェントは選択されたモデルまたは推論の強度を受け付けませんでした。"],
+    ["agent_exited", "The agent stopped unexpectedly.", "エージェントが予期せず終了しました。"],
+    ["refused", "The agent refused this request.", "エージェントはこの要求を拒否しました。"],
+    ["future_reason", "Agent reported an unsuccessful Turn", "Agent reported an unsuccessful Turn"],
+    [undefined, "Agent reported an unsuccessful Turn", "Agent reported an unsuccessful Turn"],
+  ] as const)("shows the accepted agent Turn failure in the current language (%s)", async (reason, en, ja) => {
+    const generic = "Agent reported an unsuccessful Turn";
+    for (const [lang, expected] of [["en", en], ["ja", ja]] as const) {
+      const { model } = await fixtureModel({ route: "conversation", threadId: "broken", lang, configure(db) {
+        db.details.broken!.recovery_reason = JSON.stringify({
+          message: generic, details: { agent_failure_reason: reason, stderr: "untrusted agent output" },
+        });
+      } });
+      const el = draw(model);
+      try {
+        expect(el.querySelector("[data-owner-diagnostic]")?.textContent?.trim()).toBe(expected);
+        expect(el.textContent).not.toContain("untrusted agent output");
+      } finally { render(null, el); el.remove(); model.dispose(); model.data.stop(); }
+    }
   });
 
   it("puts the saved reason, Stop and model change above the composer when Retry is unavailable", async () => {

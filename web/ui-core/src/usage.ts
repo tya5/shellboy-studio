@@ -59,7 +59,19 @@ export function needsConnectionSetup(code: unknown, details: unknown): boolean {
   return code === "config_invalid" || code === "ConfigInvalid" || failure === "config_missing" || failure === "config_invalid";
 }
 
+function agentFailureReason(details: unknown) {
+  const reason = obj(details)?.agent_failure_reason;
+  switch (reason) {
+    case "not_signed_in":
+    case "selection_refused":
+    case "agent_exited":
+    case "refused": return reason;
+    default: return undefined;
+  }
+}
+
 export interface RecoveryFacts {
+  agentFailureReason?: ReturnType<typeof agentFailureReason>;
   code?: string;
   configuration?: boolean;
   message: string | undefined;
@@ -73,6 +85,8 @@ export function recoveryFacts(d: ThreadDetails | undefined): RecoveryFacts | und
   try {
     const parsed = obj(JSON.parse(reason));
     if (parsed) {
+      const failure = agentFailureReason(parsed.details);
+      if (failure) return { agentFailureReason: failure, message: undefined, hint: undefined };
       return {
         ...(needsConnectionSetup(parsed.code, parsed.details) ? { configuration: true } : {}),
         ...(typeof parsed.code === "string" && { code: parsed.code }),

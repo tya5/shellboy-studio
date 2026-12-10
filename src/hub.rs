@@ -701,6 +701,7 @@ mod tests {
             attempt_id: id,
             outcome: EventAttemptOutcome::NotAdopted,
             output_limit: None,
+            agent_failure_reason: None,
             seq,
         };
         hub.live_apply(vec![entry("ended")], false);
