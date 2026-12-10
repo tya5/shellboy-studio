@@ -10,6 +10,7 @@ import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { formatNumber, formatRoute, statusLabel, statusOfActivity } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
+import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
 
 export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?: boolean; shellRef: Ref<HTMLDivElement>; style: ComponentProps<"div">["style"]; children: ComponentChildren }) {
@@ -18,7 +19,7 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
 
 export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, footer }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: ComponentChildren; selection: ComponentChildren; children: ComponentChildren; footer: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; footer: ComponentChildren;
 }) {
   const content = <>
     <div class="side-header">
@@ -29,7 +30,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
     </div>
     <div class="side-middle">
-      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations}</nav> : null}
+      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={onClose} />)}</nav> : null}
       <div class="sidehead">
         <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
         {selection}
