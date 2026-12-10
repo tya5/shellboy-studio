@@ -1198,7 +1198,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
  }
 });
 
-it.each(['matching', 'other', 'missing'] as const)('keeps the pending send in order from the first notification through save (%s Turn input)', async identity => {
+it.each(['matching', 'other', 'missing', 'accepted before untyped notice'] as const)('keeps the pending send in order from the first notification through save (%s Turn input)', async identity => {
  const input = 'Idle send', answer = 'Streaming answer';
  const textNode = (id: string, text: string, ordinal: number, provenance?: HistoryItem['provenance']): HistoryItem => ({
   node_id: id, kind: 'user', selection: { ordinal }, provenance,
@@ -1234,11 +1234,14 @@ it.each(['matching', 'other', 'missing'] as const)('keeps the pending send in or
   const inputOperationId = receiptId(f.t, call)!;
   const matching = identity === 'matching';
   const turnInputId = matching ? inputOperationId : identity === 'other' ? 'another-send-operation' : undefined;
-  const notice = notification(turnInputId);
+  const beforeUntyped = identity === 'accepted before untyped notice';
+  const acceptedAt = '2026-12-10T09:48:57.267Z';
+  const notice = beforeUntyped ? { ...notification(), provenance: { created_at: '2026-12-10T09:48:57.303Z' } } : notification(turnInputId);
+  if (beforeUntyped) f.db.historyPendingOrder.lead = [{ operation_id: inputOperationId, message_id: 'input', created_at: acceptedAt }];
   await save(notice);
   const notified = order();
   await act(async () => {
-   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: canonicalAttemptId(101), input_through_node_id: matching ? 'notice' : 'input', input_operation_id: turnInputId, gap: false, deltas: [{ offset: 0, reasoning: false, text: answer }] });
+   f.t.push({ t: 'live', thread_id: 'lead', attempt_id: canonicalAttemptId(101), input_through_node_id: matching || beforeUntyped ? 'notice' : 'input', input_operation_id: turnInputId, gap: false, deltas: [{ offset: 0, reasoning: false, text: answer }] });
    await flush();
    scheduled.splice(0).forEach(publish => publish());
   });
@@ -1248,15 +1251,16 @@ it.each(['matching', 'other', 'missing'] as const)('keeps the pending send in or
    await flush();
   });
   const acknowledged = order();
-  if (matching) {
+  if (matching || beforeUntyped) {
    const inputRow = () => [...host.querySelectorAll('.conversation-row')].find(row => row.querySelector('.message-markdown')?.textContent?.trim() === input);
    const pendingCaption = f.model.t.value('composer.pending.waiting');
    expect(inputRow()?.textContent).toContain(pendingCaption);
-   await save(textNode('input', input, 1, { client_operation_id: inputOperationId }), notice);
+   delete f.db.historyPendingOrder.lead;
+   await save(textNode('input', input, 1, { client_operation_id: inputOperationId, ...(beforeUntyped && { created_at: acceptedAt }) }), notice);
    expect(inputRow()?.textContent).not.toContain(pendingCaption);
   }
-  const afterNotification = matching ? [input, 'notification'] : ['notification', input];
-  const afterText = matching ? [input, 'notification', answer] : ['notification', answer, input];
+  const afterNotification = matching || beforeUntyped ? [input, 'notification'] : ['notification', input];
+  const afterText = matching || beforeUntyped ? [input, 'notification', answer] : ['notification', answer, input];
   expect({ pending, notified, streaming, acknowledged, saved: order() }).toEqual({
    pending: ['Earlier message', input],
    notified: ['Earlier message', ...afterNotification],

@@ -35,7 +35,7 @@ export interface WindowOptions {
   setTimer: (fn: () => void, ms: number) => () => void;
 }
 
-type TailProof = { readonly latestTailProof?: readonly string[]; readonly heldEnds?: readonly string[] };
+type TailProof = { readonly pendingOrder?: NonNullable<HistoryWindowResult["observation"]>["pendingOrder"]; readonly latestTailProof?: readonly string[]; readonly heldEnds?: readonly string[] };
 
 export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
@@ -591,16 +591,17 @@ export class ConversationWindow {
     const binding = this.currentThread;
     if (!binding || binding.epoch !== binding.handle.liveEpoch()) return { latestTailProof: undefined, heldEnds: undefined };
     const prior = snapshot.epoch === this.epoch ? snapshot : undefined;
+    const pendingOrder = observed ? observed.pendingOrder : prior?.pendingOrder;
     const latestTailProof = observed ? observed.latestTailProof : prior?.latestTailProof;
     const work = binding.handle.work.peek().value;
     const held = prior?.heldEnds ?? observed?.heldEnds;
-    if (!work || (!held?.length && !latestTailProof?.length)) return { latestTailProof, heldEnds: held };
+    if (!work || (!held?.length && !latestTailProof?.length)) return { latestTailProof, heldEnds: held, pendingOrder };
     const next = new Set<string>();
     for (const item of work.items) {
       if (isActiveWorkTurn(item) && typeof item.turn_id === 'string' && (held?.includes(item.turn_id) || latestTailProof?.includes(item.turn_id))) next.add(item.turn_id);
     }
     const heldEnds = !next.size ? undefined : held?.length === next.size && held.every(id => next.has(id)) ? held : Object.freeze([...next]);
-    return { latestTailProof, heldEnds };
+    return { latestTailProof, heldEnds, pendingOrder };
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, observed?: TailProof): void {
@@ -659,7 +660,7 @@ export class ConversationWindow {
         const read = async (position: WindowReadArgs, end = false) => {
           const out = await this.reader.read({ ...around, ...position, ...(end ? { include_observation: true } : {}) }, cancel);
           if (captureResponseOwner() && readOwnerCurrent()) {
-            if (end && out.ok) observed = { latestTailProof: out.value.observation?.ended_turn_ids };
+            if (end && out.ok) observed = { latestTailProof: out.value.observation?.ended_turn_ids, pendingOrder: out.value.observation?.pendingOrder };
             return out;
           }
           if (!this.disposed && !cancel.cancelled && this.tailCancel === cancel && this.epoch === epoch && capability === this.acceptedView.currentCapability) this.tailAgain = true;
@@ -712,7 +713,7 @@ export class ConversationWindow {
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
           if(page.items.length!==Math.max(0,end-begin+1))return;
           rows.push(...page.items);
-          if (follow) observed = { latestTailProof: page.observation?.ended_turn_ids };
+          if (follow) observed = { latestTailProof: page.observation?.ended_turn_ids, pendingOrder: page.observation?.pendingOrder };
         }
       }
       if(!readOwnerCurrent()||revision===undefined||total===undefined)return;
@@ -954,7 +955,7 @@ export class ConversationWindow {
     const last = out.value.items.at(-1);
     const atTail = out.value.total === 0 || (last && ordinalOf(last) === out.value.total - 1);
     const adoptedAtTail = atTail ? adopted : undefined;
-    const proof = saved?.proof ?? viewport ?? (args.include_observation && atTail ? { latestTailProof: out.value.observation?.ended_turn_ids } : undefined);
+    const proof = saved?.proof ?? viewport ?? (args.include_observation && atTail ? { latestTailProof: out.value.observation?.ended_turn_ids, pendingOrder: out.value.observation?.pendingOrder } : undefined);
     if (!this.install(out.value, capability, adoptedAtTail, viewport ? () => {
       if (this.restoringViewport !== viewport) return;
       this.restoringViewport = undefined;
