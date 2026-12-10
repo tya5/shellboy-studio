@@ -236,11 +236,10 @@ function AppSurface({ context }: { context: DesignContext }) {
     }, SEARCH_DEBOUNCE_MS);
   }, [scheduler, model, query, filters, route.view]);
 
-  // Choosing a destination in the phone drawer closes it, as choosing a Thread does (modal navigation drawer).
-  const nav = (view: ViewName, role: IconRole, label: string, count?: number | `${number}+`) => <NavItem key={view} href={formatRoute({ view })} role={role} label={label} current={route.view === view} onSelect={() => setDrawer(false)} {...(count !== undefined ? { count } : {})} />;
-  const conversationNav = nav("conversation", "nav.conversation", t("view.conversation"));
-  const inboxNav = nav("inbox", "nav.inbox", t("view.inbox"), formatCount(model.pendingCount.value));
-  const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view }));
+  const nav = (view: ViewName, role: IconRole, count?: number | `${number}+`) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view, ...(count !== undefined ? { count } : {}) });
+  const conversationNav = nav("conversation", "nav.conversation");
+  const inboxNav = nav("inbox", "nav.inbox", formatCount(model.pendingCount.value));
+  const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
 
   const list = model.data.threadList.value;
   const sidebarSelected = route.view === "conversation" ? model.selectedId.value : undefined;
@@ -375,7 +374,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
         <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
-          destinations={<>{conversationNav}{inboxNav}{moreItems.map(i => <NavItem key={i.key} href={i.href} role={i.role} label={i.label} current={i.current} onSelect={() => setDrawer(false)} />)}</>}
+          destinations={[conversationNav, inboxNav, ...moreItems]}
           selection={threadSelection.start()}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
           <div class="side-search">
@@ -458,8 +457,8 @@ function AppSurface({ context }: { context: DesignContext }) {
           </section>
           {statusFooter}
           <nav class="tabbar" aria-label={t("nav.views")}>
-            {inboxNav}
-            {conversationNav}
+            <NavItem {...inboxNav} onSelect={closeDrawer} />
+            <NavItem {...conversationNav} onSelect={closeDrawer} />
             <MoreMenu label={t("nav.more")} items={moreItems} />
           </nav>
         </div>

@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
-import { useReducer, useRef } from "preact/hooks";
+import { useReducer, useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
 import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus } from "../screens/AppFrame";
 import { initialFrame, projectFrame, transitionFrame } from "../screens/app-frame-state";
 import { Button } from "../system/components/Button";
-import { NavItem } from "../system/components/NavItem";
+import { formatRoute, parseRoute, type Route } from "../../../ui-core/src/route";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
@@ -26,7 +26,7 @@ it("opens the phone drawer and returns focus to its opener on Close", () => {
     const dialog = useWorkSheetDialog({ open: view.drawerOpen, onClose, getReturnFocusTarget: () => opener.current, focusOnOpen: () => closeRef.current?.focus() });
     return <AppFrame shellRef={shellRef} style={undefined}>
       <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
-        destinations={<NavItem href="#/inbox" role="nav.inbox" label={t("view.inbox")} current={false} />}
+        destinations={[{ key: "inbox", href: "#/inbox", role: "nav.inbox", label: t("view.inbox"), current: false }]}
         selection={null} footer={null}>{null}</AppSidebar>
       <Button buttonRef={opener} onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
     </AppFrame>;
@@ -48,6 +48,63 @@ it("opens the phone drawer and returns focus to its opener on Close", () => {
     expect(sidebar.hasAttribute("open")).toBe(false);
     expect(document.activeElement).toBe(opener);
   } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("selects the destination and closes the phone drawer without consuming native link gestures", async () => {
+  const previousUrl = location.href;
+  history.replaceState(null, "", "#/conversation");
+  const host = document.body.appendChild(document.createElement("div"));
+  let applyRoute: (route: Route) => void;
+  const applyHash = () => applyRoute(parseRoute(location.hash));
+  addEventListener("hashchange", applyHash);
+  function Frame() {
+    const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
+    applyRoute = setRoute;
+    const [state, send] = useReducer(transitionFrame, transitionFrame(initialFrame, { type: "measure", narrow: true }));
+    const view = projectFrame(state, false, false);
+    const closeRef = useRef<HTMLButtonElement>(null);
+    const onClose = () => send({ type: "drawer", open: false });
+    const dialog = useWorkSheetDialog({ open: view.drawerOpen, onClose, getReturnFocusTarget: () => null });
+    return <>
+      <Button onClick={() => send({ type: "drawer", open: true })}>{t("threads.open")}</Button>
+      <AppSidebar {...view} dialog={dialog} t={t} closeRef={closeRef} onClose={onClose}
+        destinations={[{ key: "settings", href: formatRoute({ view: "settings" }), role: "nav.settings", label: t("view.settings"), current: route.view === "settings" }]}
+        selection={null} footer={null}>{null}</AppSidebar>
+      <h1>{t(`view.${route.view}`)}</h1>
+    </>;
+  }
+  try {
+    act(() => render(<OverlayHost><Frame /></OverlayHost>, host));
+    act(() => host.querySelector("button")!.click());
+    const drawer = host.querySelector<HTMLDialogElement>("dialog")!;
+    const link = drawer.querySelector<HTMLAnchorElement>("nav a")!;
+    expect(drawer.open).toBe(true);
+    // Inspect the gesture before browser default; happy-dom does not emulate new tabs.
+    for (const gesture of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, ...gesture });
+      let blocked: boolean | undefined;
+      const intercept = (event: Event) => { blocked = event.defaultPrevented; event.preventDefault(); };
+      host.addEventListener("click", intercept, { once: true });
+      act(() => { link.dispatchEvent(click); });
+      expect(blocked).toBe(false);
+      expect(drawer.open).toBe(true);
+      expect(host.querySelector("h1")?.textContent).toBe(t("view.conversation"));
+    }
+    const cancelled = new MouseEvent("click", { bubbles: true, cancelable: true });
+    cancelled.preventDefault();
+    act(() => { link.dispatchEvent(cancelled); });
+    expect(drawer.open).toBe(true);
+    const changed = new Promise<void>(resolve => addEventListener("hashchange", () => resolve(), { once: true }));
+    act(() => link.click());
+    expect(drawer.open).toBe(false);
+    await changed;
+    expect(location.hash).toBe(formatRoute({ view: "settings" }));
+    expect(host.querySelector("h1")?.textContent).toBe(t("view.settings"));
+  } finally {
+    removeEventListener("hashchange", applyHash);
+    act(() => render(null, host)); host.remove();
+    history.replaceState(null, "", previousUrl);
+  }
 });
 
 it("renders the approved section disclosure and emits the exact fold without changing the pinned band", () => {

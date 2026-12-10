@@ -22,3 +22,9 @@ In the shell, the icon column is edge-anchored: expanded and collapsed navigatio
 Design system v2 structure levels: NavItem is a content row (icon, `type-label`, `hover` surface, `accent-bg` when current). A label over a run of items is the shared `.group-label`, never another NavItem and never an icon-bearing heading.
 
 Horizontal icon-and-label navigation follows [Icon alignment](../Icon/README.md).
+
+Use `onSelect` to dismiss a modal navigation drawer on in-place link activation
+([Material 3 navigation drawer](https://m3.material.io/components/navigation-drawer/overview)).
+It observes uncancelled, unmodified primary clicks, including keyboard activation.
+Modified or non-primary gestures retain native link behavior and do not dismiss
+the current drawer. The callback does not perform navigation.
