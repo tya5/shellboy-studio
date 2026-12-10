@@ -1028,9 +1028,7 @@ async fn no_auth_http_keeps_host_origin_and_authorizes_pairing() {
                     .oneshot(request(host, &format!("https://{host}")))
                     .await
                     .unwrap();
-                let expected = if path == "/auth-mode" {
-                    StatusCode::OK
-                } else if disabled && path == "/pairing" {
+                let expected = if path == "/auth-mode" || (disabled && path == "/pairing") {
                     StatusCode::OK
                 } else if disabled && path == "/auth" {
                     StatusCode::NO_CONTENT
