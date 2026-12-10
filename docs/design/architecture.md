@@ -304,7 +304,7 @@ person behind the authenticated browser session typed it.
 
 ## 5. Security model
 
-Artifact folder reveal is a separate HTTP action. It requires a local IPC owner, a direct loopback peer and authority, and an exact same-origin POST. In `--no-auth` mode the same direct-loopback admission applies even when an extra host is configured; requests through that host or a proxy do not qualify. The browser submits only Thread, artifact, and version IDs. The bridge re-resolves that exact artifact with Core, accepts only an existing canonical local regular-file path, and uses fixed file-manager arguments without a shell. It never opens the file as a program or grants access to an arbitrary browser path.
+Artifact folder reveal is a separate HTTP action. It requires a local IPC owner, a direct loopback peer and authority, and an exact same-origin POST. Reveal also requires the exact listening authority and no configured extra hosts, in both token modes. Requests through an extra host or proxy do not qualify. The browser submits only Thread, artifact, and version IDs. The bridge re-resolves that exact artifact with Core, accepts only an existing canonical local regular-file path, and uses fixed file-manager arguments without a shell. It never opens the file as a program or grants access to an arbitrary browser path.
 
 Threat model: the bridge exposes control of a coding agent that can run shell
 commands as the user. Anyone who can drive the bridge can run commands. The

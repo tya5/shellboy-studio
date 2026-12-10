@@ -898,72 +898,85 @@ async fn pairing_link_exchanges_once_for_session_cookie() {
         hub::Hub,
         server::{ServerConfig, Shared, router},
     };
-    let (owner, _tx) = mock(list_handler);
-    let state = Shared::new(
-        owner,
-        Hub::new(),
-        Auth::new("ab".repeat(32)),
-        ServerConfig {
-            listen: "127.0.0.1:8751".parse().unwrap(),
-            extra_hosts: vec!["mac.tail123.ts.net".into()],
-            debug: false,
-            data_dir: "/tmp/test".into(),
-            config_dir: "/tmp/test-config".into(),
-        },
-    );
-    let app = router(state);
-    let send = |uri: &str, body: Value, cookie: Option<&str>| {
-        let mut req = Request::post(uri)
-            .header(header::HOST, "127.0.0.1:8751")
-            .header(header::CONTENT_TYPE, "application/json");
-        if let Some(cookie) = cookie {
-            req = req.header(header::COOKIE, cookie);
-        }
-        req.body(Body::from(body.to_string())).unwrap()
-    };
-    let response = app
-        .clone()
-        .oneshot(send("/auth", json!({"token":"ab".repeat(32)}), None))
-        .await
-        .unwrap();
-    let cookie = response.headers()[header::SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .to_owned();
-    let issued = app
-        .clone()
-        .oneshot(send(
-            "/pairing",
-            json!({"host":"mac.tail123.ts.net"}),
-            Some(&cookie),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(issued.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(issued.into_body(), 8192)
-        .await
-        .unwrap();
-    let value: Value = serde_json::from_slice(&bytes).unwrap();
-    let url = value["url"].as_str().unwrap();
-    assert!(url.starts_with("https://mac.tail123.ts.net/#pair="));
-    assert!(!url.contains(&"ab".repeat(32)));
-    let code = url.split_once("#pair=").unwrap().1;
-    let exchange = || {
-        let mut req = send("/pairing/exchange", json!({"code":code}), None);
-        req.headers_mut()
-            .insert(header::HOST, "mac.tail123.ts.net".parse().unwrap());
-        req.headers_mut().insert(
-            header::ORIGIN,
-            "https://mac.tail123.ts.net".parse().unwrap(),
+    for no_auth in [false, true] {
+        let (owner, _tx) = mock(list_handler);
+        let state = Shared::new(
+            owner,
+            Hub::new(),
+            if no_auth {
+                Auth::disabled()
+            } else {
+                Auth::new("ab".repeat(32))
+            },
+            ServerConfig {
+                listen: "127.0.0.1:8751".parse().unwrap(),
+                extra_hosts: vec!["mac.tail123.ts.net".into()],
+                debug: false,
+                data_dir: "/tmp/test".into(),
+                config_dir: "/tmp/test-config".into(),
+            },
         );
-        req
-    };
-    let exchanged = app.clone().oneshot(exchange()).await.unwrap();
-    assert_eq!(exchanged.status(), StatusCode::NO_CONTENT);
-    let cookie = exchanged.headers()[header::SET_COOKIE].to_str().unwrap();
-    assert!(cookie.split("; ").any(|part| part == "Secure"));
-    let again = app.oneshot(exchange()).await.unwrap();
-    assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+        let app = router(state);
+        let send = |uri: &str, body: Value, cookie: Option<&str>| {
+            let mut req = Request::post(uri)
+                .header(header::HOST, "127.0.0.1:8751")
+                .header(header::CONTENT_TYPE, "application/json");
+            if let Some(cookie) = cookie {
+                req = req.header(header::COOKIE, cookie);
+            }
+            req.body(Body::from(body.to_string())).unwrap()
+        };
+        let cookie = if no_auth {
+            None
+        } else {
+            let login = app
+                .clone()
+                .oneshot(send("/auth", json!({"token":"ab".repeat(32)}), None))
+                .await
+                .unwrap();
+            assert_eq!(login.status(), StatusCode::NO_CONTENT);
+            Some(
+                login.headers()[header::SET_COOKIE]
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+            )
+        };
+        let issued = app
+            .clone()
+            .oneshot(send(
+                "/pairing",
+                json!({"host":"mac.tail123.ts.net"}),
+                cookie.as_deref(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(issued.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(issued.into_body(), 8192)
+            .await
+            .unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        let url = value["url"].as_str().unwrap();
+        assert!(url.starts_with("https://mac.tail123.ts.net/#pair="));
+        assert!(!url.contains(&"ab".repeat(32)));
+        let code = url.split_once("#pair=").unwrap().1;
+        let exchange = || {
+            let mut req = send("/pairing/exchange", json!({"code":code}), None);
+            req.headers_mut()
+                .insert(header::HOST, "mac.tail123.ts.net".parse().unwrap());
+            req.headers_mut().insert(
+                header::ORIGIN,
+                "https://mac.tail123.ts.net".parse().unwrap(),
+            );
+            req
+        };
+        let exchanged = app.clone().oneshot(exchange()).await.unwrap();
+        assert_eq!(exchanged.status(), StatusCode::NO_CONTENT);
+        let cookie = exchanged.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.split("; ").any(|part| part == "Secure"));
+        let again = app.oneshot(exchange()).await.unwrap();
+        assert_eq!(again.status(), StatusCode::UNAUTHORIZED);
+    }
 }
 
 #[tokio::test]

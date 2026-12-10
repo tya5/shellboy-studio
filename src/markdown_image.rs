@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn no_auth_raster_reads_follow_authorized_browser_admission() {
+    async fn no_auth_raster_reads_require_direct_loopback_and_safe_fetch_site() {
         use crate::{
             auth::Auth,
             envelope::OwnerEvent,
@@ -202,9 +202,9 @@ mod tests {
         for (host, site, expected) in [
             ("localhost:8751", Some("same-origin"), StatusCode::OK),
             ("localhost:8751", Some("none"), StatusCode::OK),
-            ("localhost:8751", None, StatusCode::OK),
+            ("localhost:8751", None, StatusCode::FORBIDDEN),
             ("localhost:8751", Some("cross-site"), StatusCode::FORBIDDEN),
-            ("tail.test", Some("same-origin"), StatusCode::OK),
+            ("tail.test", Some("same-origin"), StatusCode::FORBIDDEN),
         ] {
             let mut headers = HeaderMap::new();
             headers.insert(header::HOST, host.parse().unwrap());
