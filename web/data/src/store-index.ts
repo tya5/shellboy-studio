@@ -21,6 +21,19 @@ export interface ChildPageState extends PagedState<string> {
   action?: ChildAction;
 }
 
+export interface ChildTotalReceipt { epoch: number; hint: number; lease: object }
+export interface ChildTotalCut { epoch: number; hint: number; count?: number; running?: number }
+
+export function admitsChildTotals(receipt: ChildTotalReceipt, current: ChildTotalReceipt | undefined): boolean {
+  return current !== undefined && receipt.lease === current.lease && receipt.epoch === current.epoch && receipt.hint === current.hint;
+}
+
+export function settleChildTotals(receipt: ChildTotalReceipt, current: ChildTotalReceipt | undefined,
+  { count, running }: { count: Outcome<number>; running: Outcome<number> }): ChildTotalCut | undefined {
+  if (!admitsChildTotals(receipt, current)) return;
+  return { epoch: receipt.epoch, hint: receipt.hint, count: count.ok ? count.value : undefined, running: running.ok ? running.value : undefined };
+}
+
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
 
 

@@ -16,6 +16,20 @@ const demand: WatchDemand = {
 };
 
 describe("store session transitions", () => {
+  it.each(["reachability", "operation epoch"] as const)("refreshes tracked scopes on a same-instance Connected after %s changes", change => {
+    const connected = (operation_epoch: string): OwnerState => ({ ...owner("i1"), info: { ...owner("i1").info, operation_epoch } });
+    const initial = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", owner: connected("old") } }).state;
+    const before = change === "reachability" ? sessionLifecycle(initial, { kind: "owner", frame: {
+      t: "owner", event: "unreachable", owner: { state: "unreachable" },
+    } }).state : initial;
+    const next = sessionLifecycle(before, { kind: "owner", frame: { t: "owner", event: "connected",
+      owner: connected(change === "operation epoch" ? "new" : "old"),
+    } });
+    expect(next).toMatchObject({ kind: "announcement", refreshTracked: true, restarted: false });
+    expect(next.state.sidebarOwner).toBe(initial.sidebarOwner);
+    expect(next.state.readEpoch).not.toBe(before.readEpoch);
+  });
+
   it("keeps durable bridge facts and retained Sidebar identity across a socket gap, not session status", () => {
     const hello = sessionLifecycle(initSession(), { kind: "hello", frame: { t: "hello", bridge_version: "test", listen: "fixture", data_dir: "/fixture",
       desktop: true, core_management: true, path_browse: "available", owner: owner("i1") } }).state;

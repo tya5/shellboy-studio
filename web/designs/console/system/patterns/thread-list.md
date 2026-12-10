@@ -40,9 +40,12 @@ Do not group by directory, sort by client arrival time, or keep a second order
 registry.
 
 A heading uses ThreadGroup. A row uses ThreadItem on ListRow, with a separate
-native navigation link, child disclosure, and row action button. The child count
-counts loaded descendants, and opening the chip reveals all of them, even
-through closed intermediate rows. Start children collapsed; selection highlights every copy and opens its bands and ancestors.
+native navigation link, child disclosure, and row action button. The disclosure shows the Core-owned direct-child count and running mark for the
+current archive scope, on both collapsed and open parents. Omit unknown totals;
+never infer them from loaded descendants. Opening a parent acquires its own
+child page; closed intermediate rows keep their children folded and each open
+parent pages independently. Start children collapsed; selection highlights every
+copy and opens its bands and ancestors.
 Pinned and All start open; Archive starts closed. A single `sidebarClosedBands`
 set stores closed bands and defaults to Archive when unset. Manual folds that
 follow selection win; child folds are stored separately by band and row path. Left/Right on the parent link close/open
