@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn no_auth_raster_reads_require_direct_loopback_and_safe_fetch_site() {
+    async fn no_auth_raster_reads_on_an_allowed_remote_host_use_the_shared_fetch_policy() {
         use crate::{
             auth::Auth,
             envelope::OwnerEvent,
@@ -166,6 +166,7 @@ mod tests {
             server::{ServerConfig, Shared},
         };
         use std::sync::Arc;
+        use tower::ServiceExt;
         let root = crate::startup_attempt::ProgressTestDir::new();
         let file = root.path().join("chart.png");
         let bytes = b"\x89PNG\r\n\x1a\n";
@@ -199,29 +200,56 @@ mod tests {
                 config_dir: root.path().into(),
             },
         );
-        for (host, site, expected) in [
-            ("localhost:8751", Some("same-origin"), StatusCode::OK),
-            ("localhost:8751", Some("none"), StatusCode::OK),
-            ("localhost:8751", None, StatusCode::FORBIDDEN),
-            ("localhost:8751", Some("cross-site"), StatusCode::FORBIDDEN),
-            ("tail.test", Some("same-origin"), StatusCode::FORBIDDEN),
+        let router = crate::server::router(state);
+        let path = file
+            .to_str()
+            .unwrap()
+            .bytes()
+            .map(|byte| format!("%{byte:02X}"))
+            .collect::<String>();
+        for (host, sites, origin, expected) in [
+            ("tail.test", &["same-origin"][..], None, StatusCode::OK),
+            ("tail.test", &["none"][..], None, StatusCode::OK),
+            ("tail.test", &[][..], None, StatusCode::OK),
+            (
+                "tail.test",
+                &["cross-site"][..],
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "tail.test",
+                &["same-origin", "same-origin"][..],
+                None,
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "tail.test",
+                &["same-origin"][..],
+                Some("https://other.test"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                "unknown.test",
+                &["same-origin"][..],
+                None,
+                StatusCode::FORBIDDEN,
+            ),
         ] {
-            let mut headers = HeaderMap::new();
-            headers.insert(header::HOST, host.parse().unwrap());
-            if let Some(site) = site {
-                headers.insert("sec-fetch-site", site.parse().unwrap());
+            let mut request =
+                axum::http::Request::get(format!("/markdown-image/instance/epoch/{path}"))
+                    .header(header::HOST, host);
+            for site in sites {
+                request = request.header("sec-fetch-site", *site);
             }
-            let response = image(
-                State(state.clone()),
-                Some(Extension(ConnectInfo("127.0.0.1:50000".parse().unwrap()))),
-                headers,
-                RoutePath((
-                    "instance".into(),
-                    "epoch".into(),
-                    file.to_str().unwrap().into(),
-                )),
-            )
-            .await;
+            if let Some(origin) = origin {
+                request = request.header(header::ORIGIN, origin);
+            }
+            let response = router
+                .clone()
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
             assert_eq!(response.status(), expected);
             if expected == StatusCode::OK {
                 assert_eq!(

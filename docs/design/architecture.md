@@ -655,8 +655,10 @@ including path browsing when Core uses local IPC and the session is not a rescue
 session. The Hello `path_browse` value reports `available`, `remote_owner`, or
 `rescue_session`; authentication mode is not a browse permission. No wildcard
 Host/Origin, proxy-header trust, new owner RPC, queue or background task is added.
-Auth exchange returns 204 without issuing a cookie in this mode; pairing endpoints
-return 409 rather than creating unused credentials. Existing app capability URLs
+Allowed remote browsers use the same Markdown image and Thread export routes as
+signed-in browsers, with the same Host, Origin, and Fetch Metadata checks. Local
+Reveal remains local-only. Auth exchange returns 204 without issuing a cookie in
+this mode; pairing keeps its existing one-use exchange. Existing app capability URLs
 and their sandbox checks remain independent and are not relaxed. Guide preference
 reads/writes use the same guarded no-auth/session decision. The UI configuration
 bit is no-store, contains no owner data and adds a persistent desktop/mobile badge.
