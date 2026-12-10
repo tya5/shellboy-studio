@@ -409,7 +409,15 @@ describe("resync, restart and loss", () => {
     const initial = first();
     const children = data.trackParentChildren("parent", "exclude");
     try {
-      await accept(initial, "original");
+      const interrupted = await initial;
+      t.drop();
+      expect(page()).toMatchObject({ loaded: false, loading: false, action: "offline", error: undefined });
+      const firstHello = first();
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
+      t.ok(interrupted.id, { items: [summary("obsolete-first")] });
+      await accept(firstHello, "original");
+      expect(page()?.items).toEqual(["original"]);
       const restart = first();
       t.push({ t: "owner", event: "restarted", owner: replacement });
       await accept(restart, "prefix", "more-children");
@@ -428,8 +436,14 @@ describe("resync, restart and loss", () => {
       expect(page()).toMatchObject({ items: ["prefix"], partial: true, nextCursor: undefined,
         action: "retry", loading: false, loadingMore: false, error: { kind: "owner", code: "io_failed" } });
 
+      const retry = first();
+      const retried = data.loadMoreParentChildren("parent", "exclude");
+      await accept(retry, "retried");
+      expect(await retried).toEqual(["retried"]);
+      expect(page()).toMatchObject({ items: ["retried"], partial: false, error: undefined });
+
       t.drop();
-      expect(page()).toMatchObject({ items: ["prefix"], partial: true, action: "offline" });
+      expect(page()).toMatchObject({ items: ["retried"], action: "offline" });
       expect(await data.loadMoreParentChildren("parent", "exclude")).toBeUndefined();
       const reconnect = first();
       t.open();
