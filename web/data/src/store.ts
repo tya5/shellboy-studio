@@ -321,7 +321,7 @@ export class ShellboyData {
     return new Map([...cuts].map(([key, cut]) => {
       const { shape, leasedRows, exactRows, continuation, ...state } = cut;
       const cursor = this.childCursor(cut, epoch, hint);
-      return [key, { ...state, partial: !state.loaded || continuation !== undefined,
+      return [key, { ...state, firstLoading: !state.loaded && state.loading, partial: !state.loaded || continuation !== undefined,
         nextCursor: readable ? cursor : undefined, action: this.childAction(cut, readable, cursor),
         rows: projectRows(state.items, shape, canonical, leasedRows, exactRows) }];
     }));
