@@ -37,7 +37,7 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
   const dialog = () => root.querySelector('[role="alertdialog"]');
   const tr = model.t.value;
   const button = (parent: ParentNode, key: "config.removeConnection" | "core.cancel" | "common.close") =>
-    [...parent.querySelectorAll("button")].find(b => b.textContent?.trim() === tr(key));
+    [...parent.querySelectorAll("button")].find(b => !b.hidden && b.textContent?.trim() === tr(key));
   try {
     await signalArrival(() => model.config.read.value.value).promise;
     act(() => { render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, root); });
@@ -59,57 +59,55 @@ it.each(["refused", "error", "lost receipt", "removed", "close while pending", "
     const readsBefore = t.calls("config.get").map(call => call.id);
     act(() => { button(opened!, "config.removeConnection")!.click(); });
     const write = t.calls("config.set").at(-1)!;
-    expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", settings_precondition: "before-token", changes: [{ field: 'connections."my.proxy"' }] }]);
+    expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: 'connections."my.proxy"' }] }]);
     const survivingControl = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === tr("panel.backToTab", { tab: tr("set.section.connections") }));
     expect(survivingControl).toBeDefined();
 
     if (outcome === "close while pending" || outcome === "escape while pending") {
       expect(button(opened!, "config.removeConnection")?.getAttribute("aria-disabled")).toBe("true");
       const close = button(opened!, "common.close")!;
-      expect(document.activeElement).toBe(close);
-      const closed = focusAt(survivingControl!);
+      expect(document.activeElement).toBe(button(opened!, "common.close"));
+      const closed = focusAt(trigger);
       act(() => {
         if (outcome === "close while pending") close.click();
         else opened!.dispatchEvent(new Event("cancel", { cancelable: true }));
       });
       await closed;
       expect(dialog()).toBeNull();
-      expect(document.activeElement).toBe(survivingControl);
+      expect(document.activeElement).toBe(trigger);
       const settled = signalArrival(() => !model.config.fieldSaving.value ? true : undefined);
       t.ok(write.id, { written: true });
       await settled.promise;
       expect(dialog()).toBeNull();
-      expect(document.activeElement).toBe(survivingControl);
+      expect(document.activeElement).toBe(trigger);
     } else {
       const heading = opened!.querySelector("h2")!;
       heading.tabIndex = -1;
       heading.focus();
       expect(document.activeElement).toBe(heading);
-      const removedFocus = outcome === "removed" ? new Promise<void>(resolve => root.addEventListener("focusin", function focused(event) {
-        if ((event.target as HTMLElement).dataset.settingId !== "connections.add") return;
-        root.removeEventListener("focusin", focused);
-        resolve();
-      })) : undefined;
-      const published = domPublication(root, () => outcome === "removed" ? !dialog() : !!opened?.querySelector('[role="alert"]'));
+      const published = domPublication(root, () => outcome === "removed" ? opened?.textContent?.includes(tr("config.saved")) === true : opened?.textContent?.includes(tr(outcome === "lost receipt" ? "config.sentUnconfirmed" : "config.connectionNotRemoved")) === true);
       if (outcome === "lost receipt") t.drop();
       else if (outcome === "refused") t.ownerError(write.id, "config_invalid", "Cannot remove the default or embedding connection", { written: false });
       else if (outcome === "error") t.ownerError(write.id, "internal_error");
       else { removed = true; t.ok(write.id, { written: true, content_hash: "after" }); t.push(hint()); }
       await published.promise;
       if (outcome === "removed") {
-        await removedFocus;
+        expect(dialog()).toBe(opened);
+        expect(document.activeElement).toBe(heading);
+        const add = root.querySelector<HTMLButtonElement>('button[data-setting-id="connections.add"]')!;
+        const closed = focusAt(add);
+        act(() => button(opened!, "common.close")!.click());
+        await closed;
         expect(dialog()).toBeNull();
-        expect(document.activeElement).toBe(root.querySelector('button[data-setting-id="connections.add"]'));
       } else {
         expect(dialog()).toBe(opened);
         expect(outsideFocus).not.toHaveBeenCalled();
-        expect(opened?.querySelector('[role="alert"]')).not.toBeNull();
         const title = tr(outcome === "lost receipt" ? "config.connectionRemovalUnconfirmed" : "config.connectionNotRemoved");
         const namedHeading = [...opened!.querySelectorAll("h2")].find(heading => heading.textContent?.trim() === title);
         expect(namedHeading).toBe(document.getElementById(opened!.getAttribute("aria-labelledby")!));
         expect(button(opened!, "config.removeConnection")).toBeUndefined();
         const close = button(opened!, "common.close")!;
-        expect(document.activeElement).toBe(close);
+        expect(document.activeElement).toBe(heading);
         const target = outcome === "lost receipt" ? root.querySelector<HTMLButtonElement>('button[data-setting-id="connections.add"]')! : trigger;
         const closed = focusAt(target);
         act(() => { close.click(); });

@@ -58,7 +58,7 @@ it.each(['read-only', 'temporarily disabled'] as const)('consumes the reveal whe
  let saved = false;
  const m = await fixtureModel({ route: 'settings', section: 'general', operationEpoch: 'settings-epoch', capabilities: ['config.edit'], configure(db) {
   const before = db.answer.bind(db);
-  db.answer = call => call.command === 'config.get' ? { ok: true, result: { settings_precondition: saved ? 'revision-saved' : `revision-${valid}`, loaded: { values }, file: { present: true, valid, content_hash: saved ? 'saved' : String(valid), values } } } : before(call);
+  db.answer = call => call.command === 'config.get' ? { ok: true, result: { loaded: { values }, file: { present: true, valid, content_hash: saved ? 'saved' : String(valid), values } } } : before(call);
  } });
  const root = document.createElement('div'); document.body.append(root);
  const prefs = signal<Prefs>({ design: 'console', theme: 'console', lang: 'en', weights: { cached: 0.1, output: 5 } });

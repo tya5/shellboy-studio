@@ -658,7 +658,10 @@ fn handle_frame<O: Owner>(
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
             let selected_connection_action = selected_instance.is_some()
-                && matches!(command.as_str(), "connection.test" | "config.set");
+                && matches!(
+                    command.as_str(),
+                    "connection.test" | "config.set" | "credentials.clear"
+                );
             let selected_model_list = command == "model.list"
                 && selected_instance.is_some()
                 && operation_id.is_none()

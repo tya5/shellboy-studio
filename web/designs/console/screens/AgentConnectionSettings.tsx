@@ -1,3 +1,4 @@
+import type { ConnectionIntent } from "../../../ui-core/src/config";
 import type { AgentCheckFacts } from "../../../data/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { fieldOf, type AppModel } from "../../../ui-core/src";
@@ -106,7 +107,7 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
 }) {
   const t = model.t.value;
   const [template, setTemplate] = useState<Template | "">("");
-  const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string }>();
+  const [draft, setDraft] = useState<{ owner: string | undefined; hash: string; value: string; intent?: ConnectionIntent | undefined }>();
   const [named, setNamed] = useState<{ owner: string | undefined; value: string }>();
   const owner = model.config.agentDraftOwner();
   const newName = named && named.owner === owner ? named.value : "";
@@ -117,7 +118,13 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
   const current = adding ? "" : displayCommand(accepted);
   const raw = (draft && draft.owner === owner && draft.hash === hash ? draft.value : current) ?? "";
   const argv = parseCommand(raw);
-  const writable = model.config.agentWritable(hash);
+  const editPath = ["connections", target, "handler", "command"];
+  const admission = adding ? undefined : model.config.connectionAdmission(target, "agent-save", draft?.intent);
+  const writable = adding ? model.config.agentWritable(hash) : admission === "ready";
+  const changeDraft = (value: string) => {
+    const intent = draft?.intent ?? (!adding ? model.config.openConnectionAction(target, "agent-save", editPath) : undefined);
+    setDraft({ owner, hash, value, intent });
+  };
   const busy = model.config.fieldSaving.value;
   const field = fieldOf(["connections", target, "handler", "command"]);
   const error = model.config.fieldError.value;
@@ -125,6 +132,10 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
   if (current === undefined) return <Field label={t("agentConnection.command")} value="" readOnly help={t("agentConnection.editInConfig")} />;
   const save = async () => {
     if (!argv || !owner || occupied) return;
+    if (!adding) {
+      if (draft?.intent) await model.config.submitConnectionAction(draft.intent, undefined, () => setDraft(undefined), argv);
+      return;
+    }
     await model.config.saveAgent(target, argv, hash, adding, owner, adding
       ? () => { if (mounted.current) model.navigate({ view: "settings", section: "connections" }); } : undefined);
   };
@@ -132,11 +143,12 @@ export function AgentCommandEditor({ model, name, accepted, hash }: {
     <AgentConnectionFields t={t} template={template} command={raw} disabled={!writable || busy}
       onTemplate={(choice, text) => {
         setTemplate(choice);
-        setDraft({ owner, hash, value: text });
+        changeDraft(text);
         if (adding) setNamed({ owner, value: newName || suggestedNames[choice] });
-      }} onCommand={value => setDraft({owner, hash, value})} />
+      }} onCommand={changeDraft} />
     {adding && <Field label={t("setup.name.label")} value={newName} disabled={!writable || busy}
       onInput={event => setNamed({ owner, value: event.currentTarget.value })} />}
+    {admission === "expired" && <Notice tone="wait">{t("config.targetExpired")}</Notice>}
     {occupied && <Notice tone="bad">{t("agentConnection.nameOccupied")}</Notice>}
     {error?.field === field && <Notice tone="bad">{error.reason}</Notice>}
     <div class="setup-actions"><Button variant="primary" disabled={!writable || busy || occupied || !argv || (!adding && raw === current) || !/^[A-Za-z0-9_-]+$/.test(target)}

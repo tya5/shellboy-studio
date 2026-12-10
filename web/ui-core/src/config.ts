@@ -87,7 +87,6 @@ export interface ConfigSide {
 }
 
 export interface ConfigFacts {
-  settingsPrecondition?: string;
   path: string | undefined;
   loaded: ConfigSide;
   file: ConfigSide & { valid: boolean; error: string | undefined };
@@ -112,7 +111,6 @@ export function readConfigFacts(raw: Record<string, unknown>): ConfigFacts {
   const set: Record<string, boolean> = {};
   for (const [k, v] of Object.entries(record(loaded.credential_env_set) ?? {})) if (typeof v === "boolean") set[k] = v;
   return {
-    ...(typeof raw.settings_precondition === "string" && raw.settings_precondition.trim() ? { settingsPrecondition: raw.settings_precondition } : {}),
     path: typeof raw.config_path === "string" ? raw.config_path : undefined,
     loaded: side(loaded),
     file: { ...side(file), valid: file.valid === true, error: typeof file.error === "string" ? file.error : undefined },
@@ -195,9 +193,9 @@ function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"):
   return error ? { ok: false, error } : { ok: true, value };
 }
 
-export type ConnectionActionKind = "check" | "clear" | "remove" | "edit" | "undo";
+export type ConnectionActionKind = "check" | "clear" | "remove" | "edit" | "undo" | "agent-save" | "agent-check" | "agent-try";
 export type ConnectionAdmission = "ready" | "waiting" | "unavailable" | "expired" | "busy";
-type ConnectionStamp = Readonly<{ owner: object; instance: string; token: string; hash: string }>;
+type ConnectionStamp = Readonly<{ owner: object; instance: string; hash: string; loadedHash: string; credential: unknown }>;
 export type ConnectionIntent = Readonly<{
   kind: ConnectionActionKind;
   name: string;
@@ -212,6 +210,8 @@ export type ConnectionReceipt = Readonly<{
   error?: OpError;
   validation?: "placeholder" | "number" | "json";
   check?: TestFacts;
+  agentCheck?: AgentCheckFacts;
+  agentReply?: AgentReplyResult;
   hash?: string;
   undo?: ConfigWrite;
 }>;
@@ -236,7 +236,7 @@ export class ConfigEditor {
   configChanged(): void {
     this.connectionGeneration.value++;
     this.agentAction.value = undefined;
-    this.retireUnsentReply();
+    this.agentReply.value = undefined;
     if (this.shown) void this.refresh();
   }
 
@@ -278,11 +278,7 @@ export class ConfigEditor {
   constructor(private readonly ops: Pick<Operations, "configGet" | "configSet" | "agentConnectionTest" | "agentTryReply" | "settingsConnectionTest" | "credentialsClear">) {}
 
   readonly agentAction = signal<{ name: string; hash: string; state: "checking" | "unavailable" | "refused" | AgentCheckFacts }>();
-  readonly agentReply = signal<{ instance: string; name: string; state: "pending" | AgentReplyResult; sent: boolean }>();
-  private retireUnsentReply(): void {
-    const reply = this.agentReply.peek();
-    if (reply?.state === "pending" && !reply.sent) this.agentReply.value = undefined;
-  }
+  readonly agentReply = signal<{ instance: string; name: string; state: "pending" | AgentReplyResult }>();
   private readonly agentContext = signal<{ instance: string; epoch: string }>();
   private configInstance: string | undefined;
   private acceptedInstance: string | undefined;
@@ -295,6 +291,7 @@ export class ConfigEditor {
     this.fieldError.value = undefined;
     this.changedElsewhere.value = undefined;
     this.agentReply.value = undefined;
+    this.fileAttempt = undefined;
     this.configInstance = instance;
     this.acceptedInstance = undefined;
     this.inFlight?.cancel();
@@ -306,7 +303,7 @@ export class ConfigEditor {
     if (context?.instance === before?.instance && context?.epoch === before?.epoch) return;
     this.agentContext.value = context;
     this.agentAction.value = undefined;
-    this.retireUnsentReply();
+    this.agentReply.value = undefined;
   }
   agentDraftOwner(): string | undefined { return this.agentContext.value?.instance; }
   agentNameOccupied(name: string): boolean {
@@ -319,6 +316,7 @@ export class ConfigEditor {
       && read.value?.file.valid === true && read.value.file.contentHash === hash;
   }
   async saveAgent(name: string, argv: string[], hash: string, adding: boolean, owner: string | undefined, onConfirmed?: () => void) {
+    if (!adding) return;
     if (!owner || owner !== this.agentDraftOwner() || !this.agentWritable(hash) || !/^[A-Za-z0-9_-]+$/.test(name) || isHidden(argv) || looksLikeCredential(name)) return;
     const path = ["connections", name];
     const prior = valueAt(this.read.peek().value?.file.values, path);
@@ -350,51 +348,87 @@ export class ConfigEditor {
       && receipt.state.protocolSupported && this.agentReady(name, receipt.hash) ? receipt.state.cwdChange : undefined;
   }
   async checkAgent(name: string, hash: string): Promise<void> {
-    if (!this.agentReady(name, hash) || (this.agentAction.peek()?.state === "checking" || this.agentReply.peek()?.state === "pending")) return;
-    const context = this.agentContext.peek();
-    if (!context) return;
+    const intent = this.openConnectionAction(name, "agent-check");
+    if (!intent || intent.stamp.hash !== hash) return;
     const pending = { name, hash, state: "checking" as const };
     this.agentAction.value = pending;
-    const result = await this.ops.agentConnectionTest(name, { selectedInstance: context.instance, canSend: () => this.agentAction.peek() === pending && this.agentReady(name, hash), onSent: () => {} });
+    await this.submitConnectionAction(intent);
     if (this.agentAction.peek() !== pending) return;
-    this.agentAction.value = this.agentReady(name, hash)
-      ? { ...pending, state: result.ok ? result.value : result.error.kind === "owner" ? "refused" : "unavailable" } : undefined;
+    const receipt = intent.receipt.peek();
+    this.agentAction.value = { ...pending, state: receipt?.agentCheck ?? (receipt?.state === "rejected" ? "refused" : "unavailable") };
   }
 
   async tryAgentReply(name: string, hash: string): Promise<void> {
-    const context = this.agentContext.peek();
+    const intent = this.openConnectionAction(name, "agent-try");
     const handshake = this.agentAction.peek();
-    if (!context || !this.agentReady(name, hash) || handshake?.name !== name || handshake.hash !== hash
-      || typeof handshake.state !== "object" || !handshake.state.launchable || !handshake.state.protocolSupported
-      || this.agentReply.peek()?.state === "pending") return;
-    const pending = { instance: context.instance, name, state: "pending" as const, sent: false };
+    if (!intent || intent.stamp.hash !== hash || handshake?.name !== name || handshake.hash !== hash
+      || typeof handshake.state !== "object" || !handshake.state.launchable || !handshake.state.protocolSupported) return;
+    const pending = { instance: intent.stamp.instance, name, state: "pending" as const };
     this.agentReply.value = pending;
-    const result = await this.ops.agentTryReply(name, {
-      selectedInstance: context.instance,
-      canSend: () => this.agentReply.peek() === pending && this.agentAction.peek() === handshake && this.agentReady(name, hash),
-      onSent: () => { pending.sent = true; },
-    });
+    await this.submitConnectionAction(intent);
     if (this.agentReply.peek() !== pending) return;
-    this.agentReply.value = { ...pending,
-      state: result.ok ? result.value : pending.sent && result.error.kind !== "owner" ? "uncertain" : "failed",
-    };
+    const receipt = intent.receipt.peek();
+    this.agentReply.value = { ...pending, state: receipt?.agentReply ?? (receipt?.state === "unconfirmed" ? "uncertain" : "failed") };
   }
 
   readonly settingsReceipt = signal<ConnectionReceipt>();
+  private readonly detachedReceipt = signal<ConnectionReceipt>();
+  private readonly currentAttempt = signal<{ intent: ConnectionIntent }>();
+  private readonly detachedAttempt = signal<{ intent: ConnectionIntent }>();
+  private fileAttempt?: { intent: ConnectionIntent };
+
+  private releaseAttempt(attempt: { intent: ConnectionIntent }) {
+    if (this.currentAttempt.peek() === attempt) this.currentAttempt.value = undefined;
+    if (this.detachedAttempt.peek() === attempt) {
+      this.detachedAttempt.value = undefined;
+      this.detachRetiredAttempt();
+    }
+    if (this.fileAttempt === attempt) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
+  }
+
   private readonly settingsOwner = signal<{ instance: string; epoch: string }>();
   private settingsPublishedOwner: object | undefined;
   private readonly closedConnectionIntents = new WeakSet<ConnectionIntent>();
 
   closeConnectionAction(intent: ConnectionIntent): void { this.closedConnectionIntents.add(intent); }
 
+  confirmationPhase(intent: ConnectionIntent): "open" | "expired" | "settling" | "settled" {
+    if (this.closedConnectionIntents.has(intent)) return "expired";
+    const receipt = intent.receipt.value;
+    const state = receipt && this.connectionReceiptState(receipt);
+    if (this.settingsOwner.value !== intent.stamp.owner || state === "expired"
+      || ((!state || state === "notSent" || state === "queued") && this.connectionAdmission(intent.name, intent.kind, intent) === "expired")) {
+      this.closedConnectionIntents.add(intent);
+      return "expired";
+    }
+    if (state === "queued" || state === "sent" || state === "readback") return "settling";
+    return state && state !== "notSent" ? "settled" : "open";
+  }
+
   observeSettingsOwner(context?: { instance: string; epoch: string }): void {
     const before = this.settingsOwner.peek();
     if (before?.instance === context?.instance && before?.epoch === context?.epoch) return;
     this.settingsOwner.value = context;
+    this.detachRetiredAttempt();
+    this.settingsReceipt.value = undefined;
     if (context && this.shown && this.configInstance === context.instance) {
       this.connectionGeneration.value++;
       void this.refresh();
     }
+  }
+
+  private detachRetiredAttempt() {
+    const current = this.currentAttempt.peek();
+    if (!current || current.intent.stamp.owner === this.settingsOwner.peek()) return;
+    const receipt = current.intent.receipt.peek();
+    if (receipt?.state === "sent") {
+      // Keep both original attempts until one settles; a third owner must wait.
+      if (this.detachedAttempt.peek()) return;
+      this.detachedAttempt.value = current;
+      this.detachedReceipt.value = receipt;
+    }
+    this.currentAttempt.value = undefined;
+    if (this.fileAttempt === current) { this.fileAttempt = undefined; this.fieldSaving.value = false; }
   }
 
   connectionAdmission(name: string, kind: ConnectionActionKind, intent?: ConnectionIntent, reserved = false): ConnectionAdmission {
@@ -405,16 +439,17 @@ export class ConfigEditor {
     if (intent && (this.closedConnectionIntents.has(intent) || owner !== intent.stamp.owner || read.error)) return "expired";
     if (!owner || read.error) return "unavailable";
     if (this.settingsPublishedOwner !== owner || read.loading || this.connectionPublished !== generation) return "waiting";
-    if (intent && (facts?.settingsPrecondition !== intent.stamp.token || facts.file.contentHash !== intent.stamp.hash)) return "expired";
+    if (intent && (!facts || !this.matchesStamp(intent, facts))) return "expired";
     const path = ["connections", name];
     const target = valueAt(facts?.file.values ?? facts?.loaded.values, path);
     const targetKind = record(target)?.kind;
-    if (!facts?.settingsPrecondition || !target || (targetKind !== undefined && targetKind !== "http" && !(kind === "remove" && targetKind === "agent"))
+    const agent = kind.startsWith("agent-");
+    const loadedKind = valueAt(facts?.loaded.values, [...path, "kind"]);
+    if (!facts?.file.contentHash || !target || (agent ? targetKind !== "agent" || kind !== "agent-save" && loadedKind !== "agent" : targetKind !== undefined && targetKind !== "http" && !(kind === "remove" && targetKind === "agent"))
       || (kind === "clear" && facts.loaded.credentialSource?.[name] !== "stored")
-      || ((kind === "edit" || kind === "undo" || kind === "remove") && !facts.file.valid)) return intent ? "expired" : "unavailable";
+      || ((kind === "edit" || kind === "undo" || kind === "remove" || kind === "agent-save") && !facts.file.valid)) return intent ? "expired" : "unavailable";
     if (intent?.undo && (this.settingsReceipt.value !== intent.undo && !reserved || this.connectionReceiptState(intent.undo) !== "confirmed")) return "expired";
-    const pending = this.settingsReceipt.value;
-    if (!reserved && (this.fieldSaving.value || (pending?.intent.stamp.owner === owner && (pending.state === "queued" || pending.state === "sent")))) return "busy";
+    if (!reserved && (this.fieldSaving.value || this.currentAttempt.value)) return "busy";
     return "ready";
   }
 
@@ -423,7 +458,7 @@ export class ConfigEditor {
     const owner = this.settingsOwner.peek()!;
     const facts = this.read.peek().value!;
     if (kind === "undo" && (!undo?.undo || undo !== this.settingsReceipt.peek() || this.connectionReceiptState(undo) !== "confirmed" || undo.hash !== facts.file.contentHash)) return;
-    return { kind, name, path: [...path], stamp: { owner, instance: owner.instance, token: facts.settingsPrecondition!, hash: facts.file.contentHash }, ...(undo && { undo }), receipt: signal() };
+    return { kind, name, path: [...path], stamp: { owner, instance: owner.instance, hash: facts.file.contentHash, loadedHash: facts.loaded.contentHash, credential: facts.loaded.credentialSource?.[name] }, ...(undo && { undo }), receipt: signal() };
   }
 
   bindConnectionField(intent: ConnectionIntent, path: readonly string[]): ConnectionIntent | undefined {
@@ -431,13 +466,20 @@ export class ConfigEditor {
     return { ...intent, path: [...path], receipt: signal() };
   }
 
+  private matchesStamp(intent: ConnectionIntent, facts: ConfigFacts) {
+    return intent.stamp.hash === facts.file.contentHash && intent.stamp.loadedHash === facts.loaded.contentHash
+      && intent.stamp.credential === facts.loaded.credentialSource?.[intent.name];
+  }
+
   connectionReceiptBelongs(receipt: ConnectionReceipt): boolean {
     if (receipt.intent.stamp.owner !== this.settingsOwner.value) return false;
     const facts = this.read.value.value;
-    return !this.read.value.error && (receipt.intent.stamp.token === facts?.settingsPrecondition || receipt.hash !== undefined && receipt.hash === facts?.file.contentHash);
+    return !!facts && !this.read.value.error && (this.matchesStamp(receipt.intent, facts) || receipt.hash !== undefined && receipt.hash === facts.file.contentHash);
   }
 
   detachedConnectionReceipt(): ConnectionReceipt | undefined {
+    const original = this.detachedReceipt.value;
+    if (original) return original;
     const receipt = this.settingsReceipt.value;
     if (!receipt || receipt.state === "queued" || receipt.state === "notSent") return;
     const { kind, path } = receipt.intent;
@@ -450,7 +492,7 @@ export class ConfigEditor {
     const facts = this.read.value.value;
     const owner = this.settingsOwner.value;
     return receipt?.intent.kind === "check" && receipt.intent.name === name && receipt.intent.stamp.owner === owner
-      && receipt.intent.stamp.token === facts?.settingsPrecondition ? receipt : undefined;
+      && facts && this.matchesStamp(receipt.intent, facts) ? receipt : undefined;
   }
 
   connectionReceiptState(receipt: ConnectionReceipt): ConnectionReceipt["state"] | "readback" | "written" {
@@ -463,19 +505,20 @@ export class ConfigEditor {
     return "readback";
   }
 
-  async submitConnectionAction(intent: ConnectionIntent, edit?: { raw: string; kind: ConfigKind | "secret" | "secret-json" }, consume?: () => void): Promise<void> {
+  async submitConnectionAction(intent: ConnectionIntent, edit?: { raw: string; kind: ConfigKind | "secret" | "secret-json" }, consume?: () => void, agentArgv?: string[]): Promise<void> {
     const prior = intent.receipt.peek();
     if (prior && prior.state !== "notSent") return;
     const admission = this.connectionAdmission(intent.name, intent.kind, intent);
+    const attempt = { intent };
     const publish = (next: Omit<ConnectionReceipt, "intent">) => {
-      const previous = intent.receipt.peek();
       const receipt = { intent, ...next };
       intent.receipt.value = receipt;
-      if (previous && this.settingsReceipt.peek() === previous || next.state === "queued" || !previous && next.state === "notSent" && !this.fieldSaving.peek()) this.settingsReceipt.value = receipt;
+      if (this.currentAttempt.peek() === attempt && intent.stamp.owner === this.settingsOwner.peek()) this.settingsReceipt.value = receipt;
+      if (this.detachedAttempt.peek() === attempt) this.detachedReceipt.value = receipt;
     };
     if (admission !== "ready") { if (admission === "expired") consume?.(); publish({ state: admission === "expired" ? "expired" : "notSent" }); return; }
     const { stamp, kind, name, path } = intent;
-    const writesFile = kind === "remove" || kind === "edit" || kind === "undo";
+    const writesFile = kind === "remove" || kind === "edit" || kind === "undo" || kind === "agent-save";
     const before = valueAt(this.read.peek().value?.file.values, path);
     let value: unknown;
     if (edit) {
@@ -485,25 +528,31 @@ export class ConfigEditor {
       if (!edit.kind.startsWith("secret") && same(before, value)) return;
     }
     if (writesFile && !this.reserveGuardedWrite()) { publish({ state: "notSent" }); return; }
+    if (writesFile) this.fileAttempt = attempt;
+    this.currentAttempt.value = attempt;
     publish({ state: "queued" });
     const dispatch = { selectedInstance: stamp.instance,
-      canSend: () => intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready",
+      canSend: () => this.currentAttempt.peek() === attempt && intent.receipt.peek()?.state === "queued" && this.connectionAdmission(name, kind, intent, true) === "ready",
       onSent: () => { publish({ state: "sent" }); consume?.(); },
     };
     try {
-      const change = kind === "undo" ? intent.undo?.undo : configWrite(fieldOf(path), value);
-      const out = kind === "check" ? await this.ops.settingsConnectionTest(name, stamp.token, dispatch)
-        : kind === "clear" ? await this.ops.credentialsClear(name, undefined, { settingsPrecondition: stamp.token, dispatch })
-        : await this.ops.configSet(stamp.hash, [change!], undefined, dispatch, stamp.token);
+      const change = kind === "undo" ? intent.undo?.undo : configWrite(fieldOf(path), kind === "agent-save" ? agentArgv : value);
+      const out = kind === "check" ? await this.ops.settingsConnectionTest(name, dispatch)
+        : kind === "clear" ? await this.ops.credentialsClear(name, undefined, { dispatch })
+        : kind === "agent-check" ? await this.ops.agentConnectionTest(name, dispatch)
+        : kind === "agent-try" ? await this.ops.agentTryReply(name, dispatch)
+        : await this.ops.configSet(stamp.hash, [change!], undefined, dispatch);
       if (!out.ok) {
         const { error } = out;
         if (intent.receipt.peek()?.state !== "sent") {
           const expired = this.connectionAdmission(name, kind, intent, true) === "expired";
           if (expired) consume?.();
           publish({ state: expired ? "expired" : "notSent", error });
-        } else if (error.kind === "owner" && record(error.details)?.reason === "target_changed" && record(error.details)?.request_may_have_been_applied === false) publish({ state: "expired" });
+        } else if (error.kind === "owner" && record(error.details)?.reason === "expected_hash_changed" && record(error.details)?.request_may_have_been_applied === false) publish({ state: "expired" });
         else publish({ state: error.kind === "unconfirmed" || error.kind === "connection_lost" || error.kind === "invalid_response" ? "unconfirmed" : "rejected", error });
       } else if (kind === "check") publish({ state: "confirmed", check: out.value as TestFacts });
+      else if (kind === "agent-check") publish({ state: "confirmed", agentCheck: out.value as AgentCheckFacts });
+      else if (kind === "agent-try") publish({ state: "confirmed", agentReply: out.value as AgentReplyResult });
       else if (!writesFile) publish({ state: "confirmed" });
       else {
         const result = out.value as Record<string, unknown>;
@@ -514,7 +563,8 @@ export class ConfigEditor {
         publish({ state: "confirmed", hash, ...(canUndo && { undo: configWrite(fieldOf(path), before) }) });
       }
     } finally {
-      if (writesFile) this.fieldSaving.value = false;
+      const receipt = intent.receipt.peek();
+      if (!receipt || this.connectionReceiptState(receipt) !== "readback") this.releaseAttempt(attempt);
     }
   }
 
@@ -541,6 +591,8 @@ export class ConfigEditor {
     if (!this.shown) return;
     this.shown = false;
     this.session++;
+    this.settingsReceipt.value = undefined;
+    this.detachedReceipt.value = undefined;
     if (this.confirmation) this.fieldSaving.value = false;
     this.confirmation = undefined;
     this.pendingField.value = undefined;
@@ -588,6 +640,9 @@ export class ConfigEditor {
       } else {
         this.read.value = { ...this.read.peek(), loading: false, error: out.error };
       }
+      const attempt = this.currentAttempt.peek();
+      const receipt = attempt?.intent.receipt.peek();
+      if (attempt && receipt?.state === "confirmed" && this.connectionReceiptState(receipt) !== "readback") this.releaseAttempt(attempt);
     } while (!cancel.cancelled && this.readAgain);
     if (this.inFlight === cancel) this.inFlight = undefined;
   }
@@ -619,7 +674,7 @@ export class ConfigEditor {
 
   private reserveGuardedWrite() {
     const read = this.read.peek();
-    if (this.fieldSaving.peek() || read.error || !read.value?.file.valid) return;
+    if (this.fieldSaving.peek() || this.currentAttempt.peek() || read.error || !read.value?.file.valid) return;
     this.fieldSaving.value = true;
     return read.value.file;
   }

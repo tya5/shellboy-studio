@@ -22,7 +22,7 @@ import { LoginStartup } from "./LoginStartup";
 import { ListRow } from "../system/components/ListRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
-import { connectionSettings, ConnectionDetail, ConnectionRemovalDialog, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
+import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
@@ -52,15 +52,13 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [returnToConversation]);
-  const [connectionRemoval, setConnectionRemoval] = useState<ConnectionConfirmation>();
-  const [clearConfirmation, setClearConfirmation] = useState<ConnectionConfirmation>();
+  const [confirmation, setConfirmation] = useState<ConnectionConfirmation>();
   useEffect(() => {
     if (section === "connections") return;
     origin.current = undefined;
     selectConnection(undefined);
     setShareOpen(false);
-    setConnectionRemoval(undefined);
-    setClearConfirmation(undefined);
+    setConfirmation(undefined);
   }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const facts = model.config.read.value.value;
@@ -99,14 +97,14 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     }
     if (!changed) return;
     if (activeConnection) {
-      if (clearConfirmation || connectionRemoval) return;
+      if (confirmation) return;
       backToConnections.current?.focus({ preventScroll: true });
       return;
     }
     const target = origin.current;
     if (!target) return;
     origin.current = undefined;
-    if (connectionRemoval || clearConfirmation) return;
+    if (confirmation) return;
     scroller.scrollTop = target.scrollTop;
     const row = connectionRows.current.get(target.name) ?? addConnection.current;
     row?.scrollIntoView?.({ block: "nearest" });
@@ -159,16 +157,16 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const add = search("connections.add", "setup.add", ["setup.intro"]);
         for (const setting of settings) search(setting.settingId, setting.label, setting.notes, setting.name);
         const detached = model.config.detachedConnectionReceipt();
-        const detailName = clearConfirmation?.intent.name ?? activeConnection;
+        const detailName = activeConnection;
         const detail = detailName ? <ConnectionDetail key={detailName} model={model} {...(activeConnection === detailName && facts ? { facts } : {})} name={detailName} settings={settings}
-          toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); setClearConfirmation(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
-          onRemove={(_name, opener, intent) => setConnectionRemoval({ intent, opener })} onClear={setClearConfirmation} {...(clearConfirmation && { clear: clearConfirmation })} closeClear={() => { setClearConfirmation(undefined); if (!activeConnection) addConnection.current?.focus(); }} /> : null;
+          toolbar={<Button variant="ghost" buttonRef={backToConnections} onClick={() => { model.pendingSettingFocus.value = undefined; selectConnection(undefined); }}><Icon role="panel.back" size="small" />{t("panel.backToTab", { tab: title })}</Button>}
+          onRemove={(_name, opener, intent) => setConfirmation({ intent, opener })} onClear={setConfirmation} /> : null;
         return <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
               <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
             </>} />}
-          {detached && detached.intent !== clearConfirmation?.intent && detached.intent !== connectionRemoval?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
+          {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
           <div ref={connectionsHost}><ConfigPanel model={model}>{detail ? detail : connectionNames.length ? connectionNames.map(name => {
             const isDefault = name === config?.default_connection;
             const modelName = isDefault && typeof config?.default_model === "string" ? config.default_model : undefined;
@@ -185,8 +183,8 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
               }} />;
           }) : facts && !model.config.read.value.error && canEdit ? <Notice>{t("config.noConnections")}</Notice> : null}</ConfigPanel></div>
           {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close"), placement: "compact-footer" }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} /></WorkSheet> : null}
-          {connectionRemoval ? <ConnectionRemovalDialog model={model} {...connectionRemoval} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
-            onClose={() => setConnectionRemoval(current => current === connectionRemoval ? undefined : current)} /> : null}
+          {confirmation ? <ConnectionActionSurface model={model} {...confirmation} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
+            onClose={() => setConfirmation(current => current === confirmation ? undefined : current)} /> : null}
         </>;
       }
       case "storage":

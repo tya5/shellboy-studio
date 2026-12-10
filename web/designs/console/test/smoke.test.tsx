@@ -1879,7 +1879,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const file = { values, content_hash: "timeouts", valid: true, present: true };
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], configure(db) {
       const answer = db.answer;
-      db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: file, file, settings_precondition: "timeouts" } } : answer(call);
+      db.answer = call => call.command === "config.get" ? { ok: true, result: { loaded: file, file } } : answer(call);
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
@@ -1899,7 +1899,7 @@ describe("Settings controls previously colocated with Threads", () => {
     const file = { values, content_hash: "unchanged", valid: true, present: true };
     const { model, t, db } = await fixtureModel({ route: "settings", section: "connections", operationEpoch: "settings-epoch", capabilities: ["config.edit"], configure(db) {
       const answer = db.answer;
-      db.answer = (call) => call.command === "config.get" ? { ok: true, result: { loaded: file, file, settings_precondition: "unchanged" } } : call.command === "config.set" ? { ok: false, code: "invalid_argument", message: "Refused by Core" } : answer(call);
+      db.answer = (call) => call.command === "config.get" ? { ok: true, result: { loaded: file, file } } : call.command === "config.set" ? { ok: false, code: "invalid_argument", message: "Refused by Core" } : answer(call);
     } });
     const el = draw(model);
     await act(async () => { await settle(t, db); });
@@ -2378,7 +2378,7 @@ describe("Settings", () => {
         if (call.command === "config.get") {
           const file = { present: true, valid: true, content_hash: hash, values: { connections: { proxy: { api, ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }) } } } };
           const loaded = { ...file, values: { connections: { proxy: { api, max_tokens: 32768 } } } };
-          return { ok: true, result: { file, loaded, settings_precondition: `revision-${hash}` } };
+          return { ok: true, result: { file, loaded } };
         }
         if (call.command === "config.set") {
           const { changes } = call.args as { changes: { value?: number }[] };
@@ -2401,7 +2401,7 @@ describe("Settings", () => {
     expect(description?.textContent).toContain("Anthropic Messages is recommended for Claude");
     act(() => { input().focus(); input().value = "4096"; input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     await act(async () => { await settle(t, db); });
-    expect(t.calls("config.set").map((call) => call.args)).toEqual([{ expected_hash: "before", settings_precondition: "revision-before", changes: [{ field: "connections.proxy.max_tokens", value: 4096 }] }]);
+    expect(t.calls("config.set").map((call) => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: "connections.proxy.max_tokens", value: 4096 }] }]);
     await act(async () => { mark(); await settle(t, db); });
     expect(t.calls("config.get")).toHaveLength(reads + 1);
     backToConnections(el, model.t.value);
@@ -2410,7 +2410,7 @@ describe("Settings", () => {
     expect(t.calls("config.get")).toHaveLength(reads + 1);
     act(() => { input().focus(); input().value = ""; input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
     await act(async () => { await settle(t, db); });
-    expect(t.calls("config.set").at(-1)!.args).toEqual({ expected_hash: "saved", settings_precondition: "revision-saved", changes: [{ field: "connections.proxy.max_tokens" }] });
+    expect(t.calls("config.set").at(-1)!.args).toEqual({ expected_hash: "saved", changes: [{ field: "connections.proxy.max_tokens" }] });
     await act(async () => { mark(); await settle(t, db); });
     expect(input().value).toBe("");
     expect(t.calls("config.get")).toHaveLength(reads + 2);
@@ -2488,7 +2488,7 @@ describe("Setup", () => {
           if (c.command === "config.get") {
             if (!configured) return { ok: true, result: config };
             const loaded = { ...config.loaded, present: true, values: { connections: { openai: { base_url: "https://example.invalid" } } }, credential_source: { openai: keySource } };
-            return { ok: true, result: { ...config, settings_precondition: `settings-${keySource}`, loaded, file: { ...config.file, ...loaded } } };
+            return { ok: true, result: { ...config, loaded, file: { ...config.file, ...loaded } } };
           }
           if (c.command === "connection.test") return { ok: true, result: { ok: true, http_status: 200, models: ["model-a", "model-b"], api_key_env: { name: "OPENAI_API_KEY", set: false } } };
           if (c.command === "credentials.set") {
@@ -2554,14 +2554,14 @@ describe("Setup", () => {
     const checked = domPublication(el, () => status()?.textContent === tr("config.action.ok"));
     click(button(el, tr("config.check")));
     await checked.promise;
-    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai", settings_precondition: "settings-stored" });
+    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai" });
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("config.connectionActions", { name: "openai" })));
     click(button(el, "Remove saved key"));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     const cleared = domPublication(el, () => text(el).includes("Stored key removed."));
     click(button(el, "Confirm removal"));
     await cleared.promise;
-    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai", settings_precondition: "settings-stored" }]);
+    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai" }]);
     expect(model.config.read.value.value?.loaded.credentialSource?.openai).toBe("stored");
     const refreshed = signalArrival(() => model.config.read.value.value?.loaded.credentialSource?.openai === "none" ? true : undefined);
     t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
