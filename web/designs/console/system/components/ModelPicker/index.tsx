@@ -51,7 +51,7 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
       {picker.configStatus === "unavailable" && <Notice tone="bad">{configReason}</Notice>}
       <ConnectionModelList choices={choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} emptyLabel={picker.configStatus === "pending" || (picker.qualified && picker.loading) ? t("common.loading") : t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} disabled={locked} filterOnly={!disabled && !picker.qualified} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }} />
-      {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{error}</Notice>)}
+      {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
       {takesEffort && <EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} />}
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
       {picker.error ? <Notice tone="bad">{picker.error}</Notice> : null}
