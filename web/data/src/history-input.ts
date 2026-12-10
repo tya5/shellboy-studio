@@ -11,11 +11,7 @@ function freezeHistory(value:HistoryWindowResult):HistoryWindowResult{
   if(row.provenance&&typeof row.provenance==='object')Object.freeze(row.provenance);
   Object.freeze(row);
  }
- if(value.observation){
-  Object.freeze(value.observation.ended_turn_ids);
-  if(value.observation.pendingOrder){value.observation.pendingOrder.forEach(Object.freeze);Object.freeze(value.observation.pendingOrder);}
-  Object.freeze(value.observation);
- }
+ if(value.observation){Object.freeze(value.observation.ended_turn_ids);Object.freeze(value.observation);}
  Object.freeze(value.items);Object.freeze(value);return value;
 }
 export class HistoryWindowInput implements HistoryWindowResult {

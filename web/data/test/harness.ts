@@ -153,7 +153,6 @@ export class FakeOwnerDb {
   details: Record<string, ReturnType<typeof details>> = {};
   replies: PendingReply[] = [];
   history: Record<string, Record<string, unknown>[]> = {};
-  historyPendingOrder: Record<string, readonly import("../src/protocol").HistoryPendingOrder[]> = {};
   historyEndedTurns: Record<string, readonly string[]> = {};
   historyRevisions: Record<string, number> = {};
   expiredCursors = new Set<string>();
@@ -258,10 +257,7 @@ export class FakeOwnerDb {
         const items = all.slice(selectedFirst, last + 1).map((item, index) => ({ ...item, selection: { ordinal: selectedFirst + index } }));
         const ownerEnded = this.historyEndedTurns[args.thread_id];
         const represented = new Set(items.map(item => (item as { provenance?: { turn_id?: string } }).provenance?.turn_id));
-        const pending = this.historyPendingOrder[args.thread_id];
-        const observation = args.include_observation && (ownerEnded || pending) ? {
-          ended_turn_ids: (ownerEnded ?? []).filter(id => represented.has(id)), ...(pending && { pending: { items: pending } }),
-        } : undefined;
+        const observation = args.include_observation && ownerEnded ? { ended_turn_ids: ownerEnded.filter(id => represented.has(id)) } : undefined;
         return { ok: true, result: { thread_id: args.thread_id, revision: this.historyRevisions[args.thread_id] ?? 1, total, items, ...(observation ? {observation} : {}) } };
       }
       case "shell.list":
