@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
+import { settleChildTotals, settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
@@ -10,6 +10,32 @@ const oldBoundary = { cursor: "old-tail", receipt: cutReceipt };
 const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], continuation: oldBoundary, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
 const scope = { ...cutReceipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
+
+describe("Child total settlement", () => {
+  const receipt = { epoch: 2, hint: 3, lease: {} };
+  const count = { ok: true, value: 2 } as const;
+  const running = { ok: true, value: 1 } as const;
+  const refused = { ok: false, error: refusal } as const;
+
+  it("publishes each admitted fact independently, distinguishing refused from zero", () => {
+    expect(settleChildTotals(receipt, receipt, { count, running })).toMatchObject({ count: 2, running: 1 });
+    expect(settleChildTotals(receipt, receipt, { count, running: { ok: true, value: 0 } })).toMatchObject({ count: 2, running: 0 });
+    expect(settleChildTotals(receipt, receipt, { count, running: refused })).toMatchObject({ count: 2, running: undefined });
+    expect(settleChildTotals(receipt, receipt, { count: refused, running })).toMatchObject({ count: undefined, running: 1 });
+  });
+
+  it("discards a late result after same-instance epoch change or release and reacquisition of the same scope", () => {
+    const afterEpochChange = { ...receipt, epoch: receipt.epoch + 1 };
+    const reacquired = { ...receipt, lease: {} };
+    for (const current of [undefined, afterEpochChange, reacquired, { ...receipt, hint: receipt.hint + 1 }]) {
+      expect(settleChildTotals(receipt, current, { count, running })).toBeUndefined();
+      expect(settleChildTotals(receipt, current, { count, running: refused })).toBeUndefined();
+    }
+    for (const current of [afterEpochChange, reacquired]) {
+      expect(settleChildTotals(current, current, { count, running: { ok: true, value: 0 } })).toMatchObject({ count: 2, running: 0 });
+    }
+  });
+});
 
 describe("Index value transitions", () => {
   it("rejects late success and refusal when request, owner epoch, filter or child lease changed", () => {

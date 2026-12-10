@@ -1,7 +1,7 @@
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
-import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildAction, type ChildPageState, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
+import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, bandsChanged, exactFacts, failList, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildAction, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -312,7 +312,7 @@ export class ShellboyData {
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
   private readonly childTotalDemand = new Map<string, { parent: string; archiveMode: "only" | "exclude"; cancel: Cancel }>();
-  private readonly childTotalCuts = signal(new Map<string, { epoch: number; hint: number; count?: number; running?: number }>());
+  private readonly childTotalCuts = signal(new Map<string, ChildTotalCut>());
   readonly childTotals = computed(() => {
     const epoch = this.session.value.readEpoch, hint = this.listHint.value;
     return new Map(this.canRead() ? [...this.childTotalCuts.value].filter(([, cut]) => cut.epoch === epoch && cut.hint === hint) : []);
@@ -341,20 +341,22 @@ export class ShellboyData {
     const owner = this.owner.peek();
     if (owner.state !== "connected" || !owner.info.instance_id) return;
     const epoch = this.readQualificationEpoch, hint = this.listHint.peek();
-    const current = () => this.listRefs > 0 && this.canRead() && epoch === this.readQualificationEpoch && hint === this.listHint.peek();
+    const current = (key: string) => {
+      const lease = this.childTotalDemand.get(key);
+      if (!this.listRefs || !this.canRead() || !lease) return;
+      return { epoch: this.readQualificationEpoch, hint: this.listHint.peek(), lease };
+    };
     for (const [key, demand] of [...this.childTotalDemand]) {
-      if (!current()) return;
-      if (this.childTotalDemand.get(key) !== demand) continue;
+      const receipt = { epoch, hint, lease: demand };
+      if (!admitsChildTotals(receipt, current(key))) continue;
       const cut = this.childTotalCuts.peek().get(key);
       if (cut?.epoch === epoch && cut.hint === hint) continue;
       const read = { selectedInstance: owner.info.instance_id, onSent, cancel: demand.cancel };
       const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
-      if (!current() || this.childTotalDemand.get(key) !== demand) continue;
+      if (!admitsChildTotals(receipt, current(key))) continue;
       const running = await this.operations.childCount(demand.parent, demand.archiveMode, "running", read);
-      if (!current() || this.childTotalDemand.get(key) !== demand) continue;
-      this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, {
-        epoch, hint, count: count.ok ? count.value : undefined, running: running.ok ? running.value : undefined,
-      });
+      const settled = settleChildTotals(receipt, current(key), { count, running });
+      if (settled) this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, settled);
     }
   }
 

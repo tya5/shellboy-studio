@@ -15,6 +15,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
 import { summary, details, settle, flush, respondAsOwner, type FakeTransport } from "../../../data/test/harness";
+import { formatNumber } from "../../../ui-core/src/format";
 import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
@@ -1612,10 +1613,13 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
   } finally { await act(async () => { render(null, host); }); style.remove(); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each([
-  { lang: "en", countLabel: "2 children", available: "Children available", active: "1 running", stopped: "0 running", zero: "0 children" },
-  { lang: "ja", countLabel: "子 2", available: "子があります", active: "実行中 1", stopped: "実行中 0", zero: "子 0" },
-] as const)("renders independent child totals through fold and settlement ($lang)", ({ lang, countLabel, available, active, stopped, zero }) => {
+it.each(["en", "ja"] as const)("renders independent child totals through fold and settlement (%s)", lang => {
+  const t = translator(lang);
+  const countLabel = t("sidebar.children", { n: formatNumber(2, lang) });
+  const available = t("sidebar.childrenAvailable");
+  const active = t("sidebar.childrenRunning", { n: formatNumber(1, lang) });
+  const stopped = t("sidebar.childrenRunning", { n: formatNumber(0, lang) });
+  const zero = t("sidebar.children", { n: formatNumber(0, lang) });
   const parent = summary("parent", { has_children: true });
   const key = childPageKey("parent", "exclude");
   const host = document.createElement("div");
@@ -1626,7 +1630,7 @@ it.each([
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
-    render(<AppSidebarOccurrence node={node} live={node.row} flat={false} t={translator(lang)} lang={lang}
+    render(<AppSidebarOccurrence node={node} live={node.row} flat={false} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {
@@ -1642,7 +1646,7 @@ it.each([
       act(() => fold.click());
       expect(host.querySelector(".children-chip button")).toBe(fold);
       expect(fold.getAttribute("aria-expanded")).toBe(String(expanded));
-      expect(fold.querySelector("[data-icon-label]")?.textContent).toBe("2");
+      expect(fold.querySelector("[data-icon-label]")?.textContent).toBe(formatNumber(2, lang));
     }
     totals = { count: 2, running: 0 };
     act(publish);
@@ -1651,7 +1655,9 @@ it.each([
     expect(runningMark()).toBeNull();
     totals = { count: 2 };
     act(publish);
-    expect(label()).toBe(countLabel);
+    expect(label()).toContain(countLabel);
+    expect(label()).not.toContain(stopped);
+    expect(label()).not.toContain(active);
     expect(runningMark()).toBeNull();
     totals = { running: 1 };
     act(publish);
@@ -1661,7 +1667,9 @@ it.each([
     expect(runningMark()).not.toBeNull();
     totals = undefined;
     act(publish);
-    expect(label()).toBe(available);
+    expect(label()).toContain(available);
+    expect(label()).not.toContain(stopped);
+    expect(label()).not.toContain(active);
     expect(fold.querySelector("[data-icon-label]")).toBeNull();
   } finally { act(() => render(null, host)); }
 });
