@@ -415,7 +415,8 @@ function RecoveryNotice({ model }: { model: AppModel }) {
     {changeModel ? <Button variant="ghost" onClick={() => model.changeRecoveryModel(changeModel)}>{t("recovery.changeModel")}</Button> : null}
     {recovery.configuration ? <ConnectionRecovery model={model} /> : null}
   </>}>
-    <OwnerDiagnostic t={t} {...recovery} />
+    <OwnerDiagnostic t={t} {...recovery}
+      message={recovery.agentFailureReason ? t(`recovery.agentFailure.${recovery.agentFailureReason}`) : recovery.message} />
     {"reason" in retry ? <div>{t(retry.reason)}</div> : <div id={note} data-retry-note>{t("recovery.body")}</div>}
     <div>{t("recovery.continue")}</div>
   </Notice>;
