@@ -967,7 +967,7 @@ async fn pairing_link_exchanges_once_for_session_cookie() {
 }
 
 #[tokio::test]
-async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
+async fn no_auth_http_keeps_host_origin_and_authorizes_pairing() {
     use shellboy_studio::{
         auth::Auth,
         hub::Hub,
@@ -1017,11 +1017,9 @@ async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
                     .unwrap();
                 let expected = if path == "/auth-mode" {
                     StatusCode::OK
-                } else if disabled && method == "POST" && path.starts_with("/pairing") {
-                    StatusCode::CONFLICT
-                } else if disabled && method == "GET" {
+                } else if disabled && path == "/pairing" {
                     StatusCode::OK
-                } else if disabled {
+                } else if disabled && path == "/auth" {
                     StatusCode::NO_CONTENT
                 } else {
                     StatusCode::UNAUTHORIZED
@@ -1045,7 +1043,7 @@ async fn no_auth_http_keeps_host_origin_and_disables_pairing_credentials() {
                         if path == "/auth-mode" {
                             json!({"authentication_required": !disabled})
                         } else {
-                            json!({"hosts": []})
+                            json!({"hosts": ["studio.example.ts.net"]})
                         }
                     );
                 }
@@ -1176,7 +1174,7 @@ async fn no_auth_hello_advertises_browsing_with_local_ipc() {
     let hello: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
     assert_eq!(hello["t"], "hello");
     assert_eq!(hello["path_browse"], "available");
-    assert_eq!(hello["core_management"], false);
+    assert_eq!(hello["core_management"], true);
     socket.close(None).await.unwrap();
     cancel.cancel();
     task.await.unwrap().unwrap();
@@ -2128,31 +2126,20 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             }
             put(&mut ws, json!({"t":"call","id":2,"command":"thread.list","selected_instance":"inst1","args":args})).await;
             let frame = next_t(&mut ws, "result").await;
-            if no_auth {
-                assert_eq!(frame["error"]["code"], "not_allowed");
-            } else {
-                assert_eq!(frame["response"]["ok"], true);
-                assert_eq!(
-                    frame["response"]["result"]["next_cursor"],
-                    json!(next_cursor)
-                );
-            }
+            assert_eq!(frame["response"]["ok"], true);
+            assert_eq!(
+                frame["response"]["result"]["next_cursor"],
+                json!(next_cursor)
+            );
         }
         put(&mut ws, json!({"t":"call","id":3,"command":"thread.list","selected_instance":"other","args":{"limit":50}})).await;
         let refused = next_t(&mut ws, "result").await;
-        assert_eq!(
-            refused["error"]["code"],
-            if no_auth {
-                "not_allowed"
-            } else {
-                "owner_call_failed"
-            }
-        );
+        assert_eq!(refused["error"]["code"], "owner_call_failed");
         let pages = owner.other_calls.lock().unwrap().iter().filter(|command|
             matches!(command, shellboy::protocol::Command::ThreadList(args) if args.limit == 50)).count();
-        assert_eq!(pages, if no_auth { 0 } else { 2 });
+        assert_eq!(pages, 2);
         for (args, admitted) in [
-            (json!({"thread_ids":["exact"]}), !no_auth),
+            (json!({"thread_ids":["exact"]}), true),
             (json!({"thread_ids":["exact","other"]}), false),
             (json!({"thread_ids":["exact"],"descendants":true}), false),
         ] {
@@ -2170,11 +2157,14 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
             json!({"command":"thread.size","operation_id":id,"selected_instance":"other","args":{"thread_id":"t"}}),
             json!({"command":"thread.size","selected_instance":"inst1","args":{"thread_id":"t"}}),
             json!({"command":"operation.cancel","selected_instance":"inst1","args":{"operation_id":id}}),
-        ].into_iter().chain(no_auth.then(|| json!({"command":"thread.size","operation_id":id,"selected_instance":"inst1","args":{"thread_id":"t"}}))) {
+        ] {
             request["t"] = json!("call");
             request["id"] = json!(1);
             put(&mut ws, request).await;
-            assert_eq!(next_t(&mut ws, "result").await["error"]["code"], "not_allowed");
+            assert_eq!(
+                next_t(&mut ws, "result").await["error"]["code"],
+                "not_allowed"
+            );
         }
         assert!(
             !owner

@@ -91,9 +91,7 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/standalone/{name}/", get(assets::index))
         .route(
             "/standalone/{name}/manifest.webmanifest",
-            get(move |State(state), Path(name), headers| {
-                standalone_manifest::<O>(State(state), Path(name), headers, team)
-            }),
+            get(standalone_manifest::<O>),
         )
         .route("/assets/{*path}", get(assets::asset))
         .route(
@@ -270,7 +268,7 @@ async fn pairing_hosts<O: Owner>(State(state): State<AppState<O>>, headers: Head
         .config
         .extra_hosts
         .iter()
-        .filter(|h| !state.auth.is_disabled() && auth::pairing_host(h))
+        .filter(|h| auth::pairing_host(h))
         .collect();
     (
         [(header::CACHE_CONTROL, "no-store")],
@@ -288,9 +286,6 @@ async fn pairing_issue<O: Owner>(
     headers: HeaderMap,
     axum::Json(body): axum::Json<PairingHost>,
 ) -> Response {
-    if state.auth.is_disabled() {
-        return (StatusCode::CONFLICT, "pairing is disabled in no-auth mode").into_response();
-    }
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -318,9 +313,6 @@ async fn pairing_exchange<O: Owner>(
     headers: HeaderMap,
     axum::Json(body): axum::Json<PairingCode>,
 ) -> Response {
-    if state.auth.is_disabled() {
-        return (StatusCode::CONFLICT, "pairing is disabled in no-auth mode").into_response();
-    }
     if !origin_ok(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -348,10 +340,8 @@ async fn standalone_manifest<O: Owner>(
     State(state): State<AppState<O>>,
     Path(name): Path<String>,
     headers: HeaderMap,
-    team: bool,
 ) -> Response {
-    // A team backend is reached through the authenticated team front over its Unix socket.
-    if (!team && state.auth.is_disabled()) || !authorized(&state, &headers) {
+    if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Some(path) = standalone_manifest_path(&name) else {
@@ -447,8 +437,7 @@ async fn login_startup_request<O: Owner>(
     if !authorized(state, headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let local = !state.auth.is_disabled()
-        && state.config.listen.ip().is_loopback()
+    let local = state.config.listen.ip().is_loopback()
         && state.config.extra_hosts.is_empty()
         && state.launcher.is_some()
         && header_str(headers, header::HOST) == Some(authority.as_str());
@@ -525,7 +514,7 @@ async fn rescue_ws<O: Owner>(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    if main.auth.is_disabled() || !authorized(&main, &headers) {
+    if !authorized(&main, &headers) {
         return (StatusCode::UNAUTHORIZED, "no desktop session").into_response();
     }
     let scope = main

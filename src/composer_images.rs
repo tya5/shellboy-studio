@@ -13,8 +13,7 @@ use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
 pub(crate) fn desktop_owner<O: Owner>(state: &AppState<O>, instance: &str) -> bool {
-    !state.auth.is_disabled()
-        && state.launcher.is_some()
+    state.launcher.is_some()
         && state.rescue_thread.is_none()
         && state.owner.is_local_ipc()
         && matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(instance))
@@ -137,7 +136,7 @@ pub(crate) async fn preview<O: Owner>(
     headers: HeaderMap,
 ) -> Response {
     let read = async {
-        if state.auth.is_disabled() || !crate::server::authorized(&state, &headers) {
+        if !crate::server::authorized(&state, &headers) {
             return Err(StatusCode::FORBIDDEN);
         }
         if !uuid(&attachment) || thread.is_empty() {
