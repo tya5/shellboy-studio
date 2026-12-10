@@ -56,17 +56,16 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { owner: ShellboyData; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
-export function SidebarOccurrenceNode({ owner, node, renderRow, labels }: SidebarNodeProps) {
+type SidebarNodeProps = { rows: ShellboyData["threadRows"]; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"]): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
+export function SidebarOccurrenceNode({ rows, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
+  const [focused, setFocused] = useState(false);
   type Handoff = { kind: "idle" } | { kind: "pending"; token: object } | { kind: "accepted"; target?: string };
   const claim = useSignal<Handoff>({ kind: "idle" });
   const handoff = claim.value;
   const revoke = () => { if (claim.peek().kind !== "idle") claim.value = { kind: "idle" }; };
-  const ownerView = owner.owner.value;
-  const instance = ownerView.state === "connected" ? ownerView.info.instance_id : undefined;
-  useLayoutEffect(() => revoke, [owner, instance, parent, archiveMode, node.expanded]);
+  useLayoutEffect(() => revoke, [scope, instance, parent, archiveMode, node.expanded]);
   useLayoutEffect(() => {
     if (handoff.kind !== "accepted" || claim.peek() !== handoff) return;
     if (document.activeElement === opener.current) {
@@ -75,23 +74,31 @@ export function SidebarOccurrenceNode({ owner, node, renderRow, labels }: Sideba
     }
     revoke();
   }, [handoff, node.children]);
-  const live = owner.threadRows.value.get(parent) ?? node.row;
+  useLayoutEffect(() => {
+    const button = opener.current;
+    if (!node.footer && handoff.kind === "idle" && focused && button && document.activeElement === button) {
+      sidebarItem(button.closest('[role="group"]'))?.focus();
+    }
+  }, [node.footer, handoff.kind, focused]);
+  const live = rows.value.get(parent) ?? node.row;
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
   const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
-    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} owner={owner} node={child} renderRow={renderRow} labels={labels} />)}
-    {node.page?.error && !node.busy ? <div role="status">{action === "offline" ? `${labels.failure} ${labels.offline}` : labels.failure}</div> : null}
-    {node.footer || handoff.kind !== "idle" ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} depth={node.depth + 1}
+    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} rows={rows} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
+    {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
+      {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
+    </div> : null}
+    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} depth={node.depth + 1}
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
-      aria-disabled={disabled || undefined} onBlur={revoke} onClick={() => {
+      aria-disabled={disabled || undefined} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
         if (disabled || claim.peek().kind !== "idle") return;
         const token = document.activeElement === opener.current ? {} : undefined;
         if (token) claim.value = { kind: "pending", token };
-        void owner.loadMoreParentChildren(parent, archiveMode).then(rows => {
+        void requestPage(node.query).then(accepted => {
           const current = claim.peek();
-          if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: rows?.[0] };
+          if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
         });
-      }}>{node.busy || handoff.kind === "pending" ? labels.loading : node.page?.error ? labels.retry : labels.more}</ThreadItemContinuation> : null}
+      }}>{node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more}</ThreadItemContinuation> : null}
   </div> : null;
   return renderRow(node, live, group);
 }
@@ -420,7 +427,7 @@ function AppSurface({ context }: { context: DesignContext }) {
                 };
                 return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
                   onFold={add => setFold("sidebarClosedBands", group.key, add)}
-                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} owner={model.data} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} rows={model.data.threadRows} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(parent, archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
                   continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
                     ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
                     : t("threads.capped")}</div> : null} />;

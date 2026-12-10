@@ -52,3 +52,6 @@ row as a placeholder when there is no continuation. The store owns read
 settlement; the button never retries automatically (#392).
 When Core is disconnected, the status explains that recovery is waiting for
 reconnect and no Retry action is offered.
+An expanded group whose first read was interrupted also shows the reconnect
+status, without a failure message. When a focused continuation retires while
+the group stays open, focus returns to the parent, not to a stale action.

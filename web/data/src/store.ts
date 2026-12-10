@@ -316,7 +316,7 @@ export class ShellboyData {
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
     const canonical = this.threadRowsSig.value;
-    const readable = this.connection.value === "open" && this.owner.value.state === "connected";
+    const readable = this.canRead();
     const epoch = this.session.value.readEpoch, hint = this.listHint.value;
     return new Map([...cuts].map(([key, cut]) => {
       const { shape, leasedRows, exactRows, continuation, ...state } = cut;
@@ -582,9 +582,10 @@ export class ShellboyData {
   }
 
   private childAction(state: ThreadListState, readable: boolean, cursor: string | undefined): ChildAction | undefined {
+    if (!readable) return !state.loaded || state.stale || state.error || state.continuation ? "offline" : undefined;
     if (state.loading || state.loadingMore) return "busy";
-    if (state.error) return readable ? "retry" : "offline";
-    if (readable && cursor !== undefined) return "more";
+    if (state.error) return "retry";
+    if (cursor !== undefined) return "more";
   }
 
   loadMoreParentChildren(parentId: string, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
