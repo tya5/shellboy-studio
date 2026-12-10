@@ -24,19 +24,6 @@ describe("Index value transitions", () => {
       .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });
   });
 
-  it("settles an obsolete receipt only for a still-attached child cut", () => {
-    const child = { key: "parent", attached: true, cancelled: false, readable: true, state: { ...shown, loading: true }, previousLoaded: true };
-    const cut = { ...scope, epoch: 9, child };
-    const out = { ok: false as const, error: refusal };
-    expect(nextListPage(cutReceipt, cut, new Set(), out)).toMatchObject({ kind: "requalifyChild", requestFresh: "children:parent",
-      state: { items: ["a", "b"], stale: true, loading: false, loadingMore: false, error: undefined } });
-    expect(nextListPage(cutReceipt, { ...cut, child: { ...child, readable: false } }, new Set(), out)).toMatchObject({ kind: "requalifyChild", requestFresh: undefined });
-    expect(nextListPage(cutReceipt, { ...cut, request: 8 }, new Set(), out)).toEqual({ kind: "obsolete" });
-    for (const gone of [{ ...child, attached: false }, { ...child, cancelled: true }]) {
-      expect(nextListPage(cutReceipt, { ...cut, child: gone }, new Set(), out)).toEqual({ kind: "obsolete" });
-    }
-  });
-
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
     const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
     expect(startList(shown, filter, 3, undefined, true, cutReceipt)).toMatchObject({ limit: 1, shape: true });

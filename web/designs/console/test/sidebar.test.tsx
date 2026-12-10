@@ -1289,6 +1289,84 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+it("recovers an expanded child lease on owner restart and event-gap resync, with an explicit retry after failure", async () => {
+  const f = await fixtureModel({ route: "inbox", ownerResponds: () => true, configure(db) {
+    db.threads = { parent: summary("parent"), original: summary("original", { parent_thread_id: "parent" }) };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
+  const link = (id: string) => host.querySelector(`a[href="#/conversation/${id}"]`);
+  const parent = () => treeItem(link("parent"))!;
+  const group = () => parent()?.querySelector(':scope > [role="group"]');
+  const reserveChild = () => f.t.request("thread.list", ({ args }) => {
+    const page = args as ThreadListArgs;
+    return page.parent === "parent" && page.archived === "exclude" && page.cursor === undefined;
+  });
+  const publish = async (request: ReturnType<typeof reserveChild>, child: string) => {
+    const call = await request;
+    const answer = f.db.answer(call);
+    if (!answer.ok) throw new Error("Fixture child page was refused");
+    const visible = domPublication(host, () => !!group()?.querySelector(`a[href="#/conversation/${child}"]`));
+    try { await act(async () => { f.t.ok(call.id, answer.result); }); await visible.promise; }
+    finally { visible.dispose(); }
+  };
+  const replaceChild = (id: string) => {
+    f.db.threads = { parent: summary("parent"), [id]: summary(id, { parent_thread_id: "parent" }) };
+  };
+  const refold = async (child: string) => {
+    await act(async () => { press(parent(), "ArrowLeft"); });
+    expect(group()).toBeNull();
+    const visible = domPublication(host, () => !!group()?.querySelector(`a[href="#/conversation/${child}"]`));
+    try { await act(async () => { press(parent(), "ArrowRight"); }); await visible.promise; }
+    finally { visible.dispose(); }
+  };
+  const ready = domPublication(host, () => !!parent());
+  try {
+    await act(async () => { render(<App context={context} />, host); });
+    await ready.promise;
+    const initial = reserveChild();
+    await act(async () => { press(parent(), "ArrowRight"); });
+    await publish(initial, "original");
+
+    replaceChild("restarted");
+    const restarted = reserveChild();
+    await act(async () => { f.t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } }); });
+    await publish(restarted, "restarted");
+    expect(link("original")).toBeNull();
+    await refold("restarted");
+
+    const held = reserveChild();
+    await act(async () => { f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); });
+    const old = await held;
+    replaceChild("resynced");
+    const gap = reserveChild();
+    await act(async () => { f.t.push({ t: "resync" }); });
+    const gapRead = await gap;
+    expect(f.t.cancels()).toContain(old.id);
+    const failed = signalArrival(() => f.data.childLists.value.get(childPageKey("parent", "exclude"))?.error);
+    try { await act(async () => { f.t.ownerError(gapRead.id, "io_failed"); await failed.promise; }); }
+    finally { failed.dispose(); }
+    expect(f.data.childLists.value.get(childPageKey("parent", "exclude"))).toMatchObject({ loading: false, loadingMore: false, error: { code: "io_failed" } });
+    expect(group()?.querySelector('[role="status"]')).not.toBeNull();
+    const button = group()?.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"]')!;
+    expect(button.getAttribute("aria-disabled")).toBeNull();
+    const retry = reserveChild();
+    await act(async () => { button.click(); });
+    await publish(retry, "resynced");
+    expect(group()?.querySelector('[role="status"]')).toBeNull();
+    await refold("resynced");
+
+    await act(async () => { f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }); });
+    replaceChild("reconnected");
+    const reconnected = reserveChild();
+    await act(async () => { f.t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "replacement", capabilities: [] } } }); });
+    await publish(reconnected, "reconnected");
+    expect(link("resynced")).toBeNull();
+  } finally { ready.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it("retires both band cuts and restarts an expanded child pager at page one on owner replacement", async () => {
   const archived_at = "2026-12-02T00:00:00Z";
   const f = await fixtureModel({ route: "conversation", threadId: "parent", capabilities: ["thread.tags"], configure(db) {

@@ -46,8 +46,7 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
 }
 
 export type CutReceipt = { request: number; epoch: number; hint: number; filter: Readonly<ListFilter> };
-type CutScope = { request: number | undefined; epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean;
-  child?: { key: string; attached: boolean; cancelled: boolean; readable: boolean; state: ThreadListState; previousLoaded: boolean } };
+type CutScope = { request: number | undefined; epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
 
 function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
   return scope.leased && receipt.request === scope.request && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
@@ -67,14 +66,7 @@ export function startList(previous: ThreadListState, filter: Readonly<ListFilter
 }
 
 export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
-  if (!currentCut(receipt, scope)) {
-    const { child } = scope;
-    if (child?.attached && !child.cancelled && scope.request === receipt.request) {
-      return { kind: "requalifyChild", state: { ...child.state, loading: false, loadingMore: false, stale: child.previousLoaded },
-        requestFresh: child.readable ? `children:${child.key}` : undefined } as const;
-    }
-    return { kind: "obsolete" } as const;
-  }
+  if (!currentCut(receipt, scope)) return { kind: "obsolete" } as const;
   if (receipt.hint !== scope.hint) return { kind: "superseded" } as const;
   if (!out.ok) return out.error.kind === "cancelled" ? { kind: "cancelled" } as const : { kind: "refused", error: out.error } as const;
   const cursor = out.value.next_cursor;

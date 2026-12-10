@@ -558,7 +558,7 @@ export class ShellboyData {
     if (this.childPages.has(key)) throw new Error("Child query already tracked");
     this.childPages.set(key, pages);
     this.publishChildLists();
-    if (this.canRead()) void this.refresher.requestFresh(`children:${key}`);
+    if (this.listRefs > 0 && this.canRead()) void this.refresher.requestFresh(`children:${key}`);
     return { close: () => {
       if (this.childPages.get(key) !== pages) return;
       this.childPages.delete(key);
@@ -570,10 +570,10 @@ export class ShellboyData {
 
   loadMoreParentChildren(parentId: string, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
     const pages = this.childPages.get(childPageKey(parentId, archiveMode));
-    if (!pages || pages.finishChildMore) return Promise.resolve(undefined);
+    if (!pages || !this.canRead() || pages.finishChildMore) return Promise.resolve(undefined);
     const state = pages.state.peek();
     if (state.loading || state.loadingMore || !state.continuation && !state.error) return Promise.resolve(undefined);
-    pages.moreFor = state.loaded ? state.filter ?? {} : undefined;
+    pages.moreFor = state.loaded && !state.error ? state.filter ?? {} : undefined;
     return new Promise(resolve => {
       pages.finishChildMore = resolve;
       void this.refresher.requestFresh(this.indexKey(pages));
@@ -590,9 +590,13 @@ export class ShellboyData {
     this.childCuts.value = new Map([...this.childPages].map(([key, pages]) => [key, pages.state.peek()]));
   }
 
-  private markChildListsStale(): void {
+  private invalidateChildReads(): void {
     for (const pages of this.childPages.values()) {
-      if (pages.state.peek().loaded) pages.state.value = { ...pages.state.peek(), stale: true, loading: false, loadingMore: false };
+      pages.cancel?.cancel();
+      pages.moreFor = undefined;
+      this.finishChildMore(pages);
+      const state = pages.state.peek();
+      pages.state.value = { ...state, continuation: undefined, stale: state.loaded, loading: false, loadingMore: false };
     }
     this.publishChildLists();
   }
@@ -991,7 +995,7 @@ export class ShellboyData {
       case "resync":
         batch(() => {
           this.session.value = next.state;
-          this.markChildListsStale();
+          this.invalidateChildReads();
           this.listCacheWatch?.();
           this.refreshCoreWork();
           this.invalidateDeletePreviews();
@@ -1007,7 +1011,7 @@ export class ShellboyData {
           this.session.value = next.state;
           this.reads.clear();
           this.markSessionStale();
-          this.markChildListsStale();
+          this.invalidateChildReads();
           this.discardSessionPreviews("connection_closed");
         });
         return;
@@ -1030,6 +1034,7 @@ export class ShellboyData {
             this.discardSessionPreviews("owner_restarted");
             this.retireOwnerIndex();
           }
+          if (next.identity !== "replaced") this.invalidateChildReads();
           if (next.unavailable) {
             this.markSessionStale();
             this.discardSessionPreviews("owner_unreachable");
@@ -1040,7 +1045,7 @@ export class ShellboyData {
         break;
     }
     this.notifyHints(next.kind === "resync" ? "data" : "owner");
-    void this.resyncAll();
+    if (this.canRead()) void this.resyncAll();
   }
 
   private clearSessionReads(): void {
@@ -1163,7 +1168,7 @@ export class ShellboyData {
     const epoch = this.readQualificationEpoch;
     await this.readKey(key, onSent);
     // A queued read revoked by an owner change or resync runs once more.
-    if (shouldRequalifyRead(this.session.peek(), epoch, this.link.connection.peek() === "open")) void this.refresher.requestFresh(key);
+    if (!key.startsWith("children:") && shouldRequalifyRead(this.session.peek(), epoch, this.link.connection.peek() === "open")) void this.refresher.requestFresh(key);
   }
 
   private async readKey(key: string, onSent: () => void): Promise<void> {
@@ -1175,7 +1180,7 @@ export class ShellboyData {
     if (key === "archive") return this.readList(this.archivePages, onSent);
     if (key.startsWith("children:")) {
       const pages = this.childPages.get(key.slice("children:".length));
-      if (pages) return this.readList(pages, onSent);
+      if (pages && this.canRead()) return this.readList(pages, onSent);
       return;
     }
     if (key === "list") {
@@ -1530,16 +1535,8 @@ export class ShellboyData {
 
         const attached = !target.parentId || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { request: target.request, epoch: this.readQualificationEpoch,
-          hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled,
-          child: target.parentId ? { key: target.key!, attached, cancelled: cancel.cancelled, readable: this.canRead(),
-            state: target.state.peek(), previousLoaded: previous.loaded } : undefined }, seen, out);
+          hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
         if (page.kind === "obsolete" || page.kind === "superseded") return;
-        if (page.kind === "requalifyChild") {
-          target.state.value = page.state;
-          this.publishChildLists();
-          if (page.requestFresh) void this.refresher.requestFresh(page.requestFresh);
-          return;
-        }
         if (page.kind !== "page") {
           if (page.kind === "refused") {
             target.moreFor = undefined;

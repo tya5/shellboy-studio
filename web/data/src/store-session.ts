@@ -135,7 +135,7 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
       return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, readEpoch }, identity, restarted,
-        unavailable: owner.state !== "connected", refreshTracked: restarted || frame.t === "hello" && owner.state === "connected" } as const;
+        unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }
 }
