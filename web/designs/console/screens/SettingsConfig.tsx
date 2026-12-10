@@ -268,11 +268,14 @@ type ConnectionSetting = ReturnType<typeof connectionSettings>[number];
 
 export type ConnectionConfirmation = { intent: ConnectionIntent; opener: HTMLElement };
 
-export function ConnectionDetail({ model, facts, name, settings, onRemove, onClear, toolbar }: { model: AppModel; facts?: ConfigFacts; name: string; settings: ConnectionSetting[]; onRemove: (name: string, opener: HTMLElement, intent: ConnectionIntent) => void; onClear?: (confirmation: ConnectionConfirmation) => void; toolbar?: ComponentChildren }) {
+export function ConnectionDetail({ model, facts, name, settings, onConfirm, toolbar }: { model: AppModel; facts?: ConfigFacts; name: string; settings: ConnectionSetting[]; onConfirm: (confirmation: ConnectionConfirmation) => boolean; toolbar?: ComponentChildren }) {
   const t = model.t.value;
   const editable = facts?.file.valid === true;
   const values = facts?.file.values ?? facts?.loaded.values;
   if (facts && valueAt(values, ["connections", name, "kind"]) === "agent") {
+    const save = model.config.settingsReceipt.value;
+    const saveFeedback = save?.intent.kind === "agent-save" && save.intent.name === name && model.config.connectionReceiptBelongs(save)
+      ? <Notice tone={save.state === "rejected" || save.state === "unconfirmed" ? "bad" : undefined}>{receiptLabel(model, save)}</Notice> : undefined;
     const hash = facts.file.contentHash;
     const ready = model.config.agentReady(name, hash);
     const action = model.config.agentAction.value;
@@ -288,7 +291,7 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, onCle
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
     return <><PageHeader title={name} toolbar={toolbar} />
       <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
-      <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} />
+      <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
       <AgentConnectionCheck t={t} state={state} reply={reply?.name === name && reply.instance === model.config.agentDraftOwner() ? reply.state : undefined} disabled={!ready || model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name, hash)} onTryReply={() => void model.config.tryAgentReply(name, hash)} />
     </>;
   }
@@ -309,12 +312,12 @@ export function ConnectionDetail({ model, facts, name, settings, onRemove, onCle
       ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
       : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
   }
-  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} toolbar={toolbar} onRemove={onRemove} onClear={onClear} />;
+  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} toolbar={toolbar} onConfirm={onConfirm} />;
 }
 
-function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove, onClear }: {
+function ConnectionDetailRows({ model, name, facts, rows, toolbar, onConfirm }: {
   model: AppModel; name: string; facts?: ConfigFacts | undefined; rows: {main: Fact[]; advanced: Fact[]}; toolbar?: ComponentChildren;
-  onRemove(name: string, opener: HTMLElement, intent: ConnectionIntent): void; onClear?: ((confirmation: ConnectionConfirmation) => void) | undefined;
+  onConfirm(confirmation: ConnectionConfirmation): boolean;
 }) {
   const t = model.t.value;
   const config = model.config;
@@ -325,17 +328,14 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onRemove, onC
   const removeAdmission = config.connectionAdmission(name, "remove");
   const establish = (kind: "clear" | "remove") => {
     const intent = config.openConnectionAction(name, kind);
-    return (opener: HTMLElement | null) => {
-      if (!opener || !intent || config.connectionAdmission(name, kind, intent) !== "ready" || kind === "clear" && !onClear) return false;
-      if (kind === "clear") onClear?.({ intent, opener }); else onRemove(name, opener, intent);
-      return true;
-    };
+    return (opener: HTMLElement | null) => !!opener && !!intent && onConfirm({ intent, opener });
   };
+  const confirmationPresented = !!config.presentedConfirmation.value;
   const menu: MenuEntry[] = [
     ...(credential === "stored" ? [{ key: "key", label: t("config.clearKey"), icon: "action.delete" as const, destructive: true,
-      disabled: clearAdmission !== "ready", disabledReason: admissionLabel(t, clearAdmission), modalHandoff: true, establish: establish("clear") }] : []),
+      disabled: confirmationPresented || clearAdmission !== "ready", disabledReason: admissionLabel(t, confirmationPresented ? "busy" : clearAdmission), modalHandoff: true, establish: establish("clear") }] : []),
     ...(facts?.file.valid ? [{ key: "connection", label: t("config.removeConnection"), icon: "action.delete" as const, destructive: true,
-      disabled: removeAdmission !== "ready", disabledReason: admissionLabel(t, removeAdmission), modalHandoff: true, establish: establish("remove") }] : []),
+      disabled: confirmationPresented || removeAdmission !== "ready", disabledReason: admissionLabel(t, confirmationPresented ? "busy" : removeAdmission), modalHandoff: true, establish: establish("remove") }] : []),
   ];
   const values = facts?.file.values ?? facts?.loaded.values;
   const defaultModel = valueAt(values, ["default_model"]);
