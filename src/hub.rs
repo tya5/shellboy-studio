@@ -687,6 +687,8 @@ mod tests {
         let entry = |id: &str| Entry {
             thread_id: "t1".into(),
             attempt_id: id.into(),
+            reply_id: None,
+            position: None,
             input_through_node_id: None,
             input_operation_id: None,
             gap: false,
@@ -699,6 +701,7 @@ mod tests {
         let end = |id: String, seq| EventAttemptEnd {
             thread_id: "t1".into(),
             attempt_id: id,
+            reply_id: None,
             outcome: EventAttemptOutcome::NotAdopted,
             output_limit: None,
             agent_failure_reason: None,
@@ -769,6 +772,8 @@ mod tests {
         let entry = |text: &str, offset: u64| Entry {
             thread_id: "t1".into(),
             attempt_id: "a".into(),
+            reply_id: None,
+            position: None,
             input_through_node_id: None,
             input_operation_id: None,
             gap: false,

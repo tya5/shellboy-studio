@@ -1,6 +1,6 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import { LiveText, type LiveFrame, type Preview, type PreviewDiscardReason, type Schedule } from './live';
-import type { AttemptOutputLimit } from './protocol';
+import type { AttemptOutputLimit, ReplyPosition } from './protocol';
 
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from './retained-budget';
 
@@ -9,6 +9,8 @@ export type HandoffStatus = 'streaming' | 'ended';
 export interface HandoffRecord {
   readonly key: string;
   readonly attemptId: string;
+  readonly replyId?: string;
+  readonly position?: ReplyPosition;
   readonly clientOrdinal: number;
   readonly inputThroughNodeId?: string | null;
   readonly inputOperationId?: string;
@@ -58,9 +60,10 @@ export class Handoff {
   apply(frame: LiveFrame): void {
     if (this.terminalBlocked || this.terminal.peek(frame.attempt_id)) return;
     let h = this.held.find(h => h.attemptId === frame.attempt_id);
+    if (h && h.record.replyId !== frame.reply_id) return;
     if (h && this.active !== h.attemptId && h.record.status !== "streaming") return;
     if (!h) {
-      const key = `handoff:${frame.attempt_id}`;
+      const key = frame.reply_id ?? `handoff:${frame.attempt_id}`;
       const baseBytes = 512 + retainedStringBytes(key) + retainedStringBytes(frame.attempt_id)
         + retainedStringBytes(frame.input_through_node_id ?? '') + retainedStringBytes(frame.input_operation_id ?? '');
       const token = Symbol();
@@ -68,7 +71,7 @@ export class Handoff {
       const unpin = this.payloads.pin(token);
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
-      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
+      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id, position: frame.position } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
       h = { baseBytes, token, unpin, attemptId: frame.attempt_id, source, stop: () => {}, record };
       const held = h;
       this.held.push(h);
@@ -91,7 +94,9 @@ export class Handoff {
       return false;
     });
   }
-  end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null): void {
+  end(attemptId: string, outcome: "adopted" | "not_adopted", outputLimit?: AttemptOutputLimit | null, replyId?: string): void {
+    const held = this.held.find(h => h.attemptId === attemptId);
+    if (held && held.record.replyId !== replyId) return;
     if (this.terminal.peek(attemptId)) return;
     if (!this.terminalBlocked && this.terminal.set(attemptId, true, 64 + retainedStringBytes(attemptId))) {
       this.terminal.pin(attemptId);
@@ -101,7 +106,6 @@ export class Handoff {
       this.overflowSig.value = true;
       this.advanceEpoch();
     }
-    const held = this.held.find(h => h.attemptId === attemptId);
     if (outcome === "adopted" && held) {
       this.updateRecord(held, { ...held.record, status: "ended", adopted: true, ...(outputLimit?.stop ? { outputLimit } : {}) });
       if (this.active === attemptId) this.active = undefined;
@@ -115,7 +119,8 @@ export class Handoff {
 
   finish(): void {
     const h = this.held.find(h => h.attemptId === this.active);
-    if (h) h.source.finish();
+    // Text availability does not settle a keyed reply.
+    if (h && h.record.replyId === undefined) h.source.finish();
   }
   /** Release a matching source after accepted-window ownership is published. */
   releaseAccepted(attemptId: string): void {

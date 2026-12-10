@@ -43,6 +43,8 @@ export interface LiveDelta {
 
 export interface LiveFrame {
   attempt_id: string;
+  reply_id?: string;
+  position?: import("./protocol").ReplyPosition;
   input_through_node_id?: string | null;
   input_operation_id?: string;
   gap: boolean;

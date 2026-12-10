@@ -64,6 +64,8 @@ fn live_entries(result: &EventsWaitResult) -> Option<Vec<Entry>> {
             .map(|e| Entry {
                 thread_id: e.thread_id.clone(),
                 attempt_id: e.attempt_id.clone(),
+                reply_id: e.reply_id.clone(),
+                position: e.position.clone(),
                 input_through_node_id: e.input_through_node_id.clone(),
                 input_operation_id: e.input_operation_id.clone(),
                 gap: e.gap,

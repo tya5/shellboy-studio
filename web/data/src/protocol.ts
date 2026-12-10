@@ -134,9 +134,9 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean }
-  | { t: "live"; thread_id: string; attempt_id: string; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
+  | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
-  | { t: "attempt_end"; thread_id: string; attempt_id: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
+  | { t: "attempt_end"; thread_id: string; attempt_id: string; reply_id?: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
   | { t: "live_end"; thread_id: string }
   | { t: "resync" }
   | { t: "owner_locations"; instance_id: string; operation_epoch: string; locations: OwnerLocations }
@@ -226,6 +226,10 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (
         typeof v.thread_id !== "string" ||
         typeof v.attempt_id !== "string" ||
+        (v.reply_id !== undefined && !admitInputOperationId(v.reply_id)) ||
+        (v.position !== undefined && (v.reply_id === undefined || !isObject(v.position)
+          || !Number.isSafeInteger(v.position.revision) || (v.position.revision as number) < 0
+          || !Number.isSafeInteger(v.position.ordinal) || (v.position.ordinal as number) < 0)) ||
         (v.input_operation_id !== undefined && !admitInputOperationId(v.input_operation_id)) ||
         (v.input_through_node_id != null && typeof v.input_through_node_id !== "string") ||
         typeof v.gap !== "boolean" ||
@@ -241,6 +245,7 @@ export function parseServerFrame(text: string): ParsedFrame {
       return { ok: true, frame: v as unknown as ServerFrame };
     case "attempt_end":
       if (typeof v.thread_id !== "string" || typeof v.attempt_id !== "string"
+        || (v.reply_id !== undefined && !admitInputOperationId(v.reply_id))
         || (v.outcome !== "adopted" && v.outcome !== "not_adopted") || !Number.isSafeInteger(v.seq)
         || (v.output_limit !== undefined && v.output_limit !== null && !validAttemptOutputLimit(v.output_limit))) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
@@ -769,6 +774,8 @@ export interface TagResult {
 /** Character budget used by bounded positional history.window reads. */
 export const HISTORY_WINDOW_EXCERPT_CHARS = 4096;
 export const HISTORY_OBSERVATION_MAX_NODES = 128;
+export interface ReplyPosition { readonly revision: number; readonly ordinal: number }
+
 export interface HistoryWindowArgs {
   include_observation?: boolean;
   items?: boolean;
