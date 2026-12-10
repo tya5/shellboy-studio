@@ -85,6 +85,7 @@ export function SidebarOccurrenceNode({ rows, scope, instance, requestPage, node
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
   const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} rows={rows} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
+    {node.page?.firstLoading && action !== "offline" ? <div role="status">{labels.loading}</div> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
     </div> : null}

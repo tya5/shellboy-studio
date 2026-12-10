@@ -17,6 +17,7 @@ export type ChildAction = "more" | "retry" | "offline" | "busy";
 export interface ChildPageState extends PagedState<string> {
   rows: readonly ThreadSummary[];
   partial: boolean;
+  firstLoading?: boolean;
   action?: ChildAction;
 }
 

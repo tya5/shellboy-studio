@@ -20,7 +20,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
-import { App, SidebarOccurrenceNode } from "../screens/App";
+import { App } from "../screens/App";
 import { AppSidebarOccurrence } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
@@ -1289,60 +1289,52 @@ it("P7-P8: keeps band roots independent of Pins and child demand", async () => {
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("renders typed child recovery, keeps tree focus, and retries the disclosed Archive scope", async () => {
-  const host = document.createElement("div"); document.body.append(host);
+it("releases a held first page on collapse and reserves the same Archive scope on reopen", async () => {
   const archived_at = "2026-12-02T00:00:00Z";
-  const parent = summary("parent", { has_children: true, archived_at });
-  const child = summary("prefix", { parent_thread_id: "parent", archived_at });
-  const rows = signal(new Map<string, ThreadSummary>());
-  const scope = {};
-  const labels = { more: "More", retry: "Retry", loading: "Loading", failure: "Child read failed", offline: "Core disconnected" };
-  const requestPage = vi.fn(async (_query: SidebarOccurrence["query"]) => undefined);
+  const f = await fixtureModel({ route: "inbox", ownerResponds: () => true, configure(db) {
+    db.threads = { parent: summary("parent", { archived_at }), seed: summary("seed", { parent_thread_id: "parent", archived_at }) };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarClosedBands: [] as string[] });
+  const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
+    setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
   const key = childPageKey("parent", "only");
-  const occurrence = JSON.stringify(["archive", "parent"]);
-  const failed: ChildPageState = { rows: [child], items: ["prefix"], loaded: true, stale: true, loading: false, loadingMore: false,
-    partial: true, nextCursor: undefined, error: { kind: "owner", code: "io_failed", message: "fixture" }, action: "retry" };
-  const button = () => host.querySelector<HTMLButtonElement>("button");
-  const status = () => host.querySelector('[role="status"]');
-  const show = (page: ChildPageState, open = true) => {
-    const tree = sidebarTree({ pages: new Map([[key, page]]), listed: [], archived: [parent], pins: [], pinIds: [],
-      flat: false, visible: true, closed: [], open: open ? [occurrence] : [], allMore: false, archiveMore: false });
-    const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
-    expect(tree.demand.get(key)).toEqual(open ? { parent: "parent", archiveMode: "only" } : undefined);
-    act(() => render(<SidebarOccurrenceNode rows={rows} scope={scope} requestPage={requestPage} node={node} labels={labels}
-      renderRow={(row, _, group) => <div role="treeitem" data-id={row.row.thread_id} tabIndex={-1}>{row.row.thread_id}{group}</div>} />, host));
-    return node;
-  };
+  const parent = () => treeItem(host.querySelector('section[aria-label="Archived"] a[href="#/conversation/parent"]'));
+  const group = () => parent()?.querySelector(':scope > [role="group"]');
+  const reserve = () => f.t.request("thread.list", ({ args }) => {
+    const page = args as ThreadListArgs;
+    return page.parent === "parent" && page.archived === "only" && page.cursor === undefined;
+  });
+  const ready = domPublication(host, () => !!parent());
   try {
-    show({ ...failed, items: [], rows: [], loaded: false, stale: false, error: undefined, action: "offline" });
-    expect(status()?.textContent).toBe(labels.offline);
-    expect(button()).toBeNull();
-    const more = { ...failed, stale: false, error: undefined, action: "more" as const, nextCursor: "next" };
-    show(more);
-    act(() => { button()!.focus(); });
-    expect(document.activeElement).toBe(button());
-    const refreshing = show({ ...more, loading: true, stale: true, nextCursor: undefined, action: "busy" });
-    expect(refreshing.descendants).toEqual({ count: 1, partial: true });
-    expect(document.activeElement).toBe(host.querySelector('[data-id="parent"]'));
-    expect(button()).toBeNull();
-    expect(requestPage).not.toHaveBeenCalled();
+    await act(async () => { render(<App context={context} />, host); });
+    await ready.promise;
+    const held = reserve();
+    await act(async () => { press(parent()!, "ArrowRight"); });
+    const old = await held;
+    expect(f.data.childLists.peek().get(key)).toMatchObject({ firstLoading: true, loadingMore: false });
+    expect(group()?.querySelector('[role="status"]')).not.toBeNull();
+    expect(group()?.querySelector("button")).toBeNull();
+    await act(async () => { press(parent()!, "ArrowLeft"); });
+    expect(group()).toBeNull();
+    expect(f.data.childLists.peek().has(key)).toBe(false);
 
-    show(failed);
-    expect(status()?.textContent).toBe(labels.failure);
-    await act(async () => { button()!.click(); });
-    expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" });
-    act(() => { button()!.focus(); });
-    show({ ...failed, action: "offline" });
-    expect(status()?.textContent).toContain(labels.offline);
-    expect(button()).toBeNull();
-    expect(document.activeElement).toBe(host.querySelector('[data-id="parent"]'));
-    const accepted = { ...failed, partial: false, stale: false, error: undefined, action: undefined };
-    show(accepted, false);
-    expect(host.querySelector('[data-id="prefix"]')).toBeNull();
-    show(accepted);
-    expect(status()).toBeNull();
-    expect(host.querySelector('[data-id="prefix"]')).not.toBeNull();
-  } finally { act(() => render(null, host)); host.remove(); }
+    const reopened = reserve();
+    await act(async () => { press(parent()!, "ArrowRight"); });
+    const fresh = await reopened;
+    expect(fresh.id).not.toBe(old.id);
+    const observe = signalArrival(() => f.data.childLists.value.get(key)?.items.length ? f.data.childLists.value.get(key)?.items : undefined);
+    try {
+      await act(async () => {
+        f.t.ok(old.id, { items: [summary("retired", { parent_thread_id: "parent", archived_at })] });
+        f.t.ok(fresh.id, { items: [summary("accepted", { parent_thread_id: "parent", archived_at })] });
+        expect(await observe.promise).toEqual(["accepted"]);
+      });
+    } finally { observe.dispose(); }
+    expect(group()?.querySelector('a[href="#/conversation/accepted"]')).not.toBeNull();
+    expect(group()?.querySelector('a[href="#/conversation/retired"]')).toBeNull();
+    expect(group()?.querySelector('[role="status"]')).toBeNull();
+  } finally { ready.dispose(); act(() => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 it("retires both band cuts and restarts an expanded child pager at page one on owner replacement", async () => {
