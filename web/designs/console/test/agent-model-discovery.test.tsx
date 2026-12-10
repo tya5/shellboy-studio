@@ -13,7 +13,7 @@ const checkResult = { stage: "handshake", disposition: "reported", launchable: t
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each([false, true])("opens an empty agent picker and fences discovery on owner replacement (%s)", async replace => {
+it.each(["ready", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   const { t, model, data } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
     ownerResponds: call => call.command !== "model.list" && call.command !== "connection.test",
     configure(db) {
@@ -38,7 +38,7 @@ it.each([false, true])("opens an empty agent picker and fences discovery on owne
     const check = await discovery;
     expect(check.selected_instance).toBe("i1");
     expect(check.args).toEqual({ connection: "local-agent" });
-    if (replace) {
+    if (scenario === "replaced") {
       const closed = domPublication(host, () => !search());
       act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
         instance_id: "i2", operation_epoch: "epoch-b", protocol_version: 5, capabilities,
@@ -46,6 +46,15 @@ it.each([false, true])("opens an empty agent picker and fences discovery on owne
       await closed.promise;
       await act(async () => { t.ok(check.id, checkResult); });
       expect(search()).toBeNull();
+      expect(t.calls("model.list")).toHaveLength(1);
+    } else if (scenario === "cannot start" || scenario === "unsupported protocol") {
+      const launchRefused = scenario === "cannot start";
+      const reason = model.t.value(launchRefused ? "agentConnection.checkUnavailable" : "agentConnection.unsupportedProtocol");
+      const refusal = domPublication(host, () => host.textContent!.includes(`local-agent: ${reason}`));
+      act(() => t.ok(check.id, launchRefused
+        ? { stage: "handshake", disposition: "unavailable", launchable: false, launch_failure: { kind: "not_found" } }
+        : { ...checkResult, protocol_supported: false }));
+      await refusal.promise;
       expect(t.calls("model.list")).toHaveLength(1);
     } else {
       const reread = t.request("model.list", () => true);

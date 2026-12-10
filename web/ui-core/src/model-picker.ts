@@ -12,7 +12,8 @@ type Catalogue = { connection: string; ids: string[] };
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
 type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
 type ListReceipt = Receipt & { connection: string; definition: string };
-type Listing = { receipt: ListReceipt; outcome?: { ids: string[] } | { error: string } };
+type CatalogueError = string | { connection: string; reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
+type Listing = { receipt: ListReceipt; outcome?: { ids: string[] } | { error: CatalogueError } };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
 export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds): Choice[] {
   return catalogue.flatMap(({ connection, ids }) => {
@@ -21,7 +22,7 @@ export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds):
     return (kind === "agent" && !ids.length ? [""] : ids).map(model => ({ connection, model }));
   });
 }
-type View = { open: boolean; thread: string; connection?: string; catalogue: Catalogue[]; catalogErrors: string[]; loading: boolean; saving: boolean; error?: string | undefined };
+type View = { open: boolean; thread: string; connection?: string; catalogue: Catalogue[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
 export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; write?: Receipt | undefined; view: View };
 export const closedPicker: PickerState = { view: { open: false, thread: "", catalogue: [], catalogErrors: [], loading: false, saving: false } };
 type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope; connection?: string } | { type: "close" }
@@ -35,7 +36,7 @@ function sameScope(a: PickerScope, b: PickerScope | undefined) {
 }
 
 function listView(view: View, listings: ReadonlyMap<string, Listing>): View {
-  const catalogue: Catalogue[] = [], catalogErrors: string[] = [];
+  const catalogue: Catalogue[] = [], catalogErrors: CatalogueError[] = [];
   for (const [connection, { outcome }] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
     if (outcome && "ids" in outcome) catalogue.push({ connection, ids: outcome.ids });
     if (outcome && "error" in outcome) catalogErrors.push(outcome.error);
@@ -199,6 +200,7 @@ export class ModelPicker {
     const connection = receipt.connection;
     const args = { thread_id: thread, connection };
     let out = await this.data.operations.modelList(args, { cancel });
+    let refusal: CatalogueError | undefined;
     const state = this.state.peek();
     const session = state.session;
     const owner = receipt.scope.owner;
@@ -217,16 +219,18 @@ export class ModelPicker {
         selectedInstance: instance, canSend: current, onSent() {},
       });
       if (current()) {
-        if (check.ok) {
+        if (!check.ok) refusal = `${connection}: ${check.error.message}`;
+        else if (!check.value.launchable) refusal = { connection, reason: "agentConnection.checkUnavailable" };
+        else if (!check.value.protocolSupported) refusal = { connection, reason: "agentConnection.unsupportedProtocol" };
+        else {
           const reread = await this.data.operations.modelList(args, { cancel, selectedInstance: instance });
           if (current()) out = reread;
         }
-        else out = check;
       }
     }
     this.requests.delete(receipt);
     if (cancel.cancelled) return;
-    const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }
+    const outcome = refusal ? { error: refusal } : !out.ok ? { error: `${connection}: ${out.error.message}` }
       : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
       : { ids: out.value.models };
     this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
