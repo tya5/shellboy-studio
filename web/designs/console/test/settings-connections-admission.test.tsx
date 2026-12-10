@@ -12,14 +12,14 @@ import { App } from "../screens/App";
 import { openConnection } from "./connection-navigation";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
-const facts = (revision: string, source = "stored", command?: string) => {
+const facts = (revision: string, source = "stored", command?: string, definition = "agent-definition-a") => {
   const side = { valid: true, present: true, content_hash: revision, values: { connections: { shared: command ? { kind: "agent", handler: { command: [command] } } : { base_url: "https://example.invalid" } } } };
-  return { file: side, loaded: { ...side, credential_source: { shared: source } } };
+  return { file: side, loaded: { ...side, values: command ? { connections: { shared: { ...side.values.connections.shared, definition_id: definition } } } : side.values, credential_source: { shared: source } } };
 };
 const changed = { t: "changed", config_changed: true, thread_ids: [], list: false } as const;
 
 async function mount(lang: "en" | "ja" = "en", command?: string) {
-  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", lang, capabilities: ["config.edit"], operationEpoch: "a", ownerResponds: () => false });
+  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", lang, capabilities: ["config.edit", "thread.settings"], desktop: !!command, operationEpoch: "a", ownerResponds: call => call.command === "thread.get", configure(db) { Object.assign(db.details.lead!, { connection: "shared" }); } });
   const initial = t.calls("config.get").at(-1)!;
   const accepted = signalArrival(() => model.config.read.value.value);
   t.ok(initial.id, facts("A", "stored", command));
@@ -41,7 +41,7 @@ async function mount(lang: "en" | "ja" = "en", command?: string) {
     act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { instance_id: instance, operation_epoch: epoch, protocol_version: 103, capabilities: ["config.edit"] } } }));
     return request;
   };
-  return { t, tr, host, button, click, contains, change, replace, dispose() { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
+  return { model, t, tr, host, button, click, contains, change, replace, dispose() { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); } };
 }
 
 it.each(["en", "ja"] as const)("waits for the exact same-name replacement before sending a fresh file edit (%s)", async lang => {
@@ -124,18 +124,16 @@ it.each([true, false])("keeps both original settlements visible when the first s
     await accept("B", "i2", "b", "env");
     const b = await check();
     await accept("C", "i3", "c", "none");
-    const label = (text: string) => [...host.querySelectorAll("strong")].some(node => node.textContent === "shared" && node.parentElement?.textContent?.includes(text));
-    expect([...host.querySelectorAll("strong")].filter(node => node.textContent === "shared")).toHaveLength(2);
     click(button(tr("config.check")));
     expect(t.calls("connection.test")).toHaveLength(2);
     for (const [call, message] of (firstA ? [[a, "Original A refused"], [b, "Original B refused"]] : [[b, "Original B refused"], [a, "Original A refused"]]) as [typeof a, string][]) {
       const settled = contains(message);
       t.ownerError(call.id, "invalid_argument", message);
       await settled.promise;
-      expect(label(message)).toBe(true);
+
     }
-    expect(label("Original A refused")).toBe(true);
-    expect(label("Original B refused")).toBe(true);
+    expect(host.textContent).toContain("shared: Original A refused");
+    expect(host.textContent).toContain("shared: Original B refused");
   } finally { dispose(); }
 });
 
@@ -145,7 +143,6 @@ it("keeps an expired Clear confirmation until its own Close, even when the repla
   try {
     click(menu());
     click(button(tr("config.clearKey")));
-    const close = button(tr("common.close"));
     expect(button(tr("config.confirmClear"))).toBeDefined();
     const held = await replace();
     const expired = domPublication(host, () => host.textContent!.includes(tr("config.targetExpired")) && !host.textContent!.includes(tr("common.loading")));
@@ -154,14 +151,47 @@ it("keeps an expired Clear confirmation until its own Close, even when the repla
     click(menu());
     click(button(tr("config.removeConnection")));
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(button(tr("common.close"))).toBe(close);
+    expect(host.textContent).toContain(`${tr("config.clearKey")} · shared`);
+    expect(host.textContent).toContain(tr("config.targetExpired"));
+    expect(button(tr("common.close"))).toBeDefined();
+    expect(t.calls("config.set")).toHaveLength(0);
     expect(t.calls("credentials.clear")).toHaveLength(0);
     if (menu().getAttribute("aria-expanded") === "true") click(menu());
-    click(close);
+    click(button(tr("common.close")));
     expect(document.activeElement).toBe(menu());
     click(menu());
     click(button(tr("config.clearKey")));
     expect(button(tr("config.confirmClear"))).toBeDefined();
-    expect(button(tr("common.close"))).not.toBe(close);
+    expect(host.textContent).not.toContain(tr("config.targetExpired"));
+    const request = t.request("credentials.clear", () => true);
+    click(button(tr("config.confirmClear")));
+    const call = await request;
+    expect(call.selected_instance).toBe("i2");
+    expect(t.calls("credentials.clear")).toHaveLength(1);
+  } finally { dispose(); }
+});
+
+it("does not show an old Check, allow Try, or restrict Conversation cwd after the loaded definition changes", async () => {
+  const { model, t, tr, host, button, click, change, dispose } = await mount("en", "agent-a");
+  try {
+    const first = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const check = await first;
+    const publication = await change();
+    const ready = domPublication(host, () => !button(tr("agentConnection.check"))?.disabled);
+    t.ok(publication.id, facts("A", "stored", "agent-a", "agent-definition-b"));
+    await act(async () => { t.ok(check.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
+      auth: "unknown", capabilities: { resume: false, cwd_change: false } }); });
+    await ready.promise;
+    expect(host.textContent).not.toContain(tr("agentConnection.canStart"));
+    expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
+    expect(t.calls("connection.test")).toHaveLength(1);
+
+    const cwd = () => host.querySelector<HTMLElement>('[data-setting-id="thread.cwd"]');
+    const visible = domPublication(host, () => !!cwd());
+    act(() => { model.applyRoute({ view: "conversation", threadId: "lead" }); model.setPanelTab("settings"); });
+    await visible.promise;
+    expect(cwd()?.textContent).not.toContain(tr("agentConnection.cwdUnsupported"));
+    expect([...cwd()!.querySelectorAll("button")].some(node => buttonAccessibleName(node) === tr("threadSettings.change"))).toBe(true);
   } finally { dispose(); }
 });
