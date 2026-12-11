@@ -28,6 +28,17 @@ struct Serve {
     instance: String,
 }
 
+impl Serve {
+    const HANG_WATCHDOG: Duration = Duration::from_secs(10);
+
+    async fn wait_for_exit(&mut self) -> std::process::ExitStatus {
+        tokio::time::timeout(Self::HANG_WATCHDOG, self.child.wait())
+            .await
+            .expect("owner exit watchdog")
+            .expect("wait for owner exit")
+    }
+}
+
 impl Drop for Serve {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
@@ -115,17 +126,21 @@ async fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) 
     };
     // Guard from the moment of spawn: any panic below still kills the child.
     let mut lines = tokio::io::BufReader::new(serve.child.stdout.take().unwrap()).lines();
-    let ready: Value = loop {
-        let line = lines
-            .next_line()
-            .await
-            .expect("serve stdout")
-            .expect("line");
-        let value: Value = serde_json::from_str(&line).expect("serve prints JSON rows");
-        if value["event"] == "ready" {
-            break value;
+    let ready: Value = tokio::time::timeout(Serve::HANG_WATCHDOG, async {
+        loop {
+            let line = lines
+                .next_line()
+                .await
+                .expect("serve stdout")
+                .expect("line");
+            let value: Value = serde_json::from_str(&line).expect("serve prints JSON rows");
+            if value["event"] == "ready" {
+                break value;
+            }
         }
-    };
+    })
+    .await
+    .expect("owner ready watchdog");
     // Keep draining stdout so the owner never blocks on a full pipe.
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     assert_eq!(
@@ -151,10 +166,7 @@ async fn stop_owner(bin: &Path, data: &Path, mut serve: Serve) {
         .await
         .expect("shutdown");
     assert!(status.success(), "shutdown request");
-    tokio::time::timeout(Duration::from_secs(10), serve.child.wait())
-        .await
-        .expect("owner exit watchdog")
-        .unwrap();
+    serve.wait_for_exit().await;
 }
 
 async fn next_t(ws: &mut common_ws::Ws, t: &str) -> Value {
@@ -3627,10 +3639,7 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
         accepted["response"]["result"]["state"], "accepted",
         "{accepted}"
     );
-    let exit = tokio::time::timeout(Duration::from_secs(10), core.child.wait())
-        .await
-        .unwrap()
-        .unwrap();
+    let exit = core.wait_for_exit().await;
     assert!(exit.success());
     drop(client);
     cancel.cancel();
@@ -3695,8 +3704,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
         accepted.result.unwrap(),
         json!({"state":"accepted", "instance_id": serve.instance, "shutdown_complete":false})
     );
-    // This test owns the child and requires no other async work after the shutdown receipt.
-    let status = serve.child.wait().await.unwrap();
+    let status = serve.wait_for_exit().await;
     assert!(status.success(), "isolated Core exit: {status}");
     drop(serve);
     std::fs::remove_dir_all(&root).unwrap();
