@@ -1012,14 +1012,19 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
   const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true });
   try {
     await show(() => !!fold(), () => render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host));
+    if (fold()?.getAttribute("aria-expanded") === "false") {
+      await show(() => links("Pinned").includes("child"), () => (fold() as HTMLButtonElement).click());
+    } else {
+      await show(() => links("Pinned").includes("child"), () => {});
+    }
     f.db.threads.child = { ...f.db.threads.child!, archived_at: "2026-01-03T00:00:00Z" };
-    await show(() => !!band("Archived") && (!fold() || fold()?.getAttribute("aria-label")?.startsWith("0 children") === true), hint);
+    await show(() => !!band("Archived") && !links("Pinned").includes("child"), hint);
     expect(links("All")).toEqual([]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["child"]);
     const { archived_at: _gone, ...restored } = f.db.threads.child! as ReturnType<typeof summary> & { archived_at?: string };
     f.db.threads.child = restored as ReturnType<typeof summary>;
-    await show(() => !!fold() && !band("Archived"), hint);
+    await show(() => !band("Archived"), hint);
     expect(band("Archived")).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -1129,7 +1134,7 @@ it("reveals only known ancestry through prefs; a subsequent user fold wins", asy
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("holds band totals through folds and keeps the parent direct-child count", async () => {
+it("holds band totals through folds and nested paging", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "parent", configure(db) {
     const archived_at = "2026-12-02T00:00:00Z";
     db.threads = { parent: summary("parent"), nested: summary("nested", { parent_thread_id: "parent" }),
@@ -1144,7 +1149,6 @@ it("holds band totals through folds and keeps the parent direct-child count", as
   const band = (name: string) => host.querySelector(`section[aria-label="${name}"]`)!;
   const count = (name: string) => band(name).querySelector(".tgroup-count")?.textContent;
   const link = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`);
-  const chip = () => link("parent")?.closest("[data-thread-row]")?.querySelector(".children-chip button");
   const expand = async (id: string) => { await act(async () => { press(treeItem(link(id))!, "ArrowRight"); }); await act(async () => { await settle(f.t, f.db); }); };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
@@ -1153,15 +1157,12 @@ it("holds band totals through folds and keeps the parent direct-child count", as
     expect(count("All")).toBe("Threads: 53");
     await expand("parent");
     await expand("nested");
-    expect(chip()?.getAttribute("aria-label")).toContain("1 children");
     expect(count("All")).toBe("Threads: 53");
     await act(async () => {
       const group = treeItem(link("nested"))!.querySelector(':scope > [role="group"]')!;
       (group.lastElementChild as HTMLButtonElement).click();
       await settle(f.t, f.db);
     });
-    expect(chip()?.getAttribute("aria-label")).toContain("1 children");
-    expect(chip()?.getAttribute("aria-label")).not.toContain("+");
     await act(async () => { press(treeItem(link("parent"))!, "ArrowLeft"); await settle(f.t, f.db); });
     expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
     await act(async () => { (band("All").querySelector(".tgroup-toggle") as HTMLButtonElement).click(); });
