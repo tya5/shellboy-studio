@@ -179,6 +179,8 @@ struct Admission {
     revision: u64,
     watcher_failed: bool,
     current: Option<Generation>,
+    #[cfg(test)]
+    publication: Option<(Routes, tokio::sync::oneshot::Sender<()>)>,
 }
 
 struct SetupLease {
@@ -206,6 +208,13 @@ impl Admission {
         }
         let routes = if self.watcher_failed { None } else { routes };
         self.current = Some(Generation::new(routes, revision, cancel));
+        #[cfg(test)]
+        if self.publication.as_ref().is_some_and(|(expected, _)| {
+            self.current.as_ref().and_then(|g| g.routes.as_ref()) == Some(expected)
+        }) {
+            let (_, published) = self.publication.take().unwrap();
+            let _ = published.send(());
+        }
         true
     }
 
@@ -1214,6 +1223,10 @@ fn strip(headers: &mut HeaderMap, websocket: bool) {
 }
 
 #[cfg(test)]
+#[path = "../tests/common/team_front.rs"]
+mod team_fixture;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1229,6 +1242,75 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[tokio::test]
+    async fn proxy_routes_http_and_streams_and_retires_old_assignments() {
+        use super::team_fixture::{Fixture, backend, request};
+        use futures_util::StreamExt;
+        use serde_json::json;
+        use tokio_tungstenite::{
+            client_async,
+            tungstenite::{Error, client::IntoClientRequest, error::ProtocolError},
+        };
+
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            let f = Fixture::new();
+            let uid = unsafe { libc::geteuid() };
+            let (front_path, a, b, routes) = (f.path("front"), f.path("a"), f.path("b"), f.path("routes"));
+            let cancel = CancellationToken::new();
+            let a_cancel = cancel.child_token();
+            let b_cancel = cancel.child_token();
+            let a_task = backend(&a, "Alice Thread", a_cancel);
+            let b_task = backend(&b, "Bob Thread", b_cancel);
+            let assignment = |identity, socket| json!({"identity": identity, "backend": {"socket": socket, "uid": uid}});
+            fs::write(&routes, json!([assignment("alice", &a), assignment("bob", &b)]).to_string()).unwrap();
+            let (routing, _watcher, reload_task) = file_routes(routes.clone(), None, cancel.clone()).await.unwrap();
+            let Routing::File(admission) = &routing else { unreachable!() };
+            let (published, publication) = tokio::sync::oneshot::channel();
+            admission.lock().unwrap().publication = Some((BTreeMap::from([(
+                RouteIdentity::Gateway("alice".into()), Backend { socket: b.clone(), uid },
+            )]), published));
+            let (listener, _socket) = crate::team_socket::bind(&front_path, 0o660).unwrap();
+            let front = Arc::new(Front {
+                config: serde_json::from_value(json!({"listen_socket": front_path, "public_host": "studio.example.test"})).unwrap(),
+                auth: Auth::Gateway { identity: HeaderName::from_static("x-team-identity"), url: "https://gateway.example.test/".into() },
+                routing,
+                cancel: cancel.clone(),
+            });
+            let stop = cancel.clone();
+            let front_task = tokio::spawn(async move {
+                axum::serve(Gateway { listener, uid }, Router::new().fallback(handle).with_state(front))
+                    .with_graceful_shutdown(stop.cancelled_owned()).await.unwrap();
+            });
+            let alice = request(&front_path, Some("alice")).await;
+            assert!(alice.contains("Alice Thread") && !alice.contains("Bob Thread"), "{alice}");
+            let bob = request(&front_path, Some("bob")).await;
+            assert!(bob.contains("Bob Thread") && !bob.contains("Alice Thread"), "{bob}");
+            assert!(request(&front_path, None).await.starts_with("HTTP/1.1 401"));
+            assert!(request(&front_path, Some("unknown")).await.starts_with("HTTP/1.1 503"));
+
+            let mut upgrade = "ws://studio.example.test/ws".into_client_request().unwrap();
+            upgrade.headers_mut().insert("origin", "https://studio.example.test".parse().unwrap());
+            upgrade.headers_mut().insert("x-team-identity", "alice".parse().unwrap());
+            let (mut ws, _) = client_async(upgrade, UnixStream::connect(&front_path).await.unwrap()).await.unwrap();
+            assert_eq!(ws.next().await.unwrap().unwrap().into_text().unwrap(), "Alice Thread");
+            let replacement = f.path("replacement");
+            fs::write(&replacement, json!([assignment("alice", &b)]).to_string()).unwrap();
+            fs::rename(&replacement, &routes).unwrap();
+            // No request triggers the reload. EOF and publication prove different facts.
+            let end = ws.next().await;
+            assert!(matches!(end, None | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)))), "expected EOF from the retired tunnel, got {end:?}");
+            publication.await.unwrap();
+            let routed = request(&front_path, Some("alice")).await;
+            assert!(routed.contains("Bob Thread") && !routed.contains("Alice Thread"), "{routed}");
+            assert!(request(&front_path, Some("bob")).await.starts_with("HTTP/1.1 503"));
+            cancel.cancel();
+            front_task.await.unwrap();
+            reload_task.await.unwrap();
+            a_task.await.unwrap();
+            b_task.await.unwrap();
+        }).await.unwrap();
     }
 
     fn resolver_fixture() -> (SocketDir, Arc<Front>, UnixListener, UnixListener) {
