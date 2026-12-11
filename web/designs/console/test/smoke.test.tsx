@@ -518,7 +518,9 @@ describe("Conversation live text", () => {
         db.threads.lead = summary("lead", { ...db.threads.lead, activity, awaiting_named_count: count });
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
         expect(mark()).toBe(status);
-        expect(!!el.querySelector(".conversation-status [data-status=awaiting]")).toBe(count > 0);
+        const link = el.querySelector('a[href="#/conversation/lead"]');
+        const questionLabel = model.t.value("sidebar.ownQuestions", { n: String(count) });
+        expect(link?.getAttribute("aria-label")?.includes(questionLabel) ?? false).toBe(count > 0);
         if (status === "running") expect(footer()).not.toContain(model.t.value("status.completed"));
         else expect(footer()).toBe("");
         expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe(status);
