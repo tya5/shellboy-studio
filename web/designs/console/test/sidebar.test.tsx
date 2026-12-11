@@ -2,6 +2,8 @@ import { SectionLayoutContext } from "../system/components/SectionNav";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 // @vitest-environment happy-dom
 
+import { domPublication } from "../../../test-support/dom-publication";
+
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import "@preact/signals";
