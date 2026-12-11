@@ -33,7 +33,7 @@ import { AppRequests } from "./app-request";
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
-import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, ReplyPages, type ReplySide } from "../../data/src";
+import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, ReplyPages, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { projectHistoryWindowItems, projectSavedItems, projectOwnedHandoffFacts, normalizeLiveWorkFacts, scopeIssuedWorkFacts } from "./conversation-items";
@@ -1013,16 +1013,12 @@ export class AppModel {
       this.readerTick = h.historyTick.peek();
       const scheduler = this.scheduler;
       const reader = new ConversationWindow({ read: (args, cancel) => {
-        const owner = this.data.owner.peek();
-        if (owner.state !== 'connected' || owner.info.protocol_version < 104) return h.readWindow(args, cancel);
+        if (!this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) return h.readWindow(args, cancel);
         const ids = this.ownMutationRows(this.ownMutationScope()).flatMap(row =>
           row.threadId === h.threadId && row.receiptId ? [row.receiptId] : []);
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids }, cancel);
       } }, {
-        ownerPlacement: () => {
-          const owner = this.data.owner.peek();
-          return owner.state === 'connected' && owner.info.protocol_version >= 104;
-        },
+        ownerPlacement: () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
         bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });

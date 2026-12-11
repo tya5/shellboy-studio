@@ -1202,7 +1202,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 it('owner placement moves an accepted send from the Outbox to its selected History row', async () => {
  const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node';
  const host = document.createElement('div'); document.body.append(host);
- const f = await fixtureModel({ protocolVersion: 104, route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
  } });
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
