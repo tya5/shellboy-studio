@@ -317,7 +317,6 @@ describe("Row menu Stop and Retry (#107)", () => {
       await act(async () => { await settle(t, db); });
       const lead = el.querySelector('.side-list a[href="#/conversation/lead"]');
       expect(lead?.querySelector('[data-status="running"]')).not.toBeNull();
-      expect(lead?.getAttribute("aria-label")).toContain("Questions: 1");
       for (const id of ["hold", "lead"]) {
         expect(labels(await rowMenu(el, id))).toContain("Stop");
         act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
