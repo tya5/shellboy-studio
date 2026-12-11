@@ -32,3 +32,7 @@ For Connections, an expired saved-key confirmation stays in the API key row unti
 Agent connection Check and Try use the corresponding row's feedback slot for
 Changed/Reopen when the exact saved-target receipt expires. Do not place that
 feedback on a replacement target or translate an expiry into a generic failure.
+
+In agent connection details, show an optional opaque auth label as a marginless
+caption block in the existing Check result feedback. Omit it when unreported;
+do not use it as a status mark, warning, or fact about a later Turn.
