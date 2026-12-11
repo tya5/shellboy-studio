@@ -149,9 +149,7 @@ try {
       const header = row.querySelector('.message-sender')?.innerText.trim();
       const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
       const node = row.closest('.conversation-row')?.dataset.node;
-      const status = row.querySelector('.message-sender small');
-      const writing = !!status && visible(status) && status.innerText.trim() === 'Writing';
-      return { header, text, node, writing };
+      return { header, text, node };
     });
   };
   const state = () => evaluate(readState);
@@ -350,7 +348,7 @@ try {
     } else if (scenario === 'stream') {
       await fixture('/wait-entered/stream');
       phase = 'stream: see the partial answer marked Writing';
-      await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && row.writing))`, true);
+      await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && /\\bWriting\\b/.test(row.header ?? '')))`, true);
       assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
       assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
         'the visible preview must not be a saved answer');
