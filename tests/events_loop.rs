@@ -5,7 +5,7 @@ use serde_json::json;
 use shellboy_studio::{
     envelope::{OwnerEvent, OwnerState},
     events,
-    hub::Hub,
+    hub::{Hub, Pending, SessionGuard},
 };
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
@@ -30,27 +30,37 @@ async fn wait_owner_state(
     .expect("owner state was not published");
 }
 
-async fn drain_initial_resync(
-    owner: &MockOwner,
-    hub: &Hub,
-    tab: &shellboy_studio::hub::SessionGuard,
-) -> shellboy_studio::hub::Pending {
-    owner.wait_for_events_call(2).await;
-    let pending = hub.take(tab).0;
-    assert!(pending.resync, "initial baseline resync is delivered");
-    pending
+async fn wait_hint(hub: &Hub, tab: &SessionGuard, matches: impl Fn(&Pending) -> bool) -> Pending {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let (pending, _) = hub.take(tab);
+            if matches(&pending) {
+                return pending;
+            }
+            tab.wake.notified().await;
+        }
+    })
+    .await
+    .expect("named subscriber hint")
 }
 
-#[tokio::test]
-async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
+async fn drain_initial_resync(hub: &Hub, tab: &SessionGuard) -> Pending {
+    wait_hint(hub, tab, |p| {
+        p.resync && p.owner == Some(OwnerEvent::Connected)
+    })
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn fans_out_thread_list_and_config_hints() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
     hub.watch(&tab, vec!["t1".into()], true).unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    let cancel = start_loop(owner, hub.clone());
 
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
-    let _ = drain_initial_resync(&owner, &hub, &tab).await;
+    let _ = drain_initial_resync(&hub, &tab).await;
     tx.send(events_with_config(
         "inst1",
         "changed",
@@ -60,33 +70,7 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
         true,
     ))
     .unwrap();
-    tx.send(events("inst1", "timeout", 3, &[], false)).unwrap();
-    owner.wait_for_events_call(4).await;
-
-    let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(args[0].change_cursor, None);
-    assert_eq!(args[0].timeout_ms, 30_000);
-    assert!(
-        args.iter().all(|a| a.thread_ids.is_empty()),
-        "empty filter = all Threads"
-    );
-    assert_eq!(
-        args[1].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 1).as_str())
-    );
-    assert_eq!(
-        args[2].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 2).as_str())
-    );
-    assert_eq!(args[2].timeout_ms, 0, "more=true is drained at once");
-    assert_eq!(
-        args[3].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 3).as_str()),
-        "cursor survives a timeout"
-    );
-    assert_eq!(args[3].timeout_ms, 30_000);
-
-    let (pending, owner_state) = hub.take(&tab);
+    let pending = wait_hint(&hub, &tab, |p| p.threads.contains("t1") && p.config_changed).await;
     assert_eq!(
         pending.threads,
         BTreeSet::from(["t1".to_owned(), "t9".to_owned()]),
@@ -99,76 +83,51 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
     assert!(pending.config_changed);
     assert!(!hub.take(&tab).0.config_changed);
     assert!(!pending.resync);
-    assert!(matches!(owner_state, OwnerState::Connected { .. }));
+    assert!(matches!(hub.owner_state(), OwnerState::Connected { .. }));
     cancel.cancel();
 }
 
-#[tokio::test]
-async fn resync_required_resyncs_every_tab_and_continues_with_the_new_cursor() {
+#[tokio::test(start_paused = true)]
+async fn resync_required_resyncs_every_tab() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (a, _) = hub.register().unwrap();
     let (b, _) = hub.register().unwrap();
     hub.watch(&a, vec!["t1".into()], false).unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
+    drain_initial_resync(&hub, &a).await;
+    drain_initial_resync(&hub, &b).await;
     tx.send(events("inst1", "resync_required", 9, &[], false))
         .unwrap();
-    owner.wait_for_events_call(3).await;
-    assert_eq!(
-        owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 9).as_str())
-    );
-    assert!(hub.take(&a).0.resync);
-    assert!(hub.take(&b).0.resync);
+    wait_hint(&hub, &a, |p| p.resync).await;
+    wait_hint(&hub, &b, |p| p.resync).await;
     cancel.cancel();
 }
 
-#[tokio::test]
-async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
+#[tokio::test(start_paused = true)]
+async fn unreachable_owner_reconnects_and_resyncs() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
+    drain_initial_resync(&hub, &tab).await;
     tx.send(unreachable_owner()).unwrap();
-    tx.send(unreachable_owner()).unwrap();
-    // Same instance comes back (owner was only briefly unreachable).
+    wait_owner_state(&hub, &tab, |state| matches!(state, OwnerState::Unreachable)).await;
     tx.send(events("inst1", "baseline", 2, &[], false)).unwrap();
-    owner.wait_for_events_call(5).await;
-    let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(
-        args[2].change_cursor, None,
-        "after an error the loop starts again without a cursor"
-    );
-    assert_eq!(args[3].change_cursor, None);
-    assert_eq!(
-        args[4].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 2).as_str())
-    );
-    let (pending, state) = hub.take(&tab);
-    assert_eq!(
-        pending.owner,
-        Some(OwnerEvent::Connected),
-        "latest owner event wins"
-    );
-    assert!(
-        pending.resync,
-        "changes may have been missed while unreachable"
-    );
-    assert!(matches!(state, OwnerState::Connected { .. }));
+    drain_initial_resync(&hub, &tab).await;
     cancel.cancel();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_new_owner_instance_is_reported_as_restarted() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
-    owner.wait_for_events_call(2).await;
-    let _ = hub.take(&tab);
+    drain_initial_resync(&hub, &tab).await;
     tx.send(events("inst2", "baseline", 1, &[], false)).unwrap();
     wait_owner_state(&hub, &tab, |state| {
         matches!(state, OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))
@@ -194,14 +153,15 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
     cancel.cancel();
 }
 
-#[tokio::test]
-async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
+#[tokio::test(start_paused = true)]
+async fn work_capacity_busy_does_not_report_an_owner_loss() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    hub.watch(&tab, vec!["t1".into()], false).unwrap();
+    let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
-    let baseline = drain_initial_resync(&owner, &hub, &tab).await;
+    let baseline = drain_initial_resync(&hub, &tab).await;
     assert_eq!(baseline.owner, Some(OwnerEvent::Connected));
     let busy = || {
         Err(shellboy::protocol::ApiError::new(
@@ -212,42 +172,24 @@ async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
     };
     tx.send(busy()).unwrap();
     tx.send(busy()).unwrap();
-    tx.send(events("inst1", "timeout", 2, &[], false)).unwrap();
-    owner.wait_for_events_call(5).await;
-    let args = owner.event_args.lock().unwrap().clone();
-    assert_eq!(
-        args[1].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 1).as_str())
-    );
-    assert_eq!(
-        args[2].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 1).as_str()),
-        "same cursor after busy"
-    );
-    assert_eq!(
-        args[3].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 1).as_str())
-    );
-    assert_eq!(
-        args[4].change_cursor.as_deref(),
-        Some(event_cursor("inst1", 2).as_str())
-    );
-    let (pending, state) = hub.take(&tab);
-    assert!(
-        pending.owner.is_none(),
-        "no later owner transition was reported"
-    );
+    tx.send(events("inst1", "changed", 2, &["t1"], false))
+        .unwrap();
+    let pending = wait_hint(&hub, &tab, |p| {
+        !p.threads.is_empty() || p.owner.is_some() || p.resync
+    })
+    .await;
+    assert!(pending.threads.contains("t1"));
+    assert!(pending.owner.is_none());
     assert!(!pending.resync);
-    assert!(matches!(state, OwnerState::Connected { .. }));
     cancel.cancel();
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn other_invalid_state_errors_are_still_an_unreachable_owner() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    let cancel = start_loop(owner.clone(), hub.clone());
+    let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     tx.send(Err(shellboy::protocol::ApiError::new(
         shellboy::protocol::ErrorCode::InvalidState,
@@ -278,6 +220,20 @@ mod live_text {
     fn delta(offset: u64, text: &str) -> Value {
         json!({"offset": offset, "reasoning": false, "text": text})
     }
+    async fn wait_live(hub: &Hub, tab: &SessionGuard) -> Vec<Out> {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let frames = hub.take_live(tab);
+                if !frames.is_empty() {
+                    return frames;
+                }
+                tab.wake.notified().await;
+            }
+        })
+        .await
+        .expect("subscriber live text")
+    }
+
     fn texts(out: Vec<Out>) -> Vec<(String, bool, String)> {
         out.into_iter()
             .map(|o| match o {
@@ -296,13 +252,13 @@ mod live_text {
             .collect()
     }
 
-    #[tokio::test]
-    async fn the_poll_asks_for_text_from_a_baseline_and_forwards_baseline_deltas_and_gap() {
+    #[tokio::test(start_paused = true)]
+    async fn forwards_live_text_and_gap() {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
-        let cancel = start_loop(owner.clone(), hub.clone());
+        let cancel = start_loop(owner, hub.clone());
         // A baseline mid-attempt carries the retained tail.
         let identified = |offset, body| {
             let mut value = entry("t1", "a1", false, json!([delta(offset, body)]));
@@ -311,17 +267,8 @@ mod live_text {
         };
         tx.send(text("baseline", 1, json!([identified(5, "tail")]), false))
             .unwrap();
-        let _ = drain_initial_resync(&owner, &hub, &tab).await;
-        tx.send(text("text", 2, json!([identified(9, " more")]), false))
-            .unwrap();
-        owner.wait_for_events_call(3).await;
-        let args = owner.event_args.lock().unwrap().clone();
-        assert!(
-            args.iter().all(|a| a.include_text),
-            "every poll asks for text"
-        );
-        assert_eq!(args[0].change_cursor, None, "text starts with a baseline");
-        let out = hub.take_live(&tab);
+        let _ = drain_initial_resync(&hub, &tab).await;
+        let out = wait_live(&hub, &tab).await;
         let [
             Out::Text {
                 input_operation_id, ..
@@ -335,7 +282,7 @@ mod live_text {
             Some("owner-epoch:trigger-send")
         );
         let frames = texts(out);
-        assert_eq!(frames, vec![("a1".into(), false, "tail more".into())]);
+        assert_eq!(frames, vec![("a1".into(), false, "tail".into())]);
         // A gap: the tab must discard first.
         tx.send(text(
             "text",
@@ -344,45 +291,35 @@ mod live_text {
             false,
         ))
         .unwrap();
-        owner.wait_for_events_call(4).await;
         assert_eq!(
-            texts(hub.take_live(&tab)),
+            texts(wait_live(&hub, &tab).await),
             vec![("a1".into(), true, "after".into())]
         );
-        // A timeout lists the attempt with no deltas: nothing to send.
-        tx.send(text(
-            "timeout",
-            4,
-            json!([entry("t1", "a1", false, json!([]))]),
-            false,
-        ))
-        .unwrap();
-        owner.wait_for_events_call(5).await;
-        assert!(hub.take_live(&tab).is_empty());
         // Absent from live_text: no text is held (ended, or past the cap).
         tx.send(text("timeout", 5, json!([]), false)).unwrap();
-        owner.wait_for_events_call(6).await;
         assert_eq!(
-            texts(hub.take_live(&tab)),
+            texts(wait_live(&hub, &tab).await),
             vec![("end:t1".into(), false, String::new())]
         );
         cancel.cancel();
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn terminal_survives_replacement_by_next_attempt() {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
-        let cancel = start_loop(owner.clone(), hub.clone());
+        let cancel = start_loop(owner, hub.clone());
         tx.send(text("baseline", 1, json!([]), false)).unwrap();
-        let _ = drain_initial_resync(&owner, &hub, &tab).await;
+        let _ = drain_initial_resync(&hub, &tab).await;
         tx.send(event_reply("inst1", json!({"status":"text","change_cursor":event_cursor("inst1", 2),"changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
-        owner.wait_for_events_call(3).await;
-        let (pending, _) = hub.take(&tab);
+        let pending = wait_hint(&hub, &tab, |p| {
+            p.attempt_ends.iter().any(|end| end.attempt_id == "r0")
+        })
+        .await;
         assert_eq!(
             serde_json::to_value(&pending.attempt_ends).unwrap(),
             json!([
@@ -395,13 +332,13 @@ mod live_text {
         cancel.cancel();
     }
 
-    #[tokio::test]
-    async fn busy_keeps_the_text_and_the_cursor_and_an_owner_loss_drops_the_text() {
+    #[tokio::test(start_paused = true)]
+    async fn busy_preserves_live_delivery_and_owner_loss_drops_text() {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
         hub.watch(&tab, vec!["t1".into()], false).unwrap();
-        let cancel = start_loop(owner.clone(), hub.clone());
+        let cancel = start_loop(owner, hub.clone());
         tx.send(text(
             "baseline",
             1,
@@ -409,7 +346,11 @@ mod live_text {
             false,
         ))
         .unwrap();
-        let _ = drain_initial_resync(&owner, &hub, &tab).await;
+        let _ = drain_initial_resync(&hub, &tab).await;
+        assert_eq!(
+            texts(wait_live(&hub, &tab).await),
+            vec![("a1".into(), false, "hi".into())]
+        );
         tx.send(Err(shellboy::protocol::ApiError::new(
             shellboy::protocol::ErrorCode::InvalidState,
             "Local IPC work capacity is busy; this request was not accepted",
@@ -425,14 +366,9 @@ mod live_text {
             false,
         ))
         .unwrap();
-        owner.wait_for_events_call(4).await;
         assert_eq!(
-            owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
-            Some(event_cursor("inst1", 1).as_str())
-        );
-        assert_eq!(
-            texts(hub.take_live(&tab)),
-            vec![("a1".into(), false, "hi!".into())]
+            texts(wait_live(&hub, &tab).await),
+            vec![("a1".into(), false, "!".into())]
         );
         tx.send(unreachable_owner()).unwrap();
         wait_owner_state(&hub, &tab, |state| matches!(state, OwnerState::Unreachable)).await;

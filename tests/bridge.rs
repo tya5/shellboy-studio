@@ -1268,13 +1268,21 @@ async fn bundled_startup_fixture(existing: Option<&[u8]>, progress: bool) {
     }
     fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop).unwrap();
     let fifo = core.with_file_name("release");
+    let entered = core.with_file_name("entered-signal");
     assert!(
         std::process::Command::new("/usr/bin/mkfifo")
-            .arg(&fifo)
+            .args([&fifo, &entered])
             .status()
             .unwrap()
             .success()
     );
+    let mut entered = tokio::net::unix::pipe::OpenOptions::new()
+        .open_receiver(&entered)
+        .unwrap();
+    // Hold a writer until the fixture signals, so no premature EOF is observable.
+    let _entered_writer = tokio::net::unix::pipe::OpenOptions::new()
+        .open_sender(core.with_file_name("entered-signal"))
+        .unwrap();
     // Keep the FIFO open so cleanup can release the owned fixture even on assertion failure.
     struct Gate(fs::File);
     impl Drop for Gate {
@@ -1315,6 +1323,7 @@ stop() {
 trap stop TERM
 printf '%s' "$2" > "$dir/config-path"
 printf '%s\n' "$$" > "$dir/entered"
+printf x > "$dir/entered-signal"
 read -r release <&3 || exit 92
 [ "$release" != exit ] || exit 0
 printf '%s\n' "$$" > "$dir/ready"
@@ -1375,17 +1384,13 @@ exit 93
         sender.send_request(request).await.unwrap()
     }
     let (origin, addr) = tokio::time::timeout(Duration::from_secs(5), async {
-        let marker = loop {
-            assert!(
-                child.try_wait().unwrap().is_none(),
-                "bundle server exited before Core serve"
-            );
-            if core.with_file_name("entered").exists() {
-                let marker = fs::read(settings.join("running.json")).unwrap();
-                break serde_json::from_slice::<Value>(&marker).unwrap();
-            }
-            tokio::task::yield_now().await;
-        };
+        use tokio::io::AsyncReadExt;
+        tokio::select! {
+            byte = entered.read_u8() => assert_eq!(byte.unwrap(), b'x'),
+            exit = child.wait() => panic!("bundle server exited before Core serve: {exit:?}"),
+        }
+        let marker: Value =
+            serde_json::from_slice(&fs::read(settings.join("running.json")).unwrap()).unwrap();
         let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
         assert!(addr.ip().is_loopback());
         let origin = format!("http://{addr}");

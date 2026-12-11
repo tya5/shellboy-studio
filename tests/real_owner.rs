@@ -12,26 +12,25 @@ use shellboy::protocol::{
 };
 use shellboy_studio::owner::{IpcOwner, Owner};
 use std::{
-    io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::Arc,
     time::Duration,
 };
+use tokio::io::AsyncBufReadExt;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
-/// Owns the `shellboy serve` child. Dropping it (normal end, failed assertion, panic) kills and
+/// Owns the `shellboy serve` child. Dropping it (normal end, failed assertion, panic) kills and Tokio
 /// reaps the process, so a failed test never leaves an owner holding resources such as the
 /// build-slot lock inherited from the test runner.
 struct Serve {
-    child: Child,
+    child: tokio::process::Child,
     instance: String,
 }
 
 impl Drop for Serve {
     fn drop(&mut self) {
-        let _ = self.child.kill(); // no-op error if it already exited
-        let _ = self.child.wait();
+        let _ = self.child.start_kill();
     }
 }
 
@@ -76,11 +75,11 @@ fn isolated_command(bin: &Path, home: &Path) -> Command {
     command
 }
 
-fn start_owner(bin: &Path, root: &Path, data: &Path) -> Serve {
-    start_owner_with(bin, root, data, "http://127.0.0.1:9/v1")
+async fn start_owner(bin: &Path, root: &Path, data: &Path) -> Serve {
+    start_owner_with(bin, root, data, "http://127.0.0.1:9/v1").await
 }
 
-fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) -> Serve {
+async fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) -> Serve {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     // A keyless loopback connection nobody listens on: Threads can be created, and any
@@ -104,7 +103,8 @@ fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) -> Ser
         .arg(&config)
         .arg("--data-dir")
         .arg(data);
-    let child = command
+    let child = tokio::process::Command::from(command)
+        .kill_on_drop(true)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
@@ -114,16 +114,20 @@ fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) -> Ser
         instance: String::new(),
     };
     // Guard from the moment of spawn: any panic below still kills the child.
-    let mut lines = BufReader::new(serve.child.stdout.take().unwrap()).lines();
+    let mut lines = tokio::io::BufReader::new(serve.child.stdout.take().unwrap()).lines();
     let ready: Value = loop {
-        let line = lines.next().expect("serve stdout").expect("line");
+        let line = lines
+            .next_line()
+            .await
+            .expect("serve stdout")
+            .expect("line");
         let value: Value = serde_json::from_str(&line).expect("serve prints JSON rows");
         if value["event"] == "ready" {
             break value;
         }
     };
     // Keep draining stdout so the owner never blocks on a full pipe.
-    std::thread::spawn(move || for _ in lines {});
+    tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     assert_eq!(
         Path::new(ready["data_dir"].as_str().expect("ready data dir"))
             .canonicalize()
@@ -147,14 +151,10 @@ async fn stop_owner(bin: &Path, data: &Path, mut serve: Serve) {
         .await
         .expect("shutdown");
     assert!(status.success(), "shutdown request");
-    tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::task::spawn_blocking(move || serve.child.wait()),
-    )
-    .await
-    .expect("owner exit watchdog")
-    .unwrap()
-    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), serve.child.wait())
+        .await
+        .expect("owner exit watchdog")
+        .unwrap();
 }
 
 async fn next_t(ws: &mut common_ws::Ws, t: &str) -> Value {
@@ -221,7 +221,7 @@ async fn standalone_reply_has_no_delivery_against_the_pinned_owner() {
     let data = root.join("data");
     let (reply_command, scripted_reply) = tokio::sync::watch::channel(String::new());
     let url = mock_provider_scripted(vec![("studio-standalone-source", scripted_reply)]).await;
-    let _serve = start_owner_with(&bin, &root, &data, &url);
+    let _serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let created = owner
         .call(
@@ -345,7 +345,7 @@ async fn routed_reply_delivery_is_returned_by_the_pinned_owner() {
     let (_ask_command, scripted_ask) =
         tokio::sync::watch::channel("shellboy message ask --to human --text q".to_owned());
     let url = mock_provider_scripted(vec![("studio-route-source", scripted_ask)]).await;
-    let _serve = start_owner_with(&bin, &root, &data, &url);
+    let _serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = IpcOwner::new(data);
     let created = owner
         .call(
@@ -533,7 +533,7 @@ async fn attached_studio_never_recreates_a_user_removed_docs_registration() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
     let root = temp_root();
     let data = root.join("data");
-    let owner = start_owner(&bin, &root, &data);
+    let owner = start_owner(&bin, &root, &data).await;
     let (mut studio, address) = start_studio_for_docs(&root).await;
     assert!(studio_docs_registration(&bin, &root).await.is_none());
     let local_guide = std::fs::read_to_string(data.join("studio/docs/app-guide.md")).unwrap();
@@ -626,22 +626,99 @@ async fn attached_studio_never_recreates_a_user_removed_docs_registration() {
 }
 
 #[cfg(all(windows, feature = "windows-desktop"))]
+struct WindowsMarkerWatch(usize);
+
+#[cfg(all(windows, feature = "windows-desktop"))]
+impl Drop for WindowsMarkerWatch {
+    fn drop(&mut self) {
+        // SAFETY: this guard owns the notification handle returned by FindFirst.
+        unsafe {
+            windows_sys::Win32::Storage::FileSystem::FindCloseChangeNotification(self.0 as _)
+        };
+    }
+}
+
+#[cfg(all(windows, feature = "windows-desktop"))]
+impl WindowsMarkerWatch {
+    fn handle(&self) -> windows_sys::Win32::Foundation::HANDLE {
+        self.0 as _
+    }
+
+    fn new(dir: &Path) -> std::io::Result<Self> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::{Foundation::INVALID_HANDLE_VALUE, Storage::FileSystem::*};
+        let dir: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: dir is a NUL-terminated UTF-16 path valid for the duration of the call.
+        let handle =
+            unsafe { FindFirstChangeNotificationW(dir.as_ptr(), 0, FILE_NOTIFY_CHANGE_FILE_NAME) };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self(handle as usize))
+    }
+
+    fn read_on_publication(
+        self,
+        path: PathBuf,
+        desktop: &tokio::process::Child,
+    ) -> std::io::Result<tokio::sync::oneshot::Receiver<std::io::Result<Vec<u8>>>> {
+        use std::os::windows::io::{AsRawHandle, BorrowedHandle};
+        use windows_sys::Win32::{
+            Foundation::WAIT_OBJECT_0,
+            Storage::FileSystem::FindNextChangeNotification,
+            System::Threading::{INFINITE, WaitForMultipleObjects},
+        };
+        // SAFETY: the fixture owns the live handle until we duplicate it below.
+        let process =
+            unsafe { BorrowedHandle::borrow_raw(desktop.raw_handle().expect("desktop handle")) }
+                .try_clone_to_owned()?;
+        let (send, receive) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let read = || loop {
+                let handles = [process.as_raw_handle(), self.handle()];
+                // SAFETY: both handles have live owners on this thread and the array has two entries.
+                match unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) } {
+                    WAIT_OBJECT_0 => {
+                        break Err(std::io::Error::other(
+                            "desktop exited before marker publication",
+                        ));
+                    }
+                    result if result == WAIT_OBJECT_0 + 1 => {
+                        // Rearm before reading so a concurrent rename cannot be missed.
+                        // SAFETY: the guard owns this directory notification handle.
+                        if unsafe { FindNextChangeNotification(handles[1]) } == 0 {
+                            break Err(std::io::Error::last_os_error());
+                        }
+                        match std::fs::read(&path) {
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                            result => break result,
+                        }
+                    }
+                    _ => break Err(std::io::Error::last_os_error()),
+                }
+            };
+            let _ = send.send(read());
+        });
+        Ok(receive)
+    }
+}
+
+#[cfg(all(windows, feature = "windows-desktop"))]
 #[tokio::test]
 async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config() {
     // If an assertion or watchdog fires, stop the owned process tree, not just Studio.
-    struct Desktop(Child);
+    struct Desktop(tokio::process::Child);
     impl Drop for Desktop {
         fn drop(&mut self) {
             if matches!(self.0.try_wait(), Ok(None)) {
                 if let Some(system_root) = std::env::var_os("SystemRoot") {
                     let _ = Command::new(PathBuf::from(system_root).join("System32/taskkill.exe"))
-                        .args(["/F", "/T", "/PID", &self.0.id().to_string()])
+                        .args(["/F", "/T", "/PID", &self.0.id().unwrap().to_string()])
                         .stdout(Stdio::null())
                         .stderr(Stdio::null())
                         .status();
                 }
-                let _ = self.0.kill();
-                let _ = self.0.wait();
+                let _ = self.0.start_kill();
             }
         }
     }
@@ -664,8 +741,11 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
         std::fs::copy(&core, root.join("shellboy.exe")).unwrap();
         let settings = home.join("appdata/shellboy-studio");
         shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
+        let watcher = WindowsMarkerWatch::new(&settings).unwrap();
+        let path = settings.join("running.json");
         let mut desktop = Desktop(
-            isolated_command(&desktop_bin, &home)
+            tokio::process::Command::from(isolated_command(&desktop_bin, &home))
+                .kill_on_drop(true)
                 .args(["bundle-server", "--data-dir"])
                 .arg(root.join("data"))
                 .arg("--config")
@@ -673,21 +753,11 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 .spawn()
                 .unwrap(),
         );
+        let publication = watcher.read_on_publication(path, &desktop.0).unwrap();
         tokio::time::timeout(Duration::from_secs(45), async {
             // The GUI executable need not have a console. Use the desktop handoff's address.
-            let marker = loop {
-                assert!(
-                    desktop.0.try_wait().unwrap().is_none(),
-                    "desktop exited before startup"
-                );
-                match std::fs::read(settings.join("running.json")) {
-                    Ok(bytes) => break serde_json::from_slice::<Value>(&bytes).unwrap(),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        tokio::time::sleep(Duration::from_millis(5)).await;
-                    }
-                    Err(error) => panic!("read desktop startup marker: {error}"),
-                }
-            };
+            let marker: Value =
+                serde_json::from_slice(&publication.await.unwrap().unwrap()).unwrap();
             let addr: std::net::SocketAddr = marker["address"].as_str().unwrap().parse().unwrap();
             assert!(addr.ip().is_loopback());
             let token = std::fs::read_to_string(settings.join("token")).unwrap();
@@ -734,11 +804,7 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
                 ))
                 .await
                 .unwrap();
-            until("desktop exits after stopping its bundled owner", || {
-                desktop.0.try_wait().unwrap().is_some()
-            })
-            .await;
-            assert!(desktop.0.wait().unwrap().success());
+            assert!(desktop.0.wait().await.unwrap().success());
         })
         .await
         .expect("desktop startup and shutdown watchdog");
@@ -1092,7 +1158,7 @@ async fn sidebar_filter_pages_from_the_pinned_owner() {
         ("ask-ordinary", ask),
     ])
     .await;
-    let _serve = start_owner_with(&bin, &root, &data, &url);
+    let _serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = IpcOwner::new(data);
     let mut ids = serde_json::Map::new();
     for (key, title, pin, archive, marker) in [
@@ -1238,7 +1304,7 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
     );
     let root = temp_root();
     let data = root.join("data");
-    let _serve = start_owner(&bin, &root, &data);
+    let _serve = start_owner(&bin, &root, &data).await;
     let owner = IpcOwner::new(data);
     let created = owner
         .call(
@@ -1447,7 +1513,7 @@ async fn hints_and_restart_against_a_real_owner() {
     );
     let root = temp_root();
     let data = root.join("data");
-    let first = start_owner(&bin, &root, &data);
+    let first = start_owner(&bin, &root, &data).await;
     let first_instance = first.instance.clone();
 
     let owner = Arc::new(IpcOwner::new(data.clone()));
@@ -1684,7 +1750,7 @@ async fn hints_and_restart_against_a_real_owner() {
     stop_owner(&bin, &data, first).await;
     let unreachable = next_t(&mut ws, "owner").await;
     assert_eq!(unreachable["event"], "unreachable");
-    let second = start_owner(&bin, &root, &data);
+    let second = start_owner(&bin, &root, &data).await;
     assert_ne!(second.instance, first_instance);
     let back = next_t(&mut ws, "owner").await;
     assert_eq!(back["event"], "restarted", "{back}");
@@ -2220,7 +2286,7 @@ async fn schedule_and_service_activity_against_the_pinned_owner() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
     let root = temp_root();
     let data = root.join("data");
-    let serve = start_owner(&bin, &root, &data);
+    let serve = start_owner(&bin, &root, &data).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -2429,7 +2495,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let root = temp_root();
     let data = root.join("data");
     let url = mock_provider().await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
 
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
@@ -2855,7 +2921,7 @@ async fn an_app_message_is_recorded_as_from_the_app() {
     let root = temp_root();
     let data = root.join("data");
     let url = mock_provider().await;
-    let serve_owner = start_owner_with(&bin, &root, &data, &url);
+    let serve_owner = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -3002,7 +3068,7 @@ async fn settings_read_and_write_the_file_and_values_stay_hidden() {
     let root = temp_root();
     let data = root.join("data");
     let url = mock_provider().await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
     let path = root.join("config.toml");
     let hidden = "synthetic-value-not-a-credential";
     let mut text = std::fs::read_to_string(&path).unwrap();
@@ -3226,7 +3292,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     let data = root.join("data");
     let gate = Arc::new(tokio::sync::Notify::new());
     let url = streaming_provider(gate.clone()).await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
 
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
@@ -3438,7 +3504,7 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
     let root = temp_root();
     let data = root.as_path().join("data");
-    let mut core = start_owner_with(&bin, root.as_path(), &data, &mock_provider().await);
+    let mut core = start_owner_with(&bin, root.as_path(), &data, &mock_provider().await).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let mut state = Shared::new(
@@ -3561,18 +3627,10 @@ async fn no_auth_bridge_checks_connection_attaches_image_and_manages_exact_core(
         accepted["response"]["result"]["state"], "accepted",
         "{accepted}"
     );
-    let exit = tokio::time::timeout(
-        Duration::from_secs(10),
-        tokio::task::spawn_blocking(move || {
-            let result = core.child.wait();
-            drop(core);
-            result
-        }),
-    )
-    .await
-    .unwrap()
-    .unwrap()
-    .unwrap();
+    let exit = tokio::time::timeout(Duration::from_secs(10), core.child.wait())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(exit.success());
     drop(client);
     cancel.cancel();
@@ -3586,7 +3644,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN"));
     let root = temp_root();
     let data = root.join("data");
-    let mut serve = start_owner(&bin, &root, &data);
+    let mut serve = start_owner(&bin, &root, &data).await;
     let owner = IpcOwner::new(data);
     let status = owner
         .call(
@@ -3638,7 +3696,7 @@ async fn core_management_status_and_shutdown_are_instance_bound() {
         json!({"state":"accepted", "instance_id": serve.instance, "shutdown_complete":false})
     );
     // This test owns the child and requires no other async work after the shutdown receipt.
-    let status = serve.child.wait().unwrap();
+    let status = serve.child.wait().await.unwrap();
     assert!(status.success(), "isolated Core exit: {status}");
     drop(serve);
     std::fs::remove_dir_all(&root).unwrap();
@@ -3653,7 +3711,7 @@ async fn message_delivered_wait_and_operation_receipt_match_the_exact_pinned_own
     let root = temp_root();
     let data = root.join("data");
     let url = mock_provider().await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -3870,7 +3928,7 @@ async fn intervention_commands_reach_the_pinned_owner() {
     let gate = Arc::new(tokio::sync::Notify::new());
     let (continued_tx, mut continued_rx) = tokio::sync::mpsc::unbounded_channel();
     let url = intervention_provider(gate.clone(), continued_tx).await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -4164,7 +4222,7 @@ async fn named_ask_history_window_carries_the_saved_model_sender() {
     let root = temp_root();
     let data = root.join("data");
     let url = named_ask_provider().await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -4247,7 +4305,7 @@ async fn typed_ask_refusal_accept_and_decline_reach_the_pinned_owner() {
         ("fixture-decline", decline),
     ])
     .await;
-    let serve = start_owner_with(&bin, &root, &data, &url);
+    let serve = start_owner_with(&bin, &root, &data, &url).await;
     let owner = Arc::new(IpcOwner::new(data));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -4341,7 +4399,7 @@ async fn two_studio_pages_share_a_real_service_and_see_it_stop() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
     let root = temp_root();
     let data = root.join("data");
-    let serve = start_owner(&bin, &root, &data);
+    let serve = start_owner(&bin, &root, &data).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
     let (addr, state, cancel) = start(owner.clone(), true).await;
     let cookie = login(addr, &state).await;
@@ -4511,7 +4569,7 @@ async fn fixture_admission_matches_the_pinned_owner() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN required"));
     let root = temp_root();
     let data = root.join("data");
-    let serve = start_owner(&bin, &root, &data);
+    let serve = start_owner(&bin, &root, &data).await;
     let owner = Arc::new(IpcOwner::new(data.clone()));
 
     // Import a selected path instead of sending messages: a live Turn adds
@@ -4766,7 +4824,7 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit owner binary"));
     let root = temp_root();
     let data = root.join("data");
-    let serve = start_owner(&bin, &root, &data);
+    let serve = start_owner(&bin, &root, &data).await;
     let owner = IpcOwner::new(data.clone());
     let call = |name: &str, args| {
         let command: CoreCommand =
@@ -4833,7 +4891,7 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
     let file = root.join("picker-witness.md");
     std::fs::write(&file, "owned by the fixture").unwrap();
     let provider = mock_provider().await;
-    let serve = start_owner_with(&bin, &root, &data, &provider);
+    let serve = start_owner_with(&bin, &root, &data, &provider).await;
     let (addr, state, cancel) = start(Arc::new(IpcOwner::new(data)), true).await;
     let cookie = login(addr, &state).await;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
