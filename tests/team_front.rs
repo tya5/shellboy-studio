@@ -4,7 +4,7 @@ mod common;
 
 #[path = "common/team_front.rs"]
 mod fixture;
-use fixture::{Fixture, backend, request, request_path};
+use fixture::{Fixture, backend, request, request_path, socket_ready};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use std::{fs, path::Path, time::Duration};
@@ -14,16 +14,6 @@ use tokio::{
 };
 use tokio_tungstenite::{client_async, tungstenite::client::IntoClientRequest};
 use tokio_util::sync::CancellationToken;
-
-async fn socket_ready(path: &Path) {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !path.exists() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-}
 
 #[tokio::test]
 async fn invalid_route_config_rejects_startup_without_binding() {

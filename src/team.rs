@@ -180,7 +180,7 @@ struct Admission {
     watcher_failed: bool,
     current: Option<Generation>,
     #[cfg(test)]
-    publication: Option<(Routes, tokio::sync::oneshot::Sender<()>)>,
+    publication: Option<tokio::sync::watch::Sender<()>>,
 }
 
 struct SetupLease {
@@ -209,11 +209,8 @@ impl Admission {
         let routes = if self.watcher_failed { None } else { routes };
         self.current = Some(Generation::new(routes, revision, cancel));
         #[cfg(test)]
-        if self.publication.as_ref().is_some_and(|(expected, _)| {
-            self.current.as_ref().and_then(|g| g.routes.as_ref()) == Some(expected)
-        }) {
-            let (_, published) = self.publication.take().unwrap();
-            let _ = published.send(());
+        if let Some(publication) = &self.publication {
+            publication.send_replace(());
         }
         true
     }
@@ -540,6 +537,7 @@ async fn file_routes(
     path: PathBuf,
     issuer: Option<String>,
     cancel: CancellationToken,
+    #[cfg(test)] publication: Option<tokio::sync::watch::Sender<()>>,
 ) -> Result<
     (
         Routing,
@@ -554,7 +552,11 @@ async fn file_routes(
         .canonicalize()
         .map_err(|e| e.to_string())?;
     let changed = Arc::new(Notify::new());
-    let admission = Arc::new(Mutex::new(Admission::default()));
+    let admission = Arc::new(Mutex::new(Admission {
+        #[cfg(test)]
+        publication,
+        ..Admission::default()
+    }));
     let mut watcher = notify::recommended_watcher({
         let changed = changed.clone();
         let admission = admission.clone();
@@ -600,6 +602,20 @@ async fn file_routes(
 }
 
 pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String> {
+    serve_inner(
+        path,
+        cancel,
+        #[cfg(test)]
+        None,
+    )
+    .await
+}
+
+async fn serve_inner(
+    path: &Path,
+    cancel: CancellationToken,
+    #[cfg(test)] publication: Option<tokio::sync::watch::Sender<()>>,
+) -> Result<(), String> {
     let mut config: Config = read(path).await?;
     if config
         .public_host
@@ -675,6 +691,8 @@ pub async fn serve(path: &Path, cancel: CancellationToken) -> Result<(), String>
                 path,
                 config.oidc.as_ref().map(|oidc| oidc.issuer.clone()),
                 cancel.clone(),
+                #[cfg(test)]
+                publication,
             )
             .await?;
             (routing, Some((watcher, task)))
@@ -1246,7 +1264,7 @@ mod tests {
 
     #[tokio::test]
     async fn proxy_routes_http_and_streams_and_retires_old_assignments() {
-        use super::team_fixture::{Fixture, backend, request};
+        use super::team_fixture::{Fixture, backend, request, socket_ready};
         use futures_util::StreamExt;
         use serde_json::json;
         use tokio_tungstenite::{
@@ -1265,24 +1283,22 @@ mod tests {
             let b_task = backend(&b, "Bob Thread", b_cancel);
             let assignment = |identity, socket| json!({"identity": identity, "backend": {"socket": socket, "uid": uid}});
             fs::write(&routes, json!([assignment("alice", &a), assignment("bob", &b)]).to_string()).unwrap();
-            let (routing, _watcher, reload_task) = file_routes(routes.clone(), None, cancel.clone()).await.unwrap();
-            let Routing::File(admission) = &routing else { unreachable!() };
-            let (published, publication) = tokio::sync::oneshot::channel();
-            admission.lock().unwrap().publication = Some((BTreeMap::from([(
-                RouteIdentity::Gateway("alice".into()), Backend { socket: b.clone(), uid },
-            )]), published));
-            let (listener, _socket) = crate::team_socket::bind(&front_path, 0o660).unwrap();
-            let front = Arc::new(Front {
-                config: serde_json::from_value(json!({"listen_socket": front_path, "public_host": "studio.example.test"})).unwrap(),
-                auth: Auth::Gateway { identity: HeaderName::from_static("x-team-identity"), url: "https://gateway.example.test/".into() },
-                routing,
-                cancel: cancel.clone(),
-            });
+            let replacement = f.path("replacement");
+            fs::write(&replacement, json!([assignment("alice", &b)]).to_string()).unwrap();
+            let config = f.path("config");
+            fs::write(&config, json!({
+                "listen_socket": front_path,
+                "public_host": "studio.example.test",
+                "gateway_url": "https://gateway.example.test/",
+                "trusted_proxy": {"uid": uid, "identity_header": "x-team-identity"},
+                "owner_routes": routes,
+            }).to_string()).unwrap();
+            let (published, mut publication) = tokio::sync::watch::channel(());
             let stop = cancel.clone();
             let front_task = tokio::spawn(async move {
-                axum::serve(Gateway { listener, uid }, Router::new().fallback(handle).with_state(front))
-                    .with_graceful_shutdown(stop.cancelled_owned()).await.unwrap();
+                serve_inner(&config, stop, Some(published)).await.unwrap();
             });
+            socket_ready(&front_path).await;
             let alice = request(&front_path, Some("alice")).await;
             assert!(alice.contains("Alice Thread") && !alice.contains("Bob Thread"), "{alice}");
             let bob = request(&front_path, Some("bob")).await;
@@ -1295,19 +1311,18 @@ mod tests {
             upgrade.headers_mut().insert("x-team-identity", "alice".parse().unwrap());
             let (mut ws, _) = client_async(upgrade, UnixStream::connect(&front_path).await.unwrap()).await.unwrap();
             assert_eq!(ws.next().await.unwrap().unwrap().into_text().unwrap(), "Alice Thread");
-            let replacement = f.path("replacement");
-            fs::write(&replacement, json!([assignment("alice", &b)]).to_string()).unwrap();
+            // Discard the startup publication before the replacement can run.
+            publication.borrow_and_update();
             fs::rename(&replacement, &routes).unwrap();
             // No request triggers the reload. EOF and publication prove different facts.
             let end = ws.next().await;
             assert!(matches!(end, None | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake)))), "expected EOF from the retired tunnel, got {end:?}");
-            publication.await.unwrap();
+            publication.changed().await.unwrap();
             let routed = request(&front_path, Some("alice")).await;
             assert!(routed.contains("Bob Thread") && !routed.contains("Alice Thread"), "{routed}");
             assert!(request(&front_path, Some("bob")).await.starts_with("HTTP/1.1 503"));
             cancel.cancel();
             front_task.await.unwrap();
-            reload_task.await.unwrap();
             a_task.await.unwrap();
             b_task.await.unwrap();
         }).await.unwrap();
