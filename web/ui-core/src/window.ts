@@ -43,7 +43,8 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
   readonly selectedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: boolean }>;
-  readonly placementRange?: WindowAcceptedSnapshot["range"];
+  readonly savedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: false }>;
+  readonly placedRange?: WindowAcceptedSnapshot["range"];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -610,18 +611,21 @@ export class ConversationWindow {
     // Stage the cut on the candidate, never on a request that might fail publication.
     const next = page?.revision === selection.revision ? page?.placement : undefined;
     const placement = page ? next : held;
-    const first = page?.items[0]?.selection?.ordinal;
-    const last = page?.items.at(-1)?.selection?.ordinal;
-    const placementRange = !placement ? undefined : !page ? prior.placementRange
-      : first !== undefined && last !== undefined ? { first, last } : undefined;
-    const previousReply = prior.epoch === selection.epoch && prior.revision === selection.revision ? prior.selectedReply : undefined;
+    const sameSelection = prior.epoch === selection.epoch && prior.revision === selection.revision;
+    const previousReply = sameSelection ? prior.selectedReply : undefined;
+    const previousSaved = sameSelection ? prior.savedReply : undefined;
     const terminal = next?.terminal;
     const live = next?.live;
-    const selectedReply = !page ? previousReply
-      : terminal?.state === 'saved' && terminal.position ? { reply_id: terminal.reply_id, position: terminal.position, writing: false }
-      : live && live.reply_id !== terminal?.reply_id ? { ...live, writing: true }
-      : terminal?.reply_id === previousReply?.reply_id ? undefined : previousReply;
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placementRange, selectedReply, disposed: false };
+    const selectedReply = live && live.reply_id !== terminal?.reply_id ? { ...live, writing: true }
+      : terminal && terminal.reply_id === previousReply?.reply_id ? undefined : previousReply;
+    const savedReply = terminal?.state === 'saved' && terminal.position
+      ? { reply_id: terminal.reply_id, position: terminal.position, writing: false as const }
+      : terminal && terminal.reply_id === previousSaved?.reply_id ? undefined : previousSaved;
+    const edge = selectedReply?.position.ordinal;
+    const placedRange = (placement && this.following.peek() && edge === selection.total
+      && (selection.total === 0 || selection.range?.last === selection.total - 1))
+      ? { first: selection.range?.first ?? 0, last: edge } : selection.range;
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placedRange, selectedReply, savedReply, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {

@@ -1,6 +1,6 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals-core';
 import { LiveText, type LiveFrame, type Preview, type PreviewDiscardReason, type Schedule } from './live';
-import type { AttemptOutputLimit, ReplyPosition } from './protocol';
+import type { AttemptOutputLimit } from './protocol';
 
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from './retained-budget';
 
@@ -10,7 +10,6 @@ export interface HandoffRecord {
   readonly key: string;
   readonly attemptId: string;
   readonly replyId?: string;
-  readonly position?: ReplyPosition;
   readonly clientOrdinal: number;
   readonly inputThroughNodeId?: string | null;
   readonly inputOperationId?: string;
@@ -71,7 +70,7 @@ export class Handoff {
       const unpin = this.payloads.pin(token);
       if (this.active) this.finish();
       const source = new LiveText(this.schedule);
-      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id, position: frame.position } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
+      const record: HandoffRecord = Object.freeze({ key, attemptId: frame.attempt_id, clientOrdinal: this.nextOrdinal(), ...(frame.reply_id !== undefined ? { replyId: frame.reply_id } : {}), ...(frame.input_through_node_id !== undefined ? { inputThroughNodeId: frame.input_through_node_id } : {}), ...(frame.input_operation_id !== undefined ? { inputOperationId: frame.input_operation_id } : {}), text: '', incomplete: frame.gap, status: 'streaming' });
       h = { baseBytes, token, unpin, attemptId: frame.attempt_id, source, stop: () => {}, record };
       const held = h;
       this.held.push(h);

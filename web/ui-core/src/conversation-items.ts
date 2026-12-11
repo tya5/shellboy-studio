@@ -158,7 +158,7 @@ export interface ProjectedSavedItem {
   /** Stable authoritative node/item identity; revision proof is separate. */
   readonly key: string;
   readonly source: NormalizedSavedItem;
-  readonly placedReply?: { readonly nodeId: string; readonly ordinal: number; readonly writing: boolean };
+  readonly placedReply?: { readonly nodeId: string; readonly ordinal: number; readonly writing: boolean; readonly user?: boolean };
   readonly canonicalKey?: string;
   readonly classification?: CanonicalCase;
   readonly toolIdentity?: "execution" | "call" | "unresolved";
@@ -200,7 +200,12 @@ export function projectSavedItems(input: readonly NormalizedSavedItem[]) {
   return projectSavedItemsCore(input);
 }
 
-function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decodedLegacy = false): SavedItemProjection & { readonly workGroups: readonly WorkGroup[]; readonly sequence: readonly ConversationSequence[] } {
+export function projectSelectedItems(input: readonly NormalizedSavedItem[], identify: SelectedItemIdentity): SavedItemProjection {
+  return projectSavedItemsCore(input, false, identify);
+}
+type SelectedItemIdentity = (source: NormalizedSavedItem) => { key: string; placedReply?: ProjectedSavedItem['placedReply'] } | undefined;
+
+function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decodedLegacy = false, identify?: SelectedItemIdentity): SavedItemProjection & { readonly workGroups: readonly WorkGroup[]; readonly sequence: readonly ConversationSequence[] } {
   const input = normalizeConversationFacts(rawInput);
   const scopes = new Map<string, readonly string[]>();
   const captureScope = (scope: readonly string[]): readonly string[] => {
@@ -254,7 +259,8 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     const canonicalKey = "domain" in source ? JSON.stringify([source.domain, source.namespace ?? "work", source.scope, source.recordId]) : source.identityDomain === "spill" ? JSON.stringify(["spill", source.nodeId, source.itemIdentity]) : source.identityDomain === "node" ? JSON.stringify(["node", source.nodeId, source.itemIdentity === source.nodeId ? undefined : source.itemIdentity].filter(value => value !== undefined)) : canonicalSavedItemKey(source.nodeId, source.itemIdentity);
     const a = association(source);
     const proven = a && !conflicts.has(a.key) ? a : undefined;
-    const key = canonicalItemCase(source).keyPolicy === "association" && proven ? proven.key : canonicalKey;
+    const selected = identify?.(source);
+    const key = selected?.key ?? (canonicalItemCase(source).keyPolicy === "association" && proven ? proven.key : canonicalKey);
     if (seen.has(canonicalKey)) throw new Error("Duplicate normalized saved item identity");
     seen.add(canonicalKey);
     if (proven && selectedTools.has(key)) {
@@ -286,7 +292,7 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     else if (source.kind === "attachment") copy = { ...scopedIdentity, kind: source.kind, attachmentId: source.attachmentId };
     else copy = { ...scopedIdentity, kind: source.kind, ...(source.kind === "unavailable" && source.reason ? { reason: source.reason } : {}) } as NormalizedSavedItem;
     preserveDisplayMetadata(source, copy);
-    if (classifyConversationItem(source) === "conversation") {
+    if (selected?.placedReply || classifyConversationItem(source) === "conversation") {
       flush("closed"); before = "closed";
       sequence.push(Object.freeze({ kind: "conversation", itemKey: key }));
     } else {
@@ -296,7 +302,7 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
       interrupted ||= source.kind === "interruption";
       if (source.kind === "unknown" || source.kind === "unavailable") unknown.push(key);
     }
-    items.push(Object.freeze({ key, canonicalKey, classification: canonicalItemCase(source), ...(source.kind === "tool" ? { toolIdentity: proven?.type ?? "unresolved" } : {}), source: Object.freeze(copy) }));
+    items.push(Object.freeze({ key, canonicalKey, ...(selected?.placedReply ? { placedReply: selected.placedReply } : {}), classification: canonicalItemCase(source), ...(source.kind === "tool" ? { toolIdentity: proven?.type ?? "unresolved" } : {}), source: Object.freeze(copy) }));
   }
   flush("unknown");
   return Object.freeze({ items: Object.freeze(items), toolSummaries: Object.freeze(groups), workGroups: Object.freeze(groups), sequence: Object.freeze(sequence), partitionUnknownKeys: Object.freeze(unknown) });

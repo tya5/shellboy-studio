@@ -13,6 +13,8 @@ export function ReplyAnnouncement({ handle, win, t }: { handle: ThreadHandle; wi
     let epoch = handle.liveEpochSignal.peek();
     let started = new Set<string>();
     let newest = -1;
+    let announcedReply: string | undefined;
+    let announcedSaved: string | undefined;
     setNotices([]);
     const sync = () => {
       const records = handle.handoff.value;
@@ -21,10 +23,27 @@ export function ReplyAnnouncement({ handle, win, t }: { handle: ThreadHandle; wi
         epoch = currentEpoch;
         started = new Set();
         newest = -1;
+        announcedReply = announcedSaved = undefined;
         setNotices([]);
       }
       const snapshot = win.acceptedView.peek();
       if (!win.acceptedView.isCurrent(snapshot)) return;
+      if (snapshot.ownerPlacement) {
+        const next: Notice[] = [];
+        const live = snapshot.selectedReply;
+        const range = snapshot.placedRange;
+        const terminal = snapshot.placement?.terminal;
+        if (terminal?.state === 'saved' && terminal.reply_id === announcedReply && terminal.reply_id !== announcedSaved) {
+          announcedSaved = terminal.reply_id;
+          next.push({ key: `saved:${terminal.reply_id}`, kind: 'convo.replySaved' });
+        }
+        if (live && range && live.position.ordinal >= range.first && live.position.ordinal <= range.last && live.reply_id !== announcedReply) {
+          announcedReply = live.reply_id;
+          next.push({ key: `arriving:${live.reply_id}`, kind: 'convo.replyArriving' });
+        }
+        if (next.length) setNotices(next);
+        return;
+      }
       const saved = savedAttemptIds(snapshot.rows);
       const next: Notice[] = [];
       const held = new Set(records.map(record => record.attemptId));

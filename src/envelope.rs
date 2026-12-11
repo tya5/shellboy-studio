@@ -154,7 +154,6 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         reply_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        position: Option<shellboy_protocol::history_reply::ReplyPosition>,
         input_through_node_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         input_operation_id: Option<String>,

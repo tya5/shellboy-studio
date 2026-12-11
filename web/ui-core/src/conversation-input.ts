@@ -4,7 +4,7 @@ import type { HandoffRecord } from '../../data/src/handoff';
 import type { EndMessageMarker, WorkItem } from '../../data/src/protocol';
 import type { WindowAcceptedSnapshot } from './window';
 import type { OwnUserDecision, ConversationDisplayPlan } from './conversation-display-plan';
-import { projectHistoryWindowItems, projectOwnedHandoffFacts, projectSavedItems,
+import { projectHistoryWindowItems, projectOwnedHandoffFacts, projectSavedItems, projectSelectedItems,
   normalizeLiveWorkFacts, scopeIssuedWorkFacts,
   type NormalizedSavedItem, type SavedItemProjection } from './conversation-items';
 
@@ -13,22 +13,6 @@ export interface CanonicalHistoryInput {
  readonly projection:SavedItemProjection;
 }
 const replyDisplayKey = (node: string): string => JSON.stringify(['reply', node]);
-
-function keySavedReplies(projection: SavedItemProjection, rows: readonly HistoryItem[]): SavedItemProjection {
-  const firstText = new Map(rows.filter(row => row.node_id && row.kind === 'assistant_response')
-    .map(row => [row.node_id!, row.items?.find(item => item.kind === 'text')?.item_identity]));
-  const keys = new Map<string, string>();
-  for (const item of projection.items) {
-    const source = item.source;
-    if (!('domain' in source) && source.kind === 'text' && firstText.get(source.nodeId) === source.itemIdentity) {
-      keys.set(item.key, replyDisplayKey(source.nodeId));
-    }
-  }
-  if (!keys.size) return projection;
-  return { ...projection, items: projection.items.map(item => keys.has(item.key) ? { ...item, key: keys.get(item.key)! } : item),
-    sequence: projection.sequence?.map(entry => entry.kind === 'conversation' && keys.has(entry.itemKey)
-      ? { ...entry, itemKey: keys.get(entry.itemKey)! } : entry) };
-}
 
 function canonicalHistoryInput(snapshot:WindowAcceptedSnapshot,scope:string):CanonicalHistoryInput{
  const held=snapshot.canonicalInput;
@@ -122,44 +106,58 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
   return rows;
 }
 
-function projectPlacedReply(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection): SavedItemProjection {
-  const live = snapshot.selectedReply;
-  const range = snapshot.range;
-  const cut = snapshot.placementRange;
-  if (!live || !range || !cut || live.position.revision !== snapshot.revision) return canonical;
-  const { ordinal } = live.position;
-  if (ordinal < range.first || ordinal > range.last || ordinal < cut.first || ordinal > cut.last) return canonical;
-
-  const key = replyDisplayKey(live.reply_id);
-  const saved = canonical.items.find(item => item.key === key);
-  const placement = { nodeId: live.reply_id, ordinal, writing: live.writing };
-  if (saved) return live.writing ? { ...canonical, items: canonical.items.map(item => item === saved ? { ...item, placedReply: placement } : item) } : canonical;
-  const unhydrated = canonical.items.find(item => item.source.nodeId === live.reply_id && item.source.kind === 'unavailable');
-  if (unhydrated && !live.writing) {
-    return { ...canonical, items: canonical.items.map(item => item === unhydrated ? { ...item, key, placedReply: placement } : item),
-      sequence: canonical.sequence?.map(entry => entry.kind === 'conversation' && entry.itemKey === unhydrated.key ? { ...entry, itemKey: key } : entry),
-      workGroups: canonical.workGroups?.map(group => ({ ...group, firstMemberKey: group.firstMemberKey === unhydrated.key ? key : group.firstMemberKey,
-        memberKeys: group.memberKeys.map(member => member === unhydrated.key ? key : member) })) };
-  }
-  if (snapshot.rows.some(row => row.node_id === live.reply_id)) return canonical;
-  const record = live.writing ? records.find(record => record.replyId === live.reply_id) : undefined;
-  const facts = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? {
-    key: live.reply_id, replyId: live.reply_id, text: '',
-  }]), [scope]);
-  const fact = facts?.[0];
-  if (!fact) return canonical;
-  const ordinals = new Map(snapshot.rows.map(row => [row.node_id, row.selection?.ordinal]));
+function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection, work: readonly NormalizedSavedItem[]): SavedItemProjection {
+  const range = snapshot.placedRange;
+  const inside = (ordinal: number) => !!range && ordinal >= range.first && ordinal <= range.last;
+  const ordinals = new Map(snapshot.rows.flatMap(row => row.node_id && row.selection ? [[row.node_id, row.selection.ordinal] as const] : []));
   const sources = canonical.items.map(item => item.source);
-  const index = sources.findIndex(source => (ordinals.get(source.nodeId) ?? Infinity) >= ordinal);
-  sources.splice(index < 0 ? sources.length : index, 0, fact);
-  const projection = keySavedReplies(projectSavedItems(sources), snapshot.rows);
-  const item = projection.items.find(item => 'domain' in item.source && item.source.recordId === (record?.key ?? live.reply_id));
-  if (!item) return canonical;
-  return {
-    ...projection,
-    items: projection.items.map(entry => entry === item ? { ...entry, key, placedReply: placement } : entry),
-    sequence: projection.sequence?.map(entry => entry.kind === 'conversation' && entry.itemKey === item.key ? { ...entry, itemKey: key } : entry),
+  const replyByRecord = new Map<string, NonNullable<typeof snapshot.selectedReply>>();
+  const shells = new Map<string, number>();
+  const insert = (source: NormalizedSavedItem, ordinal: number) => {
+    const index = sources.findIndex(current => (ordinals.get(current.nodeId ?? '') ?? (('domain' in current ? replyByRecord.get(current.recordId)?.position.ordinal : undefined) ?? Infinity)) > ordinal);
+    sources.splice(index < 0 ? sources.length : index, 0, source);
   };
+  for (const input of snapshot.placement?.outstanding_inputs ?? []) {
+    const position = input.position;
+    if (!position || !inside(position.ordinal) || ordinals.has(position.node_id)) continue;
+    shells.set(position.node_id, position.ordinal);
+    ordinals.set(position.node_id, position.ordinal);
+    const shell = projectHistoryWindowItems({ revision: snapshot.revision ?? 0, keyScope: [scope], nodes: [{ node_id: position.node_id, kind: 'user', items: null }] }).projection.items[0]?.source;
+    if (shell) insert(shell, position.ordinal);
+  }
+  for (const reply of [snapshot.savedReply, snapshot.selectedReply]) {
+    if (!reply || reply.position.revision !== snapshot.revision || !inside(reply.position.ordinal) || ordinals.has(reply.reply_id)) continue;
+    const record = reply.writing ? records.find(record => record.replyId === reply.reply_id) : undefined;
+    const fact = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? { key: reply.reply_id, replyId: reply.reply_id, text: '' }]), [scope])?.[0];
+    if (fact && 'domain' in fact) {
+      replyByRecord.set(fact.recordId, reply);
+      insert(fact, reply.position.ordinal);
+    }
+  }
+  const users = new Map(snapshot.rows.filter(row => row.node_id && row.kind === 'user')
+    .map(row => [row.node_id!, row.items?.find(item => item.kind === 'text')?.item_identity ?? row.node_id!]));
+  const answers = new Map(snapshot.rows.filter(row => row.node_id && row.kind === 'assistant_response')
+    .map(row => [row.node_id!, row.items?.find(item => item.kind === 'text')?.item_identity]));
+  return projectSelectedItems([...sources, ...work], source => {
+    if ('domain' in source) {
+      const reply = replyByRecord.get(source.recordId);
+      return reply ? { key: replyDisplayKey(reply.reply_id), placedReply: { nodeId: reply.reply_id, ordinal: reply.position.ordinal, writing: reply.writing } } : undefined;
+    }
+    const ordinal = shells.get(source.nodeId);
+    if (ordinal !== undefined) return { key: JSON.stringify(['node', source.nodeId]), placedReply: { nodeId: source.nodeId, ordinal, writing: false, user: true } };
+    if (users.get(source.nodeId) === source.itemIdentity) {
+      const ordinal = ordinals.get(source.nodeId);
+      return { key: JSON.stringify(['node', source.nodeId]), ...(source.kind === 'unavailable' && ordinal !== undefined
+        ? { placedReply: { nodeId: source.nodeId, ordinal, writing: false, user: true } } : {}) };
+    }
+    if (!answers.has(source.nodeId)) return undefined;
+    if (source.kind === 'text' && answers.get(source.nodeId) === source.itemIdentity) return { key: replyDisplayKey(source.nodeId) };
+    if (source.kind === 'unavailable' && source.itemIdentity === source.nodeId) {
+      const ordinal = ordinals.get(source.nodeId);
+      return { key: replyDisplayKey(source.nodeId), ...(ordinal !== undefined ? { placedReply: { nodeId: source.nodeId, ordinal, writing: false } } : {}) };
+    }
+    return undefined;
+  });
 }
 
 /** One current semantic recipe for both candidate publication and fixture admission. */
@@ -169,14 +167,14 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   readonly retiring?: ReadonlySet<string>;
 }): ConversationSemanticInput {
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
-  const canonicalProjection = snapshot.ownerPlacement ? keySavedReplies(baseCanonical, snapshot.rows) : baseCanonical;
+  const canonicalProjection = baseCanonical;
   const current = input.current();
   const legacyTail = !snapshot.ownerPlacement && (snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1);
-  const work = current && legacyTail ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
-  const liveTail = work ? input.records.flatMap(record =>
+  const work = current && (legacyTail || snapshot.ownerPlacement) ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
+  const liveTail = work && legacyTail ? input.records.flatMap(record =>
     record.replyId !== undefined || savedAttemptIds(snapshot.rows).has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
   const projected = snapshot.ownerPlacement && current
-    ? projectPlacedReply(snapshot, input.scope, input.records, canonicalProjection)
+    ? projectSelectedWindow(snapshot, input.scope, input.records, canonicalProjection, work ?? [])
     : work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
   return { liveTail, isCurrent: input.current,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
