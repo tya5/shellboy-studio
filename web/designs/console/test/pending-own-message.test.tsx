@@ -1200,7 +1200,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 
 
 it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from the Outbox to its History row', async state => {
- const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = 'owner-placed-reply';
+ const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = '00000000-0000-4000-8000-000000000001';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
@@ -1279,7 +1279,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
    expect(liveShell?.textContent).toContain(draft);
    expect(userShell!.compareDocumentPosition(liveShell!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    const replyRow = { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 }, provenance: { sender: { kind: 'assistant' } } } as const;
-   const successor = 'owner-next-reply';
+   const successor = '00000000-0000-4000-8000-000000000002';
    const saved = window([], reply);
    const successorVisible = mounted(() => !!writing(successor));
    await act(async () => {
@@ -1316,7 +1316,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
 });
 
 it('keeps a detached reading anchor through compaction and ignores the obsolete Writing cut', async () => {
- const thread = 'compact-reader', reply = 'reply-before-compaction', anchor = 'kept-anchor';
+ const thread = 'compact-reader', reply = '00000000-0000-4000-8000-000000000003', anchor = 'kept-anchor';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
    ownerResponds: call => call.command !== 'history.window', configure(db) {
@@ -1378,7 +1378,6 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
    const anchorRow = row(anchor);
    expect(anchorRow).not.toBeNull();
    expect(host.querySelector('.jump-newest')).not.toBeNull();
-   expect(f.t.cancels()).toContain(obsolete.id);
    const replacement = read(reply, args => args.node_id === anchor);
    const compacted = mounted(() => !!row('compacted-body'));
    try {
@@ -1392,9 +1391,15 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
    const anchoredTop = box.scrollTop;
    expect(row(anchor)).toBe(anchorRow);
    expect(writing()).toBeFalsy();
-   const settleReply = read(reply, args => args.node_id === anchor);
    await act(async () => {
      f.t.ok(obsolete.id, { ...oldCut, items: oldRows.slice(3), placement: { ...oldCut.placement, read_sequence: 2 } });
+   });
+   expect(row(anchor)).toBe(anchorRow);
+   expect(box.scrollTop).toBe(anchoredTop);
+   expect(row('old-b')).toBeNull();
+   expect(writing()).toBeFalsy();
+   const settleReply = read(reply, args => args.node_id === anchor);
+   await act(async () => {
      hint(122);
      f.t.ok((await settleReply).id, { thread_id: thread, revision: 2, total: newRows.length, items: newRows,
        placement: { instance_id: 'i1', read_sequence: 4, terminal: { reply_id: reply, state: 'not_kept' } } });
