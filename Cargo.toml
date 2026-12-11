@@ -43,8 +43,8 @@ next-cwds = ["next-tags"]
 
 [dependencies]
 # Core #625 task pin for the optional agent auth label; repin when it lands.
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "21378d7beae22cb008da6db3956c2839e7ebc61b" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "21378d7beae22cb008da6db3956c2839e7ebc61b" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "8784d0538c4f7e73e979349aeb670ca64cd3e114" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "8784d0538c4f7e73e979349aeb670ca64cd3e114" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

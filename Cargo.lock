@@ -3742,7 +3742,7 @@ dependencies = [
 [[package]]
 name = "shellboy"
 version = "0.25.0"
-source = "git+https://github.com/tya5/shellboy?rev=21378d7beae22cb008da6db3956c2839e7ebc61b#21378d7beae22cb008da6db3956c2839e7ebc61b"
+source = "git+https://github.com/tya5/shellboy?rev=8784d0538c4f7e73e979349aeb670ca64cd3e114#8784d0538c4f7e73e979349aeb670ca64cd3e114"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -3786,7 +3786,7 @@ dependencies = [
 [[package]]
 name = "shellboy-protocol"
 version = "0.25.0"
-source = "git+https://github.com/tya5/shellboy?rev=21378d7beae22cb008da6db3956c2839e7ebc61b#21378d7beae22cb008da6db3956c2839e7ebc61b"
+source = "git+https://github.com/tya5/shellboy?rev=8784d0538c4f7e73e979349aeb670ca64cd3e114#8784d0538c4f7e73e979349aeb670ca64cd3e114"
 dependencies = [
  "chrono",
  "schemars 1.0.4",
@@ -3833,7 +3833,7 @@ dependencies = [
 [[package]]
 name = "shellboy-tui"
 version = "0.25.0"
-source = "git+https://github.com/tya5/shellboy?rev=21378d7beae22cb008da6db3956c2839e7ebc61b#21378d7beae22cb008da6db3956c2839e7ebc61b"
+source = "git+https://github.com/tya5/shellboy?rev=8784d0538c4f7e73e979349aeb670ca64cd3e114#8784d0538c4f7e73e979349aeb670ca64cd3e114"
 dependencies = [
  "base64 0.23.1",
  "chrono",
