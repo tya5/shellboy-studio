@@ -198,3 +198,45 @@ it("does not show an old Check, allow Try, or restrict Conversation cwd after th
     expect([...cwd()!.querySelectorAll("button")].some(node => buttonAccessibleName(node) === tr("threadSettings.change"))).toBe(true);
   } finally { dispose(); }
 });
+
+it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent %s hash refusal", async action => {
+  const { t, tr, host, button, click, contains, replace, dispose } = await mount("en", "agent-a");
+  try {
+    const checkRequest = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const check = await checkRequest;
+    expect(check.args).toEqual({ connection: "shared", expected_hash: "A" });
+    let actionCall = check;
+    if (action === "try") {
+      const ready = contains(tr("agentConnection.tryReply"));
+      t.ok(check.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
+        auth: "unknown", capabilities: { resume: false, cwd_change: true } });
+      await ready.promise;
+      const request = t.request("connection.test", () => true);
+      click(button(tr("agentConnection.tryReply")));
+      actionCall = await request;
+      expect(actionCall.args).toEqual({ connection: "shared", try_reply: true, expected_hash: "A" });
+    }
+    const checkButton = () => button(tr("agentConnection.check"));
+    const actionButton = () => action === "check" ? checkButton() : button(tr("agentConnection.tryReply"));
+    const expiry = tr("config.targetExpired");
+    const expired = domPublication(host, () => actionButton()?.closest(".setting-row")?.textContent?.includes(expiry) === true);
+    t.ownerError(actionCall.id, "operation_conflict", "Saved configuration changed", {
+      reason: "expected_hash_changed", request_may_have_been_applied: false,
+    });
+    await expired.promise;
+    expect(host.textContent).not.toContain(tr("agentConnection.checkUnavailable"));
+    expect(host.textContent).not.toContain(tr("agentConnection.reply.failed"));
+
+    const accepted = await replace();
+    const fresh = domPublication(host, () => !!button(tr("agentConnection.check")) && !button(tr("agentConnection.check")).disabled);
+    t.ok(accepted.id, facts("B", "stored", "agent-b", "agent-definition-b"));
+    await fresh.promise;
+    // The original disposition survives in Settings feedback, not in the
+    // replacement Check row. The replacement has no accepted Try handshake.
+    expect(host.textContent).toContain(`shared: ${expiry}`);
+    expect(checkButton().closest(".setting-row")?.textContent).not.toContain(expiry);
+    expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
+    expect(t.calls("connection.test")).toHaveLength(action === "try" ? 2 : 1);
+  } finally { dispose(); }
+});

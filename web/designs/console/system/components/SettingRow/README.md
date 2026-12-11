@@ -28,3 +28,7 @@ For an owner-declared read-only setting, use `read` for the accepted value, `des
 Use `layout="check"` for a connection test with progress or result facts (#388). Put the action after the description in DOM order, aligned right at wide widths and above feedback at narrow widths. Keep the read/edit slot for editable settings.
 
 For Connections, an expired saved-key confirmation stays in the API key row until Close. Key source is always an owner fact.
+
+Agent connection Check and Try use the corresponding row's feedback slot for
+Changed/Reopen when the exact saved-target receipt expires. Do not place that
+feedback on a replacement target or translate an expiry into a generic failure.
