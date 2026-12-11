@@ -341,10 +341,20 @@ function outputLimitNoticeFacts(live: AttemptOutputLimit | null | undefined, sav
   return fact ? { stop: true as const, ...(fact.sent_max_tokens !== undefined ? { sent_max_tokens: fact.sent_max_tokens } : {}), ...(fact.source ? { source: fact.source } : {}), ...(fact.connection ? { connection: fact.connection } : {}) } : undefined;
 }
 
+function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {model:AppModel;snapshot:WindowAcceptedSnapshot;plan:ConversationDisplayPlan;trailing?:ComponentChildren;openThreadSettings?:OpenThreadSettings}) {
+  const renderLocal=(message:import("../../../ui-core/src/model").PendingOwnMessage | Extract<import("../../../ui-core/src/own-send-presentation").PositionedOwnSendRow,{kind:"live"}>)=> { if ("kind" in message) { const fact = outputLimitNoticeFacts(message.outputLimit); return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null; } return <aside data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
+    {model.ownMessageWaitsForShell(message) ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
+    {message.heldAtAcceptance ? <div class="caption muted"><OwnerDiagnostic t={model.t.value} code="held" message={model.t.value("diagnostic.heldAtAcceptance")} hint={message.heldAtAcceptance.hint} operationId={message.heldAtAcceptance.operationId} /></div> : null}
+    {message.phase==="failed"?<><Button variant="ghost" disabled={!model.canResend(message)} disabledReason={model.t.value("composer.retryUnavailable")} onClick={()=>void model.resend(message)}>{model.t.value("action.retry")}</Button></>:null}</aside>; };
+  return <SavedConversationItems model={model} displayPlan={plan} nodes={snapshot.rows} snapshot={snapshot}
+    localRegion={plan.localRegion.tailRows.length?{kind:"unqualified",tailRows:plan.localRegion.tailRows,renderRow:renderLocal}:undefined}
+    trailing={trailing} openThreadSettings={openThreadSettings}/>;
+}
+
 function ConversationOutbox({ model }: { model: AppModel }) {
   const view = model.longReader.value?.acceptedView;
   const snapshot = view?.current;
-  const messages = snapshot && view?.isCurrent(snapshot) ? snapshot.displayPlan?.localRegion.localRows : undefined;
+  const messages = snapshot?.placement && view?.isCurrent(snapshot) ? snapshot.displayPlan?.localRegion.localRows : undefined;
   if (!messages?.length) return null;
   return <div data-conversation-outbox="">{messages.map(message => <aside key={message.operationId} data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {model.ownMessageWaitsForShell(message) ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
@@ -358,13 +368,9 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
   const capability = model.longReader.value?.acceptedView.currentCapability;
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
     || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false)) return null;
-  const liveRows = acceptedPlan.localRegion.tailRows.filter(row => row.kind === "live");
-  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings}
-    localRegion={liveRows.length ? { kind: "unqualified", tailRows: liveRows, renderRow: row => {
-      const fact = "kind" in row ? outputLimitNoticeFacts(row.outputLimit) : undefined;
-      return fact ? <OutputLimitNotice model={model} fact={fact} openThreadSettings={openThreadSettings} /> : null;
-    } } : undefined}
-    trailing={<AcceptedHistoryNotes t={model.t.value} unavailable={acceptedPlan.coverage === "unavailable"} overflow={!!handle?.handoffOverflow.value} />} />;
+  const notes = <AcceptedHistoryNotes t={model.t.value} unavailable={acceptedPlan.coverage === "unavailable"} overflow={!!handle?.handoffOverflow.value} />;
+  if (!snapshot.placement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
+  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
 }
 
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {

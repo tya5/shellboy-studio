@@ -65,16 +65,30 @@ export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMe
   const retiring = new Set(retire.map(row => row.operationId));
   const localRows = cohort.filter(row => !retiring.has(row.operationId));
   const tailRows: PositionedOwnSendRow[] = [];
-  for (const row of live) {
-    if (row.kind !== "live") continue;
-    const input = row.inputOperationId;
-    // The prompt frontier still places standalone previews among saved rows. It
-    // never decides which pending send is the input, or whether to show text.
-    const boundary = row.inputThroughNodeId;
-    const position = boundary === null ? -1 : boundary === undefined ? undefined : positions.get(boundary);
-    const previewSlot = position === undefined ? last : afterByPosition[position] ?? -1;
-    const afterSequenceIndex = input === undefined ? previewSlot : last;
-    tailRows.push({ ...row, afterSequenceIndex });
+  if (!placement) {
+    const byInput = new Map(localRows.flatMap(row => row.plainMessageSend && row.receiptId !== undefined ? [[row.receiptId, row] as const] : []));
+    const legacyPlaced = new Set<PendingOwnMessage>();
+    const placeOwn = (row: PendingOwnMessage, afterSequenceIndex: number) => {
+      if (legacyPlaced.has(row)) return;
+      legacyPlaced.add(row);
+      tailRows.push({ kind: "own", row, afterSequenceIndex });
+    };
+    // A Turn start identifies the initiating input, not its admission. Keep
+    // unsaved input after the selected path until the exact saved user appears.
+    for (const row of live) {
+      if (row.kind !== "live") continue;
+      const input = row.inputOperationId;
+      const own = input === undefined ? undefined : byInput.get(input);
+      // The prompt frontier still places standalone previews among saved rows. It
+      // never decides which pending send is the input, or whether to show text.
+      const boundary = row.inputThroughNodeId;
+      const position = boundary === null ? -1 : boundary === undefined ? undefined : positions.get(boundary);
+      const previewSlot = position === undefined ? last : afterByPosition[position] ?? -1;
+      const afterSequenceIndex = input === undefined ? previewSlot : last;
+      if (own) placeOwn(own, last);
+      tailRows.push({ ...row, afterSequenceIndex });
+    }
+    for (const row of localRows) placeOwn(row, last);
   }
   return Object.freeze({ scope, cohort: Object.freeze(cohort), localRows: Object.freeze(localRows),
     retire: Object.freeze(retire), tailRows: Object.freeze(tailRows) });
