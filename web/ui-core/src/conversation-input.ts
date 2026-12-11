@@ -169,9 +169,9 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
   const canonicalProjection = baseCanonical;
   const current = input.current();
-  const legacyTail = !snapshot.ownerPlacement && (snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1);
-  const work = current && (legacyTail || snapshot.ownerPlacement) ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
-  const liveTail = work && legacyTail ? input.records.flatMap(record =>
+  const workAtTail = snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1;
+  const work = current && workAtTail ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
+  const liveTail = work && !snapshot.ownerPlacement ? input.records.flatMap(record =>
     record.replyId !== undefined || savedAttemptIds(snapshot.rows).has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
   const projected = snapshot.ownerPlacement && current
     ? projectSelectedWindow(snapshot, input.scope, input.records, canonicalProjection, work ?? [])

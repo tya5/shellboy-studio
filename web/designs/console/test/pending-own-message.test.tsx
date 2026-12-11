@@ -1199,11 +1199,11 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 });
 
 
-it('owner placement moves an accepted send from the Outbox to its selected History row', async () => {
+it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from the Outbox to its History row', async state => {
  const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = 'owner-placed-reply';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
-   db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread, state === 'during a Run' ? { run_id: 'active-run', turn_id: 'active-turn' } : {});
  } });
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
  const window = (ids: string[], terminal?: string) => f.t.request('history.window', call => {
@@ -1223,6 +1223,7 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
      f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
      f.t.ok((await initial).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: { instance_id: 'i1', read_sequence: 1 } });
    });
+   if (state === 'during a Run') expect(host.querySelector<HTMLButtonElement>('button[aria-label="Stop model"]')?.disabled).toBe(false);
    const composer = host.querySelector<HTMLTextAreaElement>('#composer')!;
    await act(async () => { composer.value = text; composer.dispatchEvent(new Event('input', { bubbles: true })); });
    await act(async () => {
@@ -1311,5 +1312,96 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    expect(row(reply)).toBe(liveShell);
    expect(row(reply)?.textContent).toContain(body);
    expect(row(successor)).toBeNull();
- } finally { await act(async () => render(null, host)); host.remove(); }
+ } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it('keeps a detached reading anchor through compaction and ignores the obsolete Writing cut', async () => {
+ const thread = 'compact-reader', reply = 'reply-before-compaction', anchor = 'kept-anchor';
+ const host = document.createElement('div'); document.body.append(host);
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window', configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
+ const read = (terminal: string | undefined, match: (args: WindowArgs) => boolean) => f.t.request('history.window', call => {
+   const args = call.args as WindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement === true && args.terminal_reply_id === terminal && match(args);
+ });
+ const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
+ const writing = () => row(reply)?.querySelector('[data-live-overlay]');
+ const hint = (attempt: number) => f.t.push({ t: 'attempt_end', thread_id: thread, attempt_id: canonicalAttemptId(attempt), reply_id: reply, outcome: 'not_adopted', seq: attempt });
+ const saved = (id: string, ordinal: number): HistoryItem => ({ node_id: id, kind: 'user', selection: { ordinal },
+   items: [{ kind: 'text', item_identity: `text-${id}`, text: id, text_complete: true }], provenance: { sender: { kind: 'human' } } });
+ const oldRows = [saved(anchor, 0), saved('old-a', 1), saved('old-b', 2), saved('kept-end', 3)];
+ const newRows = [saved(anchor, 0), saved('compacted-body', 1), saved('kept-end', 2)];
+ const oldCut = { thread_id: thread, revision: 1, total: oldRows.length, items: oldRows,
+   placement: { instance_id: 'i1', read_sequence: 1, live: { reply_id: reply, position: { revision: 1, ordinal: oldRows.length } } } };
+ const mounted = (ready: () => boolean) => {
+   let observer: MutationObserver;
+   return { promise: new Promise<void>(resolve => {
+     observer = new MutationObserver(() => { if (ready()) { observer.disconnect(); resolve(); } });
+     observer.observe(host, { subtree: true, childList: true, attributes: true });
+   }), stop: () => observer.disconnect() };
+ };
+ const getRect = HTMLElement.prototype.getBoundingClientRect;
+ HTMLElement.prototype.getBoundingClientRect = function(this: HTMLElement) {
+   const rect = getRect.call(this);
+   return this.matches('.conversation-height-token, [data-viewport-key]') ? new DOMRect(rect.x, rect.y, rect.width, 40) : rect;
+ };
+ try {
+   const initial = read(undefined, args => args.node_id === undefined && args.ordinal === undefined);
+   const live = mounted(() => !!writing());
+   try {
+     await act(async () => {
+       f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+       f.t.ok((await initial).id, oldCut);
+     });
+     await live.promise;
+   } finally { live.stop(); }
+   const box = host.querySelector<HTMLElement>('.scroll-frame > .scroll')!;
+   const rect = box.getBoundingClientRect();
+   box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect = () => new DOMRect(rect.x, -box.scrollTop, rect.width, rect.height);
+   Object.defineProperties(box, { scrollHeight: { value: 200 }, clientHeight: { value: 80 } });
+   await act(async () => { box.scrollTop = 120; box.dispatchEvent(new Event('scroll')); });
+   const detach = () => {
+     box.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }));
+     box.scrollTop = 5; box.dispatchEvent(new Event('scroll'));
+   };
+   await act(async () => { detach(); });
+   const jump = host.querySelector<HTMLButtonElement>('.jump-newest button');
+   expect(jump).not.toBeNull();
+   const olderCut = read(reply, args => args.expect_node_id === 'kept-end' && args.ordinal === 3);
+   let obsolete!: Awaited<typeof olderCut>;
+   await act(async () => { jump!.click(); obsolete = await olderCut; });
+   await act(async () => { box.scrollTop = 45; box.dispatchEvent(new Event('scroll')); detach(); });
+   const anchorRow = row(anchor);
+   expect(anchorRow).not.toBeNull();
+   expect(host.querySelector('.jump-newest')).not.toBeNull();
+   expect(f.t.cancels()).toContain(obsolete.id);
+   const replacement = read(reply, args => args.node_id === anchor);
+   const compacted = mounted(() => !!row('compacted-body'));
+   try {
+     await act(async () => {
+       hint(121);
+       f.t.ok((await replacement).id, { thread_id: thread, revision: 2, total: newRows.length, items: newRows,
+         placement: { instance_id: 'i1', read_sequence: 3 } });
+     });
+     await compacted.promise;
+   } finally { compacted.stop(); }
+   const anchoredTop = box.scrollTop;
+   expect(row(anchor)).toBe(anchorRow);
+   expect(writing()).toBeFalsy();
+   const settleReply = read(reply, args => args.node_id === anchor);
+   await act(async () => {
+     f.t.ok(obsolete.id, { ...oldCut, items: oldRows.slice(3), placement: { ...oldCut.placement, read_sequence: 2 } });
+     hint(122);
+     f.t.ok((await settleReply).id, { thread_id: thread, revision: 2, total: newRows.length, items: newRows,
+       placement: { instance_id: 'i1', read_sequence: 4, terminal: { reply_id: reply, state: 'not_kept' } } });
+   });
+   expect(row(anchor)).toBe(anchorRow);
+   expect(box.scrollTop).toBe(anchoredTop);
+   expect(row('old-b')).toBeNull();
+   expect(writing()).toBeFalsy();
+ } finally { HTMLElement.prototype.getBoundingClientRect = getRect; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });

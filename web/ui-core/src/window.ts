@@ -42,6 +42,7 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
   readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
+  readonly outstandingReplyId?: string;
   readonly selectedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: boolean }>;
   readonly savedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: false }>;
   readonly placedRange?: WindowAcceptedSnapshot["range"];
@@ -611,7 +612,8 @@ export class ConversationWindow {
     // Stage the cut on the candidate, never on a request that might fail publication.
     const next = page?.revision === selection.revision ? page?.placement : undefined;
     const placement = page ? next : held;
-    const sameSelection = prior.epoch === selection.epoch && prior.revision === selection.revision;
+    const sameOwner = prior.epoch === selection.epoch && (!next || prior.placement?.instance_id === next.instance_id || prior.placement === undefined);
+    const sameSelection = sameOwner && prior.revision === selection.revision;
     const previousReply = sameSelection ? prior.selectedReply : undefined;
     const previousSaved = sameSelection ? prior.savedReply : undefined;
     const terminal = next?.terminal;
@@ -621,11 +623,15 @@ export class ConversationWindow {
     const savedReply = terminal?.state === 'saved' && terminal.position
       ? { reply_id: terminal.reply_id, position: terminal.position, writing: false as const }
       : terminal && terminal.reply_id === previousSaved?.reply_id ? undefined : previousSaved;
+    // A path revision invalidates positions, not the obligation to settle a reply.
+    const outstanding = sameOwner ? prior.outstandingReplyId : undefined;
+    const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
+      ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
     const edge = selectedReply?.position.ordinal;
     const placedRange = (placement && this.following.peek() && edge === selection.total
       && (selection.total === 0 || selection.range?.last === selection.total - 1))
       ? { first: selection.range?.first ?? 0, last: edge } : selection.range;
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placedRange, selectedReply, savedReply, disposed: false };
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placedRange, outstandingReplyId, selectedReply, savedReply, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {
