@@ -1,5 +1,5 @@
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
-import type { Translate } from "../../../ui-core/src/i18n";
+import type { Lang, Translate } from "../../../ui-core/src/i18n";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
@@ -8,7 +8,7 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { formatNumber, formatRoute, statusLabel, statusOfActivity } from "../../../ui-core/src";
+import { formatNumber, formatRoute, statusLabel, threadStatus, threadStatusLabel } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
@@ -63,13 +63,14 @@ export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading:
 export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread">;
-export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
+export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFold, pendingFallback = 0, ...slots }: OccurrenceRowProps & {
   node: SidebarOccurrence; live: SidebarOccurrence["row"]; flat: boolean; selected?: string; t: Translate;
-  lang: Parameters<typeof formatNumber>[1]; onFold(open: boolean): void;
+  lang: Lang; onFold(open: boolean): void; pendingFallback?: number;
 }) {
   const { occurrence, row, position } = node;
   const id = row.thread_id;
-  const status = (live.awaiting_named_count ?? 0) > 0 ? "awaiting" : statusOfActivity(live.activity);
+  const pending = live.awaiting_named_count ?? pendingFallback;
+  const status = threadStatus(live.activity, pending);
   const number = (value: number) => formatNumber(value, lang);
   const count = node.totals?.count;
   const running = node.totals?.running;
@@ -80,8 +81,8 @@ export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFo
   ].join(lang === "ja" ? "、" : ", ");
   return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
-    status={status} statusLabel={status ? statusLabel(t, status) : ""}
-    depth={node.depth} current={id === selected} pending={live.awaiting_named_count ?? 0} pendingExact={live.awaiting_named_count_exact === true}
+    status={status} statusLabel={status ? threadStatusLabel(t, lang, status, live.activity) : ""}
+    depth={node.depth} current={id === selected} pending={pending} pendingExact={live.awaiting_named_count_exact === true}
     childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;

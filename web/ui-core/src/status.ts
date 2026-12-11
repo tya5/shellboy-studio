@@ -1,7 +1,7 @@
 import { ACTIVITY_STATUS, activityStatus, type ActivityStatus } from "../../data/src";
 export { activityStatus } from "../../data/src";
 
-import type { Translate } from "./i18n";
+import { activityLabel, type Lang, type Translate } from "./i18n";
 
 /** Thread marks group owner activities by what needs attention. Awaiting is supplied by the pending adapter. */
 export type StatusKey = "running" | "awaiting" | "error" | "waiting" | "idle";
@@ -11,6 +11,17 @@ export const STATUS_KEYS: readonly StatusKey[] = ["awaiting", "error", "running"
 
 
 export const statusOfActivity = activityStatus;
+
+/** The owner activity is independent of the existing named-reply attention overlay. */
+export function threadStatus(activity: string | undefined, pending: number): StatusKey | undefined {
+  return pending > 0 ? "awaiting" : activityStatus(activity);
+}
+
+export function threadStatusLabel(t: Translate, lang: Lang, status: StatusKey, activity: string | undefined): string {
+  if (status === "running" && activity) return activityLabel(lang, activity);
+  if (status === "error" && (activity === "recovery" || activity === "failed")) return t(`status.${activity}`);
+  return statusLabel(t, status);
+}
 
 /** Retry is an owner recovery fact (the activity), not a capability implied by the merged attention mark. */
 export function isThreadRecovery(activity: string | undefined): boolean {

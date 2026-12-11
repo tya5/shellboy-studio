@@ -96,7 +96,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {
-    t: model.t, details: signal(undefined), data: model.data,
+    t: model.t, lang: model.lang, details: signal(undefined), data: model.data,
     selectedRow: signal({ summary: summary("lead", { title: "Lead" }), status: undefined, depth: 0, childCount: 0,
       parentTitle: undefined, pending: 0, pendingExact: true }),
   };
@@ -132,7 +132,7 @@ it("updates one visible status and polite announcement as accepted activity comp
   const history = <section data-accepted-history />;
   const show = (activity: "running" | "completed") => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={history}
-      status={<ConversationStatusView t={t} lang="en" activity={activity} awaitingHuman={false} interruptedByShutdown={false}
+      status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "running" ? "running" : "idle"} interruptedByShutdown={false}
         work={{ running: [], pending: [], partial: false }} clock={clock} />} />, host));
   const check = (expected: string) => {
     const statuses = host.querySelectorAll(".conversation-status");

@@ -7,4 +7,5 @@ Stop settlement notice is not a Stop action.
 
 Do not mount another instance in an accepted row, compose the announcement into
 History, or infer Thread activity from the window's content. The screen binding
-supplies the selected activity, reply and Work facts and the display clock.
+supplies the same selected Thread status as the header, plus independent Work
+facts and the display clock. Work labels do not determine Thread status.
