@@ -99,6 +99,7 @@ pub struct MockOwner {
     local_ipc: bool,
     events_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<EventReply>>,
     pub event_args: Mutex<Vec<EventsWaitArgs>>,
+    events_called: tokio::sync::Notify,
     pub other_calls: Mutex<Vec<Command>>,
     handler: Box<Handler>,
     pub operation_epoch: AtomicUsize,
@@ -127,6 +128,7 @@ pub fn mock_transport(
             local_ipc,
             events_rx: tokio::sync::Mutex::new(rx),
             event_args: Mutex::new(Vec::new()),
+            events_called: tokio::sync::Notify::new(),
             other_calls: Mutex::new(Vec::new()),
             handler: Box::new(handler),
             operation_epoch: AtomicUsize::new(0),
@@ -183,6 +185,7 @@ impl Owner for MockOwner {
             panic!("fixture Welcome requested outside events.wait");
         };
         self.event_args.lock().unwrap().push(args);
+        self.events_called.notify_one();
         let (welcome, response) = match self.events_rx.lock().await.recv().await {
             Some(reply) => reply?,
             None => return pending().await,
@@ -264,6 +267,18 @@ impl Owner for MockOwner {
         };
         native_frame(&response).await?;
         Ok(response)
+    }
+}
+
+impl MockOwner {
+    pub async fn wait_for_events_call(&self, count: usize) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while self.event_args.lock().unwrap().len() < count {
+                self.events_called.notified().await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("waiting for events.wait call {count}"));
     }
 }
 
