@@ -158,7 +158,7 @@ export interface ProjectedSavedItem {
   /** Stable authoritative node/item identity; revision proof is separate. */
   readonly key: string;
   readonly source: NormalizedSavedItem;
-  readonly placedReply?: { readonly nodeId: string; readonly ordinal: number };
+  readonly placedReply?: { readonly nodeId: string; readonly ordinal: number; readonly writing: boolean };
   readonly canonicalKey?: string;
   readonly classification?: CanonicalCase;
   readonly toolIdentity?: "execution" | "call" | "unresolved";

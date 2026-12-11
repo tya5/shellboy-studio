@@ -42,6 +42,7 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
   readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
+  readonly selectedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: boolean }>;
   readonly placementRange?: WindowAcceptedSnapshot["range"];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
@@ -565,6 +566,11 @@ export class ConversationWindow {
     batch(() => {
       published = this.acceptedView.publish(publication, snapshot => {
         if (replacement) binding.handle.commitHandoffReplacement();
+        const terminal = snapshot.placement?.terminal;
+        if (terminal) {
+          const record = binding.handle.handoff.peek().find(record => record.replyId === terminal.reply_id);
+          if (record) binding.handle.releaseAcceptedHandoff(record.attemptId);
+        }
         if (!snapshot.ownerPlacement) {
           const savedAttempts = savedAttemptIds(snapshot.rows);
           for (const record of binding.handle.handoff.peek()) {
@@ -608,7 +614,14 @@ export class ConversationWindow {
     const last = page?.items.at(-1)?.selection?.ordinal;
     const placementRange = !placement ? undefined : !page ? prior.placementRange
       : first !== undefined && last !== undefined ? { first, last } : undefined;
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placementRange, disposed: false };
+    const previousReply = prior.epoch === selection.epoch && prior.revision === selection.revision ? prior.selectedReply : undefined;
+    const terminal = next?.terminal;
+    const live = next?.live;
+    const selectedReply = !page ? previousReply
+      : terminal?.state === 'saved' && terminal.position ? { reply_id: terminal.reply_id, position: terminal.position, writing: false }
+      : live && live.reply_id !== terminal?.reply_id ? { ...live, writing: true }
+      : terminal?.reply_id === previousReply?.reply_id ? undefined : previousReply;
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placementRange, selectedReply, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {

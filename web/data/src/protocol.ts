@@ -780,16 +780,19 @@ export interface ReplyPosition { readonly revision: number; readonly ordinal: nu
 export const OWN_SEND_CAPACITY = 8;
 export interface SelectedInputPosition { readonly node_id: string; readonly ordinal: number }
 export interface OutstandingInputPlacement { readonly client_operation_id: string; readonly position: SelectedInputPosition | null }
-export interface InputPlacement { readonly client_operation_id: string; readonly node_id: string; readonly ordinal: number }
+export type HistoryReplyTerminal = Readonly<{ reply_id: string } & (
+  { state: "saved"; position: ReplyPosition | null } | { state: "not_kept" }
+)>;
 export interface HistoryWindowPlacement {
   readonly instance_id: string;
   readonly read_sequence: number;
-  readonly input_placements: readonly InputPlacement[];
+  readonly terminal?: HistoryReplyTerminal;
   readonly outstanding_inputs: readonly OutstandingInputPlacement[];
   readonly live?: { readonly reply_id: string; readonly position: ReplyPosition };
 }
 export interface HistoryWindowArgs {
   include_placement?: boolean;
+  terminal_reply_id?: string;
   outstanding_operation_ids?: readonly string[];
   include_observation?: boolean;
   items?: boolean;

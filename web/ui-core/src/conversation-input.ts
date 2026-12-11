@@ -123,14 +123,26 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
 }
 
 function projectPlacedReply(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection): SavedItemProjection {
-  const live = snapshot.placement?.live;
+  const live = snapshot.selectedReply;
   const range = snapshot.range;
   const cut = snapshot.placementRange;
   if (!live || !range || !cut || live.position.revision !== snapshot.revision) return canonical;
   const { ordinal } = live.position;
-  if (ordinal < range.first || ordinal > range.last || ordinal < cut.first || ordinal > cut.last || snapshot.rows.some(row => row.node_id === live.reply_id)) return canonical;
+  if (ordinal < range.first || ordinal > range.last || ordinal < cut.first || ordinal > cut.last) return canonical;
 
-  const record = records.find(record => record.replyId === live.reply_id);
+  const key = replyDisplayKey(live.reply_id);
+  const saved = canonical.items.find(item => item.key === key);
+  const placement = { nodeId: live.reply_id, ordinal, writing: live.writing };
+  if (saved) return live.writing ? { ...canonical, items: canonical.items.map(item => item === saved ? { ...item, placedReply: placement } : item) } : canonical;
+  const unhydrated = canonical.items.find(item => item.source.nodeId === live.reply_id && item.source.kind === 'unavailable');
+  if (unhydrated && !live.writing) {
+    return { ...canonical, items: canonical.items.map(item => item === unhydrated ? { ...item, key, placedReply: placement } : item),
+      sequence: canonical.sequence?.map(entry => entry.kind === 'conversation' && entry.itemKey === unhydrated.key ? { ...entry, itemKey: key } : entry),
+      workGroups: canonical.workGroups?.map(group => ({ ...group, firstMemberKey: group.firstMemberKey === unhydrated.key ? key : group.firstMemberKey,
+        memberKeys: group.memberKeys.map(member => member === unhydrated.key ? key : member) })) };
+  }
+  if (snapshot.rows.some(row => row.node_id === live.reply_id)) return canonical;
+  const record = live.writing ? records.find(record => record.replyId === live.reply_id) : undefined;
   const facts = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? {
     key: live.reply_id, replyId: live.reply_id, text: '',
   }]), [scope]);
@@ -143,10 +155,9 @@ function projectPlacedReply(snapshot: WindowAcceptedSnapshot, scope: string, rec
   const projection = keySavedReplies(projectSavedItems(sources), snapshot.rows);
   const item = projection.items.find(item => 'domain' in item.source && item.source.recordId === (record?.key ?? live.reply_id));
   if (!item) return canonical;
-  const key = replyDisplayKey(live.reply_id);
   return {
     ...projection,
-    items: projection.items.map(entry => entry === item ? { ...entry, key, placedReply: { nodeId: live.reply_id, ordinal } } : entry),
+    items: projection.items.map(entry => entry === item ? { ...entry, key, placedReply: placement } : entry),
     sequence: projection.sequence?.map(entry => entry.kind === 'conversation' && entry.itemKey === item.key ? { ...entry, itemKey: key } : entry),
   };
 }

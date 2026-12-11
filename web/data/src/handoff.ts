@@ -113,7 +113,8 @@ export class Handoff {
       held.source.finish();
     } else if (outcome === "not_adopted") {
       if (this.active === attemptId) this.active = undefined;
-      this.releaseAccepted(attemptId);
+      if (!held?.record.replyId) this.releaseAccepted(attemptId);
+      else held.source.finish();
     }
   }
 
