@@ -31,43 +31,75 @@ pub(crate) fn admit<O: Owner>(
     if state.rescue_thread.is_some() || !authorized(state, headers) {
         return None;
     }
-    let team = matches!(request, RequestKind::TeamPost);
-    // Team requests already passed the authenticated front and are never local.
-    let site = headers.get("sec-fetch-site");
-    let same_origin = site.is_some_and(|v| v == "same-origin");
-    let single_site = headers.get_all("sec-fetch-site").iter().count() <= 1;
     let post = matches!(
         request,
         RequestKind::Post | RequestKind::TeamPost | RequestKind::ExportPost
     );
-    if headers.get_all(header::HOST).iter().count() != 1 || !single_site {
-        return None;
-    }
+    let local = !matches!(request, RequestKind::TeamPost)
+        && direct_browser(state.config.listen, peer, headers, post);
+    let site = headers.get("sec-fetch-site");
+    let same_origin = site.is_some_and(|v| v == "same-origin");
+    let single_site = headers.get_all("sec-fetch-site").iter().count() <= 1;
+    let single_host = headers.get_all(header::HOST).iter().count() == 1;
+    let post_origin = || {
+        headers.get_all(header::ORIGIN).iter().count() == 1
+            && headers
+                .get(header::ORIGIN)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|o| o.starts_with("http://") || o.starts_with("https://"))
+    };
     let valid = match request {
-        RequestKind::Post | RequestKind::TeamPost | RequestKind::ExportPost => {
-            headers.get_all(header::ORIGIN).iter().count() == 1
-                && headers
-                    .get(header::ORIGIN)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|o| o.starts_with("http://") || o.starts_with("https://"))
-                && (team || !site.is_some_and(|v| v == "cross-site"))
+        // Retain the existing shared file-action policy, separate from export.
+        RequestKind::Post if state.auth.is_disabled() => {
+            single_host
+                && post_origin()
+                && single_site
+                && (site.is_none() || same_origin)
+                && (local || extra_host(state, headers))
         }
-        RequestKind::Read => same_origin || site.is_none_or(|v| v == "none"),
+        // Team requests already passed the authenticated front and are never local.
+        RequestKind::Post | RequestKind::TeamPost => post_origin(),
+        RequestKind::ExportPost => {
+            single_host && post_origin() && single_site && !site.is_some_and(|v| v == "cross-site")
+        }
+        RequestKind::Read => {
+            single_host && single_site && (same_origin || site.is_none_or(|v| v == "none"))
+        }
         RequestKind::Navigation => {
-            same_origin
+            single_host
+                && single_site
+                && (same_origin || (local && site.is_some_and(|v| v == "none")))
                 && headers.get_all("sec-fetch-mode").iter().count() == 1
                 && headers
                     .get("sec-fetch-mode")
                     .is_some_and(|v| v == "navigate")
         }
     };
-    if !valid {
-        return None;
-    }
-    if !team && direct_browser(state.config.listen, peer, headers, post) {
-        return Some(BrowserAccess::Local);
-    }
-    Some(BrowserAccess::Remote)
+    valid.then_some(if local {
+        BrowserAccess::Local
+    } else {
+        BrowserAccess::Remote
+    })
+}
+
+fn extra_host<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|host| host.parse::<Authority>().ok())
+    else {
+        return false;
+    };
+    let name = host.host().trim_matches(['[', ']']);
+    !name.eq_ignore_ascii_case("localhost")
+        && !name
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+        && state
+            .config
+            .extra_hosts
+            .iter()
+            .any(|extra| extra.eq_ignore_ascii_case(name))
 }
 
 fn direct_browser(
