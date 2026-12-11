@@ -147,8 +147,14 @@ async fn stop_owner(bin: &Path, data: &Path, mut serve: Serve) {
         .await
         .expect("shutdown");
     assert!(status.success(), "shutdown request");
-    let child = &mut serve.child;
-    until("owner exit", || child.try_wait().unwrap().is_some()).await;
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::task::spawn_blocking(move || serve.child.wait()),
+    )
+    .await
+    .expect("owner exit watchdog")
+    .unwrap()
+    .unwrap();
 }
 
 async fn next_t(ws: &mut common_ws::Ws, t: &str) -> Value {
@@ -171,6 +177,13 @@ mod common_ws {
     pub type Ws = tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >;
+}
+
+async fn connected_owner_frame(ws: &mut common_ws::Ws, mut frame: Value) -> Value {
+    while frame["owner"]["state"] != "connected" {
+        frame = next_t(ws, "owner").await;
+    }
+    frame["owner"].clone()
 }
 
 /// The documented `shellboy-app:` form: an absolute folder path. A canonicalised Windows path carries the
@@ -2181,20 +2194,24 @@ impl Client {
         }
     }
 
-    async fn settled(&mut self, thread: &str) {
-        for _ in 0..200 {
-            let got = self.ok("thread.get", json!({"thread_id":thread})).await;
-            assert!(
-                got.get("recovery_reason").is_none_or(Value::is_null),
-                "synthetic request entered recovery: {}",
-                got["recovery_reason"]
-            );
-            if got.get("run_id").is_none_or(Value::is_null) {
-                return;
+    async fn settled(&mut self, owner: &IpcOwner, thread: &str) {
+        let mut cursor = Self::event_cursor(owner).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let got = self.ok("thread.get", json!({"thread_id":thread})).await;
+                assert!(
+                    got.get("recovery_reason").is_none_or(Value::is_null),
+                    "synthetic request entered recovery: {}",
+                    got["recovery_reason"]
+                );
+                if got.get("run_id").is_none_or(Value::is_null) {
+                    return;
+                }
+                Self::wait_owner_change(owner, thread, &mut cursor).await;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("thread did not settle");
+        })
+        .await
+        .expect("thread did not settle");
     }
 }
 
@@ -2435,7 +2452,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     for text in ["first", "second", "third"] {
         c.ok("message.send", json!({"thread_id":thread,"text":text}))
             .await;
-        c.settled(&thread).await;
+        c.settled(&owner, &thread).await;
     }
     let history = c
         .ok("history.list", json!({"thread_id":thread,"limit":200}))
@@ -2731,7 +2748,7 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
                 && row["sender"]["label"] == "Studio probe"),
         "{owed}"
     );
-    c.settled(&thread).await;
+    c.settled(&owner, &thread).await;
 
     // Create a real Summary through the owner, rather than writing fixtures into its DB.
     let sources = c
@@ -2931,23 +2948,27 @@ async fn an_app_message_is_recorded_as_from_the_app() {
     assert!(row["title"].is_string(), "{row}");
     assert_eq!(row["cwd"], root.to_str().unwrap());
 
+    let mut cursor = Client::event_cursor(&owner).await;
     let sent = call("thread.send", json!({"text": "from the page"})).await;
     assert_eq!(sent["ok"], true, "{sent}");
-    let mut sender = Value::Null;
-    for _ in 0..200 {
-        let read = call("thread.messages", json!({"limit": 50})).await;
-        assert_eq!(read["ok"], true, "{read}");
-        if let Some(item) = read["result"]["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|i| i["kind"] == "user")
-        {
-            sender = item["provenance"]["sender"].clone();
-            break;
+    let id = sent["result"]["message_id"].as_str().expect("sent node");
+    let sender = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let read = call("thread.messages", json!({"limit": 50})).await;
+            assert_eq!(read["ok"], true, "{read}");
+            if let Some(item) = read["result"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["kind"] == "user" && i["node_id"] == id)
+            {
+                return item["provenance"]["sender"].clone();
+            }
+            Client::wait_owner_change(&owner, &thread, &mut cursor).await;
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    })
+    .await
+    .expect("the exact app message reaches History");
     assert_eq!(sender["label"], format!("app:{artifact}"), "{sender}");
     assert_ne!(sender["kind"], "human", "{sender}");
 
@@ -3220,14 +3241,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut c = Client { ws, next: 0 };
     let hello = next_t(&mut c.ws, "hello").await;
-    until("the bridge hears the owner", || {
-        matches!(
-            state.hub.owner_state(),
-            shellboy_studio::envelope::OwnerState::Connected { .. }
-        )
-    })
-    .await;
-    let _ = hello;
+    connected_owner_frame(&mut c.ws, hello).await;
     let thread = c
         .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
         .await["thread_id"]
@@ -3343,7 +3357,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
         "Hello world".starts_with(text.trim_end()) || text.contains("Hello"),
         "{text}"
     );
-    c.settled(&thread).await;
+    c.settled(&owner, &thread).await;
     let window_args =
         json!({"thread_id":thread,"before":99,"after":0,"excerpt_chars":4096,"items":true});
     let window = c.ok("history.window", window_args.clone()).await;
@@ -3403,7 +3417,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     assert_eq!(stopping["run_id"], run_id.as_str(), "{stopping}");
     assert_eq!(stopping["state"], "stopping", "{stopping}");
     gate.notify_one();
-    c.settled(&stop_thread).await;
+    c.settled(&owner, &stop_thread).await;
     let stopped = c.ok("run.get", json!({"run_id":run_id})).await;
     assert_eq!(stopped["run_id"], run_id.as_str(), "{stopped}");
     assert_eq!(stopped["state"], "stopped", "{stopped}");
@@ -4813,7 +4827,6 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
 
 #[tokio::test]
 async fn core_machine_picker_registers_a_real_file_without_copying() {
-    use shellboy_studio::envelope::OwnerState;
     let bin = PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("SHELLBOY_BIN"));
     let root = temp_root();
     let data = root.join("data");
@@ -4832,18 +4845,13 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
         .insert("cookie", cookie.parse().unwrap());
     let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut client = Client { ws, next: 0 };
-    assert_eq!(
-        next_t(&mut client.ws, "hello").await["path_browse"],
-        "available"
-    );
-    until("picker owner connected", || {
-        matches!(state.hub.owner_state(), OwnerState::Connected { .. })
-    })
-    .await;
-    let OwnerState::Connected { info } = state.hub.owner_state() else {
-        unreachable!()
-    };
-    let instance = info.instance_id.unwrap();
+    let hello = next_t(&mut client.ws, "hello").await;
+    assert_eq!(hello["path_browse"], "available");
+    let connected = connected_owner_frame(&mut client.ws, hello).await;
+    let instance = connected["info"]["instance_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let thread = client.ok("thread.create", json!({"cwd": root})).await["thread_id"]
         .as_str()
         .unwrap()
@@ -4872,7 +4880,7 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
     let args = json!({"thread_id":thread, "paths":[choice["path"]], "kind":"file"});
     let operation = format!(
         "{}:{}",
-        info.operation_epoch.as_deref().unwrap(),
+        connected["info"]["operation_epoch"].as_str().unwrap(),
         uuid::Uuid::new_v4()
     );
     let (receipt, _) = client

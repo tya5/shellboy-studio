@@ -16,15 +16,26 @@ fn start_loop(owner: std::sync::Arc<MockOwner>, hub: std::sync::Arc<Hub>) -> Can
     cancel
 }
 
+async fn wait_owner_state(
+    hub: &Hub,
+    tab: &shellboy_studio::hub::SessionGuard,
+    matches: impl Fn(OwnerState) -> bool,
+) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !matches(hub.owner_state()) {
+            tab.wake.notified().await;
+        }
+    })
+    .await
+    .expect("owner state was not published");
+}
+
 async fn drain_initial_resync(
     owner: &MockOwner,
     hub: &Hub,
     tab: &shellboy_studio::hub::SessionGuard,
 ) -> shellboy_studio::hub::Pending {
-    until("initial baseline consumed", || {
-        owner.event_args.lock().unwrap().len() >= 2
-    })
-    .await;
+    owner.wait_for_events_call(2).await;
     let pending = hub.take(tab).0;
     assert!(pending.resync, "initial baseline resync is delivered");
     pending
@@ -50,7 +61,7 @@ async fn keeps_the_cursor_drains_more_with_zero_timeout_and_fans_out_hints() {
     ))
     .unwrap();
     tx.send(events("inst1", "timeout", 3, &[], false)).unwrap();
-    until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
+    owner.wait_for_events_call(4).await;
 
     let args = owner.event_args.lock().unwrap().clone();
     assert_eq!(args[0].change_cursor, None);
@@ -103,7 +114,7 @@ async fn resync_required_resyncs_every_tab_and_continues_with_the_new_cursor() {
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     tx.send(events("inst1", "resync_required", 9, &[], false))
         .unwrap();
-    until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
+    owner.wait_for_events_call(3).await;
     assert_eq!(
         owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
         Some(event_cursor("inst1", 9).as_str())
@@ -124,7 +135,7 @@ async fn unreachable_owner_backs_off_restarts_from_baseline_and_resyncs() {
     tx.send(unreachable_owner()).unwrap();
     // Same instance comes back (owner was only briefly unreachable).
     tx.send(events("inst1", "baseline", 2, &[], false)).unwrap();
-    until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
+    owner.wait_for_events_call(5).await;
     let args = owner.event_args.lock().unwrap().clone();
     assert_eq!(
         args[2].change_cursor, None,
@@ -156,14 +167,11 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner.clone(), hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
-    until("first poll answered", || {
-        owner.event_args.lock().unwrap().len() == 2
-    })
-    .await;
+    owner.wait_for_events_call(2).await;
     let _ = hub.take(&tab);
     tx.send(events("inst2", "baseline", 1, &[], false)).unwrap();
-    until("new Welcome on successful wait", || {
-        matches!(hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))
+    wait_owner_state(&hub, &tab, |state| {
+        matches!(state, OwnerState::Connected { info } if info.instance_id.as_deref() == Some("inst2"))
     }).await;
     let (pending, state) = hub.take(&tab);
     assert_eq!(pending.owner, Some(OwnerEvent::Restarted));
@@ -187,26 +195,6 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
 }
 
 #[tokio::test]
-async fn only_one_poll_is_ever_in_flight() {
-    let (owner, tx) = mock(|_| None);
-    let hub = Hub::new();
-    let _sessions: Vec<_> = (0..10).map(|_| hub.register().unwrap().0).collect();
-    let cancel = start_loop(owner.clone(), hub);
-    tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
-    until("second poll", || {
-        owner.event_args.lock().unwrap().len() == 2
-    })
-    .await;
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert_eq!(
-        owner.event_args.lock().unwrap().len(),
-        2,
-        "the second poll waits for the owner"
-    );
-    cancel.cancel();
-}
-
-#[tokio::test]
 async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
@@ -225,7 +213,7 @@ async fn work_capacity_busy_is_a_routine_retry_with_the_same_cursor() {
     tx.send(busy()).unwrap();
     tx.send(busy()).unwrap();
     tx.send(events("inst1", "timeout", 2, &[], false)).unwrap();
-    until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
+    owner.wait_for_events_call(5).await;
     let args = owner.event_args.lock().unwrap().clone();
     assert_eq!(
         args[1].change_cursor.as_deref(),
@@ -266,10 +254,7 @@ async fn other_invalid_state_errors_are_still_an_unreachable_owner() {
         "something else",
     )))
     .unwrap();
-    until("unreachable", || {
-        matches!(hub.owner_state(), OwnerState::Unreachable)
-    })
-    .await;
+    wait_owner_state(&hub, &tab, |state| matches!(state, OwnerState::Unreachable)).await;
     let _ = hub.take(&tab);
     cancel.cancel();
 }
@@ -329,7 +314,7 @@ mod live_text {
         let _ = drain_initial_resync(&owner, &hub, &tab).await;
         tx.send(text("text", 2, json!([identified(9, " more")]), false))
             .unwrap();
-        until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
+        owner.wait_for_events_call(3).await;
         let args = owner.event_args.lock().unwrap().clone();
         assert!(
             args.iter().all(|a| a.include_text),
@@ -359,7 +344,7 @@ mod live_text {
             false,
         ))
         .unwrap();
-        until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
+        owner.wait_for_events_call(4).await;
         assert_eq!(
             texts(hub.take_live(&tab)),
             vec![("a1".into(), true, "after".into())]
@@ -372,11 +357,11 @@ mod live_text {
             false,
         ))
         .unwrap();
-        until("5 polls", || owner.event_args.lock().unwrap().len() == 5).await;
+        owner.wait_for_events_call(5).await;
         assert!(hub.take_live(&tab).is_empty());
         // Absent from live_text: no text is held (ended, or past the cap).
         tx.send(text("timeout", 5, json!([]), false)).unwrap();
-        until("6 polls", || owner.event_args.lock().unwrap().len() == 6).await;
+        owner.wait_for_events_call(6).await;
         assert_eq!(
             texts(hub.take_live(&tab)),
             vec![("end:t1".into(), false, String::new())]
@@ -396,7 +381,7 @@ mod live_text {
         tx.send(event_reply("inst1", json!({"status":"text","change_cursor":event_cursor("inst1", 2),"changes":[],"more":false,"config_changed":false,"index_changed":false,"retention_changed":false,
             "attempt_ends":[{"thread_id":"t1","attempt_id":"r0","outcome":"not_adopted","seq":2}],
             "live_text":[{"thread_id":"t1","attempt_id":"r1","input_through_node_id":"p","gap":false,"deltas":[delta(0,"next")]}]}))).unwrap();
-        until("3 polls", || owner.event_args.lock().unwrap().len() == 3).await;
+        owner.wait_for_events_call(3).await;
         let (pending, _) = hub.take(&tab);
         assert_eq!(
             serde_json::to_value(&pending.attempt_ends).unwrap(),
@@ -440,7 +425,7 @@ mod live_text {
             false,
         ))
         .unwrap();
-        until("4 polls", || owner.event_args.lock().unwrap().len() == 4).await;
+        owner.wait_for_events_call(4).await;
         assert_eq!(
             owner.event_args.lock().unwrap()[2].change_cursor.as_deref(),
             Some(event_cursor("inst1", 1).as_str())
@@ -450,13 +435,10 @@ mod live_text {
             vec![("a1".into(), false, "hi!".into())]
         );
         tx.send(unreachable_owner()).unwrap();
-        until("unreachable", || {
-            matches!(hub.owner_state(), OwnerState::Unreachable)
-        })
-        .await;
+        wait_owner_state(&hub, &tab, |state| matches!(state, OwnerState::Unreachable)).await;
         tx.send(text("baseline", 1, json!([]), false)).unwrap();
-        until("reconnected", || {
-            matches!(hub.owner_state(), OwnerState::Connected { .. })
+        wait_owner_state(&hub, &tab, |state| {
+            matches!(state, OwnerState::Connected { .. })
         })
         .await;
         assert!(

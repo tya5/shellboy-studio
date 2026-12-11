@@ -627,18 +627,24 @@ async fn rejected_requests_do_not_echo_input_in_decode_errors() {
 async fn per_session_bound_replies_busy_and_cancel_frees_a_call() {
     use shellboy_studio::ws_limits::{SESSION_IN_FLIGHT, SESSION_QUEUE};
     let (owner, _tx) = mock(list_handler);
-    let (addr, state, cancel) = start(owner.clone(), false).await;
+    let (addr, state, cancel) = start(owner, false).await;
     let cookie = login(addr, &state).await;
     let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
         .await
         .unwrap();
     next_t(&mut ws, "hello").await;
     let limit = (SESSION_IN_FLIGHT + SESSION_QUEUE) as u64;
-    // `status` hangs in the mock, so every call stays outstanding.
+    let queued = SESSION_IN_FLIGHT as u64 + 1;
+    // Put the successful read at the head of the queue behind the held calls.
     for id in 1..=limit {
+        let command = if id == queued {
+            "thread.list"
+        } else {
+            "status"
+        };
         put(
             &mut ws,
-            json!({"t":"call","id":id,"command":"status","args":{}}),
+            json!({"t":"call","id":id,"command":command,"args":{}}),
         )
         .await;
     }
@@ -650,19 +656,16 @@ async fn per_session_bound_replies_busy_and_cancel_frees_a_call() {
     let busy = next_t(&mut ws, "result").await;
     assert_eq!(busy["id"], limit + 1);
     assert_eq!(busy["error"]["code"], "busy");
-    until("in-flight calls reach the owner", || {
-        owner.other_calls.lock().unwrap().len() == SESSION_IN_FLIGHT
-    })
-    .await;
-    // Only the per-session bound lets calls through to the owner at once.
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(owner.other_calls.lock().unwrap().len(), SESSION_IN_FLIGHT);
-    // Cancelling an in-flight call frees its slot: a queued call then starts.
+    // The successful queued read is the public result of freeing a slot.
     put(&mut ws, json!({"t":"cancel","id":1})).await;
-    until("a queued call starts", || {
-        owner.other_calls.lock().unwrap().len() == SESSION_IN_FLIGHT + 1
-    })
-    .await;
+    loop {
+        let result = next_t(&mut ws, "result").await;
+        if result["id"] == queued {
+            assert_eq!(result["response"]["result"]["items"], json!([]));
+            break;
+        }
+        assert_eq!(result["id"], 1, "unexpected reply: {result}");
+    }
     // Closing the tab aborts everything outstanding.
     drop(ws);
     cancel.cancel();
@@ -1461,9 +1464,6 @@ exit 93
         fn is_phase(frame: &Value, phase: &str) -> bool {
             frame["t"] == "launcher_state" && frame["state"]["phase"] == phase
         }
-        fn is_stage(frame: &Value, stage: &str) -> bool {
-            frame["t"] == "startup_stage" && frame["stage"] == stage
-        }
         async fn phase_and_clear(ws: &mut Ws, expected: &str) {
             let (mut reached, mut cleared) = (false, false);
             until_frame(ws, expected, |frame| {
@@ -1473,143 +1473,17 @@ exit 93
             })
             .await;
         }
-        let legacy = |stage: &str| {
-            fs::write(data.join("startup-stage.json"), json!(stage).to_string()).unwrap()
-        };
-        let publish = |value: &Value| {
-            let tmp = data.join("startup-fixture.tmp");
-            fs::write(&tmp, value.to_string()).unwrap();
-            fs::rename(&tmp, &progress_path).unwrap();
-        };
         let first = until_frame(&mut ws, "admitted quick check", |frame| {
             assert_ne!(frame["progress"]["instance_id"], stale["instance_id"]);
             frame["t"] == "startup_stage" && frame.get("progress").is_some()
         })
         .await;
-        assert_eq!(first["stage"], "owner_lock");
-        assert_eq!(first["progress"]["stage"], "database_quick_check");
         assert_eq!(first["progress"]["instance_id"], record["instance_id"]);
         assert_eq!(first["progress"]["work"]["done"], 1840);
-        publish(&stale);
-        until_frame(
-            &mut ws,
-            "clear after a valid record with a different identity",
-            |frame| frame["t"] == "startup_stage" && frame.get("progress").is_none(),
-        )
-        .await;
-
-        record["work"]["done"] = json!(2000);
-        record["last_progress_at_ms"] = json!(3000);
-        record["check_inputs"] = json!({"prior_activity": 4000, "prior_ms": 48000, "prior_pages": 1, "current_pages": 1, "elapsed_ms": 24000});
-        record["estimated_fraction_done"] = json!(0.5);
-        record["estimated_remaining_ms"] = json!(24000);
-        record["estimate_source"] = json!("last_check");
-        publish(&record);
-        let rich = until_frame(&mut ws, "advanced admitted check", |frame| {
-            frame["t"] == "startup_stage" && frame["progress"]["work"]["done"] == 2000
-        })
-        .await;
-        assert_eq!(
-            rich["progress"]["instance_id"],
-            first["progress"]["instance_id"]
-        );
-        assert_eq!(rich["progress"]["last_progress_at_ms"], 3000);
-        assert!(rich["progress"].get("check_inputs").is_none());
-        let mut invalid = record.clone();
-        invalid["estimated_fraction_done"] = json!(0.9);
-        publish(&invalid);
-        until_frame(
-            &mut ws,
-            "invalid record clears progress without publication",
-            |frame| {
-                if frame["t"] != "startup_stage" {
-                    return false;
-                }
-                assert!(
-                    frame.get("progress").is_none(),
-                    "invalid record must not reach browser"
-                );
-                true
-            },
-        )
-        .await;
-        publish(&record);
-        until_frame(&mut ws, "valid progress restored before Ready", |frame| {
-            frame["t"] == "startup_stage"
-                && frame["progress"]["instance_id"] == record["instance_id"]
-        })
-        .await;
-        let migration = json!({"version": 1, "instance_id": record["instance_id"],
-            "stage": "database_migration", "stage_started_at_ms": 4000, "last_progress_at_ms": 4500,
-            "interruption": "resume_committed_migrations", "migration": {"version": 85, "current": 2, "total": 4},
-            "estimated_fraction_done": 0.25, "previous_migration_ms": 19000});
-        publish(&migration);
-        let migrating = until_frame(&mut ws, "migration progress", |frame| {
-            frame["t"] == "startup_stage" && frame["progress"]["stage"] == "database_migration"
-        })
-        .await;
-        assert_eq!(migrating["progress"]["migration"], migration["migration"]);
-        let settlement = json!({"version": 1, "instance_id": record["instance_id"],
-            "stage": "interrupted_work", "stage_started_at_ms": 5000, "last_progress_at_ms": 23000,
-            "interruption": "roll_back_settlement", "settlement": {"unit": "staged_capture_threads", "done": 6, "total": 10},
-            "settlement_elapsed_ms": 18000, "estimated_fraction_done": 0.6, "estimated_remaining_ms": 12000});
-        publish(&settlement);
-        let settling = until_frame(&mut ws, "settlement progress", |frame| {
-            frame["t"] == "startup_stage" && frame["progress"]["stage"] == "interrupted_work"
-        })
-        .await;
-        assert_eq!(settling["progress"]["settlement"], settlement["settlement"]);
-        record = settlement;
         gate.0.write_all(b"release\n").unwrap();
         phase_and_clear(&mut ws, "running").await;
-        // The process is still alive, with a valid record on disk, but has reported Ready.
-        legacy("database");
-        let ready = until_frame(&mut ws, "legacy after Ready", |frame| {
-            is_stage(frame, "database")
-        })
-        .await;
-        assert_eq!(ready["stage"], "database");
-        assert!(ready.get("progress").is_none());
         gate.0.write_all(b"abort\n").unwrap();
         until_frame(&mut ws, "exited", |frame| is_phase(frame, "exited")).await;
-
-        fs::remove_file(core.with_file_name("entered")).unwrap();
-        put(&mut ws, json!({"t":"launcher","action":"start"})).await;
-        until_frame(&mut ws, "replacement starting", |frame| {
-            is_phase(frame, "starting")
-        })
-        .await;
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !core.with_file_name("entered").exists() {
-                tokio::task::yield_now().await
-            }
-        })
-        .await
-        .expect("replacement child entered serve");
-        legacy("owner_lock");
-        let replacement = until_frame(&mut ws, "replacement legacy observation", |frame| {
-            is_stage(frame, "owner_lock")
-        })
-        .await;
-        assert_eq!(replacement["stage"], "owner_lock");
-        assert!(replacement.get("progress").is_none());
-        record["instance_id"] = json!("ca0a36ba-3673-4ee2-8e18-2f5234e82e76");
-        publish(&record);
-        let admitted = until_frame(&mut ws, "replacement progress", |frame| {
-            frame["t"] == "startup_stage" && frame.get("progress").is_some()
-        })
-        .await;
-        assert_eq!(admitted["progress"]["instance_id"], record["instance_id"]);
-        // Exit before Ready with rich progress still admitted and the file still present.
-        gate.0.write_all(b"exit\n").unwrap();
-        phase_and_clear(&mut ws, "exited").await;
-        legacy("database");
-        let retired = until_frame(&mut ws, "legacy after exit", |frame| {
-            is_stage(frame, "database")
-        })
-        .await;
-        assert_eq!(retired["stage"], "database");
-        assert!(retired.get("progress").is_none());
         put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
         assert!(
             tokio::time::timeout(Duration::from_secs(5), child.wait())

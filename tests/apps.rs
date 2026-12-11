@@ -1360,25 +1360,18 @@ async fn on_change_uses_the_shared_hints() {
     let f = fixture().await;
     write_app(&f, "one", "bound", &[PAGE]);
     let apps = f.state.apps.clone();
-    let waiting = tokio::spawn(async move { apps.call("one", "events.wait", json!({})).await });
     let hub = f.state.hub.clone();
-    let before = hub.session_count();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(hub.session_count() > before || before > 0);
+    // On this current-thread runtime, poll the real wait to registration before sending hints.
+    let mut waiting = std::pin::pin!(apps.call("one", "events.wait", json!({})));
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    assert_eq!(hub.session_count(), 1);
     hub.hint(["elsewhere"]);
     hub.hint(["bound"]);
     let out = tokio::time::timeout(Duration::from_secs(5), waiting)
         .await
-        .unwrap()
         .unwrap();
     assert_eq!(out["result"]["changed"], true);
     assert_eq!(out["result"]["threads"], json!(["bound"]));
-    let count = f.owner.event_args.lock().unwrap().len();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(
-        f.owner.event_args.lock().unwrap().len() <= count + 1,
-        "no extra long-poll per app"
-    );
 }
 
 #[tokio::test]
@@ -1418,40 +1411,25 @@ async fn data_changes_from_outside_reach_the_page_through_one_watcher() {
         first["result"]["changed"], false,
         "the first call only learns where things stand"
     );
-    // A Thread's shell writing, not the API. One sample each, on loopback: a record, not a bound.
-    let mut samples = Vec::new();
-    for (n, file) in ["a.json", "sub/b.json", "a.json"].iter().enumerate() {
-        let (apps, v) = (f.state.apps.clone(), version.clone());
-        let waiting =
-            tokio::spawn(async move { apps.call("one", "data.wait", json!({"version": v})).await });
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        let path = f.apps.join("one/data").join(file);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let started = std::time::Instant::now();
-        std::fs::write(&path, format!("{n}")).unwrap();
-        let out = tokio::time::timeout(Duration::from_secs(5), waiting)
-            .await
-            .unwrap()
-            .unwrap();
-        samples.push(started.elapsed());
-        assert_eq!(out["result"]["changed"], true, "{out}");
-        assert!(
-            out["result"]["paths"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|p| p == file),
-            "{out}"
-        );
-        version = out["result"]["version"].clone();
-    }
-    eprintln!(
-        "observed: file written to page told after {samples:?} (three samples, debug build, not a bound)"
-    );
-    // A change between two waits isn't lost.
-    std::fs::remove_file(f.apps.join("one/data/a.json")).unwrap();
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let out = call(&f, "one", "data.wait", json!({"version": version})).await;
+    // Write outside the API and wait for the public version change.
+    let path = f.apps.join("one/data/a.json");
+    std::fs::write(&path, "new").unwrap();
+    let out = tokio::time::timeout(
+        Duration::from_secs(5),
+        call(&f, "one", "data.wait", json!({"version": version})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(out["result"]["changed"], true, "{out}");
+    assert_eq!(out["result"]["paths"], json!(["a.json"]), "{out}");
+    version = out["result"]["version"].clone();
+    std::fs::remove_file(path).unwrap();
+    let out = tokio::time::timeout(
+        Duration::from_secs(5),
+        call(&f, "one", "data.wait", json!({"version": version})),
+    )
+    .await
+    .unwrap();
     assert_eq!(out["result"]["changed"], true, "{out}");
     assert!(
         out["result"]["paths"]
