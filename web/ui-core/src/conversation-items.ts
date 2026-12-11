@@ -73,7 +73,7 @@ function preserveDisplayMetadata(from:NormalizedSavedItem,to:NormalizedSavedItem
  const facts=displayMetadata.get(from),identity=displaySourceIdentity.get(from);if(facts&&identity){displayMetadata.set(to,facts);displaySourceIdentity.set(to,identity);}
 }
 /** Project the current live preview directly; saved rows remain the sole persisted body owner. */
-export function projectOwnedHandoffFacts(scope: string, records: readonly HandoffRecord[]): readonly NormalizedSavedItem[] {
+export function projectOwnedHandoffFacts(scope: string, records: readonly (Pick<HandoffRecord, "text" | "replyId" | "key"> & Partial<Pick<HandoffRecord, "attemptId">>)[]): readonly NormalizedSavedItem[] {
   const sources = records.flatMap(record => record.text || record.replyId ? [{
     domain: "live" as const, namespace: "handoff" as const, scope, recordId: record.key,
     attemptId: record.attemptId, kind: "text" as const, text: record.text,
@@ -158,6 +158,7 @@ export interface ProjectedSavedItem {
   /** Stable authoritative node/item identity; revision proof is separate. */
   readonly key: string;
   readonly source: NormalizedSavedItem;
+  readonly placedReply?: { readonly nodeId: string; readonly ordinal: number };
   readonly canonicalKey?: string;
   readonly classification?: CanonicalCase;
   readonly toolIdentity?: "execution" | "call" | "unresolved";

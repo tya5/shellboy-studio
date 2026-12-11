@@ -1041,7 +1041,7 @@ export class AppModel {
     const scope = this.ownMutationScope();
     const capability = reader.acceptedView.currentCapability;
     const lifetime = handle.liveEpoch();
-    const workValue = handle.work.value.value;
+    const workValue = snapshot.ownerPlacement ? undefined : handle.work.value.value;
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
@@ -1062,11 +1062,11 @@ export class AppModel {
     const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
     const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
-    const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement);
+    const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement, snapshot.ownerPlacement);
     return { ...input, identity: { ...identity, work: input.identity.work },
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
-        && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
+        && (snapshot.ownerPlacement || handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
   }
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {
@@ -1074,6 +1074,7 @@ export class AppModel {
     if (!reader.acceptedView.isCurrent(snapshot)) return;
     reader.refreshConversationInput(snapshot, () => this.windowConversationSource(reader, handle, snapshot).identity);
     const currentSnapshot = reader.acceptedView.peek();
+    if (currentSnapshot.ownerPlacement) return;
     const tailComplete = currentSnapshot.total === 0 || currentSnapshot.range?.last === currentSnapshot.total - 1;
     const candidate = tailComplete ? latestAssistant(currentSnapshot.rows) : undefined;
     if (candidate?.node_id !== undefined && (candidate.items === null || candidate.items?.some((item) => item.kind === "text" && item.text_complete === false))) {
@@ -1372,7 +1373,7 @@ export class AppModel {
     if (!region.retire.length || !this.ownSendCurrent?.()) return;
     const rows = this.ownMutationRows(region.scope);
     const sameRow = (a: PendingOwnMessage, b: PendingOwnMessage) => a.operationId === b.operationId
-      && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId
+      && a.threadId === b.threadId && a.scope === b.scope && a.messageId === b.messageId && a.receiptId === b.receiptId
       && a.phase === b.phase && a.plainMessageSend === b.plainMessageSend && a.attachmentDraftSend === b.attachmentDraftSend;
     if (rows.length !== region.cohort.length || rows.some((row, index) => !sameRow(row, region.cohort[index]!)) || !current()) return;
     const retiring = new Set(region.retire.map(row => row.operationId));

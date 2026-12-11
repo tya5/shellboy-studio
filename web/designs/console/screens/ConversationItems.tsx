@@ -9,6 +9,7 @@ import type { PositionedOwnSendRow } from '../../../ui-core/src/own-send-present
 /** Internal normalized presentation input, not a Core wire DTO or a body proof. */
 export type ConversationItemSource = import("../../../ui-core/src/conversation-items").NormalizedSavedItem;
 export interface ConversationItem {
+  readonly placedReply?: import("../../../ui-core/src/conversation-items").ProjectedSavedItem["placedReply"];
   readonly classification?: import("../../../ui-core/src/conversation-items").CanonicalCase;
   key: string;
   source: ConversationItemSource;
@@ -153,8 +154,8 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     prior.current = next;
     return next;
   }, [slots, indexed, viewport?.fallback]);
-  const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : slot.item?.source.nodeId), [slots]);
-  const ordinals = useMemo(() => slots.map(slot => ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
+  const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : (slot.item?.placedReply?.nodeId ?? slot.item?.source.nodeId)), [slots]);
+  const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
@@ -183,8 +184,8 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
   });
   if (normalizedSequence) {
     const row = (key: string, children: ComponentChildren, item?: ConversationItem, work = false, hosted = false, measure?: RefCallback<HTMLElement>) =>
-      <div ref={measure} data-viewport-key={measure ? `item:${key}` : undefined} class={`conversation-row${hosted ? " conversation-answer-child" : ""}`} key={`item:${key}`} data-item-key={item?.key} data-key={item?.key} data-node={item?.source.nodeId} data-work-item-key={work ? item?.key : undefined}
-        data-anchor-local={!item?.source.nodeId ? "" : undefined}
+      <div ref={measure} data-viewport-key={measure ? `item:${key}` : undefined} class={`conversation-row${hosted ? " conversation-answer-child" : ""}`} key={`item:${key}`} data-item-key={item?.key} data-key={item?.key} data-node={item?.placedReply?.nodeId ?? item?.source.nodeId} data-work-item-key={work ? item?.key : undefined}
+        data-anchor-local={!item?.placedReply && !item?.source.nodeId ? "" : undefined}
         data-handoff-attempt={item?.source.kind === "text" && "domain" in item.source && item.source.domain === "live" && item.source.namespace === "handoff" ? item.source.attemptId : undefined}
         data-own-presentation={item ? undefined : ""} data-own-placement={item ? undefined : "suffix"}>{children}</div>;
     const renderLocal = (tail: PositionedOwnSendRow, measure?: RefCallback<HTMLElement>) => {

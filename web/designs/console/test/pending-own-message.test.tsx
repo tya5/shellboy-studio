@@ -1200,7 +1200,7 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
 
 
 it('owner placement moves an accepted send from the Outbox to its selected History row', async () => {
- const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node';
+ const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node', reply = 'owner-placed-reply';
  const host = document.createElement('div'); document.body.append(host);
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
@@ -1232,6 +1232,25 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    });
    expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
    expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
+   const queued = window([operation]);
+   const queuedCut = signalArrival(() => {
+     const snapshot = f.model.longReader.value?.acceptedView.current;
+     return snapshot?.placement?.outstanding_inputs.some(input =>
+       input.client_operation_id === operation && input.position === null) ? snapshot : undefined;
+   });
+   const draft = 'Reply outside the selected range';
+   await act(async () => {
+     f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(104), reply_id: reply,
+       position: { revision: 1, ordinal: 0 }, gap: false, deltas: [{ offset: 0, reasoning: false, text: draft }] });
+     hint();
+     f.t.ok((await queued).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: {
+       instance_id: 'i1', read_sequence: 2, live: { reply_id: reply, position: { revision: 1, ordinal: 0 } },
+       outstanding_inputs: [{ client_operation_id: operation, position: null }],
+     } });
+     await queuedCut.promise;
+   });
+   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
+   expect(host.textContent).not.toContain(draft);
    const placed = window([operation]);
    const publication = signalArrival(() => {
      const snapshot = f.model.longReader.value?.acceptedView.current;
@@ -1240,12 +1259,16 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    });
    await act(async () => {
      hint();
-     f.t.ok((await placed).id, { thread_id: thread, total: 1, revision: 1, items: [{ node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } }], placement: { instance_id: 'i1', read_sequence: 2, outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }] } });
+     f.t.ok((await placed).id, { thread_id: thread, total: 1, revision: 1, items: [
+       { node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } },
+     ], placement: { instance_id: 'i1', read_sequence: 3, live: { reply_id: reply, position: { revision: 1, ordinal: 1 } }, outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }] } });
      await publication.promise;
    });
    expect(host.querySelector('[data-conversation-outbox]')).toBeNull();
    const rows = host.querySelectorAll(`[data-node="${node}"]`);
    expect(rows).toHaveLength(1);
    expect(rows[0]?.textContent).toContain(text);
+   expect(host.querySelector(`[data-node="${reply}"]`)).toBeNull();
+   expect(host.textContent).not.toContain(draft);
  } finally { await act(async () => render(null, host)); f.model.dispose(); f.data.stop(); host.remove(); }
 });
