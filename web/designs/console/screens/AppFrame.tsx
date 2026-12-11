@@ -8,7 +8,7 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { formatNumber, formatRoute, statusLabel, threadStatus, threadStatusLabel } from "../../../ui-core/src";
+import { formatNumber, formatRoute, statusLabel, threadStatusLabel, type ThreadPresentation } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
@@ -63,14 +63,13 @@ export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading:
 export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread">;
-export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFold, pendingFallback = 0, ...slots }: OccurrenceRowProps & {
-  node: SidebarOccurrence; live: SidebarOccurrence["row"]; flat: boolean; selected?: string; t: Translate;
-  lang: Lang; onFold(open: boolean): void; pendingFallback?: number;
+export function AppSidebarOccurrence({ node, presentation, flat, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
+  node: SidebarOccurrence; presentation: ThreadPresentation; flat: boolean; selected?: string; t: Translate;
+  lang: Lang; onFold(open: boolean): void;
 }) {
   const { occurrence, row, position } = node;
   const id = row.thread_id;
-  const pending = live.awaiting_named_count ?? pendingFallback;
-  const status = threadStatus(live.activity, pending);
+  const { summary: live, status, pending, pendingExact } = presentation;
   const number = (value: number) => formatNumber(value, lang);
   const count = node.totals?.count;
   const running = node.totals?.running;
@@ -82,7 +81,7 @@ export function AppSidebarOccurrence({ node, live, flat, selected, t, lang, onFo
   return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? threadStatusLabel(t, lang, status, live.activity) : ""}
-    depth={node.depth} current={id === selected} pending={pending} pendingExact={live.awaiting_named_count_exact === true}
+    depth={node.depth} current={id === selected} pending={pending} pendingExact={pendingExact}
     childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;

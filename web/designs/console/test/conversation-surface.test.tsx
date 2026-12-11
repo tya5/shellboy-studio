@@ -130,9 +130,9 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
 it("updates one visible status and polite announcement as accepted activity completes", () => {
   const clock = signal(0);
   const history = <section data-accepted-history />;
-  const show = (activity: "running" | "completed") => act(() => render(
+  const show = (activity: "running" | "completed", interruptedByShutdown = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={history}
-      status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "running" ? "running" : "idle"} interruptedByShutdown={false}
+      status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "running" ? "running" : "idle"} interruptedByShutdown={interruptedByShutdown}
         work={{ running: [], pending: [], partial: false }} clock={clock} />} />, host));
   const check = (expected: string) => {
     const statuses = host.querySelectorAll(".conversation-status");
@@ -157,6 +157,10 @@ it("updates one visible status and polite announcement as accepted activity comp
   expect(completed.status).toBe(running.status);
   expect(completed.announcement).toBe(running.announcement);
   expect(completed.accepted).toBe(running.accepted);
+  show("completed", true);
+  expect(host.querySelector('.conversation-status [data-status="idle"]')?.getAttribute("aria-label")).toBe(statusLabel(t, "idle"));
+  expect(completed.announcement.textContent).toContain(statusLabel(t, "idle"));
+  expect(completed.announcement.textContent).toContain(t("core.runInterrupted"));
 });
 
 it("renders no selection, loading, unavailable, and accepted History without a fallback reader", () => {

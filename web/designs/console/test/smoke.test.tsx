@@ -514,12 +514,12 @@ describe("Conversation live text", () => {
       expect(el.querySelector('.conversation-status [data-status="idle"]')?.getAttribute("aria-label")).toBe("No activity");
       expect(el.querySelector('[data-conversation-header] [data-status="idle"]')?.textContent).toBe("");
       expect(mark()).toBe("idle");
-      for (const [activity, count, status] of [["awaiting_model", 0, "running"], ["tools", 0, "running"], ["completed", 1, "awaiting"], ["completed", 0, "idle"]] as const) {
+      for (const [activity, count, status] of [["awaiting_model", 0, "running"], ["tools", 0, "running"], ["completed", 1, "idle"], ["completed", 0, "idle"]] as const) {
         db.threads.lead = summary("lead", { ...db.threads.lead, activity, awaiting_named_count: count });
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
         expect(mark()).toBe(status);
+        expect(!!el.querySelector(".conversation-status [data-status=awaiting]")).toBe(count > 0);
         if (status === "running") expect(footer()).not.toContain(model.t.value("status.completed"));
-        else if (status === "awaiting") expect(footer()).toContain(model.t.value("status.awaiting"));
         else expect(footer()).toBe("");
         expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe(status);
       }
@@ -2672,42 +2672,57 @@ describe("Setup", () => {
 
 
 describe("Character status information", () => {
-  it("shows the same owner activity in the header, list, and Conversation while a wait tool is running", async () => {
+  it("keeps Core's admitted wait visible while a shell runs and the Thread awaits a named reply", async () => {
     const tool = "wait-shell";
+    const question = "worker-question";
     const description = "Wait for the worker report";
     const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, configure(db) {
       db.threads.lead = summary("lead", { title: "Worker", state: "running", activity: "tools", awaiting_named_count: 0 });
-      db.details.lead = details("lead", { run_id: "run-1", title: "Worker" });
+      db.details.lead = details("lead", { run_id: "run-1", title: "Worker", pending_replies: { owed_by: { count: 0, exact: true }, asked_by: { count: 1, exact: true } } });
+      db.replies = [pendingReply(question, "lead", { kind: "name", name: "human" }, "Any feedback?")];
       db.work.lead = [{ kind: "shell", id: tool, thread_id: "lead", run_id: "run-1", execution_id: tool, state: "running" }];
       db.shells.lead = [{ execution_id: tool, state: "running", description, command_excerpt: "shellboy wait" }];
     } });
     try {
       const el = draw(model);
-      const header = () => el.querySelector("[data-conversation-header] [data-status]");
-      const list = () => el.querySelector('a[href="#/conversation/lead"] [data-status]');
+      const header = () => el.querySelector("[data-conversation-header]");
+      const list = () => el.querySelector('a[href="#/conversation/lead"]');
       const footer = () => el.querySelector(".conversation-status");
-      const announcement = () => el.querySelector("[data-conversation-announcement]");
       const work = () => footer()?.querySelector("[data-status-description]")?.textContent;
-      const ready = domPublication(el, () => header()?.getAttribute("data-status") === "running" && !!list() && work() === description);
-      try { await ready.promise; } finally { ready.dispose(); }
-      const check = (label: string) => {
-        expect(header()?.textContent).toBe(label);
-        expect(list()?.getAttribute("aria-label")).toBe(label);
-        expect(footer()?.textContent).toContain(label);
-        expect(announcement()?.textContent).toBe(label);
-        expect(work()).toBe(description);
-      };
-      check("Running tools");
-      const waiting = domPublication(el, () => header()?.getAttribute("data-status") === "waiting");
+      const ready = domPublication(el, () => !!header()?.querySelector('[data-status]') && !!list() && work() === description);
+      const reply = signalArrival(() => model.replyPages.asked_by.value.items.find(row => row.asked_by === "lead" && row.message_id === question));
+      try { await Promise.all([ready.promise, reply.promise]); }
+      finally { ready.dispose(); reply.dispose(); }
+      const waiting = signalArrival(() => model.selectedRow.value?.summary.activity === "waiting" ? true : undefined);
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, state: "waiting", activity: "waiting" };
           t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+          await waiting.promise;
         });
-        await waiting.promise;
       } finally { waiting.dispose(); }
-      check("Waiting");
-      expect(footer()?.textContent).not.toContain("Running tools");
+      const checkWaiting = () => {
+        const label = model.t.value("status.waiting");
+        expect(header()?.querySelector('[data-status="waiting"]')?.textContent).toBe(label);
+        expect(list()?.querySelector('[data-status="waiting"]')?.getAttribute("aria-label")).toBe(label);
+        expect(el.querySelector("[data-conversation-announcement]")?.textContent).toBe(label);
+        expect(footer()?.textContent).toContain(label);
+        expect(work()).toBe(description);
+      };
+      // The separately accepted reply page must not override the summary's activity.
+      checkWaiting();
+      const attention = signalArrival(() => model.selectedRow.value?.pending === 1 ? true : undefined);
+      try {
+        await act(async () => {
+          db.threads.lead = { ...db.threads.lead!, awaiting_named_count: 1 };
+          t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+          await attention.promise;
+        });
+      } finally { attention.dispose(); }
+      checkWaiting();
+      expect(header()?.querySelector('[data-status="awaiting"]')).not.toBeNull();
+      expect(list()?.querySelector(".count")?.textContent).toBe("1");
+      expect(footer()?.querySelector('[data-status="awaiting"]')).not.toBeNull();
     } finally { model.dispose(); data.stop(); }
   });
 

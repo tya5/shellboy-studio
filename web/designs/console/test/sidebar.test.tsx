@@ -23,6 +23,7 @@ import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sideba
 import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App, SidebarOccurrenceNode } from "../screens/App";
+import { projectThread } from "../../../ui-core/src";
 import { AppSidebarOccurrence, sidebarLinkId } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
@@ -718,7 +719,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   expect([...expanded.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("child", "exclude")]);
   const t = translator("en");
   const host = document.createElement("div");
-  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} live={node.row}
+  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} presentation={projectThread(node.row, new Map())}
     selected={facts.selected} flat={false} t={t} lang="en" onFold={() => {}}
     group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
   const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
@@ -1634,7 +1635,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
-    render(<AppSidebarOccurrence node={node} live={node.row} flat={false} t={t} lang={lang}
+    render(<AppSidebarOccurrence node={node} presentation={projectThread(node.row, new Map())} flat={false} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {
