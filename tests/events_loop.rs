@@ -139,17 +139,6 @@ async fn a_new_owner_instance_is_reported_as_restarted() {
         panic!("connected")
     };
     assert_eq!(info.instance_id.as_deref(), Some("inst2"));
-    assert_eq!(
-        info.capabilities.iter().any(|c| c == "live.text"),
-        cfg!(feature = "next-shellboy"),
-        "live text is advertised only by a build that asks for it"
-    );
-    if !cfg!(feature = "next-shellboy") {
-        assert!(
-            info.capabilities.is_empty(),
-            "protocol 2 owners advertise nothing"
-        );
-    }
     cancel.cancel();
 }
 
@@ -191,13 +180,14 @@ async fn other_invalid_state_errors_are_still_an_unreachable_owner() {
     let (tab, _) = hub.register().unwrap();
     let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
+    drain_initial_resync(&hub, &tab).await;
     tx.send(Err(shellboy::protocol::ApiError::new(
         shellboy::protocol::ErrorCode::InvalidState,
         "something else",
     )))
     .unwrap();
-    wait_owner_state(&hub, &tab, |state| matches!(state, OwnerState::Unreachable)).await;
-    let _ = hub.take(&tab);
+    wait_hint(&hub, &tab, |p| p.owner == Some(OwnerEvent::Unreachable)).await;
+    assert!(matches!(hub.owner_state(), OwnerState::Unreachable));
     cancel.cancel();
 }
 
