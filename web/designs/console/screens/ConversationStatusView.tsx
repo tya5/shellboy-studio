@@ -28,9 +28,10 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
   const character = errorActivity ?? status;
   const label = status ? threadStatusLabel(t, lang, status, activity) : "";
   const interruption = status !== "running" && interruptedByShutdown ? t("core.runInterrupted") : undefined;
+  const visibleLabel = interruption ?? label;
   // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
   const settlement = work.stopSettlementFailure;
-  const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={label} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{label}</span>
+  const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={visibleLabel} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{visibleLabel}</span>
     {running ? <span class="conversation-status-run">
       <Tooltip className="conversation-status-description-tooltip" label={running.label}><span tabIndex={0} data-status-description>{running.label}</span></Tooltip>
       <span class="conversation-status-facts">
