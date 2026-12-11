@@ -1232,76 +1232,84 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    });
    expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
    expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
+   const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
+   const writing = (id: string) => row(id)?.querySelector('[data-live-overlay]');
+   const mounted = (ready: () => boolean) => {
+     let observer: MutationObserver;
+     return { promise: new Promise<void>(resolve => {
+       observer = new MutationObserver(() => { if (ready()) { observer.disconnect(); resolve(); } });
+       observer.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+     }), stop: () => observer.disconnect() };
+   };
    const queued = window([operation]);
-   const queuedCut = signalArrival(() => {
-     const snapshot = f.model.longReader.value?.acceptedView.current;
-     return snapshot?.placement?.outstanding_inputs.some(input =>
-       input.client_operation_id === operation && input.position === null) ? snapshot : undefined;
-   });
-   const draft = 'Reply outside the selected range';
+   const firstVisible = mounted(() => !!writing(reply));
    await act(async () => {
-     f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(104), reply_id: reply,
-       position: { revision: 1, ordinal: 0 }, gap: false, deltas: [{ offset: 0, reasoning: false, text: draft }] });
      hint();
      f.t.ok((await queued).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: {
        instance_id: 'i1', read_sequence: 2, live: { reply_id: reply, position: { revision: 1, ordinal: 0 } },
        outstanding_inputs: [{ client_operation_id: operation, position: null }],
      } });
-     await queuedCut.promise;
    });
+   try { await firstVisible.promise; } finally { firstVisible.stop(); }
+   expect(writing(reply)).toBeTruthy();
+   expect(row(reply)).not.toBeNull();
    expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
-   expect(host.textContent).not.toContain(draft);
-   const placed = window([operation], reply);
-   const publication = signalArrival(() => {
-     const snapshot = f.model.longReader.value?.acceptedView.current;
-     return snapshot?.placement?.outstanding_inputs.some(input =>
-       input.client_operation_id === operation && input.position?.node_id === node) ? snapshot : undefined;
+   const draft = 'First answer in an empty window';
+   const textVisible = mounted(() => !!row(reply)?.textContent?.includes(draft));
+   await act(async () => {
+     f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(104), reply_id: reply,
+       gap: false, deltas: [{ offset: 0, reasoning: false, text: draft }] });
    });
+   try { await textVisible.promise; } finally { textVisible.stop(); }
+   const placed = window([operation], reply);
+   const placedVisible = mounted(() => !!row(node));
+   const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, provenance: { sender: { kind: 'human' } } } as const;
    await act(async () => {
      hint();
      f.t.ok((await placed).id, { thread_id: thread, total: 1, revision: 1, items: [
-       { node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } },
+       { ...user, items: null, items_unavailable_reason: 'response_budget' },
      ], placement: { instance_id: 'i1', read_sequence: 3, live: { reply_id: reply, position: { revision: 1, ordinal: 1 } }, outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }] } });
-     await publication.promise;
    });
+   try { await placedVisible.promise; } finally { placedVisible.stop(); }
    expect(host.querySelector('[data-conversation-outbox]')).toBeNull();
-   const rows = host.querySelectorAll(`[data-node="${node}"]`);
-   expect(rows).toHaveLength(1);
-   expect(rows[0]?.textContent).toContain(text);
-   expect(host.querySelector(`[data-node="${reply}"]`)).toBeNull();
-   expect(host.textContent).not.toContain(draft);
-   const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } } as const;
+   const userShell = row(node);
+   const liveShell = row(reply);
+   expect(userShell).not.toBeNull();
+   expect(liveShell?.textContent).toContain(draft);
+   expect(userShell!.compareDocumentPosition(liveShell!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    const replyRow = { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 }, provenance: { sender: { kind: 'assistant' } } } as const;
+   const successor = 'owner-next-reply';
    const saved = window([], reply);
-   const savedCut = signalArrival(() => {
-     const snapshot = f.model.longReader.value?.acceptedView.current;
-     const terminal = snapshot?.placement?.terminal;
-     return terminal?.reply_id === reply && terminal.state === 'saved' ? snapshot : undefined;
-   });
+   const successorVisible = mounted(() => !!writing(successor));
    await act(async () => {
      hint();
-     f.t.ok((await saved).id, { thread_id: thread, total: 2, revision: 1, items: [user, { ...replyRow, items: null, items_unavailable_reason: 'response_budget' }], placement: {
-       instance_id: 'i1', read_sequence: 4, terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
+     f.t.ok((await saved).id, { thread_id: thread, total: 2, revision: 1, items: [
+       { ...user, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }] },
+       { ...replyRow, items: null, items_unavailable_reason: 'response_budget' },
+     ], placement: { instance_id: 'i1', read_sequence: 4,
+       terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
+       live: { reply_id: successor, position: { revision: 1, ordinal: 2 } },
      } });
-     await savedCut.promise;
    });
-   expect(host.querySelectorAll(`[data-node="${reply}"]`)).toHaveLength(1);
-   expect(host.querySelector(`[data-node="${reply}"] [data-live-overlay]`)).toBeNull();
+   try { await successorVisible.promise; } finally { successorVisible.stop(); }
+   expect(row(node)).toBe(userShell);
+   expect(row(node)?.textContent).toContain(text);
+   expect(row(reply)).toBe(liveShell);
+   expect(writing(reply)).toBeNull();
+   expect(writing(successor)).toBeTruthy();
+   const afterAbort = window([], successor);
    const body = 'The canonical reply body';
-   const hydrate = window([], reply);
-   const hydrated = signalArrival(() => {
-     const snapshot = f.model.longReader.value?.acceptedView.current;
-     return snapshot?.rows.some(row => row.node_id === reply && row.items?.some(item => item.kind === 'text' && item.text === body)) ? snapshot : undefined;
-   });
+   const bodyVisible = mounted(() => !!row(reply)?.textContent?.includes(body));
    await act(async () => {
      hint();
-     f.t.ok((await hydrate).id, { thread_id: thread, total: 2, revision: 1, items: [{ ...replyRow, items: [{ kind: 'text', item_identity: 'canonical', text: body, text_complete: true }] }], placement: {
-       instance_id: 'i1', read_sequence: 5, terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
-     } });
-     await hydrated.promise;
+     f.t.ok((await afterAbort).id, { thread_id: thread, total: 2, revision: 1, items: [
+       { ...user, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }] },
+       { ...replyRow, items: [{ kind: 'text', item_identity: 'canonical', text: body, text_complete: true }] },
+     ], placement: { instance_id: 'i1', read_sequence: 5, terminal: { reply_id: successor, state: 'not_kept' } } });
    });
-   const answers = host.querySelectorAll(`[data-node="${reply}"]`);
-   expect(answers).toHaveLength(1);
-   expect(answers[0]?.textContent).toContain(body);
- } finally { await act(async () => render(null, host)); f.model.dispose(); f.data.stop(); host.remove(); }
+   try { await bodyVisible.promise; } finally { bodyVisible.stop(); }
+   expect(row(reply)).toBe(liveShell);
+   expect(row(reply)?.textContent).toContain(body);
+   expect(row(successor)).toBeNull();
+ } finally { await act(async () => render(null, host)); host.remove(); }
 });

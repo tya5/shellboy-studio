@@ -82,7 +82,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     workContexts.set(key, metadata);
     work.set(item.key, Object.freeze({ ...capture, metadata }));
   }
-  const canonicalItems = new Map(input.canonicalProjection.items.map(item => [item.key, item]));
+  const canonicalItems = new Map(input.canonicalProjection.items.map(item => [item.canonicalKey, item]));
   const lifetimes = new Map<DisplayLifetime["kind"], DisplayLifetime>();
   const unavailableBodies = new Map<string, DisplayBodySource>();
   const unavailable = (reason: string): DisplayBodySource => {
@@ -103,7 +103,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   };
   const entries = input.projection.items.map(item => {
     const source = item.source;
-    const canonical = canonicalItems.get(item.key);
+    const canonical = canonicalItems.get(item.canonicalKey);
     const canonicalSource = canonical?.source;
     const human = (source.kind === 'user' || source.kind === 'summary') && source.textComplete === true;
     const typedCanonical = source.kind === 'text' && source.textComplete === true && canonicalSource?.kind === 'text' && canonicalSource.textComplete === true;

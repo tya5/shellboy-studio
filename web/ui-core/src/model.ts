@@ -1043,7 +1043,7 @@ export class AppModel {
     const scope = this.ownMutationScope();
     const capability = reader.acceptedView.currentCapability;
     const lifetime = handle.liveEpoch();
-    const workValue = snapshot.ownerPlacement ? undefined : handle.work.value.value;
+    const workValue = handle.work.value.value;
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
@@ -1068,7 +1068,7 @@ export class AppModel {
     return { ...input, identity: { ...identity, work: input.identity.work },
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
-        && (snapshot.ownerPlacement || handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
+        && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
   }
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {

@@ -254,6 +254,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       const presentation = planByKey.get(item.key);
       const displayEntry = presentation?.entry;
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
+      if (item.placedReply?.user) return <div class="caption muted">{t("work.textUnavailable")}</div>;
       const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
         const node = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
@@ -1188,7 +1189,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
     });
   }, [handle, win, placed]);
   return <ConversationHistoryView t={t} history={!model.historySupported ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
-    kind: "window", content: <>{!placed && <ReplyAnnouncement handle={handle} win={win} t={t} />}<WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
+    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={placed ? undefined : boundary?.ordinal} /></>,
   }} />;
