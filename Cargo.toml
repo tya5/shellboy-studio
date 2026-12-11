@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main with direct child counts (Core #619, protocol 105).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "6d0796bb5d73c4fe4b7f16a3240dcee1b26c6d75" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "6d0796bb5d73c4fe4b7f16a3240dcee1b26c6d75" }
+# Core main with saved-state guards (Core #614, protocol 106).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "ba11064b5104bf21521422580a006e7d972da4e7" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "ba11064b5104bf21521422580a006e7d972da4e7" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
