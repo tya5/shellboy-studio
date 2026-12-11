@@ -263,12 +263,13 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); model.data.stop(); }
   });
 
-  it("keeps recovery and Retry above the composer while an open question makes the mark awaiting", async () => {
+  it("keeps recovery and Retry above the composer alongside separate open-question attention", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure: db => outsideList(db, { awaiting_named_count: 1 }) });
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      expect(el.querySelector("[data-conversation-header] [data-status]")?.getAttribute("data-status")).toBe("awaiting");
+      expect(el.querySelector('[data-conversation-header] [data-status="error"]')).not.toBeNull();
+      expect(el.querySelector('[data-conversation-header] [data-status="awaiting"]')).not.toBeNull();
       expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
       expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
@@ -310,12 +311,14 @@ async function rowMenu(el: HTMLElement, id: string): Promise<HTMLButtonElement[]
 const labels = (items: HTMLButtonElement[]) => items.map(item => item.textContent?.trim() ?? "");
 
 describe("Row menu Stop and Retry (#107)", () => {
-  it("offers Stop for a waiting Thread and for a running Thread whose question shows the awaiting mark", async () => {
+  it("offers Stop for a waiting Thread and for a running Thread with a pending question", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox", configure: db => { db.threads.lead = summary("lead", { ...db.threads.lead, awaiting_named_count: 1 }); db.threads.done = summary("done", { ...db.threads.done, parent_thread_id: undefined }); } });
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
-      expect(el.querySelector('.side-list a[href="#/conversation/lead"]')?.closest("[data-thread-row]")?.querySelector("[data-status]")?.getAttribute("data-status")).toBe("awaiting");
+      const lead = el.querySelector('.side-list a[href="#/conversation/lead"]');
+      expect(lead?.querySelector('[data-status="running"]')).not.toBeNull();
+      expect(lead?.querySelector(".count")?.textContent).toBe("1");
       for (const id of ["hold", "lead"]) {
         expect(labels(await rowMenu(el, id))).toContain("Stop");
         act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
