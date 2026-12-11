@@ -126,6 +126,7 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
 export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input: {
   readonly scope: string; readonly threadId: string; readonly records: readonly HandoffRecord[];
   readonly work: WorkCaptureDescriptor; readonly current: () => boolean;
+  readonly retiring?: ReadonlySet<string>;
 }): ConversationSemanticInput {
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
   const canonicalProjection = snapshot.placement ? keySavedReplies(baseCanonical, snapshot.rows) : baseCanonical;
@@ -140,7 +141,7 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
     return position?.revision === snapshot.revision && position !== undefined && position.ordinal >= snapshot.total;
   });
   const liveTail = work && !snapshot.placement ? input.records.flatMap(record =>
-    record.replyId !== undefined || acceptedAttempts.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
+    record.replyId !== undefined || acceptedAttempts.has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
   const base = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
   const keyed = ownerReply?.replyId ? projectHandoff(input.scope, ownerReply).find(row => row.kind === 'live') : undefined;
   const reply = keyed && ownerReply?.replyId ? { ...keyed.item, key: replyDisplayKey(ownerReply.replyId) } : undefined;
