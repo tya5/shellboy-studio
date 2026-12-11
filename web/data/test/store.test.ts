@@ -7,7 +7,7 @@ import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
 import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
-import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, type ListFilter } from "../src/store";
+import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
 import type { ThreadSummary } from "../src/protocol";
 
