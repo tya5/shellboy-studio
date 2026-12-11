@@ -395,7 +395,7 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
 
 export function ConversationStatus({ model }: { model: AppModel }) {
   const row = model.selectedRow.value;
-  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity} status={row?.status} needsReply={(row?.pending ?? 0) > 0}
+  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
     interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now} />;
 }
 

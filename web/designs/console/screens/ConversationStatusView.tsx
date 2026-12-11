@@ -13,14 +13,13 @@ export function statusCharacter(status: string): string {
   }
 }
 
-export function ConversationStatusView({ t, lang, activity, status, needsReply = false, interruptedByShutdown, work, clock }: {
+export function ConversationStatusView({ t, lang, activity, status, interruptedByShutdown, work, clock }: {
   t: AppModel["t"]["value"];
   lang: AppModel["lang"]["value"];
   activity: string | undefined;
   interruptedByShutdown: boolean;
   work: AppModel["work"]["value"];
   status: NonNullable<AppModel["selectedRow"]["value"]>["status"];
-  needsReply?: boolean;
   clock: AppModel["now"];
 }) {
   const running = work.running[0];
@@ -39,10 +38,9 @@ export function ConversationStatusView({ t, lang, activity, status, needsReply =
         {start === undefined ? null : <span data-run-elapsed><ClockElapsed clock={clock} started={start} /></span>}
       </span>
     </span> : null}
-  </> : " "}{needsReply ? <StatusMark status="awaiting" label={t("status.awaiting")} word={false} /> : null}</div>;
+  </> : " "}</div>;
   // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
   return <>{line}
-    {interruption ? <div class="conversation-stop-note muted">{interruption}</div> : null}
     {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
       {label}{interruption ? <>{label ? " · " : ""}{interruption}</> : null}
