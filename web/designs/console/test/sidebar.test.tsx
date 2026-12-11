@@ -1004,7 +1004,9 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const band = (name: string) => host.querySelector<HTMLElement>(`.side-list section[aria-label="${name}"]`);
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
-  const fold = () => band("Pinned")?.querySelector('a[href="#/conversation/parent"]')?.closest('[data-thread-row]')?.querySelector('button[aria-expanded]');
+  const parent = () => treeItem(band("Pinned")?.querySelector('a[href="#/conversation/parent"]'));
+  const fold = () => parent()?.querySelector<HTMLButtonElement>('button[aria-expanded]');
+  const childUnderParent = () => parent()?.querySelector(':scope > [role="group"] a[href="#/conversation/child"]');
   const show = async (ready: () => boolean, action: () => void) => {
     const publication = domPublication(host, ready);
     try { act(action); await publication.promise; } finally { publication.dispose(); }
@@ -1024,8 +1026,7 @@ it("hides an archived child under a pinned parent and restores it on un-archive 
     expect(links("Archived")).toEqual(["child"]);
     const { archived_at: _gone, ...restored } = f.db.threads.child! as ReturnType<typeof summary> & { archived_at?: string };
     f.db.threads.child = restored as ReturnType<typeof summary>;
-    await show(() => !band("Archived"), hint);
-    expect(band("Archived")).toBeNull();
+    await show(() => !band("Archived") && !!childUnderParent(), hint);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
