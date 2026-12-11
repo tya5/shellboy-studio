@@ -418,6 +418,62 @@ mod tests {
             },
         );
         let no_auth_router = crate::server::router(no_auth);
+        for (router, cookie) in [
+            (&authenticated_router, Some(cookie.as_str())),
+            (&no_auth_router, None),
+        ] {
+            for (host, peer, mode, expected) in [
+                (
+                    "127.0.0.1:8751",
+                    "127.0.0.1:50000",
+                    "navigate",
+                    StatusCode::OK,
+                ),
+                (
+                    "127.0.0.1:8751",
+                    "192.0.2.1:50000",
+                    "navigate",
+                    StatusCode::FORBIDDEN,
+                ),
+                (
+                    "127.0.0.1:8751",
+                    "127.0.0.1:50000",
+                    "cors",
+                    StatusCode::FORBIDDEN,
+                ),
+            ] {
+                let mut request = axum::http::Request::get(
+                    "/file-link?instance=instance&epoch=epoch&thread_id=thread",
+                )
+                .header(header::HOST, host)
+                .header("sec-fetch-site", "none")
+                .header("sec-fetch-mode", mode)
+                .extension(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
+                if let Some(cookie) = cookie {
+                    request = request.header(header::COOKIE, cookie);
+                }
+                let response = router
+                    .clone()
+                    .oneshot(request.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), expected);
+                assert_eq!(
+                    response.headers().contains_key(header::CONTENT_DISPOSITION),
+                    expected == StatusCode::OK
+                );
+                if expected == StatusCode::OK {
+                    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                        .await
+                        .unwrap();
+                    let trailer = std::str::from_utf8(&bytes).unwrap().lines().last().unwrap();
+                    assert_eq!(
+                        serde_json::from_str::<Value>(trailer).unwrap()["type"],
+                        "trailer"
+                    );
+                }
+            }
+        }
         for (host, origin, site, expected) in [
             (
                 "127.0.0.1:8751",

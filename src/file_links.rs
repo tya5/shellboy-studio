@@ -710,7 +710,9 @@ mod tests {
         let dir = Scratch::new();
         let path = dir.path().join("notes.txt");
         tokio::fs::write(&path, b"notes").await.unwrap();
-        headers.insert("sec-fetch-site", "same-site".parse().unwrap());
+        // Fetch Metadata was not an admission requirement for either caller.
+        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        headers.append("sec-fetch-site", "same-site".parse().unwrap());
         let runner = Runner::default();
         let response = act(&state, false, peer, &headers, link(&path), &runner)
             .await
