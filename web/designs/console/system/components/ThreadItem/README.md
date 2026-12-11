@@ -13,7 +13,7 @@ hover, `:focus-within`, selection, or an open menu; touch devices always show it
 The title truncates before the reserved action width. The menu follows shadcn/ui
 `DropdownMenu` / Radix and the WAI-ARIA APG Menu Button pattern.
 
-`pending` is the projected count of this Thread's own questions, not its descendants'. The link includes it as localized text (for example, `Questions: 17+`) when positive. Append `+` only when `pendingExact` is false (a lower bound). This text is not an icon or image.
+`pending` is the projected count of this Thread's own questions, not its descendants'. When positive, keep only the localized numeral in the existing badge. Append `+` only when `pendingExact` is false (a lower bound). The link’s accessible name includes the title, activity label if present, and localized count context once (for example, `Questions: 17+`).
 
 The caller's `linkId` identifies the title link and names the stable treeitem. The
 treeitem owns both the row and its optional child group, and carries the sidebar's

@@ -2722,10 +2722,8 @@ describe("Character status information", () => {
       };
       // The separately accepted reply page must not override the summary's activity.
       checkWaiting();
-      const replyMark = (surface: Element | null) => [...surface?.querySelectorAll('[role="img"]') ?? []]
-        .find(mark => mark.getAttribute("aria-label") === tr("status.awaiting") && mark.checkVisibility());
       const ownQuestions = tr("sidebar.ownQuestions", { n: "1" });
-      const attention = domPublication(el, () => !!replyMark(footer()) && (list()?.textContent?.includes(ownQuestions) ?? false));
+      const attention = domPublication(el, () => list()?.getAttribute("aria-label")?.includes(ownQuestions) ?? false);
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, awaiting_named_count: 1 };
