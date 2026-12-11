@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main includes typed agent Turn failure reasons (Core #620, protocol 104).
+# Core main with direct child counts (Core #619, protocol 105).
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "6d0796bb5d73c4fe4b7f16a3240dcee1b26c6d75" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "6d0796bb5d73c4fe4b7f16a3240dcee1b26c6d75" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
