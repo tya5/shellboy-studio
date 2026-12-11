@@ -1,6 +1,6 @@
 // Grouping of the saved Thread list. No visual assumptions (row counts, colours).
 import type { ThreadSummary } from "../../data/src";
-import { statusOfActivity, STATUS_KEYS, type StatusKey } from "./status";
+import { threadStatus, STATUS_KEYS, type StatusKey } from "./status";
 
 export interface ThreadRow {
   summary: ThreadSummary;
@@ -12,9 +12,6 @@ export interface ThreadRow {
   /** False when the owner says `pending` is a lower bound (`awaiting_named_count_exact: false`). */
   pendingExact: boolean;
 }
-
-const statusOf = (s: ThreadSummary, pending: number): StatusKey | undefined =>
-  pending > 0 ? "awaiting" : statusOfActivity(s.activity);
 
 /** Depth-first by parent, keeping the owner's order among siblings. A child whose parent isn't listed is a root. */
 export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, number> = new Map()): ThreadRow[] {
@@ -36,7 +33,7 @@ export function threadTree(items: ThreadSummary[], pending: ReadonlyMap<string, 
     const count = s.awaiting_named_count ?? pending.get(s.thread_id) ?? 0;
     out.push({
       summary: s,
-      status: statusOf(s, count),
+      status: threadStatus(s.activity, count),
       depth,
       childCount: kids.length,
       parentTitle: s.parent_thread_id !== undefined ? known.get(s.parent_thread_id)?.title : undefined,

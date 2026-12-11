@@ -395,9 +395,8 @@ function ConnectionRecovery({ model }: { model: AppModel }) {
 
 export function ConversationStatus({ model }: { model: AppModel }) {
   const row = model.selectedRow.value;
-  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity}
-    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now}
-    awaitingHuman={model.replyPages.asked_by.value.items.some(r => r.recipient.kind === "name" && r.recipient.name === "human") || row?.status === "awaiting"} />;
+  return <ConversationStatusView t={model.t.value} lang={model.lang.value} activity={row?.summary.activity} status={row?.status}
+    interruptedByShutdown={row?.summary.latest_run_stop_reason === "app_shutdown"} work={model.work.value} clock={model.now} />;
 }
 
 type RunStopTarget = { runId: string; opener: HTMLElement };

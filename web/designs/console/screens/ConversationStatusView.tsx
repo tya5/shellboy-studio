@@ -1,4 +1,4 @@
-import { activityLabel, activityStatus, activityStatusLabel, parseTime, statusLabel, type AppModel } from "../../../ui-core/src";
+import { parseTime, threadStatusLabel, type AppModel, type StatusKey } from "../../../ui-core/src";
 import { ConversationCharacter } from "../system/components/ConversationCharacter";
 import { StatusMark } from "../system/components/StatusMark";
 import { Tooltip } from "../system/components/Tooltip";
@@ -13,25 +13,24 @@ export function statusCharacter(status: string): string {
   }
 }
 
-export function ConversationStatusView({ t, lang, activity, interruptedByShutdown, work, awaitingHuman, clock }: {
+export function ConversationStatusView({ t, lang, activity, status, interruptedByShutdown, work, clock }: {
   t: AppModel["t"]["value"];
   lang: AppModel["lang"]["value"];
   activity: string | undefined;
   interruptedByShutdown: boolean;
   work: AppModel["work"]["value"];
-  awaitingHuman: boolean;
+  status: StatusKey | undefined;
   clock: AppModel["now"];
 }) {
-  const status = awaitingHuman ? "awaiting" : activityStatus(activity);
   const running = work.running[0];
   const start = running?.startedAt ? parseTime(running.startedAt) : undefined;
   const errorActivity = status === "error" && (activity === "recovery" || activity === "failed") ? activity : undefined;
   const character = errorActivity ?? status;
-  const label = errorActivity ? t(`status.${errorActivity}`) : status === "running" && activity ? activityLabel(lang, activity) : status ? activityStatusLabel(t, status) : "";
+  const label = status ? threadStatusLabel(t, lang, status, activity) : "";
   const interrupted = status !== "running" && interruptedByShutdown;
   // Informational only: the failure names its own Run; stopping stays with the existing Activity action.
   const settlement = work.stopSettlementFailure;
-  const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={interrupted ? t("core.runInterrupted") : statusLabel(t, "idle")} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{interrupted ? t("core.runInterrupted") : label}</span>
+  const line = <div key="conversation-status" class={`work-row conversation-status${running ? " conversation-status-tools" : ""}`}>{status === "idle" ? <StatusMark status="idle" label={label} /> : status ? <><ConversationCharacter name={statusCharacter(character ?? "neutral")} running={status === "running"} /><span>{label}</span>
     {running ? <span class="conversation-status-run">
       <Tooltip className="conversation-status-description-tooltip" label={running.label}><span tabIndex={0} data-status-description>{running.label}</span></Tooltip>
       <span class="conversation-status-facts">
@@ -42,9 +41,10 @@ export function ConversationStatusView({ t, lang, activity, interruptedByShutdow
   </> : " "}</div>;
   // Supporting text under the status (Material 3 supporting text): it wraps in full, never ellipsized.
   return <>{line}
+    {interrupted ? <div class="conversation-stop-note muted">{t("core.runInterrupted")}</div> : null}
     {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
-      {interrupted ? t("core.runInterrupted") : status === "idle" ? statusLabel(t, "idle") : label}
+      {label}
     </span>
   </>;
 }

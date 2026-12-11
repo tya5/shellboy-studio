@@ -2672,6 +2672,45 @@ describe("Setup", () => {
 
 
 describe("Character status information", () => {
+  it("shows the same owner activity in the header, list, and Conversation while a wait tool is running", async () => {
+    const tool = "wait-shell";
+    const description = "Wait for the worker report";
+    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true, configure(db) {
+      db.threads.lead = summary("lead", { title: "Worker", state: "running", activity: "tools", awaiting_named_count: 0 });
+      db.details.lead = details("lead", { run_id: "run-1", title: "Worker" });
+      db.work.lead = [{ kind: "shell", id: tool, thread_id: "lead", run_id: "run-1", execution_id: tool, state: "running" }];
+      db.shells.lead = [{ execution_id: tool, state: "running", description, command_excerpt: "shellboy wait" }];
+    } });
+    try {
+      const el = draw(model);
+      const header = () => el.querySelector("[data-conversation-header] [data-status]");
+      const list = () => el.querySelector('a[href="#/conversation/lead"] [data-status]');
+      const footer = () => el.querySelector(".conversation-status");
+      const announcement = () => el.querySelector("[data-conversation-announcement]");
+      const work = () => footer()?.querySelector("[data-status-description]")?.textContent;
+      const ready = domPublication(el, () => header()?.getAttribute("data-status") === "running" && !!list() && work() === description);
+      try { await ready.promise; } finally { ready.dispose(); }
+      const check = (label: string) => {
+        expect(header()?.textContent).toBe(label);
+        expect(list()?.getAttribute("aria-label")).toBe(label);
+        expect(footer()?.textContent).toContain(label);
+        expect(announcement()?.textContent).toBe(label);
+        expect(work()).toBe(description);
+      };
+      check("Running tools");
+      const waiting = domPublication(el, () => header()?.getAttribute("data-status") === "waiting");
+      try {
+        await act(async () => {
+          db.threads.lead = { ...db.threads.lead!, state: "waiting", activity: "waiting" };
+          t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+        });
+        await waiting.promise;
+      } finally { waiting.dispose(); }
+      check("Waiting");
+      expect(footer()?.textContent).not.toContain("Running tools");
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it("keeps tool description and concurrent count alongside running activity", async () => {
     const { model, t, db } = await fixtureModel({ configure(db) {
       db.history.lead = (db.history.lead ?? []).map(node => node.kind === "assistant_response" && node.excerpt ? {...node,items:[{item_identity:"ordinary-text",kind:"text",text:node.excerpt,text_complete:true}]} : node);

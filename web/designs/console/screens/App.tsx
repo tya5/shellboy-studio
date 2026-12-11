@@ -427,7 +427,7 @@ function AppSurface({ context }: { context: DesignContext }) {
                   const { row, occurrence } = node;
                   const id = row.thread_id;
                   const unread = model.sidebarUnread(live);
-                  return <AppSidebarOccurrence key={occurrence} node={node} live={live} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
+                  return <AppSidebarOccurrence key={occurrence} node={node} live={live} pendingFallback={live.awaiting_named_count === undefined ? model.rowById.value.get(id)?.pending : undefined} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
                     unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, row.archived_at !== undefined)}
                     onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                     onSelect={() => setDrawer(false)}

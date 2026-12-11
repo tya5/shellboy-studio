@@ -3,7 +3,7 @@ import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
 import type { ComponentChildren, Ref, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
-import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, statusLabel, type AppModel } from "../../../ui-core/src";
+import { CAPABILITY_REPARENT, CAPABILITY_TAGS, folderName, threadStatusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { Field } from "../system/components/Field";
@@ -15,7 +15,7 @@ import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-type HeaderModel = Pick<AppModel, "t" | "details" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderModel = Pick<AppModel, "t" | "lang" | "details" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
@@ -67,7 +67,7 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   return <>
     <ConversationHeader folder={folderName(cwd)} label={t("thread.rowMenu")} entries={entries}
       title={<b>{title}</b>}
-      status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
+      status={status ? <StatusMark status={status} label={threadStatusLabel(t, model.lang.value, status, row?.activity)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
