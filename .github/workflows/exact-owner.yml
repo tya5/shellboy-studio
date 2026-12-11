@@ -71,8 +71,11 @@ jobs:
         if: steps.owner-cache.outputs.cache-hit != 'true'
         env:
           OWNER_TARGET: ${{ steps.build-id.outputs.target }}
+          # macOS consumes this binary only in integration tests, not in a packaged smoke test.
+          # The cache key includes this workflow, so it cannot restore the old profile's binary.
+          OWNER_PROFILE: ${{ runner.os == 'macOS' && 'dev' || 'release' }}
         run: |
-          cargo +"$OWNER_RUST" install --locked --profile release --target "$OWNER_TARGET" --bin shellboy --path "$RUNNER_TEMP/exact-owner-source" --root "$RUNNER_TEMP/exact-owner-install"
+          cargo +"$OWNER_RUST" install --locked --profile "$OWNER_PROFILE" --target "$OWNER_TARGET" --bin shellboy --path "$RUNNER_TEMP/exact-owner-source" --root "$RUNNER_TEMP/exact-owner-install"
           mkdir "$RUNNER_TEMP/exact-owner-bin"
           NAME=shellboy
           if [ "$RUNNER_OS" = "Windows" ]; then NAME=shellboy.exe; fi
