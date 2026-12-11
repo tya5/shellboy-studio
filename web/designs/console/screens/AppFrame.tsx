@@ -82,6 +82,7 @@ export function AppSidebarOccurrence({ node, presentation, flat, selected, t, la
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? threadStatusLabel(t, lang, status, live.activity) : ""}
     depth={node.depth} current={id === selected} pending={pending} pendingExact={pendingExact}
+    pendingLabel={t("sidebar.childrenAwaiting", { n: `${number(pending)}${pendingExact ? "" : "+"}` })}
     childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;

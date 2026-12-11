@@ -2689,17 +2689,28 @@ describe("Character status information", () => {
       const list = () => el.querySelector('a[href="#/conversation/lead"]');
       const footer = () => el.querySelector(".conversation-status");
       const work = () => footer()?.querySelector("[data-status-description]")?.textContent;
-      const ready = domPublication(el, () => !!header()?.querySelector('[data-status]') && !!list() && work() === description);
-      const reply = signalArrival(() => model.replyPages.asked_by.value.items.find(row => row.asked_by === "lead" && row.message_id === question));
-      try { await Promise.all([ready.promise, reply.promise]); }
-      finally { ready.dispose(); reply.dispose(); }
-      const waiting = signalArrival(() => model.selectedRow.value?.summary.activity === "waiting" ? true : undefined);
+      const tr = model.t.value;
+      const sent = () => [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => {
+        const name = buttonAccessibleName(tab);
+        return name === tr("panel.heading.awaiting_reply") || name.startsWith(`${tr("panel.heading.awaiting_reply")} `);
+      });
+      const ready = domPublication(el, () => !!header()?.querySelector('[data-status]') && !!list() && work() === description && !!sent());
+      try { await ready.promise; } finally { ready.dispose(); }
+      const publishedQuestion = domPublication(el, () => {
+        const panel = document.getElementById(sent()?.getAttribute("aria-controls") ?? "");
+        return panel?.hidden === false && [...panel.querySelectorAll("button")].some(button => button.textContent?.includes("Any feedback?"));
+      });
+      try {
+        await act(async () => { sent()!.click(); });
+        await publishedQuestion.promise;
+      } finally { publishedQuestion.dispose(); }
+      const waiting = domPublication(el, () => !!header()?.querySelector('[data-status="waiting"]'));
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, state: "waiting", activity: "waiting" };
           t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
-          await waiting.promise;
         });
+        await waiting.promise;
       } finally { waiting.dispose(); }
       const checkWaiting = () => {
         const label = model.t.value("status.waiting");
@@ -2711,18 +2722,19 @@ describe("Character status information", () => {
       };
       // The separately accepted reply page must not override the summary's activity.
       checkWaiting();
-      const attention = signalArrival(() => model.selectedRow.value?.pending === 1 ? true : undefined);
+      const replyMark = (surface: Element | null) => [...surface?.querySelectorAll('[role="img"]') ?? []]
+        .find(mark => mark.getAttribute("aria-label") === tr("status.awaiting") && mark.checkVisibility());
+      const listAttention = () => [...list()?.querySelectorAll('[role="img"]') ?? []].find(mark =>
+        mark.getAttribute("aria-label") === tr("sidebar.childrenAwaiting", { n: "1" }) && mark.checkVisibility());
+      const attention = domPublication(el, () => !!replyMark(header()) && !!replyMark(footer()) && !!listAttention());
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, awaiting_named_count: 1 };
           t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
-          await attention.promise;
         });
+        await attention.promise;
       } finally { attention.dispose(); }
       checkWaiting();
-      expect(header()?.querySelector('[data-status="awaiting"]')).not.toBeNull();
-      expect(list()?.querySelector(".count")?.textContent).toBe("1");
-      expect(footer()?.querySelector('[data-status="awaiting"]')).not.toBeNull();
     } finally { model.dispose(); data.stop(); }
   });
 

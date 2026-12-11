@@ -110,6 +110,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     return [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === t("instructions.threadSettings"));
   };
   show({ instance: "selected" });
+  expect(host.querySelector(".conversation-header-status")).toBeNull();
   expect(openMenu()).toBeUndefined();
   act(() => { host.querySelector('[role="menu"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   show({ instance: "selected", thread: "lead" }, "replacement");
