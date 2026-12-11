@@ -1220,7 +1220,7 @@ it("P4-P5: keeps the band root while a scoped copy appears through the off-page 
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("P1-P3: presents a live rename but uses the accepted occurrence for Archive", async () => {
+it("P1-P3: shares live facts between the row and menu without changing accepted membership", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "target", configure(db) {
     db.threads = { target: summary("target"), child: summary("child", { parent_thread_id: "target" }) };
     db.details.target = details("target");
@@ -1249,12 +1249,12 @@ it("P1-P3: presents a live rename but uses the accepted occurrence for Archive",
     const trigger = link()!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
     await act(async () => { trigger.click(); });
     const options = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    expect(options.some(item => item.textContent === f.model.t.value("org.unarchive"))).toBe(false);
-    const archive = options.find(item => item.textContent === f.model.t.value("action.archive"))!;
-    expect(archive).toBeDefined();
-    await act(async () => { archive.click(); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.archive").map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
-    expect(f.t.calls("thread.unarchive")).toEqual([]);
+    expect(options.some(item => item.textContent === f.model.t.value("action.archive"))).toBe(false);
+    const unarchive = options.find(item => item.textContent === f.model.t.value("org.unarchive"))!;
+    expect(unarchive).toBeDefined();
+    await act(async () => { unarchive.click(); await settle(f.t, f.db); });
+    expect(f.t.calls("thread.unarchive").map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
+    expect(f.t.calls("thread.archive")).toEqual([]);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
