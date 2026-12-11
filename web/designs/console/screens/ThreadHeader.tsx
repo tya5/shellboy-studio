@@ -67,10 +67,8 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   return <>
     <ConversationHeader folder={folderName(cwd)} label={t("thread.rowMenu")} entries={entries}
       title={<b>{title}</b>}
-      status={<>
-        {status ? <StatusMark status={status} label={threadStatusLabel(t, model.lang.value, status, row?.activity)} word={!phone} /> : null}
-        {selected && selected.pending > 0 ? <StatusMark status="awaiting" label={t("status.awaiting")} word={false} /> : null}
-      </>}
+      status={status ? <StatusMark status={status} label={threadStatusLabel(t, model.lang.value, status, row?.activity)} word={!phone} /> : undefined}
+      attention={selected && selected.pending > 0 ? <StatusMark status="awaiting" label={t("status.awaiting")} word={false} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
       <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={listButtonRef} onClick={onList}><Icon role="nav.openThreadList" /></Button></span>
