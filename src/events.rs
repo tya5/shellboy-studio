@@ -226,6 +226,14 @@ async fn observe<O, F, Read>(
                 );
                 if let crate::envelope::OwnerState::Connected { info } = &mut next {
                     info.operation_epoch = Some(welcome.operation_epoch.clone());
+                    if cfg!(feature = "next-shellboy") {
+                        info.capabilities.extend(
+                            welcome
+                                .capabilities
+                                .into_iter()
+                                .filter(|capability| capability == "history.window.placement"),
+                        );
+                    }
                 }
                 Some((next, event))
             } else {
