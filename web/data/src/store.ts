@@ -39,6 +39,7 @@ export const PAGE_LIMIT = 50;
 export const MAX_LIST_ROWS = 1000;
 /** The owner reads `history.window` (Shellboy #268). With it, history is read by position and never walked. */
 export const CAPABILITY_HISTORY_WINDOW = "history.window";
+export const CAPABILITY_HISTORY_WINDOW_PLACEMENT = "history.window.placement";
 const CAPABILITY_THREAD_TAGS = "thread.tags";
 
 export interface Resource<T> {
