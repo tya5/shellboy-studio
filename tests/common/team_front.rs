@@ -83,3 +83,13 @@ pub(super) async fn request_path(path: &Path, identity: Option<&str>, target: &s
     stream.read_to_string(&mut result).await.unwrap();
     result
 }
+
+pub(super) async fn socket_ready(path: &Path) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while !path.exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+}
