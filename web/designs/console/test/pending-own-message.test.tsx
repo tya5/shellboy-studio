@@ -1209,7 +1209,8 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
  const window = (ids: string[]) => f.t.request('history.window', call => {
    const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true
-     && JSON.stringify(args.outstanding_operation_ids) === JSON.stringify(ids);
+     && args.outstanding_operation_ids?.length === ids.length
+     && ids.every((id, i) => args.outstanding_operation_ids?.[i] === id);
  });
  const hint = () => f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
  const send = f.t.request('message.send', call => {
@@ -1234,7 +1235,8 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    const placed = window([operation]);
    const publication = signalArrival(() => {
      const snapshot = f.model.longReader.value?.acceptedView.current;
-     return snapshot?.placement?.read_sequence === 2 ? snapshot : undefined;
+     return snapshot?.placement?.outstanding_inputs.some(input =>
+       input.client_operation_id === operation && input.position?.node_id === node) ? snapshot : undefined;
    });
    await act(async () => {
      hint();
