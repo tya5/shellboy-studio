@@ -1963,10 +1963,10 @@ impl Client {
                     );
                 }
                 Some("result") => {
-                    if let Some(operation_id) = &announced {
-                        if frame["response"]["ok"] == true {
-                            assert_eq!(frame["response"]["operation_id"], *operation_id);
-                        }
+                    if let Some(operation_id) = &announced
+                        && frame["response"]["ok"] == true
+                    {
+                        assert_eq!(frame["response"]["operation_id"], *operation_id);
                     }
                     return (frame, announced);
                 }
