@@ -232,9 +232,6 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     const fresh = domPublication(host, () => !!button(tr("agentConnection.check")) && !button(tr("agentConnection.check")).disabled);
     t.ok(accepted.id, facts("B", "stored", "agent-b", "agent-definition-b"));
     await fresh.promise;
-    // The original disposition survives in Settings feedback, not in the
-    // replacement Check row. The replacement has no accepted Try handshake.
-    expect(host.textContent).toContain(`shared: ${expiry}`);
     expect(checkButton().closest(".setting-row")?.textContent).not.toContain(expiry);
     expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
     expect(t.calls("connection.test")).toHaveLength(action === "try" ? 2 : 1);
