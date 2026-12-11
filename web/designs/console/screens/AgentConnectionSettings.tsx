@@ -28,7 +28,7 @@ export type AgentLaunchCheck =
 
 export type AgentConnectionCheckState =
   | { kind: "idle" | "checking" }
-  | { kind: "result"; launch: AgentLaunchCheck };
+  | { kind: "result"; launch: AgentLaunchCheck; authLabel?: string | undefined };
 
 export function AgentConnectionFields({ t, template, command, onTemplate, onCommand, disabled }: {
   t: Translate;
@@ -82,10 +82,7 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
   const launch = state.kind === "result" ? state.launch : undefined;
   const busy = state.kind === "checking" || reply === "pending";
   const checkLabel = t("agentConnection.check");
-  return <>
-    <SettingRow layout="check" label={t("config.connectionCheck")} description={t("agentConnection.checkHelp")}
-      control={<Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button>}
-      feedback={checkFeedback ?? (state.kind === "checking" ? <span role="status">{t("agentConnection.checking")}</span> :
+  const result = state.kind === "checking" ? <span role="status">{t("agentConnection.checking")}</span> :
         launch?.kind === "cannotStart" ? <Notice tone="bad">{t("agentConnection.cannotStart", { explanation: launch.explanation })}</Notice> :
         launch?.kind === "incompatible" ? <Notice tone="bad">{launch.version === undefined ? t("agentConnection.unsupportedProtocol") : t("agentConnection.incompatible", { version: launch.version })}</Notice> :
         launch?.kind === "ready" ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
@@ -93,7 +90,14 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
           { label: t("agentConnection.login"), value: t(`agentConnection.login.${launch.login}`) },
           ...(launch.cwdChange === false ? [{ label: t("threadSettings.cwd"), value: t("agentConnection.cwdUnsupported") }] : []),
           ...(launch.canResume ? [{ label: t("agentConnection.capabilities"), value: t("agentConnection.resume") }] : []),
-        ]} /></div> : undefined)} />
+        ]} /></div> : undefined;
+  const feedback = state.kind === "result" && state.authLabel !== undefined
+    ? <>{result}<div class="caption muted">{state.authLabel}</div></>
+    : result;
+  return <>
+    <SettingRow layout="check" label={t("config.connectionCheck")} description={t("agentConnection.checkHelp")}
+      control={<Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button>}
+      feedback={checkFeedback ?? feedback} />
     {(launch?.kind === "ready" || reply || replyFeedback) && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
       control={launch?.kind === "ready" ? <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button> : undefined}
       feedback={replyFeedback ?? (reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>

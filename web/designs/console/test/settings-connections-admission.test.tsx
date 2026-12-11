@@ -237,3 +237,18 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     expect(t.calls("connection.test")).toHaveLength(action === "try" ? 2 : 1);
   } finally { dispose(); }
 });
+
+it.each([true, false])("renders the optional typed auth label in agent detail: %s", async labeled => {
+  const { t, tr, host, button, click, contains, dispose } = await mount("en", "agent-a");
+  try {
+    const authLabel = "Plan <opaque> / API";
+    const request = t.request("connection.test", () => true);
+    click(button(tr("agentConnection.check")));
+    const call = await request;
+    const ready = contains(tr("agentConnection.tryReply"));
+    t.ok(call.id, { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
+      auth: "unknown", capabilities: { resume: false, cwd_change: true }, ...(labeled && { auth_label: authLabel }) });
+    await ready.promise;
+    expect(host.textContent!.includes(authLabel)).toBe(labeled);
+  } finally { dispose(); }
+});

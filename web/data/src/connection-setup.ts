@@ -50,6 +50,7 @@ export interface AgentCheckFacts {
   launchFailure?: AgentLaunchFailure;
   protocolSupported: boolean;
   auth: "signedIn" | "notSignedIn" | "unknown";
+  authLabel?: string;
   resume: boolean;
   cwdChange: boolean;
 }
@@ -74,6 +75,7 @@ export function decodeAgentCheck(v: unknown): Decoded<AgentCheckFacts> {
     && isObject(v.capabilities) && typeof v.capabilities.resume === "boolean" && typeof v.capabilities.cwd_change === "boolean") {
     return { ok: true, value: { launchable: v.launchable, protocolSupported: v.protocol_supported,
       auth: v.auth === "signed_in" ? "signedIn" : v.auth === "not_signed_in" ? "notSignedIn" : "unknown",
+      ...(typeof v.auth_label === "string" && { authLabel: v.auth_label }),
       resume: v.capabilities.resume, cwdChange: v.capabilities.cwd_change } };
   }
   return { ok: false, reason: "invalid agent connection.test result" };

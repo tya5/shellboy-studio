@@ -286,7 +286,7 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
     const state: AgentConnectionCheckState = check?.state === "queued" || check?.state === "sent" ? { kind: "checking" }
       : check && check.state !== "expired" && !receipt ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
       : !receipt ? { kind: "idle" }
-      : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: agentLaunchExplanation(t, command, failure) }
+      : { kind: "result", authLabel: receipt.authLabel, launch: !receipt.launchable ? { kind: "cannotStart", explanation: agentLaunchExplanation(t, command, failure) }
         : !receipt.protocolSupported ? { kind: "incompatible" }
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
     return <><PageHeader title={name} toolbar={toolbar} />
