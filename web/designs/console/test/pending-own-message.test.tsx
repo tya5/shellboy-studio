@@ -1206,10 +1206,10 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
  } });
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
- const window = (ids: string[]) => f.t.request('history.window', call => {
+ const window = (ids: string[], terminal?: string) => f.t.request('history.window', call => {
    const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true
-     && args.outstanding_operation_ids?.length === ids.length
+     && args.terminal_reply_id === terminal && args.outstanding_operation_ids?.length === ids.length
      && ids.every((id, i) => args.outstanding_operation_ids?.[i] === id);
  });
  const hint = () => f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
@@ -1251,7 +1251,7 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    });
    expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
    expect(host.textContent).not.toContain(draft);
-   const placed = window([operation]);
+   const placed = window([operation], reply);
    const publication = signalArrival(() => {
      const snapshot = f.model.longReader.value?.acceptedView.current;
      return snapshot?.placement?.outstanding_inputs.some(input =>
@@ -1270,5 +1270,38 @@ it('owner placement moves an accepted send from the Outbox to its selected Histo
    expect(rows[0]?.textContent).toContain(text);
    expect(host.querySelector(`[data-node="${reply}"]`)).toBeNull();
    expect(host.textContent).not.toContain(draft);
+   const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } } as const;
+   const replyRow = { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 }, provenance: { sender: { kind: 'assistant' } } } as const;
+   const saved = window([], reply);
+   const savedCut = signalArrival(() => {
+     const snapshot = f.model.longReader.value?.acceptedView.current;
+     const terminal = snapshot?.placement?.terminal;
+     return terminal?.reply_id === reply && terminal.state === 'saved' ? snapshot : undefined;
+   });
+   await act(async () => {
+     hint();
+     f.t.ok((await saved).id, { thread_id: thread, total: 2, revision: 1, items: [user, { ...replyRow, items: null, items_unavailable_reason: 'response_budget' }], placement: {
+       instance_id: 'i1', read_sequence: 4, terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
+     } });
+     await savedCut.promise;
+   });
+   expect(host.querySelectorAll(`[data-node="${reply}"]`)).toHaveLength(1);
+   expect(host.querySelector(`[data-node="${reply}"] [data-live-overlay]`)).toBeNull();
+   const body = 'The canonical reply body';
+   const hydrate = window([], reply);
+   const hydrated = signalArrival(() => {
+     const snapshot = f.model.longReader.value?.acceptedView.current;
+     return snapshot?.rows.some(row => row.node_id === reply && row.items?.some(item => item.kind === 'text' && item.text === body)) ? snapshot : undefined;
+   });
+   await act(async () => {
+     hint();
+     f.t.ok((await hydrate).id, { thread_id: thread, total: 2, revision: 1, items: [{ ...replyRow, items: [{ kind: 'text', item_identity: 'canonical', text: body, text_complete: true }] }], placement: {
+       instance_id: 'i1', read_sequence: 5, terminal: { reply_id: reply, state: 'saved', position: { revision: 1, ordinal: 1 } },
+     } });
+     await hydrated.promise;
+   });
+   const answers = host.querySelectorAll(`[data-node="${reply}"]`);
+   expect(answers).toHaveLength(1);
+   expect(answers[0]?.textContent).toContain(body);
  } finally { await act(async () => render(null, host)); f.model.dispose(); f.data.stop(); host.remove(); }
 });

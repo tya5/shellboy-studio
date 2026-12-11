@@ -867,6 +867,7 @@ export class ShellboyData {
           const placement = out.value.placement;
           const ids = args.outstanding_operation_ids ?? [];
           if (owner.state !== 'connected' || placement?.instance_id !== owner.info.instance_id
+            || (placement.terminal !== undefined && placement.terminal.reply_id !== args.terminal_reply_id)
             || placement.outstanding_inputs.length !== ids.length
             || placement.outstanding_inputs.some((input, i) => input.client_operation_id !== ids[i])) {
             return { ok: false, error: { kind: 'invalid_response', message: 'History placement does not match its owner or request' } };
@@ -1039,9 +1040,12 @@ export class ShellboyData {
         { const entry=this.entries.get(f.thread_id);
           entry?.live.apply(f); }
         break;
-      case "attempt_end":
-        this.entries.get(f.thread_id)?.live.end(f.attempt_id, f.outcome, f.output_limit, f.reply_id);
+      case "attempt_end": {
+        const entry = this.entries.get(f.thread_id);
+        entry?.live.end(f.attempt_id, f.outcome, f.output_limit, f.reply_id);
+        if (entry && f.reply_id && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) entry.transition("historyNotification");
         break;
+      }
       case "live_end": {
         const entry = this.entries.get(f.thread_id);
         if (!entry) break;

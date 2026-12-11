@@ -2550,6 +2550,9 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let head = window(
         json!({"thread_id":fork,"node_id":point,"before":0,"after":1,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_placement: false,
+            outstanding_operation_ids: vec![],
+            terminal_reply_id: None,
             include_observation: false,
             observe_node_ids: Vec::new(),
             thread_id: fork.clone(),
@@ -2569,6 +2572,9 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let origin = window(
         json!({"thread_id":thread,"ordinal":0,"before":0,"after":0,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_placement: false,
+            outstanding_operation_ids: vec![],
+            terminal_reply_id: None,
             include_observation: false,
             observe_node_ids: Vec::new(),
             thread_id: thread.clone(),
@@ -2588,6 +2594,9 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let node = window(
         json!({"thread_id":thread,"node_id":point,"before":0,"after":0,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_placement: false,
+            outstanding_operation_ids: vec![],
+            terminal_reply_id: None,
             include_observation: false,
             observe_node_ids: Vec::new(),
             thread_id: thread.clone(),
@@ -2605,6 +2614,9 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     let more = window(
         json!({"thread_id":thread,"ordinal":0,"expect_node_id":first,"before":0,"after":2,"excerpt_chars":160}),
         shellboy::protocol::HistoryWindowArgs {
+            include_placement: false,
+            outstanding_operation_ids: vec![],
+            terminal_reply_id: None,
             include_observation: false,
             observe_node_ids: Vec::new(),
             thread_id: thread.clone(),

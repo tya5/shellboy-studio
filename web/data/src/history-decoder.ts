@@ -108,23 +108,30 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
     const uint = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
     const id = (s: unknown): s is string => typeof s === 'string' && s.length > 0;
     if (!isObject(rawPlacement) || !id(rawPlacement.instance_id) || !uint(rawPlacement.read_sequence)) return bad('invalid placement owner');
-    const inputs = rawPlacement.input_placements ?? [];
-    const windowRows = v.items;
-    if (!Array.isArray(inputs) || inputs.length > windowRows.length || !inputs.every(input => isObject(input)
-      && id(input.client_operation_id) && id(input.node_id) && uint(input.ordinal)
-      && windowRows.some(row => isObject(row) && row.kind === 'user' && row.node_id === input.node_id
-        && isObject(row.selection) && row.selection.ordinal === input.ordinal))) return bad('input placement outside selected window');
     const outstanding = rawPlacement.outstanding_inputs ?? [];
     if (!Array.isArray(outstanding) || outstanding.length > OWN_SEND_CAPACITY || !outstanding.every(input => isObject(input)
       && id(input.client_operation_id) && (input.position === null || isObject(input.position)
         && id(input.position.node_id) && uint(input.position.ordinal) && input.position.ordinal < (v.total as number)))) {
       return bad('invalid outstanding input placement');
     }
-    const live = rawPlacement.live;
-    if (live !== undefined && (!isObject(live) || !id(live.reply_id) || !isObject(live.position)
-      || !uint(live.position.revision) || live.position.revision !== v.revision || !uint(live.position.ordinal)
-      || live.position.ordinal < (v.total as number))) return bad('invalid selected reply position');
-    placement = { instance_id: rawPlacement.instance_id, read_sequence: rawPlacement.read_sequence, input_placements: inputs, outstanding_inputs: outstanding, live: live as NonNullable<HistoryWindowResult['placement']>['live'] };
+    const position = (value: unknown): value is { revision: number; ordinal: number } => isObject(value)
+      && uint(value.revision) && value.revision === v.revision && uint(value.ordinal);
+    const rawLive = rawPlacement.live;
+    let live: NonNullable<HistoryWindowResult['placement']>['live'];
+    if (rawLive !== undefined) {
+      if (!isObject(rawLive) || !id(rawLive.reply_id) || !position(rawLive.position)) return bad('invalid selected reply position');
+      live = { reply_id: rawLive.reply_id, position: rawLive.position };
+    }
+    const rawTerminal = rawPlacement.terminal;
+    let terminal: NonNullable<HistoryWindowResult['placement']>['terminal'];
+    if (rawTerminal !== undefined) {
+      if (!isObject(rawTerminal) || !id(rawTerminal.reply_id)) return bad('invalid terminal reply key');
+      if (rawTerminal.state === 'not_kept') terminal = { reply_id: rawTerminal.reply_id, state: 'not_kept' };
+      else if (rawTerminal.state === 'saved' && (rawTerminal.position === null || position(rawTerminal.position) && rawTerminal.position.ordinal < (v.total as number))) {
+        terminal = { reply_id: rawTerminal.reply_id, state: 'saved', position: rawTerminal.position };
+      } else return bad('invalid terminal reply disposition');
+    }
+    placement = { instance_id: rawPlacement.instance_id, read_sequence: rawPlacement.read_sequence, outstanding_inputs: outstanding, live, terminal };
   }
   const items = (v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation);
   if (isObject(observation) && Object.hasOwn(observation, 'ended_turn_ids')) {

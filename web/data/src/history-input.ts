@@ -13,8 +13,8 @@ function freezeHistory(value:HistoryWindowResult):HistoryWindowResult{
  }
  if(value.observation){Object.freeze(value.observation.ended_turn_ids);Object.freeze(value.observation);}
  if(value.placement){
-  for(const p of value.placement.input_placements)Object.freeze(p);
-  Object.freeze(value.placement.input_placements);
+  const terminal=value.placement.terminal;
+  if(terminal){if(terminal.state==='saved'&&terminal.position)Object.freeze(terminal.position);Object.freeze(terminal);}
   for(const input of value.placement.outstanding_inputs){if(input.position)Object.freeze(input.position);Object.freeze(input);}
   Object.freeze(value.placement.outstanding_inputs);
   if(value.placement.live){Object.freeze(value.placement.live.position);Object.freeze(value.placement.live);}
