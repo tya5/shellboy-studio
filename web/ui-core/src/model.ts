@@ -1017,7 +1017,7 @@ export class AppModel {
         const ids = this.ownMutationRows(this.ownMutationScope()).flatMap(row =>
           row.threadId === h.threadId && row.receiptId ? [row.receiptId] : []);
         const snapshot = reader.acceptedView.peek();
-        const terminal_reply_id = snapshot.selectedReply?.reply_id;
+        const terminal_reply_id = snapshot.outstandingReplyId;
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
       } }, {
         ownerPlacement: () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
