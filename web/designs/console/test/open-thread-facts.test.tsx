@@ -263,13 +263,12 @@ describe("Open Thread facts (#103)", () => {
     } finally { model.dispose(); model.data.stop(); }
   });
 
-  it("keeps recovery and Retry above the composer alongside separate open-question attention", async () => {
+  it("keeps recovery and Retry above the composer when the Thread has a pending question", async () => {
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "broken", configure: db => outsideList(db, { awaiting_named_count: 1 }) });
     try {
       const el = draw(model);
       await act(async () => { await settle(t, db); });
       expect(el.querySelector('[data-conversation-header] [data-status="error"]')).not.toBeNull();
-      expect(el.querySelector('[data-conversation-header] [data-status="awaiting"]')).not.toBeNull();
       expect(el.querySelector("[data-owner-diagnostic]")?.textContent).toContain("provider: connection interrupted");
       expect(retryButtons(el)).toHaveLength(1);
       expect(el.querySelector(".dock .notice")?.contains(retryButtons(el)[0]!)).toBe(true);
@@ -318,7 +317,7 @@ describe("Row menu Stop and Retry (#107)", () => {
       await act(async () => { await settle(t, db); });
       const lead = el.querySelector('.side-list a[href="#/conversation/lead"]');
       expect(lead?.querySelector('[data-status="running"]')).not.toBeNull();
-      expect(lead?.querySelector(".count")?.textContent).toBe("1");
+      expect(lead?.textContent).toContain("Questions: 1");
       for (const id of ["hold", "lead"]) {
         expect(labels(await rowMenu(el, id))).toContain("Stop");
         act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });

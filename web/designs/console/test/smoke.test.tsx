@@ -2724,9 +2724,8 @@ describe("Character status information", () => {
       checkWaiting();
       const replyMark = (surface: Element | null) => [...surface?.querySelectorAll('[role="img"]') ?? []]
         .find(mark => mark.getAttribute("aria-label") === tr("status.awaiting") && mark.checkVisibility());
-      const listAttention = () => [...list()?.querySelectorAll('[role="img"]') ?? []].find(mark =>
-        mark.getAttribute("aria-label") === tr("sidebar.childrenAwaiting", { n: "1" }) && mark.checkVisibility());
-      const attention = domPublication(el, () => !!replyMark(header()) && !!replyMark(footer()) && !!listAttention());
+      const ownQuestions = tr("sidebar.ownQuestions", { n: "1" });
+      const attention = domPublication(el, () => !!replyMark(footer()) && (list()?.textContent?.includes(ownQuestions) ?? false));
       try {
         await act(async () => {
           db.threads.lead = { ...db.threads.lead!, awaiting_named_count: 1 };

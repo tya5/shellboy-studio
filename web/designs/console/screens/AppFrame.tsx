@@ -8,7 +8,7 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { formatNumber, formatRoute, statusLabel, threadStatusLabel, type ThreadPresentation } from "../../../ui-core/src";
+import { formatNumber, formatRoute, statusLabel, type ThreadPresentation } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
@@ -80,9 +80,9 @@ export function AppSidebarOccurrence({ node, presentation, flat, selected, t, la
   ].join(lang === "ja" ? "、" : ", ");
   return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
-    status={status} statusLabel={status ? threadStatusLabel(t, lang, status, live.activity) : ""}
+    status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected} pending={pending} pendingExact={pendingExact}
-    pendingLabel={t("sidebar.childrenAwaiting", { n: `${number(pending)}${pendingExact ? "" : "+"}` })}
+    lang={lang}
     childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;

@@ -913,8 +913,8 @@ it("shows every pinned Thread older than the loaded page and marks lower-bound a
     expect(f.data.threadList.peek().items).toHaveLength(50);
     expect(band("Pinned").querySelectorAll("a.tree-link")).toHaveLength(60);
     expect(band("Pinned").querySelector('a[href="#/conversation/old59"]')).not.toBeNull();
-    expect(row("new0").querySelector(".count")?.textContent).toBe("17+");
-    expect(row("new1").querySelector(".count")?.textContent).toBe("2");
+    expect(row("new0").querySelector(".count")?.textContent).toBe("Questions: 17+");
+    expect(row("new1").querySelector(".count")?.textContent).toBe("Questions: 2");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1390,7 +1390,6 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const archived_at = "2026-12-02T00:00:00Z";
   const parent = summary("parent", { has_children: true, archived_at });
   const child = summary("accepted", { parent_thread_id: "parent", archived_at });
-  const rows = signal(new Map<string, ThreadSummary>());
   const scope = {};
   const labels = { more: "More", retry: "Retry", loading: "Loading", failure: "Child read failed", offline: "Core disconnected" };
   let accept!: (ids: readonly string[]) => void;
@@ -1405,7 +1404,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     const tree = sidebarTree({ pages: new Map([[key, page]]), listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
-    render(<SidebarOccurrenceNode rows={rows} scope={scope} requestPage={requestPage} node={node} labels={labels}
+    render(<SidebarOccurrenceNode present={row => projectThread(row, new Map())} scope={scope} requestPage={requestPage} node={node} labels={labels}
       renderRow={(item, _, group) => <div role="treeitem" data-id={item.row.thread_id} tabIndex={-1}>
         <span id={sidebarLinkId(item.occurrence)} />{group}
       </div>} />, host);
