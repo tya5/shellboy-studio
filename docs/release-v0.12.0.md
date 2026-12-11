@@ -14,11 +14,8 @@ Draft. The supported Shellboy Core and bundled Shellboy Services releases are no
 - **See and open child Threads in the sidebar (#392, #393).** Collapsed parents again show how many direct children they have and whether a child is running. Expanding the parent loads its children, including after reconnecting.
 - **Keep queued messages in order in Conversation (#395).** Notices from a new turn no longer jump past your pending message when it is saved.
 - **Navigate on a phone without closing the drawer yourself (#396).** Choosing Conversation, Inbox, Apps, or another destination closes the drawer and shows the selected screen.
-
-### Planned, not yet included
-
-- **More stable Conversation rows (#402).** Planned: keep messages in **Queued** until they are taken up, clear **Writing** when an answer is saved, and keep your place when reading older messages as the conversation changes.
-- **See how an external agent says it is signed in (#404).** Planned: show the agent's reported label, such as subscription or API key, in **Settings > Connections** and the model picker. If the agent provides no label, nothing is shown.
+- **More stable Conversation rows (#402).** Messages stay **Queued** until they are taken up. **Writing** clears when an answer is saved, and the conversation keeps your place when you are reading older messages.
+- **See how an external agent says it is signed in (#404).** See the agent's reported label, such as subscription or API key, in **Settings > Connections** and the model picker. If the agent provides no label, nothing is shown.
 
 ### Upgrade
 
@@ -40,11 +37,8 @@ Release verification is pending. The CLI archives and desktop bundles will carry
 - **サイドバーで子スレッドを確認して開けます（#392、#393）。** 親スレッドを折りたたんでいても、直下の子スレッド数と、実行中の子があるかが分かります。再接続後も、親を展開すると子スレッドが表示されます。
 - **会話で送信待ちのメッセージの順序が安定します（#395）。** メッセージが保存されたときに、新しいターンのお知らせがそのメッセージを追い越すことがなくなります。
 - **スマートフォンで移動先を選ぶとメニューが閉じます（#396）。** 会話、Inbox、Apps などを選ぶと、引き出しメニューが閉じて選んだ画面が表示されます。
-
-### 予定（まだ含まれていません）
-
-- **会話の表示位置が安定します（#402）。** 処理が始まるまではメッセージを送信待ちに表示し、回答が保存されたら「作成中」を終了する予定です。過去のメッセージを読んでいるときも、会話の更新で読んでいる位置がずれないようにします。
-- **外部エージェントの認証方法を確認できます（#404）。** サブスクリプションや API キーなど、エージェントが報告した表示名を **Settings > Connections** とモデル選択に表示する予定です。報告がなければ何も表示しません。
+- **会話の表示位置が安定します（#402）。** 処理が始まるまではメッセージを送信待ちに表示し、回答が保存されたら「作成中」の表示を終了します。過去のメッセージを読んでいるときも、会話の更新で読んでいる位置がずれないようにします。
+- **外部エージェントの認証方法を確認できます（#404）。** サブスクリプションや API キーなど、エージェントが報告した表示名を **Settings > Connections** とモデル選択に表示します。報告がなければ何も表示しません。
 
 ### 更新時
 
