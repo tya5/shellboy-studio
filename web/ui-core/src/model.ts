@@ -50,7 +50,7 @@ import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
 import { isThreadRecovery, statusOfShell } from "./status"
-import { threadTree, type ThreadRow } from "./threads"
+import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
 
 import { ModelPicker } from "./model-picker";
@@ -243,6 +243,8 @@ export class AppModel {
   readonly toolStepChoices: Signal<ReadonlyMap<string, boolean>> = signal(new Map());
   /** For ages in long lists: it moves every 30 s, so a list doesn't re-render all its rows per tick. */
   readonly coarseNow: Signal<number>;
+  /** Use the keyed row, or the accepted occurrence if only its sidebar lease retained it. */
+  readonly sidebarRow: (accepted: ThreadRow["summary"]) => ThreadPresentation;
   /** Thread rows by ID, built once per list change. */
   readonly rowById: ReadonlySignal<ReadonlyMap<string, ThreadRow>>;
   readonly t: ReadonlySignal<Translate>;
@@ -495,6 +497,7 @@ export class AppModel {
       for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary], pendingByThread.value)[0]!);
       return rows;
     });
+    this.sidebarRow = accepted => this.rowById.value.get(accepted.thread_id) ?? projectThread(accepted, pendingByThread.value);
     this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
     this.connection = computed(() => {
       const conn = this.data.connection.value;

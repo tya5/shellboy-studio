@@ -12,12 +12,7 @@ export const STATUS_KEYS: readonly StatusKey[] = ["awaiting", "error", "running"
 
 export const statusOfActivity = activityStatus;
 
-/** The owner activity is independent of the existing named-reply attention overlay. */
-export function threadStatus(activity: string | undefined, pending: number): StatusKey | undefined {
-  return pending > 0 ? "awaiting" : activityStatus(activity);
-}
-
-export function threadStatusLabel(t: Translate, lang: Lang, status: StatusKey, activity: string | undefined): string {
+export function threadStatusLabel(t: Translate, lang: Lang, status: ActivityStatus, activity: string | undefined): string {
   if (status === "running" && activity) return activityLabel(lang, activity);
   if (status === "error" && (activity === "recovery" || activity === "failed")) return t(`status.${activity}`);
   return statusLabel(t, status);
