@@ -16,12 +16,12 @@ import { clockAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import type { ListFilter, Handle, ShellboyData } from "../../../data/src/store";
+import type { ListFilter, Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -56,8 +56,8 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { rows: ShellboyData["threadRows"]; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"]): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, live: SidebarOccurrence["row"], group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
-export function SidebarOccurrenceNode({ rows, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
+type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"]): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
+export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
   const [focused, setFocused] = useState(false);
@@ -80,11 +80,11 @@ export function SidebarOccurrenceNode({ rows, scope, instance, requestPage, node
       sidebarItem(button.closest('[role="group"]'))?.focus();
     }
   }, [node.footer, handoff.kind, focused]);
-  const live = rows.value.get(parent) ?? node.row;
+  const presentation = present(node.row);
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
-  const group = node.expanded ? <div role="group" aria-label={live.title} aria-busy={node.busy || undefined}>
-    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} rows={rows} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
+  const group = node.expanded ? <div role="group" aria-label={presentation.summary.title} aria-busy={node.busy || undefined}>
+    {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
     {node.page?.firstLoading && action !== "offline" ? <div role="status">{labels.loading}</div> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
@@ -101,7 +101,7 @@ export function SidebarOccurrenceNode({ rows, scope, instance, requestPage, node
         });
       }}>{node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more}</ThreadItemContinuation> : null}
   </div> : null;
-  return renderRow(node, live, group);
+  return renderRow(node, presentation, group);
 }
 
 export function App({ context }: { context: DesignContext }) {
@@ -423,20 +423,21 @@ function AppSurface({ context }: { context: DesignContext }) {
                 const pages = group.key === "archive" ? archive : list;
                 const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${group.partial ? "+" : ""}` }) : "";
                 const roots = group.roots;
-                const renderRow = (node: SidebarOccurrence, live: SidebarOccurrence["row"], descendants: ComponentChildren) => {
-                  const { row, occurrence } = node;
-                  const id = row.thread_id;
+                const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren) => {
+                  const { occurrence } = node;
+                  const { summary: live } = presentation;
+                  const id = live.thread_id;
                   const unread = model.sidebarUnread(live);
-                  return <AppSidebarOccurrence key={occurrence} node={node} presentation={model.sidebarRow(live)} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
-                    unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, row.archived_at !== undefined)}
+                  return <AppSidebarOccurrence key={occurrence} node={node} presentation={presentation} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
+                    unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
                     onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                     onSelect={() => setDrawer(false)}
-                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, row,
-                      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, row.parent_thread_id, opener) } : {}) })] }} />;
+                    menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
+                      (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, live.parent_thread_id, opener) } : {}) })] }} />;
                 };
                 return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
                   onFold={add => setFold("sidebarClosedBands", group.key, add)}
-                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} rows={model.data.threadRows} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(parent, archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(parent, archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
                   continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
                     ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
                     : t("threads.capped")}</div> : null} />;
