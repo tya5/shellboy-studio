@@ -776,7 +776,21 @@ export const HISTORY_WINDOW_EXCERPT_CHARS = 4096;
 export const HISTORY_OBSERVATION_MAX_NODES = 128;
 export interface ReplyPosition { readonly revision: number; readonly ordinal: number }
 
+// Same bound as the own-send admission budget and the Core placement request.
+export const OWN_SEND_CAPACITY = 8;
+export interface SelectedInputPosition { readonly node_id: string; readonly ordinal: number }
+export interface OutstandingInputPlacement { readonly client_operation_id: string; readonly position: SelectedInputPosition | null }
+export interface InputPlacement { readonly client_operation_id: string; readonly node_id: string; readonly ordinal: number }
+export interface HistoryWindowPlacement {
+  readonly instance_id: string;
+  readonly read_sequence: number;
+  readonly input_placements: readonly InputPlacement[];
+  readonly outstanding_inputs: readonly OutstandingInputPlacement[];
+  readonly live?: { readonly reply_id: string; readonly position: ReplyPosition };
+}
 export interface HistoryWindowArgs {
+  include_placement?: boolean;
+  outstanding_operation_ids?: readonly string[];
   include_observation?: boolean;
   items?: boolean;
   thread_id: string;
@@ -798,6 +812,7 @@ export interface HistoryWindowResult {
   /** selected-path items, ascending; `selection.ordinal` is the position. */
   items: HistoryItem[];
   observation?: { readonly ended_turn_ids: readonly string[] };
+  placement?: HistoryWindowPlacement;
 }
 export interface HistoryReadArgs {
   end_message_only?: boolean;

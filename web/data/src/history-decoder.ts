@@ -1,3 +1,4 @@
+import { OWN_SEND_CAPACITY } from "./protocol";
 import {sanitizeMessageRelation,validHistoryProvenance} from "./message-provenance";
 import {HISTORY_OBSERVATION_MAX_NODES,type HistoryItem,type HistoryWindowResult} from "./protocol";
 
@@ -101,14 +102,37 @@ export const decodeHistoryWindow: (v: unknown) => Decoded<HistoryWindowResult> =
     }
   }
   // Older owners return observations without the terminal fact.
-  const { observation, ...cut } = v;
+  const { observation, placement: rawPlacement, ...cut } = v;
+  let placement: HistoryWindowResult['placement'];
+  if (rawPlacement !== undefined) {
+    const uint = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+    const id = (s: unknown): s is string => typeof s === 'string' && s.length > 0;
+    if (!isObject(rawPlacement) || !id(rawPlacement.instance_id) || !uint(rawPlacement.read_sequence)) return bad('invalid placement owner');
+    const inputs = rawPlacement.input_placements ?? [];
+    const windowRows = v.items;
+    if (!Array.isArray(inputs) || inputs.length > windowRows.length || !inputs.every(input => isObject(input)
+      && id(input.client_operation_id) && id(input.node_id) && uint(input.ordinal)
+      && windowRows.some(row => isObject(row) && row.kind === 'user' && row.node_id === input.node_id
+        && isObject(row.selection) && row.selection.ordinal === input.ordinal))) return bad('input placement outside selected window');
+    const outstanding = rawPlacement.outstanding_inputs ?? [];
+    if (!Array.isArray(outstanding) || outstanding.length > OWN_SEND_CAPACITY || !outstanding.every(input => isObject(input)
+      && id(input.client_operation_id) && (input.position === null || isObject(input.position)
+        && id(input.position.node_id) && uint(input.position.ordinal) && input.position.ordinal < (v.total as number)))) {
+      return bad('invalid outstanding input placement');
+    }
+    const live = rawPlacement.live;
+    if (live !== undefined && (!isObject(live) || !id(live.reply_id) || !isObject(live.position)
+      || !uint(live.position.revision) || live.position.revision !== v.revision || !uint(live.position.ordinal)
+      || live.position.ordinal < (v.total as number))) return bad('invalid selected reply position');
+    placement = { instance_id: rawPlacement.instance_id, read_sequence: rawPlacement.read_sequence, input_placements: inputs, outstanding_inputs: outstanding, live: live as NonNullable<HistoryWindowResult['placement']>['live'] };
+  }
   const items = (v.items as unknown as HistoryItem[]).map(sanitizeMessageRelation);
   if (isObject(observation) && Object.hasOwn(observation, 'ended_turn_ids')) {
     const ids = observation.ended_turn_ids;
     const represented = new Set(items.map(row => row.provenance?.turn_id));
     if (!Array.isArray(ids) || ids.length > Math.min(items.length, HISTORY_OBSERVATION_MAX_NODES) || new Set(ids).size !== ids.length
       || ids.some(id => typeof id !== 'string' || id.length === 0 || !represented.has(id))) return bad('invalid ended Turns in history window');
-    return { ok: true, value: {...cut, items, observation: { ended_turn_ids: ids }} as unknown as HistoryWindowResult };
+    return { ok: true, value: {...cut, items, placement, observation: { ended_turn_ids: ids }} as unknown as HistoryWindowResult };
   }
-  return { ok: true, value: {...cut, items} as unknown as HistoryWindowResult };
+  return { ok: true, value: {...cut, items, placement} as unknown as HistoryWindowResult };
 };

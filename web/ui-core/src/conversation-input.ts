@@ -12,6 +12,24 @@ export interface CanonicalHistoryInput {
  readonly rows:WindowAcceptedSnapshot['rows'];readonly revision:number|undefined;readonly scope:string;
  readonly projection:SavedItemProjection;
 }
+const replyDisplayKey = (node: string): string => JSON.stringify(['reply', node]);
+
+function keySavedReplies(projection: SavedItemProjection, rows: readonly HistoryItem[]): SavedItemProjection {
+  const firstText = new Map(rows.filter(row => row.node_id && row.kind === 'assistant_response')
+    .map(row => [row.node_id!, row.items?.find(item => item.kind === 'text')?.item_identity]));
+  const keys = new Map<string, string>();
+  for (const item of projection.items) {
+    const source = item.source;
+    if (!('domain' in source) && source.kind === 'text' && firstText.get(source.nodeId) === source.itemIdentity) {
+      keys.set(item.key, replyDisplayKey(source.nodeId));
+    }
+  }
+  if (!keys.size) return projection;
+  return { ...projection, items: projection.items.map(item => keys.has(item.key) ? { ...item, key: keys.get(item.key)! } : item),
+    sequence: projection.sequence?.map(entry => entry.kind === 'conversation' && keys.has(entry.itemKey)
+      ? { ...entry, itemKey: keys.get(entry.itemKey)! } : entry) };
+}
+
 function canonicalHistoryInput(snapshot:WindowAcceptedSnapshot,scope:string):CanonicalHistoryInput{
  const held=snapshot.canonicalInput;
  const sameRows=held&&held.revision===snapshot.revision&&held.rows.length===snapshot.rows.length
@@ -109,17 +127,28 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   readonly scope: string; readonly threadId: string; readonly records: readonly HandoffRecord[];
   readonly work: WorkCaptureDescriptor; readonly current: () => boolean;
 }): ConversationSemanticInput {
-  const canonicalInput=canonicalHistoryInput(snapshot,input.scope),canonicalProjection=canonicalInput.projection;
+  const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
+  const canonicalProjection = snapshot.placement ? keySavedReplies(baseCanonical, snapshot.rows) : baseCanonical;
   const current = input.current();
   const tailComplete = snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1;
   const work = current && tailComplete ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
   const acceptedAttempts = savedAttemptIds(snapshot.rows);
-  const liveTail = work ? input.records.flatMap(record => record.replyId !== undefined || acceptedAttempts.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
-  const projected = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
+  const declared = snapshot.placement?.live;
+  const ownerReply = work && input.records.find(record => {
+    if (!record.replyId || snapshot.rows.some(row => row.node_id === record.replyId)) return false;
+    const position = declared?.reply_id === record.replyId ? declared?.position : record.adopted ? record.position : undefined;
+    return position?.revision === snapshot.revision && position !== undefined && position.ordinal >= snapshot.total;
+  });
+  const liveTail = work && !snapshot.placement ? input.records.flatMap(record =>
+    record.replyId !== undefined || acceptedAttempts.has(record.attemptId) ? [] : projectHandoff(input.scope, record)) : [];
+  const base = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
+  const keyed = ownerReply?.replyId ? projectHandoff(input.scope, ownerReply).find(row => row.kind === 'live') : undefined;
+  const reply = keyed && ownerReply?.replyId ? { ...keyed.item, key: replyDisplayKey(ownerReply.replyId) } : undefined;
+  const projected = reply ? { ...base, items: [...base.items, reply], sequence: [...base.sequence ?? [], { kind: 'conversation' as const, itemKey: reply.key }] } : base;
   return { liveTail, isCurrent: input.current,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
       work: input.work, scope: input.scope, current }),
     canonicalInput, scope: input.scope, canonicalProjection, projection: projected,
-    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected) },
+    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement) },
     coverage: work === undefined ? 'unavailable' : 'complete' };
 }
