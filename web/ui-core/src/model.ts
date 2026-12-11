@@ -1,3 +1,4 @@
+import { OWN_SEND_CAPACITY } from "../../data/src/protocol";
 import type { TrimAskSettlement } from "./thread-trim";
 import { ShellActivity } from "./shell-activity";
 export type { OutputState } from "./shell-activity";
@@ -1011,7 +1012,17 @@ export class AppModel {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
       const scheduler = this.scheduler;
-      const reader = new ConversationWindow({ read: (args, cancel) => h.readWindow(args, cancel) }, {
+      const reader = new ConversationWindow({ read: (args, cancel) => {
+        const owner = this.data.owner.peek();
+        if (owner.state !== 'connected' || owner.info.protocol_version < 104) return h.readWindow(args, cancel);
+        const ids = this.ownMutationRows(this.ownMutationScope()).flatMap(row =>
+          row.threadId === h.threadId && row.receiptId ? [row.receiptId] : []);
+        return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids }, cancel);
+      } }, {
+        ownerPlacement: () => {
+          const owner = this.data.owner.peek();
+          return owner.state === 'connected' && owner.info.protocol_version >= 104;
+        },
         bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
@@ -1055,7 +1066,7 @@ export class AppModel {
     const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
     const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
-    const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection);
+    const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement);
     return { ...input, identity: { ...identity, work: input.identity.work },
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
@@ -1347,7 +1358,7 @@ export class AppModel {
     return (!original||original===pending) && this.data.owner.value.state==="connected" && !!pending && this.draftSubmission?.operationId !== pending.operationId && (pending.phase === "failed" || (pending.phase === "unconfirmed" && !pending.receiptId)) && this.handle.value?.threadId===pending.threadId && this.selectedId.value===pending.threadId && ["failed","unconfirmed"].includes(pending.phase) && this.pendingOwnIsCurrent();
   }
   ownSendBlocked(): boolean {
-    return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= 8;
+    return !!this.pendingOwnMessage.value || this.acceptedOwnMessages.value.length >= OWN_SEND_CAPACITY;
   }
 
   ownMutationScope(): string { return this.acceptedOwnMessages.value[0]?.scope ?? this.pendingOwnMessage.value?.scope ?? "history"; }

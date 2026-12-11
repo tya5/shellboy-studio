@@ -860,7 +860,17 @@ export class ShellboyData {
         const refused = windowRefusal(observation, !closed, this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
         if (refused) return refused;
         const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.readHint };
+        const owner = this.owner.peek();
         const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
+        if (out.ok && args.include_placement) {
+          const placement = out.value.placement;
+          const ids = args.outstanding_operation_ids ?? [];
+          if (owner.state !== 'connected' || placement?.instance_id !== owner.info.instance_id
+            || placement.outstanding_inputs.length !== ids.length
+            || placement.outstanding_inputs.some((input, i) => input.client_operation_id !== ids[i])) {
+            return { ok: false, error: { kind: 'invalid_response', message: 'History placement does not match its owner or request' } };
+          }
+        }
         return settleWindow(e.observation.peek(), receipt, {
           handleOpen: !closed, attached: this.entries.get(threadId) === e, cancelled: cancel.cancelled,
           readable: this.canRead(), ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch,

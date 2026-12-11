@@ -51,9 +51,14 @@ function placementIndex(rows: readonly HistoryItem[], projection?: SavedItemProj
   return result;
 }
 
-export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection): OwnSendLocalRegion {
+export function ownSendPresentation(scope: string, cohort: readonly PendingOwnMessage[], rows: readonly HistoryItem[], live: readonly OwnSendTailRow[], projection?: SavedItemProjection, placement?: import("../../data/src/protocol").HistoryWindowPlacement): OwnSendLocalRegion {
   const { saved, positions, last, afterByPosition } = placementIndex(rows, projection);
-  const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined && saved.has(row.receiptId));
+  const placed = new Map(placement?.input_placements.map(input => [input.client_operation_id, input.node_id]));
+  for (const input of placement?.outstanding_inputs ?? []) {
+    if (input.position) placed.set(input.client_operation_id, input.position.node_id);
+  }
+  const retire = cohort.filter(row => row.plainMessageSend === true && row.receiptId !== undefined
+    && (placement ? placed.has(row.receiptId) && (row.messageId === undefined || placed.get(row.receiptId) === row.messageId) : saved.has(row.receiptId)));
   // A submitted image draft is not a plain send. Retire it only on its exact accepted user node.
   const savedAttachmentNodes = new Set(rows.filter(row => row.kind === "user").map(row => row.node_id));
   for (const row of cohort) if (row.attachmentDraftSend && row.phase === "accepted" && row.messageId && savedAttachmentNodes.has(row.messageId)) retire.push(row);

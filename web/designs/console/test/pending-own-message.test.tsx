@@ -1197,3 +1197,53 @@ it.each(['accepted', 'unconfirmed'] as const)('keeps Conversation order through 
   render(null, host); host.remove(); f.model.dispose(); f.data.stop();
  }
 });
+
+
+it('owner placement moves an accepted send from the Outbox to its selected History row', async () => {
+ const thread = 't', text = 'Write this once', operation = 'owner-placement-send', node = 'owner-placement-node';
+ const host = document.createElement('div'); document.body.append(host);
+ const f = await fixtureModel({ protocolVersion: 104, route: 'analytics', announceMutations: false, ownerResponds: call => call.command !== 'history.window', configure(db) {
+   db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+ } });
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+ const window = (ids: string[]) => f.t.request('history.window', call => {
+   const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement === true
+     && JSON.stringify(args.outstanding_operation_ids) === JSON.stringify(ids);
+ });
+ const hint = () => f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+ const send = f.t.request('message.send', call => {
+   const args = call.args as { thread_id?: string; text?: string };
+   return args.thread_id === thread && args.text === text;
+ });
+ try {
+   const initial = window([]);
+   await act(async () => {
+     f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+     f.t.ok((await initial).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: { instance_id: 'i1', read_sequence: 1 } });
+   });
+   const composer = host.querySelector<HTMLTextAreaElement>('#composer')!;
+   await act(async () => { composer.value = text; composer.dispatchEvent(new Event('input', { bubbles: true })); });
+   await act(async () => {
+     composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+     const call = await send;
+     f.t.announce(call.id, operation); f.t.ok(call.id, { thread_id: thread, message_id: node });
+   });
+   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
+   expect(host.querySelector(`[data-node="${node}"]`)).toBeNull();
+   const placed = window([operation]);
+   const publication = signalArrival(() => {
+     const snapshot = f.model.longReader.value?.acceptedView.current;
+     return snapshot?.placement?.read_sequence === 2 ? snapshot : undefined;
+   });
+   await act(async () => {
+     hint();
+     f.t.ok((await placed).id, { thread_id: thread, total: 1, revision: 1, items: [{ node_id: node, kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text, text_complete: true }], provenance: { sender: { kind: 'human' } } }], placement: { instance_id: 'i1', read_sequence: 2, outstanding_inputs: [{ client_operation_id: operation, position: { node_id: node, ordinal: 0 } }] } });
+     await publication.promise;
+   });
+   expect(host.querySelector('[data-conversation-outbox]')).toBeNull();
+   const rows = host.querySelectorAll(`[data-node="${node}"]`);
+   expect(rows).toHaveLength(1);
+   expect(rows[0]?.textContent).toContain(text);
+ } finally { await act(async () => render(null, host)); f.model.dispose(); f.data.stop(); host.remove(); }
+});

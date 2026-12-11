@@ -262,8 +262,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
           const handle = model.handle.value;
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
           // Own-send local rows are not entries in the accepted plan.
-          const livePresence = displayEntry?.item.source === item.source ? presentation?.livePresence : assistantTextMembership(item) === "live-presence";
-          return <div data-live-overlay={livePresence ? "" : undefined}><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
+          const livePresence = record?.replyId ? !record.adopted : displayEntry?.item.source === item.source ? presentation?.livePresence : assistantTextMembership(item) === "live-presence";
+          return <div data-reply-id={record?.replyId} data-live-overlay={livePresence ? "" : undefined}><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={record?.adopted ? undefined : t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={record?.replyId ? livePresence : livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
             {record ? <LiveRecordChrome model={model} record={record} /> : null}
           </Message></ConversationFileLinks></div>;
         }

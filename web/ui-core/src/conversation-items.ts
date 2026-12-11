@@ -74,7 +74,7 @@ function preserveDisplayMetadata(from:NormalizedSavedItem,to:NormalizedSavedItem
 }
 /** Project the current live preview directly; saved rows remain the sole persisted body owner. */
 export function projectOwnedHandoffFacts(scope: string, records: readonly HandoffRecord[]): readonly NormalizedSavedItem[] {
-  const sources = records.flatMap(record => record.text ? [{
+  const sources = records.flatMap(record => record.text || record.replyId ? [{
     domain: "live" as const, namespace: "handoff" as const, scope, recordId: record.key,
     attemptId: record.attemptId, kind: "text" as const, text: record.text,
   }] : []);
