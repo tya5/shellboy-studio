@@ -40,7 +40,9 @@ type TailProof = { readonly latestTailProof?: readonly string[]; readonly heldEn
 
 export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
+  readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
+  readonly placementRange?: WindowAcceptedSnapshot["range"];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -147,7 +149,6 @@ export class ConversationWindow {
   private scrollHandle: WindowScrollRequest | undefined;
   private readonly ownerPlacement?: () => boolean;
   private acceptedGeneration = 0;
-  private placement?: { epoch: number; cut: NonNullable<HistoryWindowResult["placement"]>; revision: number };
   private acceptedInput?:{ref:WindowAcceptedSnapshot;identity:ConversationSemanticInput["identity"]};
   private conversationInputOwner: ((snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput) | undefined;
   private currentThread?: { handle: ThreadHandle; threadId: string; epoch: number };
@@ -519,7 +520,7 @@ export class ConversationWindow {
     const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current && old.work.source === input.identity.work.source
       && old.work.endedTurnIds === input.identity.work.endedTurnIds
-      && (!snapshot.placement || old.records === input.identity.records)
+      && (!snapshot.ownerPlacement || old.records === input.identity.records)
       ? ref.displayPlan : undefined;
     const staged=this.prepareCaptured({...snapshot,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
@@ -563,10 +564,12 @@ export class ConversationWindow {
     let published = false;
     batch(() => {
       published = this.acceptedView.publish(publication, snapshot => {
-        const savedAttempts = savedAttemptIds(snapshot.rows);
         if (replacement) binding.handle.commitHandoffReplacement();
-        for (const record of binding.handle.handoff.peek()) {
-          if (record.replyId === undefined ? !snapshot.placement && (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId))) : record.adopted && snapshot.rows.some(row => row.node_id === record.replyId)) binding.handle.releaseAcceptedHandoff(record.attemptId);
+        if (!snapshot.ownerPlacement) {
+          const savedAttempts = savedAttemptIds(snapshot.rows);
+          for (const record of binding.handle.handoff.peek()) {
+            if (record.replyId === undefined && (savedAttempts.has(record.attemptId) || (record.adopted && retiring?.has(record.attemptId)))) binding.handle.releaseAcceptedHandoff(record.attemptId);
+          }
         }
         afterCommit();
         this.conversationCommit?.(snapshot);
@@ -595,14 +598,22 @@ export class ConversationWindow {
   private nextAcceptedGeneration(): number { return ++this.acceptedGeneration; }
 
   private snapshotForSelection(selection: Pick<WindowAcceptedSnapshot, 'generation'|'epoch'|'rows'|'range'|'total'|'revision'|'pending'>,
-    _capability: AcceptedCapability, canonicalInput?: WindowAcceptedSnapshot['canonicalInput']): WindowAcceptedSnapshot {
-    const placement = this.placement?.epoch === selection.epoch && this.placement?.revision === selection.revision ? this.placement?.cut : undefined;
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, placement, disposed: false };
+    canonicalInput?: WindowAcceptedSnapshot['canonicalInput'], page?: HistoryWindowResult): WindowAcceptedSnapshot {
+    const prior = this.acceptedView.peek();
+    const held = prior.epoch === selection.epoch && prior.revision === selection.revision ? prior.placement : undefined;
+    // Stage the cut on the candidate, never on a request that might fail publication.
+    const next = page?.revision === selection.revision ? page?.placement : undefined;
+    const placement = page ? next : held;
+    const first = page?.items[0]?.selection?.ordinal;
+    const last = page?.items.at(-1)?.selection?.ordinal;
+    const placementRange = !placement ? undefined : !page ? prior.placementRange
+      : first !== undefined && last !== undefined ? { first, last } : undefined;
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placementRange, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {
     const binding = this.currentThread;
-    if (!binding || binding.epoch !== binding.handle.liveEpoch()) return { latestTailProof: undefined, heldEnds: undefined };
+    if (this.ownerPlacement?.() || !binding || binding.epoch !== binding.handle.liveEpoch()) return { latestTailProof: undefined, heldEnds: undefined };
     const prior = snapshot.epoch === this.epoch ? snapshot : undefined;
     const latestTailProof = observed ? observed.latestTailProof : prior?.latestTailProof;
     const work = binding.handle.work.peek().value;
@@ -616,7 +627,7 @@ export class ConversationWindow {
     return { latestTailProof, heldEnds };
   }
 
-  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, observed?: TailProof, adopted?: AdoptedBeforeRead): void {
+  private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, observed?: TailProof, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
     if (this.disposed || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), rows = this.rangeItems();
@@ -624,7 +635,7 @@ export class ConversationWindow {
       && accepted.rows.length === rows.length && accepted.rows.every((row, index) => row === rows[index])
       ? accepted.canonicalInput : undefined;
     const snapshot = this.snapshotForSelection({ generation, epoch, rows, range: this.renderRange(),
-      total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, capability, canonicalInput);
+      total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, canonicalInput, page);
     const terminal = this.tailEvidence(accepted, observed);
     const staged = this.prepareAccepted({ ...snapshot, ...terminal }, capability, ownerRead, adopted);
     if (staged && !this.disposed && epoch === this.epoch && generation === this.acceptedGeneration) {
@@ -671,7 +682,7 @@ export class ConversationWindow {
         const around = { before: follow ? WINDOW_NODES - 1 : before, after: follow ? 0 : before - 1, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true } as const;
         // The old accepted view remains mounted until this replacement is qualified.
         const read = async (position: WindowReadArgs, end = false) => {
-          const out = await this.reader.read({ ...around, ...position, ...(end ? { include_observation: true } : {}) }, cancel);
+          const out = await this.reader.read({ ...around, ...position, ...(end && !this.ownerPlacement?.() ? { include_observation: true } : {}) }, cancel);
           if (captureResponseOwner() && readOwnerCurrent()) {
             if (end && out.ok) observed = { latestTailProof: out.value.observation?.ended_turn_ids };
             return out;
@@ -705,7 +716,7 @@ export class ConversationWindow {
         if(!follow&&(!range||range.last-range.first+1>expected.rows.length))return;
         const first=follow?0:range!.first,last=follow?0:range!.last;
         for(let ordinal=first;ordinal<=last;ordinal+=2*WINDOW_NODES){
-          const args:WindowReadArgs=follow?{before:WINDOW_NODES-1,after:0,include_observation:true,excerpt_chars:HISTORY_WINDOW_EXCERPT_CHARS,items:true}:
+          const args:WindowReadArgs=follow?{before:WINDOW_NODES-1,after:0,...(!this.ownerPlacement?.() ? { include_observation:true } : {}),excerpt_chars:HISTORY_WINDOW_EXCERPT_CHARS,items:true}:
             {ordinal,before:0,after:Math.min(2*WINDOW_NODES-1,last-ordinal),expect_node_id:expected.rows[ordinal-first]?.node_id,excerpt_chars:HISTORY_WINDOW_EXCERPT_CHARS,items:true};
           const out=await this.reader.read(args,cancel);
           if(!captureResponseOwner()||!readOwnerCurrent()){
@@ -752,10 +763,11 @@ export class ConversationWindow {
         positions.set(row.node_id, ordinal);
       }
       const commitExpected=owner;
-      if (placementPage) this.capturePlacement(placementPage);
+      if (placementPage?.placement && owner.epoch === epoch && owner.placement?.instance_id === placementPage.placement.instance_id
+        && owner.placement.read_sequence > placementPage.placement.read_sequence) return;
       const generation=this.nextAcceptedGeneration();
       const snapshot=this.snapshotForSelection({generation,epoch,rows:selected,range:selected.length?{first:firstOrdinal,last:lastOrdinal}:undefined,
-        total:cursor.total,revision:cursor.revision,pending:false},capability);
+        total:cursor.total,revision:cursor.revision,pending:false},undefined,placementPage);
       const staged=this.prepareAccepted({ ...snapshot, ...this.tailEvidence(owner, observed ?? restore) },capability,true,adopted);
       if(!staged||!readOwnerCurrent()||generation!==this.acceptedGeneration||follow&&!this.following.peek())return;
       const replacement=new Map<number,Bucket>();
@@ -927,7 +939,7 @@ export class ConversationWindow {
       ? { ordinal: viewport.anchor.ordinal, before: WINDOW_NODES / 2, after: WINDOW_NODES / 2 - 1, expect_node_id: viewport.anchor.nodeId, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true }
       : known && !latest
       ? { ordinal: known.ordinal, before: 0, after: 2 * WINDOW_NODES - 1, expect_node_id: known.nodeId, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true }
-      : { before: WINDOW_NODES - 1, after: 0, include_observation: true, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true };
+      : { before: WINDOW_NODES - 1, after: 0, ...(!this.ownerPlacement?.() ? { include_observation: true } : {}), excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true };
     const epoch = this.epoch, capability = this.acceptedView.currentCapability;
     const cancel = new Cancel();
     this.tailCancel = cancel;
@@ -1116,17 +1128,11 @@ export class ConversationWindow {
     for (let i = b * WINDOW_NODES; i < (b + 1) * WINDOW_NODES; i++) this.heights.clear(i);
   }
 
-  private capturePlacement(result: HistoryWindowResult): void {
-    const cut = result.placement;
-    if (!cut) return;
-    const prior = this.placement;
-    if (prior?.epoch === this.epoch && prior.cut.instance_id === cut.instance_id && prior.cut.read_sequence > cut.read_sequence) return;
-    this.placement = { epoch: this.epoch, cut, revision: result.revision };
-  }
-
   private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, afterCommit?: () => void, observed?: TailProof, adopted?: AdoptedBeforeRead): boolean {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
-    this.capturePlacement(result);
+    const prior = this.acceptedView.peek();
+    if (result.placement && prior.epoch === this.epoch && prior.placement?.instance_id === result.placement.instance_id
+      && prior.placement.read_sequence > result.placement.read_sequence) return false;
     this.applyHeights(() => {
       const staged = new Map<number, Bucket>();
       for (const item of result.items) {
@@ -1162,7 +1168,7 @@ export class ConversationWindow {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, afterCommit, observed, adopted);
+      this.bump(capability, true, afterCommit, observed, adopted, result);
     });
     return true;
   }

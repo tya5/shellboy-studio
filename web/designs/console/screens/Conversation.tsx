@@ -1,3 +1,4 @@
+import { CAPABILITY_HISTORY_WINDOW_PLACEMENT } from "../../../data/src/store";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
 import { useThreadSettingsDestination } from "./thread-settings-destination";
 import { Instructions } from "./Instructions";
@@ -261,6 +262,9 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
           const source = item.source;
           const handle = model.handle.value;
           const record = source.namespace === "handoff" ? handle?.handoff.value.find(record => record.key === source.recordId) : undefined;
+          if (item.placedReply) {
+            return <div data-reply-id={item.placedReply.nodeId} data-live-overlay=""><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live /></ConversationFileLinks></div>;
+          }
           // Own-send local rows are not entries in the accepted plan.
           const livePresence = record?.replyId ? !record.adopted : displayEntry?.item.source === item.source ? presentation?.livePresence : assistantTextMembership(item) === "live-presence";
           return <div data-reply-id={record?.replyId} data-live-overlay={livePresence ? "" : undefined}><ConversationFileLinks model={model}><Message bot who={t("convo.shellboy")} at={record?.adopted ? undefined : t("convo.live")} text={displayText ?? ""} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} live={record?.replyId ? livePresence : livePresence || displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial"}>
@@ -354,7 +358,7 @@ function OwnSendContent({model,snapshot,plan,trailing,openThreadSettings}: {mode
 function ConversationOutbox({ model }: { model: AppModel }) {
   const view = model.longReader.value?.acceptedView;
   const snapshot = view?.current;
-  const messages = snapshot?.placement && view?.isCurrent(snapshot) ? snapshot.displayPlan?.localRegion.localRows : undefined;
+  const messages = snapshot?.ownerPlacement && view?.isCurrent(snapshot) ? snapshot.displayPlan?.localRegion.localRows : undefined;
   if (!messages?.length) return null;
   return <div data-conversation-outbox="">{messages.map(message => <aside key={message.operationId} data-pending-own-message={message.operationId} data-pending-phase={message.phase}><Message bot={false} who={model.t.value("convo.you")} text={message.text} at={model.t.value(message.phase === "sending" || message.phase === "accepted" ? "composer.pending.waiting" : `composer.pending.${message.phase}`)} copyLabel={model.t.value("code.copy")} copiedLabel={model.t.value("code.copied")}/>
     {model.ownMessageWaitsForShell(message) ? <div class="caption muted">{model.t.value("composer.pending.shellWait")}</div> : null}
@@ -369,7 +373,7 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
     || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false)) return null;
   const notes = <AcceptedHistoryNotes t={model.t.value} unavailable={acceptedPlan.coverage === "unavailable"} overflow={!!handle?.handoffOverflow.value} />;
-  if (!snapshot.placement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
+  if (!snapshot.ownerPlacement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
   return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
 }
 
@@ -1171,8 +1175,10 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings }) {
+  const placed = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT);
   const [boundary, setBoundary] = useState<{ attempt: string; ordinal: number } | undefined>();
   useEffect(() => {
+    if (placed) return;
     let attempt: string | undefined;
     return effect(() => {
       const next = handle.handoff.value[0]?.attemptId;
@@ -1180,11 +1186,11 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
       attempt = next;
       setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
     });
-  }, [handle, win]);
+  }, [handle, win, placed]);
   return <ConversationHistoryView t={t} history={!model.historySupported ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
+    kind: "window", content: <>{!placed && <ReplyAnnouncement handle={handle} win={win} t={t} />}<WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={boundary?.ordinal} /></>,
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={placed ? undefined : boundary?.ordinal} /></>,
   }} />;
 }
 

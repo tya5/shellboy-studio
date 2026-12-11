@@ -122,6 +122,35 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
   return rows;
 }
 
+function projectPlacedReply(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection): SavedItemProjection {
+  const live = snapshot.placement?.live;
+  const range = snapshot.range;
+  const cut = snapshot.placementRange;
+  if (!live || !range || !cut || live.position.revision !== snapshot.revision) return canonical;
+  const { ordinal } = live.position;
+  if (ordinal < range.first || ordinal > range.last || ordinal < cut.first || ordinal > cut.last || snapshot.rows.some(row => row.node_id === live.reply_id)) return canonical;
+
+  const record = records.find(record => record.replyId === live.reply_id);
+  const facts = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? {
+    key: live.reply_id, replyId: live.reply_id, text: '',
+  }]), [scope]);
+  const fact = facts?.[0];
+  if (!fact) return canonical;
+  const ordinals = new Map(snapshot.rows.map(row => [row.node_id, row.selection?.ordinal]));
+  const sources = canonical.items.map(item => item.source);
+  const index = sources.findIndex(source => (ordinals.get(source.nodeId) ?? Infinity) >= ordinal);
+  sources.splice(index < 0 ? sources.length : index, 0, fact);
+  const projection = keySavedReplies(projectSavedItems(sources), snapshot.rows);
+  const item = projection.items.find(item => 'domain' in item.source && item.source.recordId === (record?.key ?? live.reply_id));
+  if (!item) return canonical;
+  const key = replyDisplayKey(live.reply_id);
+  return {
+    ...projection,
+    items: projection.items.map(entry => entry === item ? { ...entry, key, placedReply: { nodeId: live.reply_id, ordinal } } : entry),
+    sequence: projection.sequence?.map(entry => entry.kind === 'conversation' && entry.itemKey === item.key ? { ...entry, itemKey: key } : entry),
+  };
+}
+
 /** One current semantic recipe for both candidate publication and fixture admission. */
 export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input: {
   readonly scope: string; readonly threadId: string; readonly records: readonly HandoffRecord[];
@@ -129,27 +158,19 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   readonly retiring?: ReadonlySet<string>;
 }): ConversationSemanticInput {
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
-  const canonicalProjection = snapshot.placement ? keySavedReplies(baseCanonical, snapshot.rows) : baseCanonical;
+  const canonicalProjection = snapshot.ownerPlacement ? keySavedReplies(baseCanonical, snapshot.rows) : baseCanonical;
   const current = input.current();
-  const tailComplete = snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1;
-  const work = current && tailComplete ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
-  const acceptedAttempts = savedAttemptIds(snapshot.rows);
-  const declared = snapshot.placement?.live;
-  const ownerReply = work && input.records.find(record => {
-    if (!record.replyId || snapshot.rows.some(row => row.node_id === record.replyId)) return false;
-    const position = declared?.reply_id === record.replyId ? declared?.position : record.adopted ? record.position : undefined;
-    return position?.revision === snapshot.revision && position !== undefined && position.ordinal >= snapshot.total;
-  });
-  const liveTail = work && !snapshot.placement ? input.records.flatMap(record =>
-    record.replyId !== undefined || acceptedAttempts.has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
-  const base = work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
-  const keyed = ownerReply?.replyId ? projectHandoff(input.scope, ownerReply).find(row => row.kind === 'live') : undefined;
-  const reply = keyed && ownerReply?.replyId ? { ...keyed.item, key: replyDisplayKey(ownerReply.replyId) } : undefined;
-  const projected = reply ? { ...base, items: [...base.items, reply], sequence: [...base.sequence ?? [], { kind: 'conversation' as const, itemKey: reply.key }] } : base;
+  const legacyTail = !snapshot.ownerPlacement && (snapshot.total === 0 || snapshot.range?.last === snapshot.total - 1);
+  const work = current && legacyTail ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
+  const liveTail = work ? input.records.flatMap(record =>
+    record.replyId !== undefined || savedAttemptIds(snapshot.rows).has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
+  const projected = snapshot.ownerPlacement && current
+    ? projectPlacedReply(snapshot, input.scope, input.records, canonicalProjection)
+    : work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
   return { liveTail, isCurrent: input.current,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
       work: input.work, scope: input.scope, current }),
     canonicalInput, scope: input.scope, canonicalProjection, projection: projected,
-    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement) },
-    coverage: work === undefined ? 'unavailable' : 'complete' };
+    decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement, snapshot.ownerPlacement) },
+    coverage: snapshot.ownerPlacement ? (snapshot.placement ? 'complete' : 'unavailable') : work === undefined ? 'unavailable' : 'complete' };
 }
