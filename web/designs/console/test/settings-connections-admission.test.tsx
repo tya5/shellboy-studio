@@ -121,6 +121,7 @@ it.each([true, false])("keeps both original settlements visible when the first s
   };
   try {
     const a = await check();
+    expect(a.args).toEqual({ connection: "shared", expected_hash: "A" });
     await accept("B", "i2", "b", "env");
     const b = await check();
     await accept("C", "i3", "c", "none");
@@ -167,6 +168,7 @@ it("keeps an expired Clear confirmation until its own Close, even when the repla
     click(button(tr("config.confirmClear")));
     const call = await request;
     expect(call.selected_instance).toBe("i2");
+    expect(call.args).toEqual({ connection: "shared", expected_hash: "B" });
     expect(t.calls("credentials.clear")).toHaveLength(1);
   } finally { dispose(); }
 });
@@ -177,6 +179,7 @@ it("does not show an old Check, allow Try, or restrict Conversation cwd after th
     const first = t.request("connection.test", () => true);
     click(button(tr("agentConnection.check")));
     const check = await first;
+    expect(check.args).toEqual({ connection: "shared", expected_hash: "A" });
     const publication = await change();
     const ready = domPublication(host, () => !button(tr("agentConnection.check"))?.disabled);
     t.ok(publication.id, facts("A", "stored", "agent-a", "agent-definition-b"));

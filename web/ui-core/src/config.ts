@@ -611,10 +611,10 @@ export class ConfigEditor {
     };
     try {
       const change = kind === "undo" ? intent.undo?.undo : configWrite(fieldOf(path), kind === "agent-save" ? agentArgv : value);
-      const out = kind === "check" ? await this.ops.settingsConnectionTest(name, dispatch)
-        : kind === "clear" ? await this.ops.credentialsClear(name, undefined, { dispatch })
-        : kind === "agent-check" ? await this.ops.agentConnectionTest(name, dispatch)
-        : kind === "agent-try" ? await this.ops.agentTryReply(name, dispatch)
+      const out = kind === "check" ? await this.ops.settingsConnectionTest(name, dispatch, stamp.hash)
+        : kind === "clear" ? await this.ops.credentialsClear(name, undefined, { dispatch, expectedHash: stamp.hash })
+        : kind === "agent-check" ? await this.ops.agentConnectionTest(name, dispatch, stamp.hash)
+        : kind === "agent-try" ? await this.ops.agentTryReply(name, dispatch, stamp.hash)
         : await this.ops.configSet(stamp.hash, [change!], undefined, dispatch);
       if (!out.ok) {
         const { error } = out;
