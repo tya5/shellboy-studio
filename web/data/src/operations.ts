@@ -1118,21 +1118,21 @@ export class Operations {
   connectionTest(target: TestTarget, read?: ReadOptions): Promise<Outcome<TestFacts>> {
     return this.run("connection.test", encodeTest(target), outcomeDecoder(decodeTest), undefined, read);
   }
-  settingsConnectionTest(connection: string, dispatch: DispatchHooks): Promise<Outcome<TestFacts>> {
-    return this.run("connection.test", { connection }, outcomeDecoder(decodeTest), { dispatch });
+  settingsConnectionTest(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<TestFacts>> {
+    return this.run("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeTest), { dispatch });
   }
-  agentConnectionTest(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentCheckFacts>> {
-    return this.run("connection.test", { connection }, outcomeDecoder(decodeAgentCheck), { dispatch });
+  agentConnectionTest(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<AgentCheckFacts>> {
+    return this.run("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentCheck), { dispatch });
   }
-  agentTryReply(connection: string, dispatch: DispatchHooks): Promise<Outcome<AgentReplyResult>> {
-    return this.run("connection.test", { connection, try_reply: true }, outcomeDecoder(decodeAgentReply), { dispatch });
+  agentTryReply(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<AgentReplyResult>> {
+    return this.run("connection.test", { connection, try_reply: true, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentReply), { dispatch });
   }
   /** Write-only. The value is sent once and never returned. */
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {
     return this.run("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
   }
-  credentialsClear(connection: string, operationId?: string, guard?: { dispatch: DispatchHooks }): Promise<Outcome<CredentialsClearResult>> {
-    return this.run("credentials.clear", encodeCredentialsClear(connection), outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
+  credentialsClear(connection: string, operationId?: string, guard?: { dispatch: DispatchHooks; expectedHash?: string }): Promise<Outcome<CredentialsClearResult>> {
+    return this.run("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard?.expectedHash !== undefined && { expected_hash: guard.expectedHash }) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
   }
   threadSetTitle(threadId: string, title: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
     return this.run("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });

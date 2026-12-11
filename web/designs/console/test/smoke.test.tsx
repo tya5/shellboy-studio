@@ -2554,14 +2554,14 @@ describe("Setup", () => {
     const checked = domPublication(el, () => status()?.textContent === tr("config.action.ok"));
     click(button(el, tr("config.check")));
     await checked.promise;
-    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai" });
+    expect(t.calls("connection.test").at(-1)?.args).toEqual({ connection: "openai", expected_hash: "c".repeat(64) });
     click([...el.querySelectorAll("button")].find(b => buttonAccessibleName(b) === tr("config.connectionActions", { name: "openai" })));
     click(button(el, "Remove saved key"));
     expect(t.calls("credentials.clear")).toHaveLength(0);
     const cleared = domPublication(el, () => text(el).includes("Stored key removed."));
     click(button(el, "Confirm removal"));
     await cleared.promise;
-    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai" }]);
+    expect(t.calls("credentials.clear").map(call => call.args)).toEqual([{ connection: "openai", expected_hash: "c".repeat(64) }]);
     expect(model.config.read.value.value?.loaded.credentialSource?.openai).toBe("stored");
     const refreshed = signalArrival(() => model.config.read.value.value?.loaded.credentialSource?.openai === "none" ? true : undefined);
     t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
