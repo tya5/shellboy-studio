@@ -141,7 +141,11 @@ async fn proxy_routes_http_and_streams_and_retires_old_assignments() {
         // EOF proves retirement, not publication. Reject stale routing even during the transition.
         let routed = loop {
             let response = request(&front, Some("alice")).await;
-            if !response.contains("data-entry-state=\"not_ready\"") { break response; }
+            let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+            // Without the embedded Team entry page the same state is plain text.
+            let not_ready = headers.starts_with("HTTP/1.1 503 ")
+                && (body == "not_ready" || body.contains("data-entry-state=\"not_ready\""));
+            if !not_ready { break response; }
         };
         assert!(routed.contains("Bob Thread") && !routed.contains("Alice Thread"), "{routed}");
         assert!(request(&front, Some("bob")).await.starts_with("HTTP/1.1 503"));
