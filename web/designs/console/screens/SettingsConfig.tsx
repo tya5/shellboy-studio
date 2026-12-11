@@ -279,12 +279,12 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
     const hash = facts.file.contentHash;
     const { check, reply } = model.config.agentReceipts(name);
     const receipt = check?.agentCheck;
-    const replyState = !reply ? undefined : reply.state === "queued" || reply.state === "sent" ? "pending"
+    const replyState = !reply || reply.state === "expired" ? undefined : reply.state === "queued" || reply.state === "sent" ? "pending"
       : reply.agentReply ?? (reply.state === "unconfirmed" ? "uncertain" : "failed");
     const command = valueAt(values, ["connections", name, "handler", "command"]);
     const failure = typeof receipt === "object" ? receipt.launchFailure : undefined;
     const state: AgentConnectionCheckState = check?.state === "queued" || check?.state === "sent" ? { kind: "checking" }
-      : check && !receipt ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
+      : check && check.state !== "expired" && !receipt ? { kind: "result", launch: { kind: "cannotStart", explanation: t("agentConnection.checkUnavailable") } }
       : !receipt ? { kind: "idle" }
       : { kind: "result", launch: !receipt.launchable ? { kind: "cannotStart", explanation: agentLaunchExplanation(t, command, failure) }
         : !receipt.protocolSupported ? { kind: "incompatible" }
@@ -292,7 +292,10 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
     return <><PageHeader title={name} toolbar={toolbar} />
       <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
-      <AgentConnectionCheck t={t} state={state} reply={replyState} disabled={model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name)} onTryReply={() => void model.config.tryAgentReply(name)} />
+      <AgentConnectionCheck t={t} state={state} reply={replyState}
+        checkFeedback={check?.state === "expired" ? <Notice tone="wait">{receiptLabel(model, check)}</Notice> : undefined}
+        replyFeedback={reply?.state === "expired" ? <Notice tone="wait">{receiptLabel(model, reply)}</Notice> : undefined}
+        disabled={model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name)} onTryReply={() => void model.config.tryAgentReply(name)} />
     </>;
   }
   const rows: Record<ConnectionField["placement"], Fact[]> = { main: [], advanced: [] };
