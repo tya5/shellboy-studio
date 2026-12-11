@@ -49,14 +49,6 @@ pub(crate) fn admit<O: Owner>(
                 .is_some_and(|o| o.starts_with("http://") || o.starts_with("https://"))
     };
     let valid = match request {
-        // Retain the existing shared file-action policy, separate from export.
-        RequestKind::Post if state.auth.is_disabled() => {
-            single_host
-                && post_origin()
-                && single_site
-                && (site.is_none() || same_origin)
-                && (local || extra_host(state, headers))
-        }
         // Team requests already passed the authenticated front and are never local.
         RequestKind::Post | RequestKind::TeamPost => post_origin(),
         RequestKind::ExportPost => {
@@ -80,26 +72,6 @@ pub(crate) fn admit<O: Owner>(
     } else {
         BrowserAccess::Remote
     })
-}
-
-fn extra_host<O: Owner>(state: &AppState<O>, headers: &HeaderMap) -> bool {
-    let Some(host) = headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|host| host.parse::<Authority>().ok())
-    else {
-        return false;
-    };
-    let name = host.host().trim_matches(['[', ']']);
-    !name.eq_ignore_ascii_case("localhost")
-        && !name
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-        && state
-            .config
-            .extra_hosts
-            .iter()
-            .any(|extra| extra.eq_ignore_ascii_case(name))
 }
 
 fn direct_browser(

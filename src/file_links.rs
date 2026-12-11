@@ -657,7 +657,10 @@ mod tests {
         let dir = Scratch::new();
         let path = dir.path().join("field notes.txt");
         tokio::fs::write(&path, b"Atlas").await.unwrap();
-        headers.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        headers.insert(
+            header::ORIGIN,
+            "https://unrelated.test:8751".parse().unwrap(),
+        );
         let runner = Runner::default();
         assert_eq!(
             act(&state, false, peer, &headers, link(&path), &runner)
@@ -666,7 +669,7 @@ mod tests {
             Reason::Forbidden
         );
         assert!(runner.calls.lock().unwrap().is_empty());
-        headers.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        headers.insert(header::ORIGIN, "http://localhost:8751".parse().unwrap());
         let opened = act(&state, false, peer, &headers, link(&path), &runner)
             .await
             .unwrap();
@@ -678,6 +681,7 @@ mod tests {
             "opened"
         );
         headers.insert(header::HOST, "example.test:8751".parse().unwrap());
+        headers.insert("sec-fetch-site", "same-site".parse().unwrap());
         let remote = Runner::default();
         for origin in [None, Some("https://unrelated.test:8751")] {
             headers.remove(header::ORIGIN);
