@@ -165,7 +165,7 @@ pub async fn startup_probe(owner: &impl Owner) -> Result<(), ApiError> {
     owner
         .call(
             Command::ThreadList(shellboy::protocol::ThreadListArgs {
-                limit: 1,
+                limit: Some(1),
                 ..Default::default()
             }),
             None,

@@ -1247,29 +1247,29 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
         ThreadListArgs {
             query: Some("never-match".into()),
             tags: vec!["pin".into()],
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             query: Some("never-match".into()),
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             tags: vec!["pin".into()],
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             cwd: Some(root.to_string_lossy().into_owned()),
             tags: vec!["pin".into()],
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             tags: vec!["pin".into()],
             archived: shellboy::protocol::ArchivedFilter::Include,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         // The pinned read keeps archived pins (#126), with the selected query or directory.
@@ -1277,55 +1277,55 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
             query: Some("never-match".into()),
             tags: vec!["pin".into()],
             archived: shellboy::protocol::ArchivedFilter::Include,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             cwd: Some(root.to_string_lossy().into_owned()),
             tags: vec!["pin".into()],
             archived: shellboy::protocol::ArchivedFilter::Include,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         // The Archive band applies the list's filter to archived-only (#126).
         ThreadListArgs {
             query: Some("never-match".into()),
             archived: shellboy::protocol::ArchivedFilter::Only,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             cwd: Some(root.to_string_lossy().into_owned()),
             archived: shellboy::protocol::ArchivedFilter::Only,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             tags: vec!["project".into()],
             archived: shellboy::protocol::ArchivedFilter::Only,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             cwd: Some(root.to_string_lossy().into_owned()),
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             awaiting: Some("human".into()),
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             state: Some(ThreadListState::Failed),
             archived: shellboy::protocol::ArchivedFilter::Include,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
         ThreadListArgs {
             state: Some(ThreadListState::RecoveryWait),
             archived: shellboy::protocol::ArchivedFilter::Include,
-            limit: 50,
+            limit: Some(50),
             ..Default::default()
         },
     ];
@@ -1353,7 +1353,7 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
         .call(
             shellboy::protocol::Command::ThreadList(ThreadListArgs {
                 archived: shellboy::protocol::ArchivedFilter::Include,
-                limit: 50,
+                limit: Some(50),
                 ..Default::default()
             }),
             None,
@@ -1378,9 +1378,9 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
     owner
         .call(
             shellboy::protocol::Command::ThreadList(ThreadListArgs {
-                order: ThreadListOrder::Created,
+                order: Some(ThreadListOrder::Created),
                 archived: shellboy::protocol::ArchivedFilter::Include,
-                limit: 50,
+                limit: Some(50),
                 ..Default::default()
             }),
             None,
@@ -1393,9 +1393,9 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
     owner
         .call(
             shellboy::protocol::Command::ThreadList(ThreadListArgs {
-                order: ThreadListOrder::Created,
+                order: Some(ThreadListOrder::Created),
                 archived: shellboy::protocol::ArchivedFilter::Only,
-                limit: 50,
+                limit: Some(50),
                 ..Default::default()
             }),
             None,
@@ -1412,8 +1412,8 @@ async fn constrained_thread_lists_are_accepted_by_the_pinned_owner() {
                     tags: vec!["project".into()],
                     cwd: Some(root.to_string_lossy().into_owned()),
                     awaiting,
-                    order: ThreadListOrder::Created,
-                    limit: 50,
+                    order: Some(ThreadListOrder::Created),
+                    limit: Some(50),
                     ..Default::default()
                 }),
                 None,

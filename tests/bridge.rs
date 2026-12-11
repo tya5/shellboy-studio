@@ -2081,7 +2081,7 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
     };
     for no_auth in [false, true] {
         let (owner, events_tx) = mock(|command| match command {
-            shellboy::protocol::Command::ThreadList(args) if args.limit == 50 => {
+            shellboy::protocol::Command::ThreadList(args) if args.limit == Some(50) => {
                 Some(if args.cursor.is_none() {
                     json!({"items":[],"next_cursor":"next"})
                 } else {
@@ -2147,7 +2147,7 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         let refused = next_t(&mut ws, "result").await;
         assert_eq!(refused["error"]["code"], "owner_call_failed");
         let pages = owner.other_calls.lock().unwrap().iter().filter(|command|
-            matches!(command, shellboy::protocol::Command::ThreadList(args) if args.limit == 50)).count();
+            matches!(command, shellboy::protocol::Command::ThreadList(args) if args.limit == Some(50))).count();
         assert_eq!(pages, 2);
         for (args, admitted) in [
             (json!({"thread_ids":["exact"]}), true),

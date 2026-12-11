@@ -48,7 +48,7 @@ fn thread_list_accepts_created_order_and_cursor() {
     use shellboy::protocol::{ThreadListArgs, ThreadListOrder};
     let args: ThreadListArgs =
         serde_json::from_value(json!({"order":"created","cursor":"next"})).unwrap();
-    assert_eq!(args.order, ThreadListOrder::Created);
+    assert_eq!(args.order, Some(ThreadListOrder::Created));
     assert_eq!(args.cursor.as_deref(), Some("next"));
     let targeted: ThreadListArgs =
         serde_json::from_value(json!({"thread_ids":["t1","t2"]})).unwrap();
