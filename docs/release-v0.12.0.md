@@ -4,7 +4,7 @@
 
 ## English
 
-Draft. The supported Shellboy Core and bundled Shellboy Services releases are not yet confirmed. See the [readiness record](development/release-v0.12.0-readiness.md).
+Studio v0.12.0 pairs with [Shellboy Core v0.26.0](https://github.com/tya5/shellboy/releases/tag/v0.26.0) (IPC 110, exact match) and bundles [Shellboy Services v0.8.0](https://github.com/tya5/shellboy-services/releases/tag/v0.8.0) in the desktop packages.
 
 ### Changes since v0.11.0
 
@@ -15,19 +15,23 @@ Draft. The supported Shellboy Core and bundled Shellboy Services releases are no
 - **Keep queued messages in order in Conversation (#395).** Notices from a new turn no longer jump past your pending message when it is saved.
 - **Navigate on a phone without closing the drawer yourself (#396).** Choosing Conversation, Inbox, Apps, or another destination closes the drawer and shows the selected screen.
 - **More stable Conversation rows (#402).** Messages stay **Queued** until they are taken up. **Writing** clears when an answer is saved, and the conversation keeps your place when you are reading older messages.
-- **See how an external agent says it is signed in (#404).** See the agent's reported label, such as subscription or API key, in **Settings > Connections** and the model picker. If the agent provides no label, nothing is shown.
+- **See how an external agent says it is signed in (#404).** See the agent's reported label, such as subscription or API key, in the **Check** result under **Settings > Connections**. If the agent provides no label, nothing is shown.
+
+- **Consistent Thread activity (#407).** The Conversation and Thread list use the same activity state, so Conversation no longer reports processing while the Thread is waiting for background work.
+
+Test and internal changes: #405 and #406 update startup and CI tests. #409 records the design-reuse investigation and shares usage label formatting, without a new UI or desktop shell. #412 moves Conversation viewport planning into shared UI code without a new setting or layout.
 
 ### Upgrade
 
-Before upgrading, quit Studio and let Core finish shutting down. If you manage Core yourself, shut it down separately and wait for the confirmed pairing before upgrading. Back up the entire Core data directory and any configuration stored outside it. Replacing the binary does not undo a data migration.
+Before upgrading, quit Studio and let Core finish shutting down. If you manage Core yourself, shut it down separately and upgrade Studio and Core together. Back up the entire Core data directory and any configuration stored outside it. Core upgrades the database from schema 90 to 92; the first start can take longer on large databases. To roll back, restore the pre-upgrade data and configuration before starting the older Core.
 
 ### Verification and notices
 
-Release verification is pending. The CLI archives and desktop bundles will carry third-party license notices for Studio, Core, and Services. See the [notice requirements](development/third-party-notices.md).
+The CLI archives and desktop bundles include third-party license notices for Studio, Core, and Services. See the [notice requirements](development/third-party-notices.md).
 
 ## 日本語
 
-ドラフト：対応する Shellboy Core と、デスクトップ版に同梱する Shellboy Services のリリースは未確定です。[リリース準備記録](development/release-v0.12.0-readiness.md)を参照してください。
+Studio v0.12.0 は [Shellboy Core v0.26.0](https://github.com/tya5/shellboy/releases/tag/v0.26.0) に対応します（IPC 110 の完全一致が必要です）。デスクトップ版には [Shellboy Services v0.8.0](https://github.com/tya5/shellboy-services/releases/tag/v0.8.0) を同梱します。
 
 ### v0.11.0 からの変更点
 
@@ -38,12 +42,16 @@ Release verification is pending. The CLI archives and desktop bundles will carry
 - **会話で送信待ちのメッセージの順序が安定します（#395）。** メッセージが保存されたときに、新しいターンのお知らせがそのメッセージを追い越すことがなくなります。
 - **スマートフォンで移動先を選ぶとメニューが閉じます（#396）。** 会話、Inbox、Apps などを選ぶと、引き出しメニューが閉じて選んだ画面が表示されます。
 - **会話の表示位置が安定します（#402）。** 処理が始まるまではメッセージを送信待ちに表示し、回答が保存されたら「作成中」の表示を終了します。過去のメッセージを読んでいるときも、会話の更新で読んでいる位置がずれないようにします。
-- **外部エージェントの認証方法を確認できます（#404）。** サブスクリプションや API キーなど、エージェントが報告した表示名を **Settings > Connections** とモデル選択に表示します。報告がなければ何も表示しません。
+- **外部エージェントの認証方法を確認できます（#404）。** サブスクリプションや API キーなど、エージェントが報告した表示名を **Settings > Connections** の接続確認結果に表示します。報告がなければ何も表示しません。
+
+- **スレッドの動作状態がそろいます（#407）。** 会話とスレッド一覧が同じ状態を参照するため、バックグラウンド処理を待っている間に会話だけが処理中と表示されることはありません。
+
+テストと内部変更：#405 と #406 は起動・CI テストの変更です。#409 は設計の再利用に関する調査と使用量ラベルの書式の共通化で、新しい UI やデスクトップシェルは追加していません。#412 は会話の表示範囲とスクロール位置の計算を共通化した内部変更で、設定やレイアウトは変わりません。
 
 ### 更新時
 
-更新前に Studio を終了し、Core の終了処理が終わるまで待ってください。Core を別途管理している場合はご自身で終了し、対応するリリースの組み合わせが確認されてから更新してください。Core のデータディレクトリ全体と、その外に置いた設定をバックアップしてください。バイナリを戻すだけではデータ移行は取り消せません。
+更新前に Studio を終了し、Core の終了処理が終わるまで待ってください。Core を別途管理している場合はご自身で終了し、Studio と Core を対応するバージョンへ同時に更新してください。Core のデータディレクトリ全体と、その外に置いた設定をバックアップしてください。Core はデータベースのスキーマを 90 から 92 に更新します。大きなデータベースでは初回起動に時間がかかることがあります。元に戻す場合は、古い Core を起動する前に更新前のデータと設定を復元してください。
 
 ### 検証とライセンス通知
 
-リリースの検証は未完了です。CLI アーカイブとデスクトップ版には Studio、Core、Services のサードパーティライセンス通知を同梱します。詳しくは[ライセンス通知の要件](development/third-party-notices.md)を参照してください。
+CLI アーカイブとデスクトップ版には Studio、Core、Services のサードパーティライセンス通知を同梱します。詳しくは[ライセンス通知の要件](development/third-party-notices.md)を参照してください。
