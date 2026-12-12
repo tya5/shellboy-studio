@@ -330,11 +330,9 @@ export class ShellboyData {
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
   private readonly childTotalDemand = new Map<string, { parent: ThreadContext; archiveMode: "only" | "exclude"; cancel: Cancel }>();
-  private readonly childTotalCuts = signal(new Map<string, ChildTotalCut>());
-  readonly childTotals = computed(() => {
-    const epoch = this.session.value.readEpoch, hint = this.listHint.value;
-    return new Map(this.canRead() ? [...this.childTotalCuts.value].filter(([, cut]) => cut.epoch === epoch && cut.hint === hint) : []);
-  });
+  private readonly childTotalCuts = signal<ReadonlyMap<string, ChildTotalCut>>(new Map());
+  // Hints and read epochs qualify replacements, not the already displayed facts.
+  readonly childTotals = computed(() => this.childTotalCuts.value);
 
   trackChildTotals(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
     return this.binding.thread(parent, thread => this.trackBoundChildTotals(thread, archiveMode), () => { throw new Error("Child totals require their parent owner"); });
@@ -377,7 +375,7 @@ export class ShellboyData {
       const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
       if (!admitsChildTotals(receipt, current(key))) continue;
       const running = await this.operations.childCount(demand.parent, demand.archiveMode, "running", read);
-      const settled = settleChildTotals(receipt, current(key), { count, running });
+      const settled = settleChildTotals(receipt, current(key), { count, running }, cut);
       if (settled) this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, settled);
     }
   }
@@ -1213,6 +1211,7 @@ export class ShellboyData {
   }
 
   private retireOwnerIndex(): void {
+    this.childTotalCuts.value = new Map();
     for (const entry of this.entries.values()) this.retireWorkLabels(entry);
     this.retainedRows.clear();
     this.nextListRead = undefined;

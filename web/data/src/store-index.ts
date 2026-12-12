@@ -31,9 +31,9 @@ export function admitsChildTotals(receipt: ChildTotalReceipt, current: ChildTota
 }
 
 export function settleChildTotals(receipt: ChildTotalReceipt, current: ChildTotalReceipt | undefined,
-  { count, running }: { count: Outcome<number>; running: Outcome<number> }): ChildTotalCut | undefined {
+  { count, running }: { count: Outcome<number>; running: Outcome<number> }, previous?: ChildTotalCut): ChildTotalCut | undefined {
   if (!admitsChildTotals(receipt, current)) return;
-  return { epoch: receipt.epoch, hint: receipt.hint, count: count.ok ? count.value : undefined, running: running.ok ? running.value : undefined };
+  return { epoch: receipt.epoch, hint: receipt.hint, count: count.ok ? count.value : previous?.count, running: running.ok ? running.value : previous?.running };
 }
 
 export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" | "tags" | "cwd">;
