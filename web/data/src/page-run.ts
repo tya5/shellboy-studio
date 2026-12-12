@@ -1,6 +1,6 @@
 import { type BoundThread, type ThreadContext } from "./owner-context";
 import { ReadLease } from "./read-cache";
-import { signal, type ReadonlySignal } from "@preact/signals-core";
+import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -26,7 +26,8 @@ export class PageRun<T, H = never> {
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
   private session?: Session<T, H>;
 
-  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
+  constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number,
+    private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>) => void) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
     if (typeof hints === "function") return this.observeBound(hints, load);
@@ -186,7 +187,10 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { ...(session.context && { context: session.context }), items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, ...(session.resumable && { transportReady: previous.transportReady }), cursor, complete: cursor === undefined };
+      batch(() => {
+        this.stateSignal.value = { ...(session.context && { context: session.context }), items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, ...(session.resumable && { transportReady: previous.transportReady }), cursor, complete: cursor === undefined };
+        this.onAccepted?.(this.stateSignal.peek());
+      });
       for (const old of replaced) old.close();
     } finally {
       off();
