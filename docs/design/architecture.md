@@ -699,6 +699,8 @@ the saved `human` recipient, and a pending reply before the editor can open.
 This does not append a row, change coverage, or advance a cursor. A bare route
 carries no handoff and can only resolve against the ordinary accepted page.
 Changing route or owner retires the handoff and cancels its outstanding read.
+A newer accepted complete human list that excludes the request also retires
+it; pending, failed, or partial list reads cannot establish absence.
 
 Answer and Cancel target only accepted human message IDs in the current scope:
 ordinary retained rows or the one verified handoff question.
