@@ -148,6 +148,12 @@ const outcomeDecoder = <T>(decoder: Decoder<T>) => (raw: unknown): Outcome<T> =>
   catch(error) { return { ok:false, error:{kind:'invalid_response',message:error instanceof InputCaptureError ? error.reason : 'invalid-input'} }; }
 };
 
+/** Check the returned fact before projecting it or admitting it into the read cache. */
+function forThread<T>(threadId: string, decode: Decoder<T>): Decoder<T> {
+  return raw => isObject(raw) && raw.thread_id === threadId ? decode(raw)
+    : { ok: false, reason: "Result does not identify the requested Thread" };
+}
+
 function pageOf<T, F>(item: (v: unknown) => string | undefined, filters: (v: unknown) => boolean, allowBare = false): Decoder<Page<T, F>> {
   return (v) => {
     if (!isObject(v) || !Array.isArray(v.items)) return { ok: false, reason: "expected a page with items" };
@@ -751,7 +757,11 @@ export class Operations {
     return this.read("thread.list", args, outcomeDecoder(decodeThreadPage), read, undefined);
   }
   childList(parent: ThreadContext, args: ListQuery, read?: ReadOptions): Promise<ThreadReadOutcome<Page<ThreadSummary, ThreadListFilters>>> {
-    return this.read("thread.list", { ...args, parent: parent.threadId }, outcomeDecoder(decodeThreadPage), read, parent);
+    return this.read("thread.list", { ...args, parent: parent.threadId }, outcomeDecoder(raw => {
+      const page = decodeThreadPage(raw);
+      return page.ok && page.value.items.some(row => row.parent_thread_id !== parent.threadId)
+        ? { ok: false, reason: "Child page contains a row outside its parent Thread" } : page;
+    }), read, parent);
   }
   childCount(context: ThreadContext, archived: "only" | "exclude", state: "running" | undefined, read: ReadOptions): Promise<ThreadReadOutcome<number>> {
     const parent = context.threadId;
@@ -863,7 +873,7 @@ export class Operations {
   }
   threadGet(context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<ThreadDetails>> {
     const threadId = context.threadId;
-    return this.read("thread.get", { thread_id: threadId }, outcomeDecoder(decodeDetails), read, context);
+    return this.read("thread.get", { thread_id: threadId }, outcomeDecoder(forThread(threadId, decodeDetails)), read, context);
   }
   instructionPage(context: ThreadContext, path: string, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ThreadReadOutcome<InstructionPage>> {
     return this.readInstruction({ thread_id: context.threadId, id: "agents", expected_path: path }, instance, cursor, cancel, context);
@@ -911,7 +921,11 @@ export class Operations {
   }
   historyWindow(context: ThreadContext, input: Omit<HistoryWindowArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryWindowInput>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.read<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), read, context,
+    return this.read<HistoryWindowInput>("history.window", args, raw => {
+      const decoded = HistoryWindowInput.decode(raw);
+      return decoded.ok && decoded.value.thread_id !== context.threadId
+        ? { ok: false, error: { kind: "invalid_response", message: "History window belongs to a different Thread" } } : decoded;
+    }, read, context,
       () => this.historyWindowSupported?.() ? undefined : { ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });
   }
   historyGet(context: ThreadContext, args: HistoryReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryBody>> {
@@ -919,7 +933,11 @@ export class Operations {
   }
   shellList(context: ThreadContext, input: Omit<ShellListArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Page<ShellEntry, ShellListFilters>>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.read("shell.list", args, outcomeDecoder(decodeShellPage), read, context);
+    return this.read("shell.list", args, outcomeDecoder(raw => {
+      const page = decodeShellPage(raw);
+      return page.ok && (page.value.filters?.thread_id !== context.threadId || page.value.items.some(row => row.thread_id !== context.threadId))
+        ? { ok: false, reason: "Shell page does not match its Thread" } : page;
+    }), read, context);
   }
   private shellGet<T>(context: ThreadContext, executionId: string, project: (raw: Record<string, unknown>) => Decoded<T>, read?: ReadOptions): Promise<ThreadReadOutcome<T>> {
     return this.read("shell.get", { execution_id: executionId }, outcomeDecoder(raw => {
@@ -958,13 +976,13 @@ export class Operations {
   usageGet(context: ThreadContext | undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<ReadOutcome<Record<string, unknown>>>;
   usageGet(context: ThreadContext | undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<ReadOutcome<Record<string, unknown>>> {
     const args = { ...input, ...(context && { thread_id: context.threadId }) };
-    return this.read("usage.get", args, outcomeDecoder(decodeRecord), read, context);
+    return this.read("usage.get", args, outcomeDecoder(context ? forThread(context.threadId, decodeRecord) : decodeRecord), read, context);
   }
   /** Compaction observations of one Thread, newest first. */
   compactList(context: ThreadContext, input: Omit<CompactListArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<CompactListResult>> {
     const args = { ...input, thread_id: context.threadId };
     return this.read("compact.list", args, outcomeDecoder(raw => {
-      if (!isObject(raw) || !Array.isArray(raw.items) || typeof raw.more !== "boolean" || Object.hasOwn(raw, "next_cursor")
+      if (!isObject(raw) || !Array.isArray(raw.items) || raw.items.some(row => !isObject(row) || row.thread_id !== context.threadId) || typeof raw.more !== "boolean" || Object.hasOwn(raw, "next_cursor")
         || !isObject(raw.period) || !isObject(raw.coverage) || !validPageFacts(raw, recordFilters.compactions(args.thread_id)))
         return { ok: false, reason: "invalid compaction report" };
       return { ok: true, value: raw as CompactListResult };
@@ -1025,7 +1043,7 @@ export class Operations {
       if (!decoded.ok) return decoded;
       const page = decoded.value;
       const validRevision = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
-      if (!validPageFacts(page, recordFilters.thread(args.thread_id)) || !Array.isArray(page.items)
+      if (page.thread_id !== context.threadId || !validPageFacts(page, recordFilters.thread(args.thread_id)) || !Array.isArray(page.items)
         || page.items.some(row => !isObject(row) || !validRevision(row.selection_revision)
           || (row.divergence != null && (!isObject(row.divergence) || !validRevision(row.divergence.parent_selection_revision))))
       ) return { ok: false, reason: "invalid branch page metadata or selection revision" };
@@ -1035,7 +1053,7 @@ export class Operations {
   /** `dry_run`: runs in a rolled-back savepoint and writes nothing, so it carries no operation id. */
   threadRewindPreview(context: ThreadContext, input: Omit<ThreadRewindArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.read("thread.rewind", { ...args, dry_run: true }, outcomeDecoder(decodeRecord), read, context);
+    return this.read("thread.rewind", { ...args, dry_run: true }, outcomeDecoder(forThread(context.threadId, decodeRecord)), read, context);
   }
   /** The bridge's own process memory, as the OS reports it. */
   bridgeMemory(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
@@ -1047,7 +1065,7 @@ export class Operations {
   appsList(context: ThreadContext | undefined, cursor?: string, read?: ReadOptions): Promise<ReadOutcome<AppPage>>;
   appsList(context: ThreadContext | undefined, cursor?: string, read?: ReadOptions): Promise<ReadOutcome<AppPage>> {
     const thread = context?.threadId;
-    return this.read("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), read, context);
+    return this.read("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => decodeAppPage(raw, thread)), read, context);
   }
   appsLaunchSpec(name: string, read?: ReadOptions): Promise<AdmittedRead<AppLaunchSpec, OwnerReadProvenance>> {
     return this.read("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), read, undefined);
@@ -1096,11 +1114,11 @@ export class Operations {
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
   messageReceipt(context: ThreadContext, messageId: string, read?: ReadOptions): Promise<ThreadReadOutcome<MessageDetails>> {
-    return this.read("message.get", { message_id: messageId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), read, context);
+    return this.read("message.get", { message_id: messageId }, outcomeDecoder(forThread(context.threadId, decodeMessageDetailsFor(messageId))), read, context);
   }
   messageGet(messageId: string, context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<MessageDetails>> {
     const sourceThreadId = context.threadId;
-    return this.read("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), read, context);
+    return this.read("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(forThread(context.threadId, decodeMessageDetailsFor(messageId))), read, context);
   }
   addPathAttachment(thread_id: string, path: string, kind: "image" | "file", dispatch: DispatchHooks, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<boolean>> {
     return this.mutate("attachment.add", { thread_id, paths: [path], kind }, outcomeDecoder(raw =>
@@ -1273,7 +1291,7 @@ export class Operations {
   }
   threadDeletePreview(context: ThreadContext): Promise<ThreadReadOutcome<ThreadDeletePreview>> {
     const threadId = context.threadId;
-    return this.read("thread.delete_preview", { thread_id: threadId, descendants: false }, outcomeDecoder(decodeThreadDeletePreview), undefined, context);
+    return this.read("thread.delete_preview", { thread_id: threadId, descendants: false }, outcomeDecoder(forThread(threadId, decodeThreadDeletePreview)), undefined, context);
   }
   threadDelete(threadId: string, previewMarker: { thread_count: number; ids_hash: string }, operationId?: string): Promise<Outcome<Record<string, unknown>>> {
     return this.mutate("thread.delete", { thread_id: threadId, descendants: false, preview_marker: previewMarker }, outcomeDecoder(decodeRecord), { operationId });

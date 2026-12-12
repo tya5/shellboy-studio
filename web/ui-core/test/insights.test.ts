@@ -532,11 +532,11 @@ describe("Insights over the fake transport", () => {
         expect(replacement.args).toMatchObject({ thread_id: args.thread_id });
         expect(replacement.args).not.toMatchObject({ since: args.since });
       }
-      const rows = (event_id: string, input: number) => ({ ...fixtureCompaction, items: [{ ...fixtureCompaction.items[0], event_id, post_compaction_input_tokens: input }] });
+      const rows = (event_id: string, input: number, thread_id: string) => ({ ...fixtureCompaction, items: [{ ...fixtureCompaction.items[0], event_id, thread_id, post_compaction_input_tokens: input }] });
       db.answered.add(replacement.id);
-      t.ok(replacement.id, rows("replacement", 4300));
+      t.ok(replacement.id, rows("replacement", 4300, dimension === "Thread" ? "done" : "lead"));
       await settle(t, db);
-      t.ok(held.id, rows("old", 7300));
+      t.ok(held.id, rows("old", 7300, "lead"));
       await settle(t, db);
       expect(insights.compaction.value.events.map(row => row.afterInput)).toEqual([4300]);
     } finally { model.dispose(); data.stop(); }

@@ -919,7 +919,7 @@ describe("Recorded usage (#118)", () => {
     const r = await fixtureModel({ route: "analytics", section: "threads", configure(db) {
       const orig = db.answer.bind(db);
       db.answer = c => c.command === "usage.get" ? { ok: true, result: (c.args as { group_by?: string }).group_by === "model"
-        ? usagePage([group("historical-model", 100)]) : usagePage(items) } : orig(c);
+        ? { ...usagePage([group("historical-model", 100)]), thread_id: "lead" } : usagePage(items) } : orig(c);
     } });
     const el = draw(r.model);
     act(() => choose(el, "Detailed usage table")!.click());
@@ -2143,7 +2143,7 @@ describe("Apps", () => {
     db.answer = (c) => {
       if (c.command !== "apps.list") return plain(c);
       const first = (c.args as { cursor?: string }).cursor === undefined;
-      return { ok: true, result: first ? { apps: [], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Later" }] } };
+      return { ok: true, result: first ? { apps: [], next_cursor: "p2" } : { apps: [{ name: "a2", title: "Later", thread: "lead" }] } };
     };
     const el = draw(model);
     await act(async () => {
@@ -2202,9 +2202,9 @@ describe("Apps", () => {
     db.answer = c => {
       if (c.command !== "apps.list") return plain(c);
       if ((c.args as { cursor?: string }).cursor === "next") return { ok: true, result: {
-        apps: [{ name: "extra", title: "Extra" }], next_cursor: "next",
+        apps: [{ name: "extra", title: "Extra", thread: "lead" }], next_cursor: "next",
       } };
-      return { ok: true, result: { apps: [{ name: "board", title: "Board" }], next_cursor: "next" } };
+      return { ok: true, result: { apps: [{ name: "board", title: "Board", thread: "lead" }], next_cursor: "next" } };
     };
     const el = draw(model);
     const titles = () => [...el.querySelectorAll(".card h2")].map(text);

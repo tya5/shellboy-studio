@@ -104,7 +104,7 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     const plain = db.answer;
-    db.answer = (c) => (c.command === "apps.list" ? { ok: true, result: { apps: [{ name: "fresh", title: "Fresh" }] } } : plain(c));
+    db.answer = (c) => (c.command === "apps.list" ? { ok: true, result: { apps: [{ name: "fresh", thread: "lead", title: "Fresh" }] } } : plain(c));
     void model.apps.refresh("lead");
     await settle(t, db);
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["fresh"]);
@@ -132,8 +132,8 @@ describe("AppsModel over the fake transport", () => {
       if (c.command !== "apps.list") return plain(c);
       const cursor = (c.args as { cursor?: string }).cursor;
       return cursor === undefined
-        ? { ok: true, result: { apps: [{ name: "a1", title: "A1" }], next_cursor: "page2" } }
-        : { ok: true, result: { apps: [{ name: "a2", title: "A2" }] } };
+        ? { ok: true, result: { apps: [{ name: "a1", thread: "lead", title: "A1" }], next_cursor: "page2" } }
+        : { ok: true, result: { apps: [{ name: "a2", thread: "lead", title: "A2" }] } };
     };
     void model.apps.refresh("lead");
     await settle(t, db);
@@ -159,7 +159,7 @@ describe("AppsModel over the fake transport", () => {
     t.ok(globalRebuild.id, { apps: [{ name: "obsolete-global" }] });
     await settle(t, db);
     expect(model.apps.list.value).toMatchObject({ thread: "lead", apps: [], loading: true });
-    t.ok(threadRead.id, { apps: [{ name: "thread-app" }] });
+    t.ok(threadRead.id, { apps: [{ name: "thread-app", thread: "lead" }] });
     await settle(t, db);
     expect(model.apps.list.value.apps.map((app) => app.name)).toEqual(["thread-app"]);
     model.dispose();
@@ -200,7 +200,7 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "conversation", threadId: "lead" });
     model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
-    t.ok(t.calls("apps.list").at(-1)!.id, { apps: [{ name: "before" }], next_cursor: "old" });
+    t.ok(t.calls("apps.list").at(-1)!.id, { apps: [{ name: "before", thread: "lead" }], next_cursor: "old" });
     await flush();
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
     await flush();
@@ -209,12 +209,12 @@ describe("AppsModel over the fake transport", () => {
     expect(model.apps.list.value.canShowMore).toBe(true);
     expect(model.apps.list.value.canRefresh).toBe(true);
     const request = action === "more" ? model.apps.more() : model.apps.refresh("lead");
-    t.ok(hint.id, { apps: [{ name: "replaced" }], next_cursor: "fresh" });
+    t.ok(hint.id, { apps: [{ name: "replaced", thread: "lead" }], next_cursor: "fresh" });
     await flush();
     const explicit = t.calls("apps.list").at(-1)!;
     expect(explicit.id).not.toBe(hint.id);
     expect(explicit.args).toEqual(action === "more" ? { thread: "lead", cursor: "fresh" } : { thread: "lead" });
-    t.ok(explicit.id, { apps: [{ name: "result" }] });
+    t.ok(explicit.id, { apps: [{ name: "result", thread: "lead" }] });
     await request;
     expect(model.apps.list.value.apps.map(app => app.name)).toEqual(action === "more" ? ["replaced", "result"] : ["result"]);
     model.dispose();
@@ -226,11 +226,11 @@ describe("AppsModel over the fake transport", () => {
       model.applyRoute({ view: "apps", threadId: "lead" });
       await flush();
       const latest = () => t.calls("apps.list").at(-1)!;
-      t.ok(latest().id, { apps: [{ name: "before" }], next_cursor: "old" });
+      t.ok(latest().id, { apps: [{ name: "before", thread: "lead" }], next_cursor: "old" });
       await flush();
       const more = model.apps.more();
       await flush();
-      t.ok(latest().id, { apps: [{ name: "second" }] });
+      t.ok(latest().id, { apps: [{ name: "second", thread: "lead" }] });
       await more;
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["before", "second"]);
 
@@ -239,14 +239,14 @@ describe("AppsModel over the fake transport", () => {
       const explicit = latest();
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
       await flush();
-      t.ok(explicit.id, { apps: [{ name: "explicit" }], next_cursor: "ignored" });
+      t.ok(explicit.id, { apps: [{ name: "explicit", thread: "lead" }], next_cursor: "ignored" });
       await flush();
       await refresh;
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["explicit"]);
       const replacement = latest();
       expect(replacement.id).not.toBe(explicit.id);
       expect(replacement.args).toEqual({ thread: "lead" });
-      t.ok(replacement.id, { apps: [{ name: "fresh" }], next_cursor: "fresh-next" });
+      t.ok(replacement.id, { apps: [{ name: "fresh", thread: "lead" }], next_cursor: "fresh-next" });
       await flush();
       expect(latest().id).toBe(replacement.id);
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["fresh"]);
@@ -259,7 +259,7 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
     const initial = t.calls("apps.list").at(-1)!;
-    t.ok(initial.id, { apps: [{ name: "thread-card" }], next_cursor: "thread-cursor" });
+    t.ok(initial.id, { apps: [{ name: "thread-card", thread: "lead" }], next_cursor: "thread-cursor" });
     await flush();
     expect(model.apps.list.value.canRefresh).toBe(true);
     expect(model.apps.list.value.canShowMore).toBe(true);
@@ -274,7 +274,7 @@ describe("AppsModel over the fake transport", () => {
     await model.apps.more();
     expect(t.calls("apps.list")).toHaveLength(callCount);
     expect(refresh.args).toEqual({ thread: "lead" });
-    t.ok(refresh.id, { apps: [{ name: "refreshed-card" }], next_cursor: "refreshed-cursor" });
+    t.ok(refresh.id, { apps: [{ name: "refreshed-card", thread: "lead" }], next_cursor: "refreshed-cursor" });
     await flush();
     expect(model.apps.list.value.next).toBe("refreshed-cursor");
     expect(model.apps.list.value.canRefresh).toBe(true);
