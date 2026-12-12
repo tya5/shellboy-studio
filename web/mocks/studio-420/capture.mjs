@@ -32,31 +32,37 @@ try {
           render.setAttribute('aria-labelledby', `panel-tab-${view}`);
           // The interpolated values are fixed synthetic fixture literals, never owner text.
           const section = (name, content, count) => `<section class="mock420-section"><div data-mock-group="${name}" ${count ? `data-count="${count}"` : ''}></div><div class="mock420-rows">${content}</div></section>`;
-          const link = (label, touch = true) => `<a class="nav-link ${touch ? 'mock420-link' : ''}" href="#">${label}</a>`;
           const mark = name => document.querySelector(`#mock420-marks [data-status="${name}"]`).outerHTML;
           const icon = name => document.querySelector(`#mock420-marks [data-mock-icon="${name}"]`).innerHTML;
-          const row = (leading, title, meta, action = '') => `<div class="mock420-row"><span class="mock420-leading">${leading}</span><div class="mock420-fact"><div class="mock420-title">${title}</div>${meta ? `<div class="mock420-meta">${meta}</div>` : ''}${action}</div></div>`;
+          const row = (leading, title, meta, action, { navigate = false, secondary } = {}) => {
+            const tag = navigate ? 'a' : 'button';
+            const destination = navigate ? 'href="#mock420-preview"' : 'type="button"';
+            const accessory = secondary ? `<span data-mock-action="${secondary.glyph}" data-label="${secondary.label}"></span>` : '';
+            return `<div class="mock420-row"><${tag} ${destination} class="mock420-target" aria-label="${title}: ${action}"><span class="mock420-leading">${leading}</span><span class="mock420-fact"><span class="mock420-title">${title}</span>${meta ? `<span class="mock420-meta">${meta}</span>` : ''}</span><span class="mock420-cue">${icon('list.openDetail')}</span></${tag}>${accessory}</div>`;
+          };
           const disclosure = (glyph, label, contents, open = false) => `<details ${open ? 'open' : ''}><summary><span class="mock420-summary">${icon(glyph)} ${label}</span></summary><div class="mock420-details">${contents}</div></details>`;
-          if (view === 'decisions') render.innerHTML = [
-            section('For you', row(mark('awaiting'), ask, `Child thread / ${children[0].title}`, link('Open in Inbox'))),
-            section('Thread requests', '<div class="mock420-meta">None</div>'),
-          ].join('');
+          if (view === 'decisions') render.innerHTML = section('For you',
+            row(mark('awaiting'), ask, `Child thread / ${children[0].title}`, 'Open in Inbox', { navigate: true }));
           if (view === 'activity') render.innerHTML = [
-            section('Work', row(mark('running'), 'Run search tests', `Running · <code>${shell}</code>`, link('Open execution')) +
-              row(mark('waiting'), 'Queued message', `Held by: ${link('Run search tests', false)}`, link('Jump to message'))),
+            section('Work', row(mark('running'), 'Run search tests', `Running · <code>${shell}</code>`, 'Open execution') +
+              row(mark('waiting'), 'Queued message', 'Held by: Run search tests', 'Jump to message', { navigate: true, secondary: { glyph: 'output.openDetails', label: 'Open holding execution' } })),
             section('Direct children',
-              row(mark('awaiting'), children[0].title, 'Awaiting you', link('Decisions')) +
-              row(mark('error'), children[1].title, `Failed · ${children[1].excerpt}`), 2),
+              row(mark('awaiting'), children[0].title, 'Awaiting you', 'Open child Thread', { navigate: true, secondary: { glyph: 'panel.reply_needed', label: 'Show Decisions' } }) +
+              row(mark('error'), children[1].title, `Failed · ${children[1].excerpt}`, 'Open child Thread', { navigate: true }), 2),
           ].join('');
           if (view === 'thread') render.innerHTML = [
-            section('Outputs & attachments', row(icon('artifact.text'), pages['artifact.list'][0].latest.title, 'Artifact / v1') + row(icon('panel.attachment'), 'query-samples.txt', 'Input attachment / Applied')),
-            section('Usage', disclosure('panel.information', 'Usage & compactions', '<dl><dt>Conversation</dt><dd>Unavailable</dd><dt>Summary</dt><dd>Unavailable</dd><dt>Recent compactions</dt><dd>None</dd></dl>')),
+            section('Outputs & attachments', row(icon('artifact.text'), pages['artifact.list'][0].latest.title, 'Artifact / v1', 'Open artifact') + row(icon('panel.attachment'), 'query-samples.txt', 'Input attachment / Applied', 'Open attachment')),
+            section('Usage', disclosure('panel.information', 'Usage & compactions', '<dl><dt>Conversation</dt><dd>Unavailable</dd><dt>Summary</dt><dd>Unavailable</dd></dl>')),
             section('Settings', disclosure('settings.applicationPanel', 'Thread settings', '<p>Instructions / General / Connections / Compaction</p>') + disclosure('work.command', 'Automation', `<dl><dt>${pages['service.list'][0].name}</dt><dd>Stopped</dd><dt>${pages['schedule.list'][0].description}</dt><dd>On</dd><dt>${pages['context.list'][0].name}</dt><dd>Command</dd></dl>`, true)),
           ].join('');
           root.replaceChildren(strip, render);
           for (const group of render.querySelectorAll('[data-mock-group]')) {
             window.mock420Group(group, group.dataset.mockGroup, group.dataset.count && Number(group.dataset.count));
           }
+          for (const action of render.querySelectorAll('[data-mock-action]')) {
+            window.mock420RowAction(action, action.dataset.mockAction, action.dataset.label);
+          }
+          render.addEventListener('click', event => { if (event.target.closest('a')) event.preventDefault(); });
           const sheetHeading = root.closest('dialog')?.querySelector('h2');
           window.mock420Tabs(strip, view, root.closest('dialog') ? 'sheet' : 'dock', sheetHeading);
         }, { view });
@@ -70,9 +76,18 @@ try {
           const label = el.querySelector('.group-label');
           const item = el.querySelector('.mock420-title');
           const ls = getComputedStyle(label), ts = getComputedStyle(item);
-          return { pass: parseFloat(ls.fontSize) < parseFloat(ts.fontSize) && ls.color !== ts.color && ts.fontWeight === '500', label: [ls.fontSize, ls.fontWeight, ls.color], title: [ts.fontSize, ts.fontWeight, ts.color] };
+          const secondary = getComputedStyle(el.querySelector('.mock420-meta'));
+          return { pass: parseFloat(ls.fontSize) < parseFloat(ts.fontSize) && ls.color === secondary.color && ls.color !== ts.color && ts.fontWeight === '500', label: [ls.fontSize, ls.fontWeight, ls.color], title: [ts.fontSize, ts.fontWeight, ts.color] };
         });
         if (!typography.pass) throw Error(`Group label is not distinct from content: ${size}/${view} ${JSON.stringify(typography)}`);
+        const rowsOk = await pageScope.evaluate((el, phone) => {
+          const actions = [...el.querySelectorAll('.mock420-row a,.mock420-row button')];
+          return el.querySelectorAll('.mock420-target').length === el.querySelectorAll('.mock420-title').length
+            && !el.querySelector('.mock420-target a,.mock420-target button,.mock420-meta a,.mock420-meta button')
+            && actions.every(control => !!control.getAttribute('aria-label') && (!phone || control.getBoundingClientRect().height >= 44 && control.getBoundingClientRect().width >= 44));
+        }, size === 'phone');
+        if (!rowsOk) throw Error(`Invalid row target or secondary action: ${size}/${view}`);
+        if (await pageScope.getByText('None', { exact: true }).count() || await pageScope.getByRole('heading', { name: 'Thread requests' }).count()) throw Error(`Rendered known-empty group: ${size}/${view}`);
         const overlap = await panel.locator('[role=tab]').evaluateAll(tabs => tabs.some(tab => {
           const label = tab.querySelector('.panel-tab-label');
           const badge = tab.querySelector('.panel-tab-count-slot .panel-tab-count');

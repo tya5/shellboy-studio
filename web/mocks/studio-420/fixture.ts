@@ -1,3 +1,4 @@
+import { IconButton } from "../../designs/console/system/components/Button";
 import { Icon, type IconRole } from "../../designs/console/system/components/Icon";
 import { ListDivider } from "../../designs/console/system/components/ListDivider";
 import { PanelTabs } from "../../designs/console/system/components/PanelTabs";
@@ -75,12 +76,14 @@ render(h("div", null,
   h(StatusMark, { status: "awaiting", label: "Awaiting you", word: false }),
   h(StatusMark, { status: "waiting", label: "Held", feedback: true, word: false }),
   h(StatusMark, { status: "error", label: "Failed", word: false }),
-  ...(["artifact.text", "panel.attachment", "settings.applicationPanel", "panel.information", "work.command"] as const).map(role =>
+  ...(["artifact.text", "panel.attachment", "settings.applicationPanel", "panel.information", "work.command", "list.openDetail"] as const).map(role =>
     h("span", { "data-mock-icon": role }, h(Icon, { role: role as IconRole }))),
 ), marks);
 document.body.append(marks);
 
-Object.assign(window, { mock420Group: (host: HTMLElement, label: string, count?: number) => render(h(ListDivider, { label, count }), host), mock420Tabs: (host: HTMLElement, selected: string, placement: "dock" | "sheet", sheetHeading?: HTMLElement) => {
+Object.assign(window, {
+  mock420RowAction: (host: HTMLElement, glyph: IconRole, label: string) => render(h(IconButton, { glyph, label }), host),
+  mock420Group: (host: HTMLElement, label: string, count?: number) => render(h(ListDivider, { label, count }), host), mock420Tabs: (host: HTMLElement, selected: string, placement: "dock" | "sheet", sheetHeading?: HTMLElement) => {
   render(h(PanelTabs, {
     label: "Thread panel", selected, placement,
     items: [

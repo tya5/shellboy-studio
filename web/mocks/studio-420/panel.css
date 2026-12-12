@@ -4,7 +4,13 @@
 .mock420-rows { display:grid; gap:var(--space-8); }
 .mock420-page .panel-list-divider-group { padding:0; }
 .mock420-page .group-label { margin:0; padding-inline:0; font:var(--type-caption); font-weight:500; color:var(--muted); }
-.mock420-row { display:grid; grid-template-columns:var(--size-icon) minmax(0,1fr); align-items:start; gap:var(--space-8); }
+/* The row target and the trailing IconButton are independent controls. */
+.mock420-row { display:flex; align-items:center; min-inline-size:0; }
+.mock420-target { flex:1; min-inline-size:0; min-block-size:var(--size-control); display:grid; grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-icon-small); gap:var(--space-8); align-items:center; border:0; background:none; border-radius:var(--radius-s); text-decoration:none; text-align:start; color:inherit; padding:var(--space-4) 0; cursor:pointer; }
+.mock420-target:hover, .mock420-target:focus-visible { background:var(--hover); }
+.mock420-cue { display:grid; color:var(--muted); }
+.mock420-cue .i { width:var(--size-icon-small); height:var(--size-icon-small); }
+.mock420-row [data-mock-action] { flex:none; }
 .mock420-leading { display:grid; align-items:center; min-block-size:var(--size-icon); color:var(--muted); }
 .mock420-fact { display:grid; gap:var(--space-4); }
 .mock420-title, .mock420-summary { color:var(--fg); font:var(--type-body); font-weight:500; overflow-wrap:anywhere; }
@@ -12,10 +18,11 @@
 .mock420-meta code { font:var(--type-code); }
 .mock420-page details summary { cursor:pointer; min-block-size:var(--size-touch); align-content:center; }
 .mock420-summary { display:inline-flex; align-items:center; gap:var(--space-8); vertical-align:middle; }
-.mock420-link { display:inline-flex; align-items:center; justify-self:start; min-height:var(--size-control); }
 .mock420-details { padding-inline-start:calc(var(--size-icon) + var(--space-8)); }
 .mock420-details dl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-8); margin:0; font:var(--type-label); }
 .mock420-details dd { margin:0; color:var(--muted); font:var(--type-caption); }
-@media (max-width:899px) { .mock420-link, .mock420-meta .nav-link { min-height:var(--size-touch); } }
+@media (max-width:899px) {
+  .mock420-target, .mock420-row [data-mock-action] .btn-icon { min-block-size:var(--size-touch); min-inline-size:var(--size-touch); }
+}
 /* Stage the shared count-slot patch already checkpointed in the local implementation branch. */
 .details:has(.mock420-page) .panel-tabs-row .panel-tab-count-slot { position:static; align-self:start; }

@@ -18,3 +18,7 @@ To reproduce, install the locked web dependencies, run `npm exec -- vite --host 
 The [public reference captures](https://github.com/tya5/shellboy-studio/issues/420#issuecomment-7644126700) precede the redraw. Run `PLAYWRIGHT_ROOT=/path/to/tools node capture-references.cjs` to recapture them; pass capture names to run a subset. GitHub is live markup, other references are the vendors' published images or demo footage. No installed app state is used.
 
 Fixed labels use ListDivider and the caption/500/muted group-label tokens; fact titles use body/500/foreground, followed by one muted metadata block. Existing semantic row marks lead; spacing replaces rules. The mock overrides the legacy `.details h3` rule only inside the overlay so ListDivider has its intended caption typography. The shared PanelTabs badge slot is previewed without touching the mounted product CSS. The capture asserts distinct computed label and title styles, no tab label/badge intersection, and an unclipped last section on both viewports.
+
+## Round 3b
+
+The full row previews its primary target. The holding-execution and Decisions shortcuts are shared `IconButton` controls in a separate trailing slot and are visible at both widths. Group labels and metadata use the same secondary text token, while known-empty groups are omitted. Capture assertions verify that rows have one primary target, metadata contains no actions, phone controls are at least 44 by 44, and no known-empty group renders. The actions are visual only; no owner writes or live navigation are wired.
