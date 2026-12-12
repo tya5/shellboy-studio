@@ -19,10 +19,10 @@ Unknown runtime node kinds other than model_context map to record. No role, phas
 | 09 tool_result ordinary typed text is tool not unavailable | tool / work | conversation-matrix.test.ts |
 | 10 spill | tool / work | conversation-matrix.test.ts |
 | 11 summary | summary / conversation | conversation-matrix.test.ts |
-| 12 event | record / work | conversation-matrix.test.ts |
-| 13 context context_note | record / work | conversation-matrix.test.ts |
-| 14 model_stream_observation observation | record / work | conversation-matrix.test.ts |
-| 15 message notification record | record / work | conversation-matrix.test.ts |
+| 12 event | record / work only with a supported saved notification descriptor | conversation-matrix.test.ts |
+| 13 context context_note | record / work only with a supported saved notification descriptor | conversation-matrix.test.ts |
+| 14 model_stream_observation observation | record / work only with a supported saved notification descriptor | conversation-matrix.test.ts |
+| 15 message notification record | record / work only with a supported saved notification descriptor | conversation-matrix.test.ts |
 | 16 interruption_details | interruption / work | conversation-matrix.test.ts |
 | 17 interruption_context | interruption / work | conversation-matrix.test.ts |
 | 18 incomplete_response | interruption / work | conversation-matrix.test.ts |
@@ -31,7 +31,7 @@ Unknown runtime node kinds other than model_context map to record. No role, phas
 | 21 genuine unavailable actual reason | unavailable / work | conversation-matrix.test.ts |
 | 22 unknown bookkeeping internal | record / work | conversation-matrix.test.ts |
 | 23 definitively empty ordinary | ordinaryEmpty / conversation | conversation-matrix.test.ts |
-| 24 pending accepted held INPUT is separate not Work | normalizeLiveWorkFacts excludes pending input | conversation-matrix.test.ts |
+| Pending, accepted or held input | separate from Work membership | pending-own-message.test.tsx |
 | model_context (incl. legacy reply_expected / reply / sender_label notice ordinals) | metadata only, not shown | conversation-matrix.test.ts:213 |
 
 ## Evidence And Limits
@@ -78,15 +78,13 @@ This is local mapper/core projection evidence. D real consumer adoption, full
 suite and real user Thread results remain separate. User has prohibited push,
 CI dispatch, remote operations and installed changes; none were performed.
 
-## Supported Live Activity Amendment (2026-11-13)
+## Live Activity And Writing Boundary
 
-See work-element-display.md for the adopted narrow Section 2/3 amendment.
-The input normalizer issues liveActivity/Notifications for supported public live
-run/turn state pairs; generic and saved unknown records stay Problems. Existing
-conversation-items.test.ts verifies pairs, negative pairs, identity and scoping;
-work-element-consumer.test.tsx verifies actual App headings, visible row/raw state,
-active-page removal without fabricated completion, and retained saved Problems.
-
+Active Work status supplies the separate Working cue, never a Notifications
+member. `pending-own-message.test.tsx` mounts the Writing boundary with live
+Run/Turn status, an untyped saved event and admitted saved notices. It checks
+that a typed notice arriving during Writing stays before the exact reply through
+adoption. `long-thread-viewport.test.tsx` covers cue retirement by accepted History.
 
 ## Ownership Validation Correspondence
 

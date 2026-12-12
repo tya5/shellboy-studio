@@ -1434,7 +1434,8 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    node_id: id, kind: 'event', selection: { ordinal }, items: text(id), provenance: { notification },
  });
  const first = notice('start-notice', 1, { kind: 'turn_started' });
- const during: HistoryItem = { node_id: 'untyped-notice', kind: 'event', items: text('private event'), selection: { ordinal: 2 } };
+ const untyped: HistoryItem = { node_id: 'untyped-notice', kind: 'event', items: text('private event'), selection: { ordinal: 2 } };
+ const during = notice('shell-notice', 3, { kind: 'shell_ended', execution_id: 'execution', state: 'exited' });
  const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
  const groups = () => [...host.querySelectorAll('details[data-work-group]')];
  const placed = (revision: number, saved: boolean) => signalArrival(() => {
@@ -1444,7 +1445,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  });
  const publish = async (items: HistoryItem[], revision: number, saved = false) => {
    const request = read(revision === 1 ? undefined : reply);
-   const anchor = revision === 1 ? undefined : read(reply, revision === 2 ? first.node_id : during.node_id);
+   const anchor = revision === 1 ? undefined : read(reply, revision === 2 ? untyped.node_id : during.node_id);
    const accepted = placed(revision, saved);
    const position = { revision, ordinal: items.length + (saved ? -1 : reserved) };
    try {
@@ -1478,31 +1479,33 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    expect(row('sent')!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  };
- try {
-   await publish([input, first], 1);
-   expect(row(reply)?.querySelector('[data-live-overlay]')).toBeTruthy();
-   await publish([input, first, during], 2);
-   observeOrder(true, 1);
-   expect(row('attachment-notice')).toBeNull();
-   await publish([input, first, during,
-     ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: [{ ...text(predecessorText)[0]!, text_complete: false }], selection: { ordinal: 3 } }] : []),
-     { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 3 + reserved } },
-   ], 3, true);
-   observeOrder(false, 1);
-   if (reserved) {
-     await act(async () => {
-       const disclosure = groups()[0] as HTMLDetailsElement;
-       disclosure.open = true;
-       disclosure.dispatchEvent(new Event('toggle'));
-     });
-     expect(host.querySelector('.conversation-row[data-node="attachment-notice"]')).toBeNull();
-     expect(host.textContent).not.toContain(predecessorText);
-     for (const typed of [first]) {
-       const detail = host.querySelector(`.conversation-row[data-node="${typed.node_id}"]`)!;
-       expect(detail.closest('details')).toBe(groups()[0]);
-       expect(detail.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-     }
+ const observeMembers = async (expected: HistoryItem[]) => {
+   await act(async () => {
+     const disclosure = groups()[0] as HTMLDetailsElement;
+     disclosure.open = true;
+     disclosure.dispatchEvent(new Event('toggle'));
+   });
+   const details = [...groups()[0]!.querySelectorAll('.conversation-row[data-node]')];
+   expect(details.map(detail => detail.getAttribute('data-node'))).toEqual(expected.map(node => node.node_id));
+   for (const detail of details) {
+     expect(detail.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    }
+ };
+ try {
+   await publish([input, first, untyped], 1);
+   observeOrder(true, 1);
+   await observeMembers([first]);
+   await publish([input, first, untyped, during], 2);
+   observeOrder(true, 2);
+   await observeMembers([first, during]);
+   expect(row('attachment-notice')).toBeNull();
+   await publish([input, first, untyped, during,
+     ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: [{ ...text(predecessorText)[0]!, text_complete: false }], selection: { ordinal: 4 } }] : []),
+     { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 4 + reserved } },
+   ], 3, true);
+   observeOrder(false, 2);
+   await observeMembers([first, during]);
+   expect(host.textContent).not.toContain(predecessorText);
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

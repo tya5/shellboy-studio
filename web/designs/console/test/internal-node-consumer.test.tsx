@@ -118,3 +118,36 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   expect(host.querySelector('[data-node="notification-6"] .work-element-row')).toBe(shell);
  }finally{geometry.mockRestore();viewport.mockRestore();render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
+
+it('counts only the disclosed notice at an older cut edge without reading off-cut rows', async () => {
+  const notices: HistoryItem[] = ['off-cut', 'admitted'].map((node_id, ordinal) => ({
+    node_id, kind: 'event', selection: { ordinal }, items: typedText(node_id),
+    provenance: { notification: { kind: 'turn_started' } },
+  }));
+  const f = await fixtureModel({ capabilities: ['history.window'], configure(db) {
+    db.threads = { t: summary('t') }; db.details.t = details('t');
+    db.history.t = notices;
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === 'history.window' && (call.args as { ordinal?: number }).ordinal === undefined
+      ? { ok: true, result: JSON.parse(JSON.stringify({ thread_id: 't', revision: 12, total: notices.length, items: notices.slice(1) })) }
+      : answer(call);
+  } });
+  const host = document.createElement('div'); document.body.append(host);
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, [{ name: 'console', themes: [{ name: 'light' }] }])), setPrefs: () => {}, designs: [], submitToken: async () => false };
+  try {
+    await act(async () => { render(<App context={context}/>, host); await settle(f.t, f.db); });
+    const disclosure = host.querySelector<HTMLDetailsElement>('details[data-work-group]')!;
+    const heading = disclosure.querySelector('summary')!;
+    const label = f.model.t.value('work.summary.notification', { n: '1+' });
+    expect(heading.getAttribute('aria-label')).toContain(label);
+    expect(heading.textContent).toContain(label);
+    await act(async () => {
+      disclosure.open = true;
+      disclosure.dispatchEvent(new Event('toggle'));
+      await settle(f.t, f.db);
+    });
+    expect([...disclosure.querySelectorAll('.conversation-row[data-node]')].map(row => row.getAttribute('data-node'))).toEqual(['admitted']);
+    expect(f.t.calls('history.window').some(call => (call.args as { expect_node_id?: string; excerpt_chars?: number }).expect_node_id === 'admitted'
+      && (call.args as { excerpt_chars?: number }).excerpt_chars === 0)).toBe(false);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
