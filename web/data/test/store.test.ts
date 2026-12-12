@@ -2,6 +2,7 @@ import { signalArrival } from "../../test-support/signal-arrival";
 import { effect, signal } from "@preact/signals-core";
 import { LIST_READ_SCOPE, ReadLease } from "../src/read-cache";
 import { HumanInbox } from "../src/human-inbox";
+import { NamedInbox } from "../src/named-inbox";
 import { DEFAULT_RETAINED_BYTES, RetainedBudget } from "../src/retained-budget";
 import type { Outcome } from "../src/errors";
 const nextOrdinal = () => { let ordinal = 0; return () => ++ordinal; };
@@ -572,32 +573,29 @@ describe("resync, restart and loss", () => {
     expect(data.activePartial.value).toBe(false);
     list.close(); data.stop();
   });
-  it("does not let a held ordinary page revive an exact idle Thread", async () => {
+  it("reconciles a held ordinary page without publishing its stale row", async () => {
     const { t, data, db } = await setup();
     const running = summary("lead", { title: "Old title", activity: "running" });
+    const idle = summary("lead", { title: "Exact title", activity: "idle" });
     db.threads.lead = running;
-    let held: number | undefined;
-    t.onCall = call => {
-      if (call.command === "thread.list" && (call.args as { order?: string }).order === "created") {
-        held = call.id;
-        db.answered.add(call.id);
-      }
-    };
-    const thread = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
+    respondAsOwner(t, db);
+    const initial = reserveIndex(t, "main");
     const list = data.trackThreadList();
+    const accepted = new Set<string>();
+    const observe = effect(() => { for (const row of data.threadList.value.items) accepted.add(row.title!); });
+    const current = signalArrival(() => data.threadList.value.items[0]?.title === idle.title ? true : undefined);
     try {
-      await settle(t, db);
-      expect(held).toBeDefined();
-      db.threads.lead = summary("lead", { title: "Exact title", activity: "idle" });
+      const held = await initial;
+      const reconcile = reserveIndex(t, "main");
+      db.threads.lead = idle;
       t.push({ t: "changed", list: false, thread_ids: ["lead"], config_changed: false });
-      await settle(t, db);
-      expect(data.threadRows.value.get("lead")).toMatchObject({ title: "Exact title", activity: "idle" });
-      expect(t.cancels()).not.toContain(held);
-      t.ok(held!, { items: [running] });
-      await settle(t, db);
-      expect(data.threadList.value.items.map(row => row.title)).toEqual(["Exact title"]);
+      expect(t.cancels()).not.toContain(held.id);
+      t.ok(held.id, { items: [running] });
+      t.ok((await reconcile).id, { items: [idle] });
+      await current.promise;
+      expect(accepted).toEqual(new Set([idle.title]));
       expect(data.activeThreadIds.value).not.toContain("lead");
-    } finally { thread.close(); list.close(); data.stop(); }
+    } finally { current.dispose(); observe(); list.close(); data.stop(); }
   });
 
   it("requalifies sidebar titles and complete Active coverage on a list-only hint", async () => {
@@ -1399,14 +1397,14 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     } finally { latest.dispose(); first.dispose(); observe(); sidebar.close(); data.stop(); }
   });
 
-  it("requires a named refresh before More when the shape read keeps a stale boundary", async () => {
+  it("uses the reconciled cursor rather than the old boundary when the head changes", async () => {
     const { data, t, db } = await setup();
     respondAsOwner(t, db);
     const initial = reserveIndex(t, "main");
     const bootstrap = reserveIndex(t, "archive");
     const archiveReady = signalArrival(() => data.archivedList.value.loaded ? true : undefined);
     const first = signalArrival(() => data.listThreadIds.value.includes("old-head") ? true : undefined);
-    const shaped = signalArrival(() => data.listThreadIds.value.includes("new-head") ? true : undefined);
+    const reconciled = signalArrival(() => data.listThreadIds.value.includes("new-head") ? true : undefined);
     const complete = signalArrival(() => data.listThreadIds.value.includes("between-boundaries") ? true : undefined);
     const sidebar = data.trackThreadList();
     try {
@@ -1416,18 +1414,13 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       t.ok((await bootstrap).id, { items: [] });
       await archiveReady.promise;
       const exact = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.[0] === "new-head");
-      const shape = reserveIndex(t, "main");
-      t.push({ t: "changed", list: true, config_changed: false, thread_ids: ["new-head"] });
+      const replacement = reserveIndex(t, "main");
+      t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["new-head"] });
       t.ok((await exact).id, { items: [summary("new-head")] });
-      const shapePage = await shape;
-      t.ok(shapePage.id, { items: [summary("new-head")], next_cursor: "fresh-cursor" });
-      await shaped.promise;
-      expect(data.threadList.value.nextCursor).toBe("old-cursor");
-      expect(data.threadList.value.action).toBe("refresh");
-      await data.loadMoreThreads();
-      expect(data.threadList.value.action).toBe("refresh");
-      // Refresh can use the retained first page from the shape read.
-      await data.readThreadListAction("main", "refresh");
+      const freshPage = await replacement;
+      t.ok(freshPage.id, { items: [summary("new-head")], next_cursor: "fresh-cursor" });
+      await reconciled.promise;
+      expect(data.threadList.value.nextCursor).toBe("fresh-cursor");
       expect(data.threadList.value.action).toBe("more");
       const next = reserveIndex(t, "main", "fresh-cursor");
       const more = data.loadMoreThreads();
@@ -1436,25 +1429,25 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       await complete.promise;
       await more;
       expect(data.listThreadIds.value).toEqual(["new-head", "between-boundaries", "old-head"]);
-    } finally { archiveReady.dispose(); first.dispose(); shaped.dispose(); complete.dispose(); sidebar.close(); data.stop(); }
+    } finally { archiveReady.dispose(); first.dispose(); reconciled.dispose(); complete.dispose(); sidebar.close(); data.stop(); }
   });
   it("a hint refreshes the loaded prefix without adding more pages", async () => {
     const x = await listed(4);
     await more(x);
     await more(x);
     expect(x.data.threadList.value.items).toHaveLength(150);
-    const before = x.t.calls("thread.list").length;
+    const reads = () => x.t.calls("thread.list").filter(indexBand("main"));
+    const before = reads().length;
     x.all[60] = { ...x.all[60]!, title: "moved up" };
     x.all.unshift(summary("fresh"));
     x.t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: true });
     await settle(x.t, x.db);
-    // The row by ID, then one list read and one Archive band read for the new shape.
-    expect(x.t.calls("thread.list").length).toBe(before + 3);
+    expect(reads().slice(before).map(call => (call.args as { cursor?: string }).cursor)).toEqual([undefined, "50", "100"]);
     const items = x.data.threadList.value.items;
     expect(items[0]!.thread_id).toBe("fresh");
     expect(items).toHaveLength(150);
-    expect(items.some(row => row.thread_id === "t49")).toBe(false);
-    expect(items.find(row => row.thread_id === "t60")?.title).toBe("t-t60");
+    expect(items.at(-1)?.thread_id).toBe("t148");
+    expect(items.find(row => row.thread_id === "t60")?.title).toBe("moved up");
     expect(new Set(items.map((i) => i.thread_id)).size).toBe(items.length);
   });
   it("refreshes activity and human reply facts for a changed Thread on page two", async () => {
@@ -1527,7 +1520,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     }
     expect(x.data.threadRows.value).toBe(rows);
     expect(x.data.activeThreadIds.value).toBe(active);
-    expect(x.data.threadList.value).toBe(list);
+    expect(x.data.threadList.value).toEqual(list);
     // A changed field is still seen, with the same updated_at.
     x.all[3] = summary("t3", { activity: "idle" });
     x.t.push({ t: "changed", config_changed: false, thread_ids: ["t3"], list: true });
@@ -1894,7 +1887,6 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     });
     const reads = () => t.calls("thread.list").filter(call => exact(call) || indexBand("main")(call)).length;
     const before = reads();
-    const listHint = data.listHint.peek();
     const image = (from: string, to: string, activity: string) => t.push({
       t: "changed", thread_ids: ["lead"], list: false, config_changed: false,
       summaries: { from, to, changes: [{ thread_id: "lead", summary: { ...idle, activity } }] },
@@ -1906,7 +1898,6 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     await running.promise;
     expect(publications).toEqual(["idle", "running"]);
     expect(reads()).toBe(before);
-    expect(data.listHint.peek()).toBe(listHint);
     t.ok(child.id, { items: [] });
     t.ok((await replanChild).id, { items: [] });
     holdMain = true;
@@ -1920,6 +1911,38 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     await settled.promise;
     expect(data.threadList.value.items[0]?.activity).toBe("tools");
   } finally { stop(); children.close(); list.close(); data.stop(); }
+});
+
+it("reconciles human and named requests even when Main admits the Thread image", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const row = summary("lead", { activity: "idle" });
+  db.threads.lead = row;
+  db.replies = ["human", "reviewer"].map(name => ({
+    ...pendingReply(name, "lead", { kind: "name", name }, `Question for ${name}`),
+  }));
+  respondAsOwner(t, db);
+  const baseline = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true);
+  const sidebar = data.trackThreadList();
+  const human = new HumanInbox(data);
+  const named = new NamedInbox(data);
+  const closeNamed = named.observe();
+  const before = signalArrival(() => human.items.value.some(item => item.id === "human") &&
+    named.group("reviewer")?.state.value.items.some(item => item.message_id === "reviewer") ? true : undefined);
+  const sidebarUpdated = signalArrival(() => data.threadList.value.items[0]?.activity === "running" ? true : undefined);
+  const after = signalArrival(() => human.loaded.value && !human.items.value.length &&
+    named.group("reviewer")?.state.value.items[0]?.message_id === "next-review" ? true : undefined);
+  try {
+    t.ok((await baseline).id, { items: [row], change_cursor: "before" });
+    await before.promise;
+    const next = { ...row, activity: "running" };
+    db.threads.lead = next;
+    db.replies = [pendingReply("next-review", "lead", { kind: "name", name: "reviewer" }, "New question")];
+    const mainReads = t.calls("thread.list").filter(indexBand("main"));
+    t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"],
+      summaries: { from: "before", to: "after", changes: [{ thread_id: "lead", summary: next }] } });
+    await Promise.all([sidebarUpdated.promise, after.promise]);
+    expect(t.calls("thread.list").filter(indexBand("main"))).toEqual(mainReads);
+  } finally { before.dispose(); after.dispose(); sidebarUpdated.dispose(); closeNamed(); human.close(); sidebar.close(); data.stop(); }
 });
 
 it("reconciles filtered membership when an image has the same truncated title", async () => {
@@ -1940,7 +1963,7 @@ it("reconciles filtered membership when an image has the same truncated title", 
     expect(data.threadList.value.items).toMatchObject([row]);
 
     const reconcile = t.request("thread.list", filtered);
-    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
+    t.push({ t: "changed", list: false, config_changed: false, thread_ids: [row.thread_id],
       summaries: { from: "before", to: "after", changes: [{ thread_id: row.thread_id, summary: row }] } });
     const request = await reconcile;
     expect(data.threadList.value.items).toMatchObject([row]);

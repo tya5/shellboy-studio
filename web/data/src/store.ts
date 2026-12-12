@@ -406,7 +406,6 @@ export class ShellboyData {
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
   private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: ExactReceipt }>;
-  private nextListRead?: "shape" | "full";
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
@@ -692,7 +691,7 @@ export class ShellboyData {
       if (this.canRead()) {
         this.refreshChildTotals();
         for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
-        if (this.listPages.machine.state.mode.attachment === "cooled") void this.requestList();
+        if (this.listPages.machine.state.mode.attachment === "cooled") void this.refresher.requestFresh("list");
         else void this.refresher.request("list");
         if (!this.authorizeEachRead) void this.refresher.request("active");
       }
@@ -747,7 +746,7 @@ export class ShellboyData {
       const pages = this.childPages.get(childPageKey(thread.threadId, archiveMode));
       if (!pages) return Promise.resolve(undefined);
       const prior = new Set(pages.machine.state.cut?.value.items ?? []);
-      return this.readList(pages, () => {}, false, action).then(result => result?.items.filter(id => !prior.has(id)));
+      return this.readList(pages, () => {}, action).then(result => result?.items.filter(id => !prior.has(id)));
     }, () => Promise.resolve(undefined));
   }
 
@@ -789,11 +788,6 @@ export class ShellboyData {
     });
   }
 
-  private requestList(shape = false): Promise<void> {
-    if (!shape || this.nextListRead === undefined) this.nextListRead = shape ? "shape" : "full";
-    return this.refresher.requestFresh("list");
-  }
-
   refreshThreadList(): Promise<void> {
     this.reads.invalidate(LIST_READ_SCOPE);
     for (const pages of this.childPages.values()) void this.refresher.requestFresh(`children:${pages.key}`);
@@ -805,10 +799,9 @@ export class ShellboyData {
     return target.parent ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
 
-  private requestHintedIndex(key: string, refreshIdle = true): boolean {
+  private requestHintedIndex(key: string): boolean {
     if (!this.listRefs || !this.canRead()) return false;
-    if (key === "list" && this.nextListRead === "shape") this.nextListRead = "full";
-    return this.refresher.hint(key, refreshIdle);
+    return this.refresher.hint(key, true);
   }
 
   private ensureBandDemand(key: "archive" | "pinned", startIdle = true): boolean {
@@ -841,7 +834,7 @@ export class ShellboyData {
   loadMoreArchived(): Promise<void> { return this.readThreadListAction("archive", "more"); }
 
   readThreadListAction(band: "main" | "archive", action: "more" | "retry" | "refresh"): Promise<void> {
-    return this.readList(band === "main" ? this.listPages : this.archivePages, () => {}, false, action).then(() => {});
+    return this.readList(band === "main" ? this.listPages : this.archivePages, () => {}, action).then(() => {});
   }
 
   /** Track one Thread (detail, history, live preview). */
@@ -876,7 +869,7 @@ export class ShellboyData {
           const scope = this.entryScope(entry);
           entry.observation.value = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().readHint }, scope, { ok: true, value })!.state;
         } else void this.requestThread(threadId, false);
-        void this.refreshThreadRows([threadId], false);
+        void this.refreshThreadRows([threadId]);
       }
       else entry.transition("initiallyUnavailable");
     }
@@ -1085,50 +1078,17 @@ export class ShellboyData {
           ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
         const admitted = (target: ListPages) => images?.entries.has(target) === true;
         const globalMembership = f.index_changed === true || f.retention_changed === true;
-        const unknownMembership = f.thread_ids.some(id => !images?.joined.has(id));
-        const listOnly = globalMembership && !f.thread_ids.length;
+        const keyed = f.thread_ids.length > 0;
+        const listOnly = globalMembership && !keyed;
         if (listOnly) {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
           this.retireActiveWalk();
           this.activePartialSig.value = true;
         }
-        if (globalMembership || unknownMembership) {
-          const hadWalk = this.activeWalk !== undefined;
-          this.refreshCoreWork();
-          if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
-        }
-        if (f.thread_ids.length) this.deletionHint.value = { ids: f.thread_ids };
-        // Hints are not data: re-read the saved facts. Untracked Threads are ignored.
+        if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
         if (f.config_changed) this.configChanged.value++;
-        let replaceMain = false, replaceArchive = false;
-        if (globalMembership || f.thread_ids.length) {
-          if (globalMembership || unknownMembership || (imageOffered && this.indexEntries().some(target => !admitted(target)))) {
-            this.listCacheWatch?.();
-          }
-          if (globalMembership || unknownMembership) this.listHint.value++;
-          if (globalMembership || imageOffered) {
-            for (const target of this.indexEntries()) if (!admitted(target)) target.hint.value++;
-          }
-          if (!this.listRefs) this.markListsStale();
-          else {
-            if ((globalMembership || imageOffered) && !admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", imageOffered || listOnly || !this.listPages.state.peek().loaded);
-            if (this.bandFilter()) {
-              if ((globalMembership || imageOffered) && !admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", imageOffered || listOnly);
-              if ((globalMembership || imageOffered) && !admitted(this.pinnedPages) && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
-            }
-            if (globalMembership || imageOffered) {
-              for (const pages of this.childPages.values()) if (!admitted(pages)) this.requestHintedIndex(this.indexKey(pages));
-              this.refreshChildTotals();
-            }
-          }
-        }
-        { const inboxIds = this.inboxThreadIdsSig.peek();
-          // Image offers reconcile each index separately. Exact reads for independent row consumers still run.
-          const rows = f.thread_ids.filter(id => (this.listRefs > 0 && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
-          if (rows.length) void this.refreshThreadRows(rows, this.listRefs > 0,
-            replaceMain || admitted(this.listPages), replaceArchive || admitted(this.archivePages), false, imageOffered); }
         for (const id of f.thread_ids) {
           this.invalidateThreadReads(id);
           const entry = this.entries.get(id);
@@ -1137,6 +1097,31 @@ export class ShellboyData {
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           if (this.entries.has(id)) void this.requestThread(id, true, true);
+        }
+        const inboxIds = this.inboxThreadIdsSig.peek();
+        const rows = f.thread_ids.filter(id => (this.listRefs > 0 && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
+        if (rows.length) void this.refreshThreadRows(rows, { fenceOnly: imageOffered });
+        if (globalMembership || keyed) {
+          const uncovered = this.indexEntries().filter(target => !admitted(target));
+          // A summary fence does not describe the request, work, or count projections.
+          this.listCacheWatch?.();
+          this.listHint.value++;
+          for (const target of uncovered) target.hint.value++;
+          if (!this.listRefs) this.markListsStale();
+          else {
+            for (const target of uncovered) {
+              if (target === this.archivePages) this.ensureBandDemand("archive");
+              else if (target === this.pinnedPages) {
+                if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
+              } else this.requestHintedIndex(this.indexKey(target));
+            }
+            this.refreshChildTotals();
+          }
+        }
+        if (globalMembership || keyed) {
+          const hadWalk = this.activeWalk !== undefined;
+          this.refreshCoreWork();
+          if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
         }
         if (listOnly || f.thread_ids.length) this.trimChange.value = listOnly ? {} : { ids: f.thread_ids };
         break;
@@ -1268,7 +1253,6 @@ export class ShellboyData {
     this.childTotalCuts.value = new Map();
     for (const entry of this.entries.values()) this.retireWorkLabels(entry);
     this.retainedRows.clear();
-    this.nextListRead = undefined;
     this.retireList(this.listPages);
     this.retireBands();
     this.retireChildLists();
@@ -1384,9 +1368,7 @@ export class ShellboyData {
       return;
     }
     if (key === "list") {
-      const shape = this.nextListRead === "shape";
-      this.nextListRead = undefined;
-      await this.readList(this.listPages, onSent, shape); return;
+      await this.readList(this.listPages, onSent); return;
     }
     const sep = key.indexOf(":");
     const kind = key.slice(0, sep);
@@ -1542,13 +1524,13 @@ export class ShellboyData {
       if (epoch !== this.readQualificationEpoch || !current()) return false;
       page.push(id);
       if (page.length === PAGE_LIMIT) {
-        const accepted = await this.refreshThreadRows(page, false, false, false, missingFence);
+        const accepted = await this.refreshThreadRows(page, { missingFence });
         complete &&= accepted;
         page = [];
       }
     }
     if (page.length && epoch === this.readQualificationEpoch && current()) {
-      const accepted = await this.refreshThreadRows(page, false, false, false, missingFence);
+      const accepted = await this.refreshThreadRows(page, { missingFence });
       complete &&= accepted;
     }
     return complete && epoch === this.readQualificationEpoch && current();
@@ -1719,7 +1701,7 @@ export class ShellboyData {
         const hold = row ? this.retainCutCharge(rowBytes(row), old instanceof ReadCharge ? old : undefined) : undefined;
         if (row && !hold) {
           machine.dispatch({ type: "qualification-failed", error: INDEX_RETENTION_REFUSAL });
-          if (this.listRefs) this.requestHintedIndex(this.indexKey(target), true);
+          if (this.listRefs) this.requestHintedIndex(this.indexKey(target));
           break;
         }
         const observation = row ? { kind: "present", fact: { receipt, row } } as const : { kind: "absent" } as const;
@@ -1827,15 +1809,15 @@ export class ShellboyData {
       { epoch: this.session.value.readEpoch, hint }), child);
   }
 
-  private async readList(target: ListPages, onSent: () => void, shapeOnly = false, action?: "more" | "retry" | "refresh"): Promise<IndexValue | undefined> {
+  private async readList(target: ListPages, onSent: () => void, action?: "more" | "retry" | "refresh"): Promise<IndexValue | undefined> {
     const applied = () => this.indexFilter(target.state, target.parent);
     const filter = applied();
     if (!this.listRefs || !this.canRead() || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     const life = target.machine.state, prior = life.cut;
     const sameScope = sameListFilter(prior?.value.filter, filter);
-    const intent = action === "more" ? "extend" : shapeOnly && sameScope ? "shape" : action ? "reconcile" : "hint";
+    const intent = action === "more" ? "extend" : action ? "reconcile" : "hint";
     return target.machine.request(intent, (cancel, cut, replanning) => {
-      const plan = startList(cut, filter, replanning ? "replan" : intent === "extend" ? "more" : intent === "shape" ? "shape" : "prefix");
+      const plan = startList(cut, filter, replanning ? "replan" : intent === "extend" ? "more" : "prefix");
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, intent === "extend");
     }, { replace: !action, newScope: life.mode.attachment === "retired" || !sameScope, available: true, warm: !action,
       action, admits: action ? state => {
@@ -1845,7 +1827,7 @@ export class ShellboyData {
   }
 
   private async loadList(target: ListPages, onSent: () => void, filter: Readonly<ListFilter>, applied: () => Readonly<ListFilter> | undefined,
-    { sameScope, shape, append, limit }: ReturnType<typeof startList>, cancel: Cancel, accepted: Accepted<IndexValue> | undefined, extending: boolean): Promise<ReadResult<IndexValue>> {
+    { sameScope, append, limit }: ReturnType<typeof startList>, cancel: Cancel, accepted: Accepted<IndexValue> | undefined, extending: boolean): Promise<ReadResult<IndexValue>> {
     const main = target === this.listPages;
     const previous = accepted?.value ?? { items: [] };
     const epoch = this.readQualificationEpoch, hint = target.hint.peek(), generation = this.listFactGeneration;
@@ -1879,12 +1861,12 @@ export class ShellboyData {
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
       if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
       const latest = target.machine.state.cut;
-      const cut = settleCut(latest?.value ?? previous, receipt, this.qualifiedPages(pages, qualified.rows), append ? "append" : shape ? "shape" : "replace", cursor, qualified.exactRows);
+      const cut = settleCut(latest?.value ?? previous, receipt, this.qualifiedPages(pages, qualified.rows), append ? "append" : "replace", cursor, qualified.exactRows);
       const acceptance = this.indexAcceptance(latest, cut.state, observation, qualified, generation);
       transferred = true;
       return { kind: "accepted", value: cut.state, leases: pages.map(page => page.lease), replace: cut.release,
-        depth: shape ? accepted?.depth ?? 1 : (append ? accepted?.depth ?? 0 : 0) + depth,
-        cursor: shape ? accepted?.cursor : cursor, complete: shape ? latest?.complete === true : cursor === undefined,
+        depth: (append ? accepted?.depth ?? 0 : 0) + depth,
+        cursor, complete: cursor === undefined,
         ...acceptance,
         afterNotify: () => {
           this.qualifySummaryBaseline(target, cut.state, qualified.rows.keys(), epoch, generation);
@@ -1916,7 +1898,7 @@ export class ShellboyData {
     if (settled) entry.observation.value = settled.state;
   }
 
-  private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false, missingFence = false, fenceOnly = false): Promise<boolean> {
+  private async refreshThreadRows(ids: readonly string[], { missingFence = false, fenceOnly = false } = {}): Promise<boolean> {
     if (!ids.length || !this.canRead()) return false;
     const epoch = this.readQualificationEpoch;
     const generation = this.listFactGeneration;
@@ -1953,8 +1935,6 @@ export class ShellboyData {
     }
     const { eligible, accepted, facts } = exactFacts(ids, out.value, exact, receipts);
     if (!eligible.length) return true;
-    ids = facts.map(([id]) => id);
-    const before = this.threadRowsSig.peek();
     let admitted = false;
     batch(() => {
       const release = this.listRefs ? accepted.filter(isActiveSummary).map(row => this.retainedRows.pin(row.thread_id)) : [];
@@ -1965,56 +1945,6 @@ export class ShellboyData {
       this.pinRows();
       for (const close of release) close();
     });
-    const after = this.threadRowsSig.peek();
-    const shapeChanged = ids.some(id => {
-      const old = before.get(id); const current = after.get(id);
-      return old !== current && (!old || !current || old.parent_thread_id !== current.parent_thread_id);
-    });
-    const filter = this.listSig.peek().filter ?? {};
-    const filterMembershipMayChange = ids.some(id => {
-      const old = before.get(id); const current = after.get(id);
-      if (!old || !current) return;
-      return (filter.archived !== "include" && old.archived_at !== current.archived_at)
-        || (!!filter.cwd && old.cwd !== current.cwd)
-        || (!!filter.query && (old.title !== current.title || old.cwd !== current.cwd || old.excerpt !== current.excerpt))
-        || (!!filter.awaiting && old.awaiting_named_count !== current.awaiting_named_count)
-        || (!!filter.tags?.length && JSON.stringify(old.tags ?? []) !== JSON.stringify(current.tags ?? []));
-    });
-    // Archiving, unarchiving, a new parent or a changed filter field can move a Thread into or out of the Archive band.
-    const archiveMayChange = shapeChanged || filterMembershipMayChange || ids.some(id => before.get(id)?.archived_at !== after.get(id)?.archived_at);
-    if (listChanged && this.listRefs > 0) {
-      const changedParents = new Set<string>();
-      let pinMembership = false;
-      for (const id of ids) {
-        const old = before.get(id), row = after.get(id);
-        if (old?.parent_thread_id !== row?.parent_thread_id || old?.archived_at !== row?.archived_at) {
-          if (old?.parent_thread_id) changedParents.add(old.parent_thread_id);
-          if (row?.parent_thread_id) changedParents.add(row.parent_thread_id);
-        }
-        if (old?.has_children !== row?.has_children) changedParents.add(id);
-        if (old?.tags?.includes("pin") !== row?.tags?.includes("pin") ||
-            (old?.tags?.includes("pin") && old.archived_at !== row?.archived_at)) pinMembership = true;
-      }
-      if (changedParents.size) {
-        for (const pages of this.childPages.values()) if (pages.parent && changedParents.has(pages.parent.threadId)) {
-          pages.hint.value++;
-          this.requestHintedIndex(this.indexKey(pages));
-        }
-        this.refreshChildTotals();
-      }
-      if (pinMembership && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
-        this.pinnedPages.hint.value++;
-        this.ensureBandDemand("pinned");
-      }
-    }
-    if (listChanged && !mainReplaced && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) {
-      this.listPages.hint.value++;
-      void this.requestList(shapeChanged);
-    }
-    if (listChanged && !archiveReplaced && archiveMayChange) {
-      this.archivePages.hint.value++;
-      this.ensureBandDemand("archive");
-    }
     return admitted && out.value.next_cursor === undefined;
   }
 

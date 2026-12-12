@@ -351,7 +351,7 @@ describe("Open Thread's own hint (#103, defect seen on main in #111)", () => {
       const rowReads = t.calls("thread.list").length;
       db.threads.lead = summary("lead", { ...db.threads.lead, state: "running", activity: "tools" });
       await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-      expect(t.calls("thread.list").slice(rowReads).map(call => call.args)).toEqual([{ thread_ids: ["lead"] }]);
+      expect(t.calls("thread.list").slice(rowReads).map(call => call.args)).toContainEqual({ thread_ids: ["lead"] });
       expect([sidebar(), header()]).toEqual(["running", "running"]);
       expect(footer(el).querySelector('[data-status="idle"]')).toBeNull();
       expect(footer(el).querySelector(".character-status")?.hasAttribute("data-running")).toBe(true);
