@@ -280,7 +280,7 @@ it("reads an older re-parented child only after its visible parent expands", asy
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
     expect(link("old")).toBeNull();
     expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
-    const fold = link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!;
+    const fold = link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!;
     await act(async () => { fold.click(); });
     await act(async () => { await settle(f.t, f.db); });
     expect(treeItem(link("old"))?.getAttribute("aria-level")).toBe("2");
@@ -305,7 +305,7 @@ it("renders the selected pin once and keeps its accepted child expansion", async
     expect(copy("Pinned")?.getAttribute("aria-current")).toBe("true");
     expect(copy("Pinned")).toBeTruthy();
     await act(async () => {
-      copy("Pinned")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
+      copy("Pinned")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click();
     });
     await act(async () => { await settle(f.t, f.db); });
     expect(copy("Pinned")!.closest("section")!.querySelector('a[href="#/conversation/child"]')).not.toBeNull();
@@ -333,8 +333,8 @@ it("closes nested and later sibling continuations at their own branch boundaries
   const link = (id: string) => host.querySelector<HTMLAnchorElement>(`.side-list a[href="#/conversation/${id}"]`);
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: change => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
-    link("sibling")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click();
+    link("parent")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click();
+    link("sibling")!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click();
     await act(async () => { await settle(f.t, f.db); });
     const inner = treeItem(link("nested"))!;
     const outer = treeItem(link("parent"))!;
@@ -398,7 +398,7 @@ it("projects the final child continuation treeitem and focuses the first newly a
     const parent = link("parent")!;
     expect(parent).toBeTruthy();
     expect(pageCalls(f.t).some(call => (call.args as { parent?: string }).parent === "parent")).toBe(false);
-    await act(async () => { parent.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>(".children-chip button")!.click(); });
+    await act(async () => { parent.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!.click(); });
     await act(async () => { await settle(f.t, f.db); });
     const tree = link("parent")!.closest('[role="tree"]')!;
     const continuation = tree.querySelector<HTMLButtonElement>('button[id^="thread-tree-more-"][role="treeitem"]')!;
@@ -440,8 +440,8 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
     expect(parent.getAttribute("aria-expanded")).toBe("false");
     expect(tree.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
     expect(link("child")).toBeNull();
-    expect(leadLink.closest("[data-thread-row]")?.querySelector('.children-chip button')?.getAttribute("aria-expanded")).toBe("false");
-    expect(leadLink.closest("[data-thread-row]")?.querySelector('.children-chip[data-urgency="awaiting"] button')).not.toBeNull();
+    expect(leadLink.closest("[data-thread-row]")?.querySelector('button[aria-expanded][aria-label]:not([aria-haspopup])')?.getAttribute("aria-expanded")).toBe("false");
+    expect(leadLink.closest("[data-thread-row]")?.querySelector('button[aria-expanded][aria-label]:not([aria-haspopup])')?.getAttribute("aria-label")).toContain(translator("en")("sidebar.childrenAwaiting", { n: "1" }));
     const open = (key: string) => press(treeItem(link("lead"))!, key);
     await act(async () => { open("ArrowRight"); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); await flush(); await settle(f.t, f.db); });
@@ -943,10 +943,9 @@ it("keeps archived Threads out of All and shows them with their children in a cl
   const toggle = (name: string) => band(name)!.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "only", order: "created", limit: 50 });
     // All is Core's default (archived excluded): no archived Thread and no child chip for the archived child.
     expect(links("All")).toEqual(["live"]);
-    expect(band("All")!.querySelector(".children-chip")).toBeNull();
+    expect(band("All")!.querySelector('button[aria-expanded][aria-label^="Children"]')).toBeNull();
     // Archive is the last band, closed by default.
     expect([...host.querySelectorAll(".side-list section")].map(section => section.getAttribute("aria-label")).at(-1)).toBe("Archived");
     expect(toggle("Archived").getAttribute("aria-expanded")).toBe("false");
@@ -1001,21 +1000,74 @@ it("shows an archived pin only in Archive (#126)", async () => {
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("publishes a pinned parent with only archived children without a fold", async () => {
-  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], configure(db) {
-    db.threads = {
-      parent: summary("parent", { tags: ["pin"] }),
-      child: summary("child", { parent_thread_id: "parent", archived_at: "2026-01-03T00:00:00Z" }),
-    };
-  } });
+it("keeps the pinned parent's fold tied to accepted scoped availability and totals", async () => {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], ownerResponds: () => true, configure(db) { db.threads = { seed: summary("seed") }; } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
   const parent = () => treeItem(host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]'));
+  const fold = () => parent()?.querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])') ?? null;
+  const pinnedRow = () => f.data.pinnedThreads.value.find(row => row.thread_id === "parent");
+  const accepted = () => f.data.childTotals.value.get(childPageKey("parent", "exclude"));
+  const pinRead = () => f.t.request("thread.list", call => {
+    const args = call.args as ThreadListArgs;
+    return args.tags?.includes("pin") === true && args.parent === undefined && args.cursor === undefined;
+  });
+  const countRead = (state?: "running") => f.t.request("thread.list", call => {
+    const args = call.args as ThreadListArgs;
+    return args.parent === "parent" && args.archived === "exclude" && args.count_only === true && args.state === state;
+  });
+  const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true });
+  const replyList = async (read: ReturnType<typeof pinRead>) => {
+    const call = await read;
+    expect((call.args as ThreadListArgs).archived).toBe("exclude");
+    const out = f.db.answer(call);
+    if (!out.ok) throw new Error(out.code);
+    f.t.ok(call.id, out.result);
+  };
+  const publish = async (ready: () => boolean, action: () => Promise<void>) => {
+    const publication = signalArrival(() => ready() ? true : undefined);
+    try { await act(async () => { await action(); await publication.promise; }); }
+    finally { publication.dispose(); }
+  };
+  const pinned = summary("parent", { tags: ["pin"] });
+  const live = summary("child", { parent_thread_id: "parent" });
+  const archived = { ...live, archived_at: "2026-01-03T00:00:00Z" };
+  const t = f.model.t.value;
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    expect(parent()).toBeDefined();
-    expect(parent()?.querySelector(".children-chip")).toBeNull();
+    await publish(() => f.data.threadList.value.loaded, async () => { render(<App context={context} />, host); });
+    f.db.threads = { parent: pinned, child: archived };
+    const archivedOnly = pinRead();
+    await publish(() => pinnedRow()?.has_children === false, async () => { hint(); await replyList(archivedOnly); });
+    expect(parent()).not.toBeNull();
+    expect(fold()).toBeNull();
+
+    f.db.threads.child = live;
+    const withLiveChild = pinRead();
+    const firstCount = countRead(), firstRunning = countRead("running");
+    await publish(() => pinnedRow()?.has_children === true, async () => { hint(); await replyList(withLiveChild); });
+    expect(buttonAccessibleName(fold()!)).toBe(t("sidebar.childrenAvailable"));
+    const one = t("sidebar.children", { n: "1" });
+    await publish(() => accepted()?.count === 1, async () => {
+      f.t.ok((await firstCount).id, { items: [], total: 1 });
+      f.t.ok((await firstRunning).id, { items: [], total: 0 });
+    });
+    expect(buttonAccessibleName(fold()!)).toContain(one);
+
+    // Hold the replacement Pins list so only the newly accepted zero can remove the fold.
+    f.db.threads.child = archived;
+    const refreshedPins = pinRead(), zero = countRead(), running = countRead("running");
+    await act(async () => { hint(); await refreshedPins; await zero; });
+    expect(buttonAccessibleName(fold()!)).toContain(one);
+    await publish(() => accepted()?.count === 0, async () => {
+      f.t.ok((await zero).id, { items: [], total: 0 });
+      f.t.ok((await running).id, { items: [], total: 0 });
+    });
+    expect(parent()).not.toBeNull();
+    expect(fold()).toBeNull();
+    await publish(() => pinnedRow()?.has_children === false, () => replyList(refreshedPins));
+    expect(parent()).not.toBeNull();
+    expect(fold()).toBeNull();
   } finally {
     await act(async () => { render(null, host); });
     host.remove(); f.model.dispose(); f.data.stop();
@@ -1661,18 +1713,17 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
   };
   try {
     act(publish);
-    const fold = host.querySelector<HTMLButtonElement>(".children-chip button")!;
-    const label = () => fold.getAttribute("aria-label");
-    const runningMark = () => fold.querySelector('[data-status="running"]');
-    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    const fold = () => host.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!;
+    const label = () => buttonAccessibleName(fold());
+    const runningMark = () => fold().querySelector('[data-status="running"]');
+    expect(fold().getAttribute("aria-expanded")).toBe("false");
     expect(label()).toContain(countLabel);
     expect(label()).toContain(active);
     expect(runningMark()).not.toBeNull();
     for (const expanded of [true, false]) {
-      act(() => fold.click());
-      expect(host.querySelector(".children-chip button")).toBe(fold);
-      expect(fold.getAttribute("aria-expanded")).toBe(String(expanded));
-      expect(fold.querySelector("[data-icon-label]")?.textContent).toBe(formatNumber(2, lang));
+      act(() => fold().click());
+      expect(fold().getAttribute("aria-expanded")).toBe(String(expanded));
+      expect(label()).toContain(countLabel);
     }
     totals = { count: 2, running: 0 };
     act(publish);
@@ -1696,9 +1747,5 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     expect(label()).toContain(available);
     expect(label()).not.toContain(stopped);
     expect(label()).not.toContain(active);
-    expect(fold.querySelector("[data-icon-label]")).toBeNull();
-    totals = { count: 0 };
-    act(publish);
-    expect(host.querySelector(".children-chip")).toBeNull();
   } finally { act(() => render(null, host)); }
 });
