@@ -13,7 +13,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
-use shellboy::protocol::{Command, command_args::ThreadListArgs, thread_reply::ThreadListPage};
+use shellboy::protocol::{Command, ThreadListArgs};
+use shellboy_protocol::thread_reply::ThreadListPage;
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use url::{Host, Url};
