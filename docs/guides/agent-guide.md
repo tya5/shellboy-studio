@@ -48,11 +48,19 @@ For `size-header`, allow room for the touch target, top and bottom padding,
 and divider; omit it to let the shared Layout fit the controls. Set
 `size-shell-rail` to exactly `size-shell-column` plus the 1px divider. The
 column must be at least `size-touch` so the coarse-pointer footer toggle fits.
-The shipped
-Console token catalogue defines the supported names. Studio rejects
-unknown keys, low text contrast, and out-of-range values as a whole. Do not put
-CSS, assets, layout or code in the file. The person selects it in Appearance, which validates the file again before
-applying it. Writing the file does not apply it.
+The [shipped Console token schema](https://github.com/tya5/shellboy-studio/blob/01a250839e79b4a81c156c9b93e2b29431204b7b/web/designs/console/system/theme-schema.json)
+lists allowed names, types, defaults, numeric bounds, and required 4.5:1
+contrast pairs. Use integers where the schema marks a token as an integer.
+Studio rejects the whole file for unknown keys, insufficient contrast, invalid
+values, or header or rail controls that do not fit. Do not put CSS, assets,
+layout, or code in the file.
+
+Ask the person to open **Settings > Appearance > Theme files**, choose **Reload
+themes** if the file was just written or changed, and select the filename
+without `.json`. Invalid entries show a reason instead of a selection action.
+Studio checks the selected revision again before applying it; if the file changed
+or verification fails, the current theme stays in place. Reload the list after
+fixing the file. Writing a file does not select it.
 
 ## Show a page to the person
 
@@ -103,11 +111,24 @@ protocol downgrade or ownership alias. Never restart Core while it is running wo
 version mismatch without explicit approval.
 
 Runs are independent: no Run owns another Run and organizational Thread parents
-are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages. The **Decisions** badge counts distinct accepted request IDs across **For you**, **Requests received**, and **Requests sent**; it is not a field from `thread.get`. **Activity** shows Work and direct children. **Thread** shows outputs, Usage, and Settings, including Automation.
+are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages. The **Decisions** badge counts distinct accepted request IDs across **For you**, **Requests received**, and **Requests sent**; it is not a field from `thread.get`. **Activity** shows **Work** and **Direct children**. **Thread** shows **Outputs & attachments**, **Usage**, and **Settings**. Look for saved services, schedules, and experimental Context commands in **Thread > Settings > Automation**, not in Activity. A partial read is not proof that an item is absent; Studio can keep previously accepted rows visible while a refresh is incomplete.
 A row in **Decisions > Requests received** is captioned Asked back only when its message ID is in Core's `thread.get.pending_replies.awaiting_own_ask`
 list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
 marked with `+` is a lower bound. A recovery wait does not clear a duty.
+For a question addressed to the person, **Decisions > For you** opens its exact
+request in **Inbox**. A sent request to `human` also offers **Open in Inbox**
+in its details. If the request cannot be read there, Studio reports that it is
+unavailable; do not substitute another request.
+
+## Read another Studio's Thread list
+
+Standalone Studio can host a person-enrolled, read-only Thread-list session to
+one configured upstream Studio. See [enrollment and revocation](user-guide.md#read-another-studios-thread-list)
+for the authenticated operator steps (`shellboy-studio guide user` prints the
+bundled copy). This is a bridge API, not an owner picker
+or a way to open another owner's history or send it messages. Do not enroll or
+revoke on the person's behalf, handle their bearer, or retry a revoked grant.
 
 ## Show an image in your reply
 

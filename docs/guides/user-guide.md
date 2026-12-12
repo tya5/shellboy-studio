@@ -80,7 +80,7 @@ In a local Zed project, choose **Shellboy** as the external agent. Studio does n
 
 Open **Thread panel > Activity**. **Work** shows active work. **Direct children** shows the immediate child Threads. Check pending deliveries and recent shells here without leaving the conversation. A shell’s row opens its details; **Foreground** means the Turn is waiting on it, while **Background** runs independently. Open **Thread > Settings > Automation** for **Schedules** and **Services**; these are saved definitions, not the running shell list. Core allows at most 64 schedules and services combined per Thread. On a phone open the **Thread panel** sheet and select the **Activity** tab. Open a row for timing, command, **Working folder**, and latest output, then go Back to **Activity**. A schedule row shows its next run and whether it is **On** or **Off**. In its details, **Last skipped run** shows when Core last skipped an occurrence because the previous run was still active. **Notify on skipped runs** is the saved setting for sending a message to this Thread when an occurrence is skipped. It is separate from the latest execution result. Schedule and service details also show **End reason** when Core recorded one. Open the row’s **⋮** menu and choose **Turn on** or **Turn off** to control future runs. **Remove schedule** asks for confirmation and stops the shell if it is running. A named service shows its saved name. Use **Start** or **Stop**; services have no next run time. A completed one-shot leaves the schedule list, but its shell execution remains in the Thread history.
 
-Context commands are experimental. The **Context commands** group is also under **Thread > Settings > Automation**, including in the phone sheet. It shows **None** if the Thread has no saved commands. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
+Context commands are experimental. The **Context commands** group is also under **Thread > Settings > Automation**, including in the phone sheet. The card appears when Studio has accepted saved commands; an absent card during an incomplete read does not confirm that there are none. Open a row to read the saved command and timeout. This panel cannot run or edit Context commands.
 
 ## Connect a model
 
@@ -137,7 +137,9 @@ The sidebar also gains screen-reader tree navigation, focused conversation rows 
 | **Thread** | **Artifacts** and **Attachments** appear when supported; artifact versions reference files rather than copying them. Expand **Usage** for conversation and summary tokens and recent compactions. Expand **Settings** for this Thread's settings, including **Automation**, not the global Settings screen. |
 
 A count marked with `+` is a lower bound. **Show more** continues the named list. In request details, select a Thread title to open its conversation. Named parties are plain text; a title that cannot be read is shown as unavailable. Use Back to return to the list.
-For a local file in **Thread > Artifacts**, use **Show in Finder**, **Show in Explorer**, or **Show in File Manager** on the row or in its details. It reveals the folder without opening or running the file. This requires an authenticated, direct connection on the same computer as Studio and Core. On a phone or remote session, open the artifact details to see its location and use **Copy path**. Missing files or paths that resolve somewhere else cannot be revealed.
+Select a question in **Decisions > For you** to open it in **Inbox**. For a sent request to you, use **Open in Inbox** in its details. Studio opens the exact request even when it is not in the current Inbox page, or reports it unavailable if it cannot read it.
+
+For a local file in **Thread > Outputs & attachments > Artifacts**, use **Show in Finder**, **Show in Explorer**, or **Show in File Manager** on the row or in its details. It reveals the folder without opening or running the file. This requires an authenticated, direct connection on the same computer as Studio and Core. On a phone or remote session, open the artifact details to see its location and use **Copy path**. Missing files or paths that resolve somewhere else cannot be revealed.
 
 For model messages, **From Thread** is the recorded sender ID; **Current title** can change or be unavailable. A **Self-asserted label** is supplied by the sender and is not verified. Follow the ID link to inspect the sender.
 
@@ -187,9 +189,21 @@ Open global **Settings** and search by setting name. **General** and **Connectio
 
 In desktop Studio, **Settings > Storage & capacity > Files Studio leaves on disk** shows measured counts and sizes for startup failure reports, rescue history and leftover folders, rotated logs, and generated Docs copies. Choose **Delete** for startup failure reports, rescue history and leftover folders, or rotated logs, and review the count and size before confirming. If removal stops early, Studio distinguishes a partial removal from a refusal and shows what remains. Read the reason before retrying. Active logs and rescue folders are excluded. Generated Docs copies are listed for information only. Studio refreshes them in place; there is no Delete action. This section does not change Core data or delete anything automatically.
 
-In a desktop-backed conversation (including a paired phone), choose **Attach images**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. At this Core version, History does not expose image references for thumbnails; use the conversation’s Activity attachment list to inspect saved attachments.
+In a desktop-backed conversation (including a paired phone), choose **Attach images**, paste a PNG, or drop it into the composer. Unsent images stay only in this page: reloading or closing it clears them, and they do not appear on other devices. Use a thumbnail’s Remove button before sending. Core validates and stores the original PNG and keeps the sent image with the conversation; Studio keeps no separate copy. If Core refuses a transfer, the draft stays in place and Studio shows the reason. Retrying skips already accepted transfers. Studio does not repeat an unconfirmed transfer or submission. At this Core version, History does not expose image references for thumbnails; use **Thread > Outputs & attachments** to inspect saved attachments.
 
 Studio counts and deletes only published startup failure reports. It leaves unfinished `.part` files alone because another launcher may still be writing them. Startup failure reports in the system temporary folder, including legacy reports and reports from failures that prevent Studio from using its storage, are left for the operating system to clean up. Studio does not sweep them.
+
+### Use a theme file
+
+A Thread can write a version 1 JSON theme to `studio/themes/<name>.json` inside
+the Core data directory. See the [theme authoring guide](agent-guide.md#write-a-studio-theme)
+for the full path, token schema, and limits (`shellboy-studio guide agent` prints
+the bundled copy). In global **Settings > Appearance**,
+find **Theme files** and choose the file's name. Use **Reload themes** to discover
+new or changed files. If an entry shows a validation reason instead of a button,
+ask the Thread to correct it. If selection fails or the file changed after the
+list was read, Studio keeps the current theme. Reload themes after correcting
+the file, or choose a built-in theme such as **Console**, **Light**, or **Terminal**.
 
 ### Manage instructions and Docs sources
 
@@ -250,13 +264,40 @@ If you lose a paired device, revoke its access in the Tailscale admin console fi
 
 After pairing, use the phone browser at the same private HTTPS address. Open the Thread sidebar to navigate, then **Thread panel** to switch between Decisions, Activity, and Thread. Keep Studio and the private tunnel running on the host; the phone is a browser client, not a separate Core installation.
 
+## Read another Studio's Thread list
+
+This opt-in standalone bridge API is separate from phone pairing. It reads one
+other Studio's Thread list; there is no owner picker or merged list in Console.
+
+1. Start the remote standalone Studio with `--enrolled-read-issuer`. Start the
+   laptop's standalone Studio with `--enrolled-read-upstream https://REMOTE-HOST`,
+   using the remote Studio's private HTTPS origin (no path). Literal loopback
+   HTTP is allowed for local testing. Keep authentication enabled on both.
+2. Sign in on the remote Studio. From its authenticated same-origin session,
+   `POST /enrolled-read/issue` returns a one-use `code` that expires after 120
+   seconds. Keep it private.
+3. Sign in on the laptop Studio. From that authenticated same-origin session,
+   `POST /enrolled-read/connect` with JSON `{ "code": "<one-use code>" }`.
+   The laptop bridge keeps the remote grant in memory, bound to that laptop
+   browser session; it does not expose the bearer to the page.
+4. In the same laptop session, `POST /enrolled-read/thread-list` with JSON `{}`
+   for the first page, or `{ "cursor": "<next_cursor>" }` for the next. The
+   response identifies the remote Studio origin and returns up to 50 Thread
+   summaries per page. This grant cannot read conversations or write, send,
+   or run actions on the remote Core.
+
+To revoke, sign in to the issuing Studio and `POST /enrolled-read/revoke` from
+its authenticated same-origin session. The next laptop Thread-list read returns
+`sign_in_needed`; the laptop's own Core and local Thread list are unaffected.
+Issue and redeem a fresh code if access is needed again.
+
 ## Explicit Development Authentication Opt-Out
 
 Keep default authentication for normal use. Explicit `--no-auth` is for disposable development over loopback or deliberately trusted private access through HTTPS with an exact allowed host. Any tailnet peer or local process that can reach Studio in this mode can read conversations, send messages, start or stop runs, delete threads, and browse files and folders on the Core machine when local browsing is available, without signing in. Host and Origin checks are not authentication. Never use this mode on the public internet or via Funnel. Studio does not configure or verify your proxy or VPN. **Authentication off** is visible. Token and session checks are skipped, but normal feature requirements such as exact Core selection and local-only desktop actions still apply. Phone pairing is not needed in this mode. If you enable `/debug`, it also lacks token/session protection in this mode. Use the console CLI for `--no-auth`, not the desktop launcher.
 
 ## Apps, guides, and troubleshooting
 
-**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread panel under **Thread > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is available from `studio-guide` when the selected Core has that source, and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
+**Apps** lists `shellboy-app:` artifacts. Use **All apps** for apps across the current Core, including archived Threads, or select a Thread to see just its apps. The Core-wide list shows each app’s Thread title when available. You can still open apps and continue through the list without a title. Use **Show more apps** to continue through Core’s pages in newest creation order. A Thread registers a web app built in a folder with `shellboy artifact add --uri shellboy-app:./FOLDER`. The same app opens from the Thread panel under **Thread > Outputs & attachments > Artifacts**, and an HTML file registered as an artifact opens there as one static page without the app API. Studio can open local apps and HTML files only when its server is on the Core’s machine. With a remote Core, their metadata is still visible, but Studio reports that the content is not reachable. Review an app before using it: its Thread may also have started a background service for it, which runs as a program on the Core's machine. `shellboy-studio guide user` and `shellboy-studio guide agent` print the bundled guides without starting Studio. Startup rewrites `$SHELLBOY_DATA_DIR/studio/agent-guide.md`; the app API guide is available from `studio-guide` when the selected Core has that source, and is also served at `/_shellboy/guide.md`. If values go missing after an update, the app may use the earlier layout; ask its Thread to follow “Moving an app made for an earlier layout.”
 
 Use **New app** or choose a template to start a request. Review the prompt and working folder before sending. The app appears after the Thread builds and registers it.
 
@@ -332,9 +373,9 @@ Zed でローカルプロジェクトを開き、外部エージェントとし�
 
 ### スレッドの動作を確認する
 
-**スレッドパネル > 動作** を開きます。**実行中** に現在の作業が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**フォアグラウンド** は Turn がシェルを待つ状態、**バックグラウンド** は独立して実行する状態です。**スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、**作業フォルダ**、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
+**スレッドパネル > 動作** を開きます。**作業** に現在の作業と送信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。送信待ちや最近のシェルも、会話を離れずに確認できます。シェルの行から詳細を開けます。**フォアグラウンド** は Turn がシェルを待つ状態、**バックグラウンド** は独立して実行する状態です。**スレッド > 設定 > 自動化** にある **スケジュール** と **サービス** は実行中のシェル一覧ではなく登録内容です（Core の上限は合計64件）。スマホでは **スレッドパネル** のシートを開き、**動作** タブを選びます。行を開くと実行時刻、コマンド、**作業フォルダ**、直近の出力を確認でき、**動作** に戻れます。スケジュールの行には次回実行時刻と **オン** または **オフ** が表示されます。行の **⋮** メニューで **オンにする** または **オフにする** を選ぶと、今後の実行を切り替えられます。**スケジュールを削除** は確認が必要で、実行中のシェルも停止します。サービスには次回実行時刻がなく、**開始** と **停止** で操作します。一回限りのスケジュールは完了すると一覧から消えますが、シェルの実行結果はスレッドの履歴に残ります。
 
-コンテキストコマンドは実験的な機能です。**動作** の **スケジュール** の次に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。保存済みのコマンドがない場合は **なし** と表示されます。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
+コンテキストコマンドは実験的な機能です。**スレッド > 設定 > 自動化** に **コンテキストコマンド** が表示されます。スマホのシートでも同じです。読み込みが完了していない場合、項目が表示されなくても保存済みのコマンドがないとは限りません。行を開くと保存済みのコマンドとタイムアウトを確認できます。このパネルではコマンドの実行や編集はできません。
 
 ### モデルの初期設定
 
@@ -381,16 +422,15 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 | タブ | 内容 |
 | --- | --- |
-| **動作** | 実行中の作業や配信待ちの項目。行を開くとツール出力などの詳細と利用できる操作が表示されます。実行中のシェルには、モデルの Turn がそのシェルを待っているときは **前面**、待たずに動いているときは **裏** と表示されます。実行中のシェルの行メニューから **バックグラウンドに移動** と **このシェルを停止**（停止時は確認あり）を選べます。シェルの詳細からも両方の操作を使えます。 |
-| **受けた依頼** | このスレッドが返答する依頼。依頼を開き、利用できる場合は返信操作を使います。このスレッドが自分から質問を返して答えを待っている間、その依頼には **質問返し中** と表示され、返答するまでここに残ります。会話の中でも、依頼の注記はほかの状態（**返信待ち**、**返信済み**、**無視済み**、**取消済み**）と同じ位置に **質問返し中** と表示されます。 |
-| **出した依頼** | このスレッドが送った依頼のうち、相手の返答を待っているもの。 |
-| **持ち物** | 対応する場合に **成果物** と **添付** を表示します。成果物を開くと利用できるプレビューと版を確認できます。版に記録されるのは参照先で、ファイルのコピーではありません。 |
-| **分析** | このスレッドの **会話のトークン**（残っている履歴の完了・失敗・未完了の要求）、**要約のトークン**、**最近の圧縮**。 |
-| **設定** | このスレッドだけの設定。全体の **設定** とは別です。 |
+| **判断** | **あなたへの依頼** は、このスレッドと直接の子スレッドからあなたへの質問です。**スレッドの依頼** に **受けた依頼** と **出した依頼** が並びます。Core がこのスレッド自身の質問への答えを待っていると報告した場合、受けた依頼に **質問返し中** と表示されます。 |
+| **動作** | **作業** に実行中のシェルと配信待ちの項目、**直接の子スレッド** にすぐ下の子が表示されます。シェルの詳細で出力を確認でき、行メニューで **バックグラウンドに移動** や **このシェルを停止** を選べます。配信待ちの行から会話のメッセージへ移動できます。 |
+| **スレッド** | **出力と添付**、**使用量**、このスレッドの **設定** を確認できます。**自動化** はスレッドの設定の中にあり、全体の設定とは別です。 |
 
+`+` 付きの件数は下限です。続きを表示する操作は、その名前が付いた一覧に適用されます。依頼を開くと詳細に **送信元 → 宛先** が表示されます。スレッド名のリンクから会話を開けます。名前で指定された送信元や宛先にはリンクがありません。
 
-**受けた依頼** と **出した依頼** の見出しはタブと同じです。行を開くと詳細に **送信元 → 宛先** が表示されます。スレッド名のリンクから会話を開けます。名前で指定された送信元や宛先にはリンクがなく、読み込めないスレッド名は表示できない旨が示されます。依頼の一覧に戻るには、セクションの戻るボタンを使います。
-**持ち物 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
+**判断 > あなたへの依頼** の質問を選ぶと **受信箱** が開きます。あなた宛てに出した依頼の詳細では **受信箱で開く** を使えます。現在の一覧にない場合も該当する依頼を開き、読み取れない場合はその旨を表示します。
+
+**スレッド > 出力と添付 > 成果物** のローカルファイルは、行または詳細の **Finderで表示**、**エクスプローラーで表示**、または **ファイルマネージャーで表示** で親フォルダーを表示できます。ファイル自体は開かず、実行もしません。Studio と Core が動作する同じコンピューターから、認証済みの直接接続が必要です。スマホやリモート接続では、詳細の場所を確認し、**パスをコピー** を使ってください。存在しないファイルや、解決先が異なるパスは表示できません。
 
 モデルからのメッセージでは **送信元Thread** の ID が送信元です。**現在のタイトル** は変わることがあり、**自己申告ラベル** は送信者が付けた未検証の表示です。送信元を確認するには ID のリンクを開きます。
 
@@ -440,9 +480,13 @@ Tab または Shift+Tab で行メニューから出ると、その行の外の�
 
 デスクトップ版の **設定 > 保存と容量 > Studio がディスクに残したファイル** で、起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログ、生成された Docs のコピーの実測件数とサイズを確認できます。起動失敗レポート、レスキュー履歴と残存フォルダー、ローテーション済みログは、**削除** を選び、件数とサイズを確認してから削除できます。途中で停止した場合は、一部を削除したのか、何も削除しなかったのかと、残っている量が表示されます。再試行の前に理由を確認してください。使用中のログとレスキューフォルダーは対象外です。生成された Docs のコピーは表示のみです。Studio が同じ場所で更新するため、削除操作はありません。Core のデータは変更されず、自動削除も行いません。
 
-デスクトップ版 Studio に接続した会話（ペアリングしたスマートフォンを含む）では、**画像を添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。このバージョンの Core は履歴にサムネイル用の画像参照を公開しません。保存済みの添付は会話のアクティビティにある添付一覧で確認できます。
+デスクトップ版 Studio に接続した会話（ペアリングしたスマートフォンを含む）では、**画像を添付** を選ぶか、PNG を貼り付けるか、入力欄にドロップします。未送信の画像は開いているページにのみあり、再読み込みやページを閉じると消え、ほかの端末には表示されません。送信前はサムネイルの取り除くボタンを使えます。Core が元の PNG を検証・保存し、送信済み画像を会話に保持します。Studio は別のコピーを保存しません。Core が転送を拒否すると、下書きと理由が表示されます。再試行では受理済みの転送をスキップし、結果が未確認の転送や送信は繰り返しません。このバージョンの Core は履歴にサムネイル用の画像参照を公開しません。保存済みの添付は**スレッド > 出力と添付**で確認できます。
 
 Studio は公開済みの起動失敗レポートだけを集計・削除します。別のランチャーがまだ書き込んでいる可能性があるため、作成途中の `.part` ファイルには触れません。システムの一時フォルダーにある起動失敗レポート（以前のレポートや、Studio の保存先が使えないときのレポートなど）は、OS のクリーンアップに任せます。Studio は一括削除しません。
+
+#### テーマファイルを使う
+
+スレッドは Core のデータディレクトリ内の `studio/themes/<name>.json` にバージョン 1 のテーマを書けます。パス、トークン、上限は[テーマ作成ガイド](agent-guide.md#write-a-studio-theme)を参照してください。全体の **設定 > 外観** の **テーマファイル** からファイル名を選びます。新規作成や変更後は **テーマを再読み込み** を使います。選択ボタンの代わりに理由が表示されたら、ファイルを直して再読み込みします。選択時の検証に失敗しても現在のテーマは変わりません。**Console**、**Light**、**Terminal** などの同梱テーマにも切り替えられます。
 
 #### 指示と Docs ソースを管理する
 
@@ -490,7 +534,18 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ペアリングした端末を紛失した場合は、先に Tailscale 管理画面でその端末のアクセスを取り消し、その後 Studioを再起動して Studio の全セッションを失効させます。Coreだけを再起動しても Studio のセッションは失効しません。残りの端末は必要に応じて再ペアリングしてください。
 
-ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **動作** や **所有物** に切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
+ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **判断**、**動作**、**スレッド** を切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
+
+### 別の Studio のスレッド一覧を読む
+
+スマホとのペアリングとは別の、スタンドアロン Studio のブリッジ API です。別の Studio 一台のスレッド一覧だけを読み取れます。Console には所有者を切り替える画面や統合一覧はありません。
+
+1. 接続先の Studio は `--enrolled-read-issuer`、ノート PC 側は `--enrolled-read-upstream https://REMOTE-HOST` を指定して起動します。接続先にはパスを含まない非公開 HTTPS オリジンを指定し、両方で認証を有効にします。
+2. 接続先にサインインし、同じオリジンの認証済みセッションから `POST /enrolled-read/issue` で一回限りの `code` を発行します。有効時間は 120 秒です。コードを公開しないでください。
+3. ノート PC 側にサインインし、そのセッションから `POST /enrolled-read/connect` に JSON `{ "code": "<発行したコード>" }` を送ります。許可のトークンはブリッジのメモリ内に保持され、ページには渡りません。
+4. ノート PC 側の同じセッションから `POST /enrolled-read/thread-list` に初回は `{}`、続きは `{ "cursor": "<next_cursor>" }` を送ります。応答には接続先のオリジンと 1 ページ最大 50 件のスレッド概要が含まれます。会話の読み込み、設定変更、送信や実行はできません。
+
+取り消すには、発行側の Studio の認証済みセッションから `POST /enrolled-read/revoke` を送ります。ノート PC 側の次の一覧取得は `sign_in_needed` を返します。ノート PC 自身の Core とローカル一覧には影響しません。再接続には新しいコードが必要です。
 
 ### 開発時の認証なしモード
 
@@ -498,7 +553,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ### アプリ、ガイド、トラブル対応
 
-**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリはスレッドの所有物からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `/_shellboy/guide.md` で読めます。選択中の Core で `studio-guide` が利用できる場合は、その Docs ソースからも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
+**アプリ** は `shellboy-app:` 成果物の一覧です。**すべてのアプリ** には、アーカイブ済みのスレッドも含め、現在の Core全体のアプリが表示されます。スレッドを選ぶと、そのスレッドのアプリだけを確認できます。全体の一覧では取得できる場合に所有スレッド名も表示します。スレッド名がなくても、アプリを開いたり一覧の続きを表示したりできます。**さらにアプリを表示** で Core が作成日時の新しい順で返すページを続けて読み込めます。スレッドがフォルダに作り、`shellboy artifact add --uri shellboy-app:./FOLDER` で登録した Web アプリです。同じアプリは**スレッド > 出力と添付 > 成果物** からも開けます。HTML ファイルを成果物として登録した場合は、アプリ API なしの単一ページとして開きます。スレッドがアプリ用のバックグラウンドサービスを起動している場合があり、それはCore の端末上のプログラムとして動くので、使う前にアプリを確認してください。`shellboy-studio guide user` と `shellboy-studio guide agent` で Studio を起動せずに同梱ガイドを読めます。起動時には `$SHELLBOY_DATA_DIR/studio/agent-guide.md` が上書きされます。アプリ API のガイドは `/_shellboy/guide.md` で読めます。選択中の Core で `studio-guide` が利用できる場合は、その Docs ソースからも読めます。更新後に値が表示されないときは、以前の配置を使っている可能性があります。作成したスレッドに「Moving an app made for an earlier layout」に沿った移行を依頼してください。
 
 **新しいアプリ** またはテンプレートから作成を依頼できます。送信前に依頼文と作業フォルダを確認してください。スレッドが作成して登録すると一覧に表示されます。
 
