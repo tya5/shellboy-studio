@@ -26,7 +26,7 @@ function mount(lang: Lang = "en") {
   const store = { read: () => saved, write: (value: string) => { saved = value; } };
   const prefs = signal(loadPrefs(store, DESIGNS));
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Section menus must not connect"); } });
-  const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
   model.lang.value = lang;
   const context: DesignContext = { model, prefs, designs: DESIGNS, submitToken: async () => true,

@@ -1,3 +1,4 @@
+import type { OwnerContext } from "./owner-context";
 import type { Outcome } from "./errors";
 import type { PreviewDiscardReason } from "./live";
 import type { HistoryWindowInput } from "./history-input";
@@ -62,11 +63,11 @@ export function beginDetail(s: ObservationState): ObservationState {
   return { ...s, detail: { ...s.detail, loading: true } };
 }
 
-export type EntryReceipt = { ownerEpoch: number; cancellation: object };
+export type EntryReceipt = { owner: OwnerContext; ownerEpoch: number; cancellation: object };
 export type EntryScope = EntryReceipt & { cancelled: boolean; readable: boolean; attached: boolean };
 
 function sameScope(receipt: EntryReceipt, now: EntryScope): boolean {
-  return now.attached && !now.cancelled && receipt.ownerEpoch === now.ownerEpoch && receipt.cancellation === now.cancellation;
+  return now.attached && !now.cancelled && receipt.owner === now.owner && receipt.ownerEpoch === now.ownerEpoch && receipt.cancellation === now.cancellation;
 }
 
 export function canObserve(s: ObservationState, now: EntryScope, handleOpen: boolean): boolean {
@@ -93,7 +94,7 @@ type DefinitionReceipt = EntryReceipt & { demand: number; hint: number; kind: De
 
 export function beginDefinition(s: ObservationState, kind: DefinitionKind, scope: EntryScope) {
   if (!s.definitionRefs || !canObserve(s, scope, true)) return undefined;
-  const receipt: DefinitionReceipt = { ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, hint: s.readHint, kind };
+  const receipt: DefinitionReceipt = { owner: scope.owner, ownerEpoch: scope.ownerEpoch, cancellation: scope.cancellation, demand: s.definitionGeneration, hint: s.readHint, kind };
   return { receipt, state: { ...s, definitions: { ...s.definitions, [kind]: { ...s.definitions[kind], loading: true } } } };
 }
 

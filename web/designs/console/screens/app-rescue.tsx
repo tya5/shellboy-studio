@@ -50,6 +50,7 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
   const [conversation, setConversation] = useState<AppModel>();
   useEffect(() => {
     const data = new ShellboyData({
+      ownerContext: main.ownerContext,
       retainedBudget: main.data.retainedBudget,
       transport: transport ?? new WebSocketTransport({ url: () => defaultBridgeUrl().replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(session)}`) }),
       schedule: callback => void scheduler.frame(callback),

@@ -15,7 +15,7 @@ import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, re
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
-  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "id" });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "id" });
   const db = new FakeOwnerDb();
   data.start();
   t.open();
@@ -42,7 +42,7 @@ it("coalesces a hint burst behind held Thread detail and Running Work replies", 
   const detailRequest = () => t.request("thread.get", forLead);
   const workRequest = () => t.request("status", forLead);
   const firstDetail = detailRequest(), firstWork = workRequest();
-  const opened = data.openThread("lead", nextOrdinal());
+  const opened = data.openThread(data.threadContext("lead"), nextOrdinal());
   if (!opened.ok) throw new Error(opened.error.message);
   const thread = opened.value;
   const detailTitles = new Set<string>(), workIds = new Set<string>();
@@ -189,7 +189,7 @@ describe("Activity status publication", () => {
     db.work.lead = [{ kind: "message", id: "old", message_id: "old", thread_id: "lead", state: "held" }];
     db.bodies.old = "Old excerpt";
     db.bodies.next = "New excerpt";
-    const opened = data.openThread("lead", nextOrdinal());
+    const opened = data.openThread(data.threadContext("lead"), nextOrdinal());
     if (!opened.ok) throw new Error("could not open Thread");
     const handle = opened.value;
     handle.setWorkActive(true);
@@ -231,7 +231,7 @@ describe("Activity status publication", () => {
     ];
     db.bodies.held = "Held excerpt";
     db.bodies.next = "Next excerpt";
-    const handle = mustOpen(data.openThread("lead", nextOrdinal()));
+    const handle = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
     await settle(t, db);
     handle.setWorkActive(true);
     await flush();
@@ -260,7 +260,7 @@ describe("Activity status publication", () => {
 
 it("routes decoded bridge diagnostics and capabilities to the public facts", () => {
   const t = new FakeTransport();
-  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
   data.start();
   t.open();
   t.push({ t: "hello", bridge_version: "test", listen: "fixture", owner: { state: "connected", info: {
@@ -281,7 +281,7 @@ describe("shared subscription", () => {
   it("writes one coalesced subscription and replays it immediately after reopen", () => {
     const t = new FakeTransport();
     const deferred: Array<() => void> = [];
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t,
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t,
       deferWatch: callback => deferred.push(callback) });
     const frame = (thread_ids: string[], list: boolean) => ({ thread_ids: new Set(thread_ids), list });
     const watches = () => t.watches().map(watch => frame(watch.thread_ids, watch.list));
@@ -292,9 +292,9 @@ describe("shared subscription", () => {
     data.start();
     t.open(); // no Core owner or response drain
     const list = data.trackThreadList();
-    const a = mustOpen(data.openThread("a", nextOrdinal()));
-    const b = mustOpen(data.openThread("b", nextOrdinal()));
-    const a2 = mustOpen(data.openThread("a", nextOrdinal()));
+    const a = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
+    const b = mustOpen(data.openThread(data.threadContext("b"), nextOrdinal()));
+    const a2 = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     expect(watches()).toEqual([frame([], false)]);
     tick();
     expect(watches()).toEqual([frame([], false), frame(["a", "b"], true)]);
@@ -319,15 +319,15 @@ describe("shared subscription", () => {
   it("invalidates the evicted cold hint at the wire limit without dropping an open Thread", () => {
     const t = new FakeTransport();
     const deferred: Array<() => void> = [];
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t,
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t,
       deferWatch: callback => deferred.push(callback) });
     data.start();
     t.open();
     let invalidations = 0;
     const cold = data.watchHints("cold", () => { invalidations++; })!;
     cold.cool();
-    const handles = Array.from({ length: MAX_WATCHED_THREADS - 1 }, (_, i) => mustOpen(data.openThread(`active-${i}`, nextOrdinal())));
-    const next = mustOpen(data.openThread("next", nextOrdinal()));
+    const handles = Array.from({ length: MAX_WATCHED_THREADS - 1 }, (_, i) => mustOpen(data.openThread(data.threadContext(`active-${i}`), nextOrdinal())));
+    const next = mustOpen(data.openThread(data.threadContext("next"), nextOrdinal()));
     expect(invalidations).toBe(1);
     expect(deferred).toHaveLength(1);
     deferred.shift()!();
@@ -346,20 +346,20 @@ describe("shared subscription", () => {
     const { t, data, db } = await setup();
     db.details.a = details("a", { title: "cold detail" });
     try {
-      const first = mustOpen(data.openThread("a", nextOrdinal()));
+      const first = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
       await settle(t, db);
       expect(first.detail.peek().value?.title).toBe("cold detail");
       first.close();
       await flush();
       expect(t.watches().at(-1)?.thread_ids).toEqual(["a"]);
       const reads = t.calls("thread").length;
-      const second = mustOpen(data.openThread("a", nextOrdinal()));
+      const second = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
       expect(second.detail.peek()).toMatchObject({ value: { title: "cold detail" }, stale: false });
       await settle(t, db);
       expect(t.calls("thread")).toHaveLength(reads);
       second.close();
       t.push({ t: "changed", thread_ids: ["a"], list: false, config_changed: false });
-      const third = mustOpen(data.openThread("a", nextOrdinal()));
+      const third = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
       expect(third.detail.peek().value).toBeUndefined();
       await settle(t, db);
       expect(third.detail.peek().value?.title).toBe("cold detail");
@@ -369,16 +369,16 @@ describe("shared subscription", () => {
 
   it("bounds open Threads", async () => {
     const { data } = await setup();
-    for (let i = 0; i < MAX_WATCHED_THREADS; i++) mustOpen(data.openThread(`t${i}`, nextOrdinal()));
-    expect(data.openThread("one-too-many", nextOrdinal())).toMatchObject({ ok: false, error: { kind: "busy" } });
-    mustOpen(data.openThread("t0", nextOrdinal())); // already open: fine
+    for (let i = 0; i < MAX_WATCHED_THREADS; i++) mustOpen(data.openThread(data.threadContext(`t${i}`), nextOrdinal()));
+    expect(data.openThread(data.threadContext("one-too-many"), nextOrdinal())).toMatchObject({ ok: false, error: { kind: "busy" } });
+    mustOpen(data.openThread(data.threadContext("t0"), nextOrdinal())); // already open: fine
   });
 });
 
 describe("history capability is required", () => {
   it("fails closed before both current and removed RPCs when capability is absent", async () => {
     const { t, data, db } = await setup({ capabilities: [] });
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, db);
     const out = await h.readWindow({ before: 0, after: 0 }, new Cancel());
     expect(out).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
@@ -513,7 +513,7 @@ describe("resync, restart and loss", () => {
         db.answered.add(call.id);
       }
     };
-    const thread = mustOpen(data.openThread("lead", nextOrdinal()));
+    const thread = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
     const list = data.trackThreadList();
     try {
       await settle(t, db);
@@ -533,7 +533,7 @@ describe("resync, restart and loss", () => {
   it("requalifies sidebar titles and complete Active coverage on a list-only hint", async () => {
     const { t, data, db } = await setup();
     db.threads.lead = summary("lead", { title: "Quiet", state: "completed", activity: "idle" });
-    const thread = mustOpen(data.openThread("lead", nextOrdinal()));
+    const thread = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
     const list = data.trackThreadList();
     try {
       await settle(t, db);
@@ -643,8 +643,8 @@ describe("resync, restart and loss", () => {
     db.details.a = details("a");
     db.details.b = details("b");
     data.trackThreadList();
-    mustOpen(data.openThread("a", nextOrdinal()));
-    mustOpen(data.openThread("b", nextOrdinal()));
+    mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
+    mustOpen(data.openThread(data.threadContext("b"), nextOrdinal()));
     await settle(t, db);
     db.reads.length = 0;
     t.push({ t: "resync" });
@@ -685,7 +685,7 @@ describe("resync, restart and loss", () => {
   it("owner unreachable keeps values but marks them stale; recovery re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, db);
     t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
     expect(data.owner.value).toEqual({ state: "unreachable" });
@@ -701,7 +701,7 @@ describe("resync, restart and loss", () => {
   it("socket close marks stale and forgets the owner; hello after reconnect re-reads", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, db);
     t.drop();
     expect(data.owner.value).toEqual({ state: "unknown" });
@@ -717,7 +717,7 @@ describe("resync, restart and loss", () => {
   it("a failed re-read keeps the old value, flags it stale and records the error", async () => {
     const { t, data, db } = await setup();
     db.details.a = details("a");
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, db);
     delete db.details.a;
     t.push({ t: "changed", config_changed: false, thread_ids: ["a"], list: false });
@@ -731,7 +731,7 @@ describe("resync, restart and loss", () => {
 
   it("does not read before the owner is known to be connected", async () => {
     const { t, data, db } = await setup({ owner: false });
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, db);
     expect(t.calls()).toEqual([]);
     db.details.a = details("a");
@@ -742,7 +742,7 @@ describe("resync, restart and loss", () => {
 
   it("rejects a held History window after switching handles and accepts the replacement", async () => {
     const { t, data } = await setup({ capabilities: ["history.window"] });
-    const old = mustOpen(data.openThread("a", nextOrdinal()));
+    const old = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     const detail = t.calls("thread.get")[0]!;
     const reads = () => t.calls("history.window");
     const oldWindow = old.readWindow({ before: 0, after: 0 }, new Cancel());
@@ -751,7 +751,7 @@ describe("resync, restart and loss", () => {
     old.close();
     expect(t.cancels()).toContain(detail.id);
     expect(t.cancels()).not.toContain(sent.id);
-    const replacement = mustOpen(data.openThread("b", nextOrdinal()));
+    const replacement = mustOpen(data.openThread(data.threadContext("b"), nextOrdinal()));
     try {
       const nextSent = new Promise<number>(resolve => {
         t.onCall = call => { if (call.command === "history.window") resolve(call.id); };
@@ -773,7 +773,7 @@ describe("resync, restart and loss", () => {
     const { t, data, db } = await setup();
     const command = `${kind}.list`;
     respondAsOwner(t, db, call => call.command !== command);
-    const handle = mustOpen(data.openThread("a", nextOrdinal()));
+    const handle = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     const next = () => t.request(command, call => JSON.stringify(call.args) === '{"thread_id":"a"}');
     const opening = next();
     const release = handle.observeDefinitions();
@@ -803,7 +803,7 @@ describe("resync, restart and loss", () => {
 
   it("does not cache a retired definition reply for a new observer of the same Thread", async () => {
     const { t, data } = await setup();
-    const handle = mustOpen(data.openThread("a", nextOrdinal()));
+    const handle = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     const detail = t.calls("thread.get")[0]!;
     t.ok(detail.id, details("a"));
     let sent!: (id: number) => void;
@@ -840,8 +840,8 @@ describe("resync, restart and loss", () => {
 
   it("sends no History window for a closed handle even when a sibling keeps its entry open", async () => {
     const { t, data } = await setup({ capabilities: ["history.window"] });
-    const old = mustOpen(data.openThread("a", nextOrdinal()));
-    const sibling = mustOpen(data.openThread("a", nextOrdinal()));
+    const old = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
+    const sibling = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     old.close();
     try {
       expect(await old.readWindow({ before: 0, after: 0 }, new Cancel())).toMatchObject({ ok: false, error: { kind: "cancelled" } });
@@ -895,7 +895,7 @@ describe("paging", () => {
   it("requests creation ordering for constrained membership reads", () => {
     for (const filter of [{ query: "x" }, { tags: ["pin"] }, { cwd: "/tmp" }, { awaiting: "human" }] satisfies ListFilter[]) {
       const t = new FakeTransport();
-      const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t });
+      const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
       data.setListFilter(filter);
       data.start();
       t.open();
@@ -1022,12 +1022,12 @@ describe("live text preview", () => {
     const t = new FakeTransport();
     const owner = new FakeOwnerDb();
     owner.history["a"] = saved;
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "op", schedule: f.schedule });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "op", schedule: f.schedule });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
     await settle(t, owner);
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await settle(t, owner);
     return { t, owner, data, h, f };
   }
@@ -1217,7 +1217,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const end = start + PAGE_LIMIT;
       return { ok: true, result: { items: all.slice(start, end), ...(end < all.length ? { next_cursor: String(end) } : {}) } };
     };
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();
@@ -1462,7 +1462,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
   it("keeps an open Thread's row past the bound and re-reads it on its own hints (#103)", async () => {
     const x = await listed(30);
     x.all.push(summary("old", { activity: "recovery" }));
-    const open = mustOpen(x.data.openThread("old", nextOrdinal()));
+    const open = mustOpen(x.data.openThread(x.data.threadContext("old"), nextOrdinal()));
     await settle(x.t, x.db);
     expect(x.data.threadRows.value.get("old")?.activity).toBe("recovery");
     for (let i = 0; i < 25; i++) await more(x);
@@ -1487,12 +1487,12 @@ describe("reads nobody needs are cancelled", () => {
     const db = new FakeOwnerDb();
     db.details.a = details("a");
     db.history.a = Array.from({ length: 450 }, (_, i) => ({ node_id: `n${i}`, kind: "user", excerpt: "x", provenance: { created_at: `2026-11-07T00:00:${String(i % 60).padStart(2, "0")}+00:00` }, selection: { ordinal: i } }));
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
     await flush();
-    const h = mustOpen(data.openThread("a", nextOrdinal()));
+    const h = mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
     await flush();
     return { t, db, data, h };
   }
@@ -1510,7 +1510,7 @@ describe("reads nobody needs are cancelled", () => {
   it("a new search cancels the read for the old one, and reads again even if that was still queued", async () => {
     const t = new FakeTransport();
     const db = new FakeOwnerDb();
-    const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();

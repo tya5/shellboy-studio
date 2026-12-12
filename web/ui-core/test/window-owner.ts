@@ -116,7 +116,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     liveQueue.add(callback);
     queueMicrotask(() => { if (liveQueue.delete(callback)) callback(); });
   });
-  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, newId: () => "id", schedule });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "id", schedule });
   data.start();
   t.open();
   if (connected.state !== "connected") throw new Error("fixture");
@@ -125,7 +125,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
   await flush();
   const owner = new WindowOwner(total);
   if (options.decorate) owner.decorate = options.decorate;
-  const handle = mustOpen(data.openThread(options.threadId ?? "t", nextOrdinal()));
+  const handle = mustOpen(data.openThread(data.threadContext(options.threadId ?? "t"), nextOrdinal()));
   let armed: (() => void) | undefined;
   const opts: WindowOptions = {
     budget: data.retainedBudget,

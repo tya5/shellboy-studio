@@ -134,18 +134,32 @@ Core would need, for the second group: a check of the caller's token (`Invocatio
 
 ## Public API (short)
 
+Each `ShellboyData` owns one enrolled `OwnerContext`, a link, session epochs,
+and read/cache namespaces. A `ThreadContext` combines this owner reference with
+an exact Thread ID. Bind per-owner reads to the store and do not share its
+cache entries with another store; local keys are not globally unique. A
+Thread handle exposes its context and only accepts detail receipts qualified
+against that owner and the current read epoch. Connection availability is
+separate from an empty result. `AppModel` owns selection for its bound store;
+the browser hash still names a Thread within the page's one enrolled owner.
+
 ```ts
-const data = new ShellboyData({ transport: new WebSocketTransport({ url: defaultBridgeUrl() }), newId? });
+const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
+const data = new ShellboyData({ ownerContext, transport: new WebSocketTransport({ url: ownerContext.endpoint }), retainedBudget });
 data.start(); data.stop();
 // signals
+data.ownerContext; data.availability // endpoint provenance and owner availability
 data.connection  // 'connecting' | 'open' | 'closed'      data.failedAttempts
 data.owner       // {state:'unknown'} | {state:'connected', info} | {state:'unreachable'}
 data.capabilities, data.bridgeVersion, data.invalidFrames, data.bridgeError
 data.threadList  // PagedState<ThreadSummary>              data.listFilter
 data.archivedList; data.loadMoreArchived()   // the sidebar's Archive band (archived: "only", same filter)
 data.trackThreadList(): Handle; data.setListFilter({query?, archived?, awaiting?, tags?, cwd?}); Needs-you is exclusive with query, tags and cwd: enabling it clears them, and changing any of them clears Needs-you. data.loadMoreThreads(); data.refreshThreadList()
-const h = data.openThread(id)   // ThreadHandle; h.detail, h.history, h.preview (signals)
-h.refresh(); h.loadOlderHistory(); h.close()
+const result = data.openThread(data.threadContext(id), nextOrdinal);
+if (result.ok) {
+  const h = result.value;  // qualified ThreadHandle: context, detail, work, preview
+  await h.refresh(); h.close();
+}
 // operations (data.operations), each returns Outcome<T> = {ok,value}|{ok:false,error:OpError}
 threadList(args) threadGet(id) historyList(args) historyGet(args) shellList(args) shellRead(args) operationGet(opId)
 usageGet(args) compactList(args) storageStatus() indexStatus() memoryStatus() statusSummary() modelList(args)
