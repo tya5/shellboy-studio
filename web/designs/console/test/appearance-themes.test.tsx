@@ -25,6 +25,7 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
   };
   const context = { model, prefs, designs, setPrefs, customThemes, submitToken: async () => false };
   const t = model.t.value;
+  const statuses = () => [...host.querySelectorAll('[role="status"]')].map(row => row.textContent);
   const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label);
   try {
     act(() => render(<AppearanceChoices context={context} />, host));
@@ -40,7 +41,21 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
     expect(button("marine")?.getAttribute("aria-pressed")).toBe("false");
     await act(async () => { button("marine")!.click(); });
     expect(button("marine")?.getAttribute("aria-pressed")).toBe("true");
+    const appliedStatus = t("settings.themeApplied", { name: "marine" });
+    expect(statuses()).not.toContain(appliedStatus);
+    for (const next of [
+      { status: "loading" },
+      { status: "failed" },
+      { status: "complete", files: [] },
+      { status: "complete", files: [{ id: "marine", status: "invalid", reason: "format" }] },
+    ] satisfies ThemeCatalogue[]) {
+      act(() => { catalogue.value = next; });
+      expect(statuses()).toContain(appliedStatus);
+      expect(button("marine")).toBeUndefined();
+    }
+    expect(statuses().some(status => status?.includes(t("settings.themeFormat")))).toBe(true);
     act(() => button("Terminal")!.click());
+    expect(statuses()).not.toContain(appliedStatus);
     expect(prefs.value).toMatchObject({ design: "console", theme: "terminal", customTheme: undefined });
     expect(button("Terminal")?.getAttribute("aria-pressed")).toBe("true");
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
