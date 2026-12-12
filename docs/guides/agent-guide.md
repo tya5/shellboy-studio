@@ -55,6 +55,13 @@ Studio rejects the whole file for unknown keys, insufficient contrast, invalid
 values, or header or rail controls that do not fit. Do not put CSS, assets,
 layout, or code in the file.
 
+Choose `bg` as the base and `panel`, `raised`, `inset`, and `stage` as
+related surfaces. Choose `fg` and `muted` for text, and `accent`, `accent-bg`,
+and `on-accent` for the accent and its two uses. Every pair in the schema's
+contrast table must meet 4.5:1, including pairs that mix supplied tokens with
+Console defaults. For example, `accent` must contrast with `accent-bg`, and
+`on-accent` must contrast with `accent`.
+
 Ask the person to open **Settings > Appearance > Theme files**, choose **Reload
 themes** if the file was just written or changed, and select the filename
 without `.json`. Invalid entries show a reason instead of a selection action.
@@ -143,24 +150,55 @@ The person opens **Settings > Appearance > Layout files** and selects it.
 Writing never applies a layout. A rejected file falls back to the default; **Use
 default design** clears the selection without affecting the theme.
 
-Version 1 has five named regions. Keep the required parts once in their shown
-regions. To move `awaiting` or `remote-thread-list`, place each once in the
-sidebar. If omitted, Awaiting goes first and the enrolled
-owner list follows the local `thread-list`. The previous `owner-picker`
-placement no longer renders: select a Thread in its owner section instead.
-In `leftSidebar`, `rightSidebar` and `main`, use `horizontal` for equal-width
+Version 1 has five named regions. Counts below are for the authored JSON and
+include parts inside containers.
+
+| Part | Allowed region | Required? | Count | What it shows |
+| --- | --- | --- | --- | --- |
+| `route-content` | `main` | Yes | Exactly 1 | The content of the current route. |
+| `route-header` | `header` | Yes | Exactly 1 | The current route's header. |
+| `connection-status` | `footer` | Yes | Exactly 1, first | Studio's connection status. |
+| `thread-tools` | `leftSidebar` | Yes | Exactly 1 | Tools for the local Thread list. |
+| `thread-list` | `leftSidebar` | Yes | Exactly 1 | The local Thread list. |
+| `remote-thread-list` | `leftSidebar` | No | 0 or 1 | The enrolled owner's list, when available. Omit to place it after `thread-list`. |
+| `awaiting` | `leftSidebar` | No | 0 or 1 | The Awaiting section. Omit to place it first. |
+| `decisions` | `rightSidebar` | Yes | Exactly 1 | Requests for you, received, and sent. |
+| `activity` | `rightSidebar` | Yes | Exactly 1 | Work and direct children. |
+| `thread` | `rightSidebar` | Yes | Exactly 1 | Outputs and attachments, usage, and settings. |
+| `app` | `leftSidebar`, `rightSidebar`, `main`, or `footer` | No | 0 or more, within the node limit | A registered App. In `footer`, place Apps directly after `connection-status`. |
+| `owner-picker` (legacy) | `leftSidebar` | No | 0 or 1 | Accepted for compatibility but does not render. Select a Thread in its owner section instead. |
+
+In `leftSidebar`, `rightSidebar`, and `main`, use `horizontal` for equal-width
 sections, `vertical` for stacked sections, or `tabs` for keyboard-navigable
 pages. On phones, horizontal sections stack in the same order; tabs stay
-as tabs. Keep `route-content` exactly once. A layout has at most 64 nodes
-and two levels of containers. Do not nest `tabs` inside `tabs`. Tabs can sit
-inside `horizontal` or `vertical`, or contain them. Apps may be children of
-those containers, or follow `connection-status` in the footer. Use
-an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
-declared string launch values. Use `compact` or `regular` for height. There are
-no owner URLs, permissions, CSS, free positioning, or file-viewer slots.
+as tabs. A layout has at most 64 nodes and two levels of containers. Do not
+nest `tabs` inside `tabs`. Tabs can sit inside `horizontal` or `vertical`, or
+contain them. Header and footer do not take containers. There are no owner
+URLs, permissions, CSS, free positioning, or file-viewer slots.
 
-For example, stack the inspector tabs above a usage monitor (replace the
-example Thread ID with the ID of the App's owning Thread):
+### Find a registered App for a layout
+
+On the local Shellboy owner that Studio uses, list registered Apps:
+
+```sh
+shellboy artifact list --scheme shellboy-app
+```
+
+In `result.items`, match the App folder in `latest.uri`. Use that item's
+`artifact_id` as the layout part's `name` and its `thread_id` as `threadId`.
+Neither the App title nor the folder basename is the artifact ID. If
+`result.next_cursor` is present, run the same command with `--cursor` and
+that value to see the next page. A partial list does not prove an App is missing.
+Use only declared string launch values in `params`, and `compact` or `regular`
+for `height`.
+
+A missing App or a mismatched owning Thread leaves the layout in place. When
+Studio attempts the launch, the slot reports that the App could not open; it
+does not look up a replacement by name. App slots do not render in an
+Enrolled Conversation.
+
+For example, stack the inspector tabs above a usage monitor. Replace both
+placeholder IDs with the values from the same registration:
 
 ```json
 {
@@ -172,7 +210,7 @@ example Thread ID with the ID of the App's owning Thread):
     ],
     "rightSidebar": [{"container":"vertical","children":[
       {"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]},
-      {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
+      {"part":"app","name":"REPLACE_WITH_ARTIFACT_ID","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
     ]}],
     "main": [{"part":"route-content"}],
     "header": [{"part":"route-header"}],
