@@ -284,6 +284,7 @@ export class AppModel {
   get artifacts() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).artifacts; }
   private readonly panel = new RightPanel();
   readonly panelTab = this.panel.tab;
+  readonly panelLayoutTab = this.panel.layoutTab;
   readonly panelOpener = this.panel.opener;
   readonly panelOperations: Signal<ReadonlyMap<string, PanelOperation>> = signal(new Map());
   readonly panelDetail = this.panel.detail;
@@ -1588,6 +1589,8 @@ export class AppModel {
   observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.data, context); }
 
   setPanelTab(tab: RightPanelTab): void { this.panel.select(tab); }
+
+  setPanelLayoutTab(id: string): void { this.panel.selectLayoutTab(id); }
 
   openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false, activityRowOnPhone = false): void {
     this.panel.open(target, opener, fromPanel, activityRowOnPhone);

@@ -6,13 +6,15 @@ export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 export type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
 
-export type PanelState = { tab: RightPanelTab; openers: Partial<Record<RightPanelTab, RightPanelTarget>>; detail?: RightPanelTarget | undefined; phone?: boolean };
+export type PanelState = { tab: RightPanelTab; openers: Partial<Record<RightPanelTab, RightPanelTarget>>; detail?: RightPanelTarget | undefined; phone?: boolean; layoutTab?: string };
 type Event = { type: "close" | "reset" } | { type: "tab"; tab: RightPanelTab }
+  | { type: "layout-tab"; id: string }
   | { type: "open"; target: RightPanelTarget; allowed: boolean; phone: boolean };
 export function transitionPanel(state: PanelState, event: Event): PanelState {
   if (event.type === "reset") return { tab: "work", openers: {} };
   if (event.type === "tab") return { tab: event.tab, openers: state.openers };
-  if (event.type !== "open") return { tab: state.tab, openers: state.openers };
+  if (event.type === "layout-tab") return { tab: state.tab, openers: state.openers, layoutTab: event.id };
+  if (event.type !== "open") return { tab: state.tab, openers: state.openers, ...(state.layoutTab ? { layoutTab: state.layoutTab } : {}) };
   if (!event.allowed) return state;
   const { target } = event;
   const tab = target.kind === "reply" ? "decisions" : target.kind === "step" || target.kind === "message" ? "work" : "thread";
@@ -24,6 +26,7 @@ export class RightPanel {
   private focus: (() => boolean) | undefined;
   private preference?: PanelPreference;
   readonly tab = computed(() => this.state.value.tab);
+  readonly layoutTab = computed(() => this.state.value.layoutTab);
   readonly opener = computed(() => this.state.value.openers);
   readonly detail = computed<RightPanelDetail | undefined>(() => {
     const { detail, phone } = this.state.value;
@@ -46,6 +49,7 @@ export class RightPanel {
     });
   }
   select(tab: RightPanelTab) { this.advance({ type: "tab", tab }); }
+  selectLayoutTab(id: string) { this.advance({ type: "layout-tab", id }); }
   open(target: RightPanelTarget, opener: (() => boolean) | undefined, fromPanel: boolean, phone: boolean) {
     this.advance({ type: "open", target, allowed: fromPanel || !this.preference || this.preference.visible(), phone }, opener);
   }

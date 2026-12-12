@@ -9,17 +9,21 @@ import { RemoteThreadList } from "../screens/OwnerSwitch";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { OwnerThreadSelection } from "./owner-thread-selection";
 
-import { Region, layoutApp } from "./region";
+import { Region, layoutApp, layoutAppsAvailable } from "./region";
 
 type PartProps = { context: DesignContext; close(): void };
 export type SidebarSlots = Record<RequiredSidebarPart, () => ComponentChildren>;
+
+function ownerLabel(owner: OwnerContext, context: DesignContext) {
+  return owner === context.model.data.ownerContext ? context.model.t.value("owners.local") : new URL(owner.endpoint).host;
+}
 
 function OwnerSection({ owner, context, children }: { owner: OwnerContext; context: DesignContext; children: ComponentChildren }) {
   const { model } = context;
   const local = owner === model.data.ownerContext;
   const [open, setOpen] = useState(local);
   const t = model.t.value;
-  const name = local ? t("owners.local") : new URL(owner.endpoint).host;
+  const name = ownerLabel(owner, context);
   const availability = local ? model.data.availability.value : undefined;
   const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.threadList.value.error);
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name }),
@@ -62,9 +66,18 @@ const catalogue = {
 };
 
 export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleLayout["leftSidebar"] }) {
-  const t = props.context.model.t.value;
-  return <Region nodes={parts} t={t} label={part => part === "awaiting" ? t("sidebar.needsYou") : part === "remote-thread-list" ? t("threads.title") : t("threads.title")}
-    app={spec => layoutApp(props.context, spec)} render={part => {
+  const { context } = props;
+  const t = context.model.t.value;
+  const remote = context.owners?.remote.value;
+  const sections = {
+    "thread-tools": { label: t("layout.threadTools"), available: !context.owners?.selected.value },
+    "thread-list": { label: ownerLabel(context.model.data.ownerContext, context), available: true },
+    "remote-thread-list": { label: remote ? ownerLabel(remote, context) : "", available: !!remote },
+    awaiting: { label: t("sidebar.needsYou"), available: !!remote },
+  };
+  return <Region nodes={parts} label={t("layout.container")} describe={part => ({ id: part, label: sections[part].label })}
+    available={part => sections[part].available} appAvailable={layoutAppsAvailable(context)}
+    app={spec => layoutApp(context, spec)} render={part => {
       const Part = catalogue[part];
       return <Part {...props} />;
     }} />;

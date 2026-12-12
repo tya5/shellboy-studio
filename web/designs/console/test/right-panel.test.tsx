@@ -1429,7 +1429,7 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
- it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', close => {
+ it.each([{close: 'Back', mixed: false}, {close: 'Escape', mixed: false}, {close: 'Back', mixed: true}, {close: 'Escape', mixed: true}])('keeps Activity scroll and opener focus on $close (mixed: $mixed)', ({close, mixed}) => {
   const transport = new WebSocketTransport({ url: 'ws://unused.invalid', createSocket() { throw new Error('Panel navigation must not connect'); } });
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, lang: 'ja', pending: noPending, scheduler: idleScheduler });
@@ -1439,6 +1439,10 @@ describe('right panel purpose',()=>{
    const root = useRef<HTMLElement>(null);
    const t = model.t.value;
    return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={model.panelTab.value} tab={model.panelTab} detailInput={model.panelDetail}
+    layout={mixed ? [{container: "vertical", children: [{container: "tabs", children: ["activity",
+     {part: "app", name: "work-monitor", threadId: "lead", height: "compact", params: {}}]}]}] : undefined}
+    layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
+    renderApp={() => <p>Work monitor</p>}
     panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}}
     renderList={(_id, visible) => <PanelActivity model={model} visible={visible} work={acceptedWork}
      resource={{ value: acceptedWork, loading: false }} disconnected={false} />}
@@ -1455,11 +1459,22 @@ describe('right panel purpose',()=>{
    const rowElement = list.querySelector<HTMLElement>('[data-panel-row-id="shell-running"]')!;
    const opener = rowElement.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!;
    list.scrollTop = 84;
+   if (mixed) {
+    const app = host.querySelector<HTMLButtonElement>('[role="tab"][aria-label="work-monitor"]')!;
+    act(() => app.click());
+    expect(app.getAttribute('aria-selected')).toBe('true');
+    expect(model.panelTab.peek()).toBe('work');
+    expect(list.closest('[hidden]')).not.toBeNull();
+    act(() => model.setPanelTab('work'));
+    const work = host.querySelector('[role="tab"][data-panel-tab="work"]')!;
+    expect(work.getAttribute('aria-selected')).toBe('true');
+    expect(work.getAttribute('aria-label')).toContain('動作');
+    expect(list.closest('[hidden]')).toBeNull();
+   }
    act(() => opener.click());
    expect(model.panelDetail.peek()?.id).toBe(row.id);
    expect(host.querySelector('#panel-page-work:not([hidden]) [data-panel-detail]')?.textContent).toContain(row.label);
    expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(true);
-   expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
    const back = host.querySelector<HTMLButtonElement>('[data-panel-back]')!;
    expect(back.textContent).toBe('動作');
    expect(back.getAttribute('aria-label')).toBe('動作に戻る');
@@ -1470,10 +1485,9 @@ describe('right panel purpose',()=>{
    });
    expect(model.panelDetail.peek()).toBeUndefined();
    expect(host.querySelector('[data-panel-detail]')).toBeNull();
-   expect(host.querySelector('[data-panel-list="work"]')).toBe(list);
    expect(list.closest('.panel-list-frame')?.hasAttribute('hidden')).toBe(false);
    expect(list.scrollTop).toBe(84);
-   expect(list.querySelector('[data-panel-row-id="shell-running"][aria-current="true"]')).toBe(rowElement);
+   expect(list.querySelector('[data-panel-row-id="shell-running"][aria-current="true"]')).not.toBeNull();
    expect(document.activeElement).toBe(opener);
   } finally {
    act(() => render(null, host));

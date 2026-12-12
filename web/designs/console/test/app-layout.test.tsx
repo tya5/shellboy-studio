@@ -3,6 +3,7 @@ import "@preact/signals";
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "../../../test/mounted-render";
 import { loadPrefs } from "../../../ui-core/src/prefs";
@@ -13,6 +14,7 @@ import { admitConsoleLayout } from "../layout";
 import { App } from "../screens/App";
 import { AppearanceChoices } from "../screens/Appearance";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { publicConversationFixture } from "./conversation-fixture";
 
 const custom = { ...defaultLayout, regions: { ...defaultLayout.regions,
@@ -183,17 +185,35 @@ it("offers the built-in and named layouts as choices and keeps reset when discov
 
 
 it("mounts nested containers in Console and navigates a mixed tab group by keyboard", async () => {
-  const fixture = await publicConversationFixture({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}]});
+  const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.")});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
   const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
   const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
-  const context = {model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
+  const endpoint = "https://enrolled.example";
+  const listedId = "enrolled-thread";
+  const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
+  const owners = new OwnerSwitch(fixture.data.retainedBudget, async (path, args) => {
+    if (path === "owner") return { owner: endpoint };
+    if (path === "thread-list") return ready({ limit: 50, filters: {}, items: [{ thread_id: listedId, title: "Enrolled Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] });
+    if (path === "history" && "thread_id" in args && args.thread_id === listedId) return ready({ thread_id: listedId, revision: 1, total: 1,
+      items: [{ node_id: "saved", kind: "user", excerpt: "Only the enrolled route", selection: { ordinal: 0 } }] });
+  });
+  await owners.discover();
+  const enrolled = owners.remote.peek()!;
+  owners.enableAwaiting(enrolled);
+  const session = owners.session.peek()!;
+  const demand = session.data.trackThreadList();
+  const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === listedId) || undefined);
+  const context = {model: fixture.model, owners, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
   const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
-  const rightTabs = defaultLayout.regions.rightSidebar[0]!;
+  const open = fixture.t.request("apps.open", call => {
+    const args = call.args as { name?: string; embedded_thread?: string };
+    return args.name === "main-monitor" && args.embedded_thread === "lead";
+  });
   const regions = {...defaultLayout.regions,
-    leftSidebar: [{container: "horizontal", children: defaultLayout.regions.leftSidebar}],
-    rightSidebar: [{container: "vertical", children: [rightTabs, app("side-monitor")]}],
+    leftSidebar: [{container: "tabs", children: defaultLayout.regions.leftSidebar}],
+    rightSidebar: [{container: "vertical", children: defaultLayout.regions.rightSidebar}],
     main: [{container: "tabs", children: [{container: "horizontal", children: [{part: "route-content"}]}, app("main-monitor")]}],
   };
   expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...regions,
@@ -204,20 +224,48 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   try {
     await act(async () => render(<App context={context} />, host));
     await act(() => layoutFiles.select("work", revision));
-    expect(host.querySelector(".side .layout-horizontal input")).not.toBeNull();
-    expect(host.querySelector(".details .layout-vertical [role=tablist]")).not.toBeNull();
-    const main = host.querySelector(".main-region")!;
-    const appTab = [...main.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === "main-monitor")!;
-    const selected = () => main.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
-    const route = () => main.querySelector(".layout-horizontal .view");
-    expect(route()).not.toBeNull();
-    await act(async () => { selected().focus(); selected().dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true})); });
-    expect(selected().textContent).toBe("main-monitor");
-    expect(document.activeElement?.textContent).toBe("main-monitor");
-    expect(route()?.closest('[role="tabpanel"]')?.hasAttribute("hidden")).toBe(true);
-    expect(document.getElementById(appTab.getAttribute("aria-controls")!)?.hasAttribute("hidden")).toBe(false);
+    const t = fixture.model.t.value;
+    const tab = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.getAttribute("aria-label") === name)!;
+    const route = () => [...host.querySelectorAll(".view")].filter(view => view.textContent?.includes("Only one route"));
+    const viewTab = tab(t("layout.routeContent"));
+    for (const label of [t("sidebar.needsYou"), t("layout.threadTools"), t("owners.local"), "enrolled.example"]) {
+      expect(tab(label)).toBeDefined();
+    }
+    expect(route()).toHaveLength(1);
+    expect(route()[0]?.closest("[hidden]")).toBeNull();
+    act(() => { viewTab.focus(); viewTab.dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true, cancelable: true})); });
+    const appTab = tab("main-monitor");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("main-monitor");
+    const call = await open;
+    expect(call.args).toMatchObject({name: "main-monitor", embedded_thread: "lead", params: {}});
+    const frame = () => host.querySelector<HTMLIFrameElement>('iframe[title="Main monitor"]');
+    const presented = domPublication(host, () => !!frame());
+    try {
+      act(() => fixture.t.ok(call.id, {name: "main-monitor", title: "Main monitor", thread: "lead", url: `/a/${"a".repeat(32)}/index.html`, params: {}, page: false}));
+      await presented.promise;
+    } finally { presented.dispose(); }
+    expect(frame()?.closest("[hidden]")).toBeNull();
+    expect(frame()?.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    act(() => { appTab.dispatchEvent(new KeyboardEvent("keydown", {key: "Home", bubbles: true, cancelable: true})); });
+    expect(route()).toHaveLength(1);
+    expect(route()[0]?.closest("[hidden]")).toBeNull();
+    expect(frame()?.closest("[hidden]")).not.toBeNull();
+    await listed.promise;
+    const enrolledHistory = domPublication(host, () => host.textContent?.includes("Only the enrolled route") ?? false);
+    try {
+      act(() => expect(owners.open(session.data.threadContext(listedId))).toBe(true));
+      await enrolledHistory.promise;
+      const selectedPage = document.getElementById(tab(t("layout.routeContent")).getAttribute("aria-controls")!)!;
+      expect(selectedPage.textContent).toContain("Only the enrolled route");
+      expect(selectedPage.closest("[hidden]")).toBeNull();
+      expect(tab("main-monitor")).toBeUndefined();
+      expect(tab(t("layout.threadTools"))).toBeUndefined();
+      expect(frame()).toBeNull();
+    } finally { enrolledHistory.dispose(); }
   } finally {
     vi.unstubAllGlobals();
-    await act(async () => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop();
+    await act(async () => render(null, host));
+    listed.dispose(); owners.selectLocal(); demand.close(); session.data.retireReadOwner();
+    host.remove(); fixture.model.dispose(); fixture.data.stop();
   }
 });

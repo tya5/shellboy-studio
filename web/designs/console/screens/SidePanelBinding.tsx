@@ -6,7 +6,8 @@ import type { RightPanelDetail, RightPanelTab } from "../../../ui-core/src/model
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { PanelTabs, type PanelTabItem } from "../system/components/PanelTabs";
-import { PanelPage } from "../system/components/PanelTabs/PanelPage";
+import type { ConsoleLayout, LayoutApp } from "../../../ui-core/src/layout";
+import { Region } from "../layout/region";
 import { canRestorePanelFocus, panelPage, transitionSidePanel, type PanelFocusTarget, type SidePanelIntent } from "./side-panel-state";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 
@@ -26,21 +27,20 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, onToggle, renderList, renderDetail, compose }: {
+  onSelect, onCloseDetail, onToggle, renderList, renderDetail, layout, layoutTab, onLayoutTab, renderApp, appsAvailable }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
   panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void; onToggle: () => void;
-  compose?: (tabs: ComponentChildren, leaf: (id: string, visible: boolean) => ComponentChildren) => ComponentChildren;
+  layout?: ConsoleLayout["rightSidebar"];
+  layoutTab?: string;
+  onLayoutTab?: (id: string) => void;
+  appsAvailable?: boolean;
+  renderApp?: (app: LayoutApp) => ComponentChildren;
   renderList: (id: string, visible: boolean) => ComponentChildren;
   renderDetail: (tab: PanelTabItem, detail: RightPanelDetail, close: () => void) => ComponentChildren;
 }) {
   const detail = detailInput.value;
-  // The Thread-keyed host retains a tab after its first visit; hiding content is not unmounting it.
-  const [openedTabs, setOpenedTabs] = useState<ReadonlySet<RightPanelTab>>(() => new Set());
-  useLayoutEffect(() => {
-    if (!panelCollapsed) setOpenedTabs(prior => prior.has(selected) ? prior : new Set([...prior, selected]));
-  }, [panelCollapsed, selected]);
   useEffect(() => {
     if (panelCollapsed || !detail) return;
     const onKey = (event: KeyboardEvent) => {
@@ -75,25 +75,42 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   };
   const closeDetail = () => dispatchPanel({ type: "back" });
   const select = (id: string) => dispatchPanel({ type: "select", tab: id as RightPanelTab });
-  const defaultTabs = <>
-    <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail={panelCollapsed} placement={phone ? "sheet" : "dock"} onSheetActiveLabel={onSheetActiveLabel} onSelect={select} />
-    <div class="panel-pages">
-      {tabs.map(tab => {
-        const { active, drilledIn, hidden } = panelPage(tab.id, selected, detail, panelCollapsed);
-        const mounted = (active && !panelCollapsed) || openedTabs.has(tab.id as RightPanelTab);
-        return <PanelPage key={tab.id} id={tab.id} hidden={hidden}>
-          <div class="panel-list-frame" hidden={drilledIn}>{mounted ? renderList(tab.id, !hidden && !drilledIn) : null}</div>
-          {drilledIn && detail ? renderDetail(tab, detail, closeDetail) : null}
-        </PanelPage>;
-      })}
-    </div>
-  </>;
-  const leaf = (id: string, visible: boolean) => {
-    const item = tabs.find(item => item.id === id);
-    return visible && detail && selected === id && item ? renderDetail(item, detail, closeDetail) : renderList(id, visible);
-  };
+  const partId = (part: "activity" | "decisions" | "thread") => part === "activity" ? "work" : part;
+  const nodes = layout ?? [{ container: "tabs", children: tabs.map(item => item.id === "work" ? "activity" as const : item.id as "decisions" | "thread") }];
+  const tabItem = (part: "activity" | "decisions" | "thread") => tabs.find(item => item.id === partId(part))!;
+  const stock = nodes.length === 1 && typeof nodes[0] !== "string" && "container" in nodes[0]! && nodes[0].container === "tabs" && nodes[0].children.every(child => typeof child === "string");
+  const body = <Region nodes={nodes} label={t("panel.title")} describe={tabItem} exposed={!panelCollapsed}
+    appAvailable={appsAvailable} app={spec => renderApp?.(spec)}
+    owner={{ placement: phone ? "sheet" : "dock", collapsed: panelCollapsed,
+      onSheetActiveLabel: stock ? onSheetActiveLabel : undefined,
+      selected: branches => branches.find(branch => branch.item.id === layoutTab)?.item.id
+        ?? branches.find(branch => branch.parts.some(part => partId(part) === selected))?.item.id,
+      select: branch => {
+        const part = branch.parts[0];
+        if (part) select(partId(part));
+        else onLayoutTab?.(branch.item.id);
+      },
+    }} render={(part, visible) => {
+      const item = tabItem(part);
+      const { drilledIn } = panelPage(item.id, selected, detail, !visible);
+      return <InspectorLeaf visible={visible} drilledIn={drilledIn}
+        list={exposed => renderList(item.id, exposed)} detail={drilledIn && detail ? renderDetail(item, detail, closeDetail) : null} />;
+    }} />;
   return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
-    {compose && !panelCollapsed ? compose(defaultTabs, leaf) : defaultTabs}
+    {panelCollapsed && <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail onSelect={select} />}
+    <div class="inspector-region" data-stock={stock || undefined} hidden={panelCollapsed}>{body}</div>
     {!phone ? <ShellFooter side="right"><ShellToggle panel expanded={!panelCollapsed} label={t(panelCollapsed ? "panel.expand" : "panel.collapse")} onClick={onToggle} /></ShellFooter> : null}
   </aside>;
+}
+
+// All inspector placements retain the list while a detail owns the visible page.
+function InspectorLeaf({ visible, drilledIn, list, detail }: {
+  visible: boolean; drilledIn: boolean; list(visible: boolean): ComponentChildren; detail: ComponentChildren;
+}) {
+  const [visited, setVisited] = useState(visible);
+  useLayoutEffect(() => { if (visible) setVisited(true); }, [visible]);
+  return <>
+    <div class="panel-list-frame" hidden={drilledIn}>{visible || visited ? list(visible && !drilledIn) : null}</div>
+    {drilledIn ? detail : null}
+  </>;
 }

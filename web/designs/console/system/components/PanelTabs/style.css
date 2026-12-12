@@ -44,3 +44,7 @@
   inset-inline-end:0;
   inset-block-start:calc(50% - var(--size-icon-small) * 1.5 + var(--space-4));
 }
+
+.panel-tabs-row[data-text-required]{overflow-x:auto}
+.panel-tabs-row[data-text-required] .panel-tab{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+.panel-tabs-row[data-text-required] .panel-tab-icon:empty{display:none}

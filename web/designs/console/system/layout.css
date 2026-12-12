@@ -38,9 +38,9 @@
 .layout-cell{min-inline-size:0;min-block-size:0;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
 .layout-cell[hidden]{display:none}
 .layout-vertical>.layout-cell,.layout-tabs>.layout-cell{flex:1 1 auto}
-.layout-tablist{display:flex;flex:none;overflow:auto}
-.layout-tablist>button{flex:none;max-inline-size:100%;min-block-size:var(--size-touch);overflow-wrap:anywhere;padding:var(--space-4) var(--space-8);font:var(--type-label);color:var(--muted);background:none;border:0;border-bottom:var(--space-2) solid transparent;cursor:pointer}
-.layout-tablist>button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.layout-tabs>.panel-pages:not([hidden]),.inspector-region:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:hidden}
+.layout-tabs>.panel-pages>[role=tabpanel]:not([hidden]){display:flex;flex-direction:column;flex:1;min-inline-size:0;min-block-size:0;overflow:auto}
+.inspector-region[data-stock]:not([hidden]),.inspector-region[data-stock]>.layout-tabs{display:contents}
 .main-region{display:flex;flex-direction:column;flex:1;min-block-size:0;min-inline-size:0;overflow:auto}
 .nav-collapsed .side-middle>.layout-container{display:none}
 @container app (width < 900px){
