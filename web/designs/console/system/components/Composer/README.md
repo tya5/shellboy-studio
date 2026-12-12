@@ -28,3 +28,9 @@ Place a disabled Send or image-picker reason in the shared icon Button tooltip; 
 ### Browser draft files (#293)
 
 The From this device entry of the Attach menu stages PNG, JPEG, GIF, WebP, and files through the same draft transfer. The Core-machine entry keeps its existing availability reason and registers the chosen path without copying it. At selection, device files use their browser media type (clipboard admission is image-only); Core-machine paths carry the bridge's Core extension hint. Core validates the uploaded bytes and owns the commit. A selected Core-machine image uses the unavailable thumbnail without reading it before Send. Both sources use the same file chip showing only the name and the size when known. Existing removal, focus return, and settlement still belong to the shared draft. There is no file preview or second draft.
+
+### Enrolled read-only owner (#427)
+
+Use the same dock and action row, with the selected owner label in the context
+slot. Disable the textarea, omit the send callback and attachment/model controls,
+and disable Send and Stop. No draft or write target is admitted for that owner.

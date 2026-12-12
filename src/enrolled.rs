@@ -1,4 +1,4 @@
-//! One opt-in Studio-to-Studio Thread list session. Neither bridge persists remote facts.
+//! One opt-in Studio-to-Studio read session. Neither bridge persists remote facts.
 use crate::{
     auth,
     owner::Owner,
@@ -15,7 +15,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use shellboy::protocol::{Command, ThreadListArgs};
-use shellboy_protocol::thread_reply::ThreadListPage;
+use shellboy_protocol::{
+    command_args::HistoryWindowArgs, history_reply::HistoryWindow, thread_reply::ThreadListPage,
+};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use url::{Host, Url};
@@ -26,6 +28,7 @@ const BODY_LIMIT: usize = 8 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(10);
 const REDEEM: &str = "/enrolled-read/redeem";
 const READ: &str = "/enrolled-read/page";
+const HISTORY: &str = "/enrolled-read/window";
 
 #[derive(Default)]
 pub(crate) struct Enrolled {
@@ -47,7 +50,7 @@ enum Slot {
 struct Upstream {
     origin: Url,
     client: reqwest::Client,
-    // One A session and one in-flight operation; competitors fail without queuing.
+    // One A session and one in-flight operation. The bridge call bound limits waiters.
     session: Mutex<Option<Session>>,
 }
 struct Session {
@@ -113,10 +116,19 @@ pub(crate) fn routes<O: Owner>(
             .route("/enrolled-read/issue", post(issue::<O>))
             .route("/enrolled-read/revoke", post(revoke::<O>))
             .route(REDEEM, post(redeem::<O>).layer(DefaultBodyLimit::max(256)))
-            .route(READ, post(page::<O>).layer(DefaultBodyLimit::max(4096)));
+            .route(READ, post(page::<O>).layer(DefaultBodyLimit::max(4096)))
+            .route(
+                HISTORY,
+                post(window::<O>).layer(DefaultBodyLimit::max(4096)),
+            );
     }
     if enrolled.upstream.is_some() {
         router = router
+            .route("/enrolled-read/owner", post(owner::<O>))
+            .route(
+                "/enrolled-read/history",
+                post(history::<O>).layer(DefaultBodyLimit::max(4096)),
+            )
             .route(
                 "/enrolled-read/connect",
                 post(connect::<O>).layer(DefaultBodyLimit::max(256)),
@@ -257,8 +269,64 @@ async fn page<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<PageRequest>,
 ) -> Result<Response, StatusCode> {
-    machine(&headers)?;
-    let bearer = text(&headers, header::AUTHORIZATION)
+    let page: ThreadListPage = granted_read(
+        &state,
+        &headers,
+        Command::ThreadList(ThreadListArgs {
+            limit: Some(LIMIT),
+            cursor: request.cursor,
+            ..Default::default()
+        }),
+    )
+    .await?;
+    Ok(json_response(page))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoryRequest {
+    thread_id: String,
+}
+
+async fn window<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<HistoryRequest>,
+) -> Result<Response, StatusCode> {
+    let id = request.thread_id;
+    let window: HistoryWindow = granted_read(
+        &state,
+        &headers,
+        Command::HistoryWindow(HistoryWindowArgs {
+            thread_id: id.clone(),
+            before: 49,
+            after: 0,
+            excerpt_chars: 4000,
+            include_placement: false,
+            outstanding_operation_ids: Vec::new(),
+            terminal_reply_id: None,
+            include_observation: false,
+            observe_node_ids: Vec::new(),
+            items: false,
+            ordinal: None,
+            node_id: None,
+            expect_node_id: None,
+        }),
+    )
+    .await?;
+    if window.thread_id != id {
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    Ok(json_response(window))
+}
+
+async fn granted_read<O: Owner, T: DeserializeOwned>(
+    state: &AppState<O>,
+    headers: &HeaderMap,
+    command: Command,
+) -> Result<T, StatusCode> {
+    machine(headers)?;
+    let bearer = text(headers, header::AUTHORIZATION)
         .and_then(|value| value.strip_prefix("Bearer "))
         .filter(|value| value.strip_prefix(PREFIX).is_some_and(valid_hex))
         .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -277,24 +345,14 @@ async fn page<O: Owner>(
         return Err(StatusCode::UNAUTHORIZED);
     }
     drop(slot);
-    let read = state.owner.call(
-        Command::ThreadList(ThreadListArgs {
-            limit: Some(LIMIT),
-            cursor: request.cursor,
-            ..Default::default()
-        }),
-        None,
-        None,
-    );
+    let read = state.owner.call(command, None, None);
     let response = tokio::select! {
         _ = state.cancel.cancelled() => return Err(StatusCode::SERVICE_UNAVAILABLE),
         result = tokio::time::timeout(TIMEOUT, read) => result.map_err(|_| StatusCode::GATEWAY_TIMEOUT)?.map_err(|_| StatusCode::BAD_GATEWAY)?,
     };
     drop(permit);
-    let page: ThreadListPage =
-        serde_json::from_value(response.result.ok_or(StatusCode::BAD_GATEWAY)?)
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
-    Ok(json_response(page))
+    serde_json::from_value(response.result.ok_or(StatusCode::BAD_GATEWAY)?)
+        .map_err(|_| StatusCode::BAD_GATEWAY)
 }
 
 async fn receive<T: DeserializeOwned>(
@@ -378,33 +436,73 @@ async fn thread_list<O: Owner>(
     headers: HeaderMap,
     Json(request): Json<PageRequest>,
 ) -> Result<Response, StatusCode> {
-    let browser = person(&state, &headers)?;
+    relay_read::<O, ThreadListPage>(&state, &headers, READ, &request, |_| true).await
+}
+
+async fn owner<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    person(&state, &headers)?;
     let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
-    let mut slot = upstream
-        .session
-        .try_lock()
+    Ok(json_response(
+        serde_json::json!({"owner": upstream.origin.origin().ascii_serialization()}),
+    ))
+}
+
+async fn history<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<HistoryRequest>,
+) -> Result<Response, StatusCode> {
+    relay_read::<O, HistoryWindow>(&state, &headers, HISTORY, &request, |page| {
+        page.thread_id == request.thread_id
+    })
+    .await
+}
+
+async fn relay_read<O: Owner, T: DeserializeOwned + Serialize>(
+    state: &AppState<O>,
+    headers: &HeaderMap,
+    path: &str,
+    request: &impl Serialize,
+    admitted: impl FnOnce(&T) -> bool,
+) -> Result<Response, StatusCode> {
+    let browser = person(state, headers)?;
+    let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
+    // The relay owns admission across tabs. Waiting readers count against the existing
+    // bridge call bound and re-check the exact browser grant after admission.
+    let _permit = state
+        .global
+        .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let origin = upstream.origin.origin().ascii_serialization();
-    // Do not disclose another browser session's enrollment or its upstream status.
-    let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
-        return Ok(json_response(
-            serde_json::json!({"state": "sign_in_needed", "owner": origin}),
-        ));
-    };
-    let read = request_body(
-        upstream.request(READ).bearer_auth(&session.bearer),
-        &request,
-    )?;
-    match upstream_request::<ThreadListPage>(read, &state.cancel, BODY_LIMIT).await {
-        Ok(page) => Ok(json_response(
-            serde_json::json!({"state": "ready", "owner": origin, "page": page}),
-        )),
-        Err(StatusCode::UNAUTHORIZED) => {
-            *slot = None;
-            Ok(json_response(
+    tokio::time::timeout(TIMEOUT, async {
+        let mut slot = tokio::select! {
+            _ = state.cancel.cancelled() => return Err(StatusCode::SERVICE_UNAVAILABLE),
+            slot = upstream.session.lock() => slot,
+        };
+        let origin = upstream.origin.origin().ascii_serialization();
+        // Do not disclose another browser session's enrollment or its upstream status.
+        let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
+            return Ok(json_response(
                 serde_json::json!({"state": "sign_in_needed", "owner": origin}),
-            ))
+            ));
+        };
+        let read = request_body(upstream.request(path).bearer_auth(&session.bearer), request)?;
+        match upstream_request::<T>(read, &state.cancel, BODY_LIMIT).await {
+            Ok(page) if admitted(&page) => Ok(json_response(
+                serde_json::json!({"state": "ready", "owner": origin, "page": page}),
+            )),
+            Err(StatusCode::UNAUTHORIZED) => {
+                *slot = None;
+                Ok(json_response(
+                    serde_json::json!({"state": "sign_in_needed", "owner": origin}),
+                ))
+            }
+            Ok(_) => Err(StatusCode::BAD_GATEWAY),
+            Err(error) => Err(error),
         }
-        Err(error) => Err(error),
-    }
+    })
+    .await
+    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
 }

@@ -578,6 +578,14 @@ export class ShellboyData {
   }
   stop(): void { this.runLifecycle({ kind: "stop" }); }
 
+  /** Retire the selected store after an explicit grant denial. */
+  retireReadOwner(): void {
+    batch(() => {
+      this.retireOwnerIndex();
+      this.stop();
+    });
+  }
+
   private admitWatch(id: string): boolean {
     const occupied = new Set([...this.entries.keys(), ...this.hintWatchers.keys()]);
     const cold = [...this.hintWatchers].filter(([key, watchers]) =>

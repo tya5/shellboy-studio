@@ -5,7 +5,7 @@ import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; onSend: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -33,7 +33,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
   const submit = async () => {
     const submittedScope = props.draftScope;
     const submittedText = props.controlledDraft?.read() ?? drafts.current.get(submittedScope) ?? "";
-    if (submitting.current || decideSend(submittedText)) return;
+    if (!props.onSend || submitting.current || decideSend(submittedText)) return;
     const clearOriginal = () => {
       if (props.controlledDraft) return;
       if (drafts.current.get(submittedScope) !== submittedText) return;
@@ -62,6 +62,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     <div class="composer-root" onDrop={props.onDrop} onDragOver={props.onDragOver}>
       {props.attachments}
       <textarea
+        disabled={props.disabledInput}
         readOnly={props.controlledDraft && (props.busy || props.controlledDraft.readonly)}
         ref={textarea}
         id="composer"
