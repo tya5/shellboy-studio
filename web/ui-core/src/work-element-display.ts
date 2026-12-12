@@ -1,8 +1,5 @@
-import { translator, type Translate } from "./i18n";
 import { statusOfShell, type ShellStatusKey } from "./status";
 import { CANONICAL_CASES, workDisplayMetadata, type NormalizedSavedItem, type WorkDisplayMetadata, type CanonicalCase, type ProjectedSavedItem } from "./conversation-items";
-const en = translator("en");
-
 export type WorkTypeIconRole = NonNullable<CanonicalCase["iconRole"]>;
 export interface WorkElementDisplay {
   readonly iconRole: WorkTypeIconRole;
@@ -33,17 +30,17 @@ export function workExecutionDisplay(item: ProjectedSavedItem, executionId: stri
 }
 
 /** Caller qualifies the containing accepted reference/capability; no proof is reissued here. */
-export function capturedWorkElementDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined, t: Translate = en): WorkElementDisplay | null | undefined {
+export function capturedWorkElementDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined): WorkElementDisplay | null | undefined {
   if (!capture || capture.key !== item.key || capture.source !== item.source
     || capture.classification !== item.classification || capture.metadata.scopeKey !== JSON.stringify(item.source.keyScope ?? [])) return;
-  return display(item, capture, t);
+  return display(item, capture);
 }
 export function capturedWorkExecutionDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined, executionId: string): WorkElementDisplay | undefined {
   if (!capture?.metadata.shells.some(shell => shell.execution_id === executionId)) return;
   if (!capturedWorkElementDisplay(item, capture)) return;
-  return display(item, capture, en, executionId) ?? undefined;
+  return display(item, capture, executionId) ?? undefined;
 }
-function display(item: ProjectedSavedItem, capture: CapturedWorkElement, t: Translate, executionId?: string): WorkElementDisplay | null | undefined {
+function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executionId?: string): WorkElementDisplay | null | undefined {
   const facts = capture.metadata, c = capture.classification;
   const source = item.source;
   const context: { name: string; value: string }[] = [];
@@ -83,12 +80,6 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, t: Tran
     case "notification-context": {
       label = "Notification";
       const notification = facts.notification;
-      if (facts.eventText) {
-        label = t("work.notification");
-        text = facts.eventText.complete ? facts.eventText.text : t("work.eventTextPartial", { text: facts.eventText.text });
-        detail = "none";
-        break;
-      }
       // A detail-less event remains a group member, not a viewport row.
       if (!notification) return null;
       switch (notification.kind) {
