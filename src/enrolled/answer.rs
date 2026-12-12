@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use shellboy::protocol::{
     Command, DeliveryStatus, ErrorCode, MessageDetails, MessageReplyArgs, MessageTarget,
 };
+use shellboy_protocol::sender::SenderKind;
 use std::future::Future;
 
 const QUESTIONS: &str = "/enrolled-read/human-questions";
@@ -140,6 +141,8 @@ async fn answer_grant<O: Owner>(
 fn eligible(message: &MessageDetails, target: &Target) -> bool {
     message.message_id == target.message_id
         && message.thread_id == target.thread_id
+        && message.sender.kind == SenderKind::Model
+        && message.sender.thread_id.as_deref() == Some(&target.thread_id)
         && message.named_recipient.as_deref() == Some("human")
         && message.expect_reply
         && message.delivery_status == DeliveryStatus::Applied
@@ -156,10 +159,9 @@ async fn answer<O: Owner>(
     Json(request): Json<Answer>,
 ) -> Result<Response, StatusCode> {
     let bearer = bearer(&headers)?;
-    let _permit = state
-        .global
-        .try_acquire()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let Ok(_permit) = state.global.try_acquire() else {
+        return Ok(json_response(Outcome::NotSent));
+    };
     let target = &request.target;
     if !target.valid() || request.text.trim().is_empty() || request.text.len() > TEXT_LIMIT {
         return Ok(json_response(Outcome::Refused));
