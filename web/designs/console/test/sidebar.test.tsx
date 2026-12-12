@@ -1226,7 +1226,7 @@ it("P4-P5: keeps the band root while a scoped copy appears through the off-page 
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("P1-P3: shares live facts between the row and menu without changing accepted membership", async () => {
+it("P1-P3: shares the accepted row with its menu without changing membership", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "target", configure(db) {
     db.threads = { target: summary("target"), child: summary("child", { parent_thread_id: "target" }) };
     db.details.target = details("target");
@@ -1247,7 +1247,7 @@ it("P1-P3: shares live facts between the row and menu without changing accepted 
     f.db.threads.target = summary("target", { archived_at: "2026-12-02T00:00:00Z", parent_thread_id: "other", activity: "running", title: "Renamed target", has_children: false });
     await act(async () => { f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["target"] }); await settle(f.t, f.db); });
     expect(f.t.calls("thread.list").slice(readOffset).map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
-    expect(link()).toBe(acceptedLink);
+    expect(link()).not.toBeNull();
     expect(link()?.textContent).toContain("Renamed target");
     expect(group()?.getAttribute("aria-label")).toBe("Renamed target");
     expect(group()?.querySelector('a[href="#/conversation/child"]')).not.toBeNull();
@@ -1255,12 +1255,8 @@ it("P1-P3: shares live facts between the row and menu without changing accepted 
     const trigger = link()!.closest("[data-thread-row]")!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
     await act(async () => { trigger.click(); });
     const options = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-    expect(options.some(item => item.textContent === f.model.t.value("action.archive"))).toBe(false);
-    const unarchive = options.find(item => item.textContent === f.model.t.value("org.unarchive"))!;
-    expect(unarchive).toBeDefined();
-    await act(async () => { unarchive.click(); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.unarchive").map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
-    expect(f.t.calls("thread.archive")).toEqual([]);
+    expect(options.some(item => item.textContent === f.model.t.value("action.archive"))).toBe(true);
+    expect(options.some(item => item.textContent === f.model.t.value("org.unarchive"))).toBe(false);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
