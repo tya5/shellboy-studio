@@ -1410,3 +1410,90 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
    expect(writing()).toBeFalsy();
  } finally { HTMLElement.prototype.getBoundingClientRect = getRect; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it.each([0, 1])('keeps the followed Writing row after notices with %i reserved predecessor', async reserved => {
+ const thread = 't', reply = '00000000-0000-4000-8000-000000000428';
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window', configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
+ const read = (terminal?: string, anchor?: string) => f.t.request('history.window', call => {
+   const args = call.args as WindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement === true
+     && args.terminal_reply_id === terminal && args.expect_node_id === anchor && args.node_id === undefined;
+ });
+ const text = (id: string) => [{ kind: 'text' as const, item_identity: id, text: id, text_complete: true }];
+ const input: HistoryItem = { node_id: 'sent', kind: 'user', selection: { ordinal: 0 }, items: text('input'), provenance: { sender: { kind: 'human' } } };
+ const notice = (id: string, ordinal: number, notification: NonNullable<NonNullable<HistoryItem['provenance']>['notification']>): HistoryItem => ({
+   node_id: id, kind: 'event', selection: { ordinal }, items: text(id), provenance: { notification },
+ });
+ const first = notice('start-notice', 1, { kind: 'turn_started' });
+ const during = notice('shell-notice', 2, { kind: 'shell_ended', execution_id: 'execution', state: 'exited' });
+ const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
+ const groups = () => [...host.querySelectorAll('details[data-work-group]')];
+ const placed = (revision: number, terminal: boolean) => signalArrival(() => {
+   const view = f.model.longReader.value?.acceptedView.current;
+   if (view?.revision !== revision) return undefined;
+   return (terminal ? view.placement?.terminal?.reply_id : view.selectedReply?.reply_id) === reply ? view : undefined;
+ });
+ const publish = async (items: HistoryItem[], revision: number, saved = false) => {
+   const request = read(revision === 1 ? undefined : reply);
+   const anchor = revision === 1 ? undefined : read(reply, revision === 2 ? first.node_id : during.node_id);
+   const accepted = placed(revision, saved);
+   const position = { revision, ordinal: items.length + (saved ? -1 : reserved) };
+   try {
+     await act(async () => {
+       if (revision === 1) {
+         f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+       } else {
+         f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+       }
+       if (anchor) {
+         const call = await anchor;
+         const ordinal = (call.args as WindowArgs).ordinal!;
+         f.t.ok(call.id, { thread_id: thread, total: items.length, revision, items: items.slice(ordinal), placement: { instance_id: 'i1', read_sequence: revision } });
+       }
+       f.t.ok((await request).id, { thread_id: thread, total: items.length, revision, items, placement: { instance_id: 'i1', read_sequence: revision,
+         ...(saved ? { terminal: { reply_id: reply, state: 'saved', position } } : { live: { reply_id: reply, position } }),
+       } });
+       await accepted.promise;
+     });
+   } finally { accepted.dispose(); }
+ };
+ try {
+   await publish([input, first], 1);
+   expect(row(reply)?.querySelector('[data-live-overlay]')).toBeTruthy();
+   await publish([input, first, during], 2);
+   const replyRow = row(reply)!;
+   const inputRow = row('sent')!;
+   const [group] = groups();
+   expect(replyRow.querySelector('[data-live-overlay]')).toBeTruthy();
+   expect(groups()).toHaveLength(1);
+   expect(group?.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: 2 }));
+   expect(inputRow.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   await publish([input, first, during,
+     ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: text('Shellboy attachment first inclusion: id=attachment-1 source=sent'), selection: { ordinal: 3 } }] : []),
+     { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 3 + reserved } },
+   ], 3, true);
+   expect(row('sent')).toBe(inputRow);
+   expect(row(reply)).toBe(replyRow);
+   expect(replyRow.querySelector('[data-live-overlay]')).toBeNull();
+   expect(groups()).toEqual([group]);
+   expect(group?.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: 2 + reserved }));
+   expect(inputRow.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   if (reserved) {
+     await act(async () => {
+       const disclosure = group as HTMLDetailsElement;
+       disclosure.open = true;
+       disclosure.dispatchEvent(new Event('toggle'));
+     });
+     expect(row('attachment-notice')?.querySelector('.work-element-row__content')?.textContent).toBe('Attachment included for the first time');
+     expect(row('attachment-notice')!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   }
+ } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
