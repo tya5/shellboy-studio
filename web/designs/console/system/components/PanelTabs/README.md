@@ -36,3 +36,7 @@ A tab may supply a longer heading for its accessible name, tooltip, and the
 selected heading in icon-only mode while keeping its visible label short.
 Non-rail heading tooltips use the shared Tooltip for hover, keyboard focus,
 and dismissal.
+
+The Console layout supplies inspector tab order (#435). Use stable tab IDs and
+leave focus, counts, dock, rail, and sheet behavior in the existing tabs and
+host; do not use visual order to identify an inspector action.

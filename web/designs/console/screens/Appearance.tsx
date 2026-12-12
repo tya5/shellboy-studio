@@ -7,6 +7,7 @@ import { SettingRow } from "../system/components/SettingRow";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
+  layout: { id: "appearance.layout", label: "layout.reset" },
   theme: { id: "appearance.theme", label: "settings.theme" },
   design: { id: "appearance.design", label: "settings.design" },
   language: { id: "appearance.language", label: "settings.language" },
@@ -15,7 +16,7 @@ const APPEARANCE = {
 
 export function appearanceSearchRows(context: DesignContext) {
   const t = context.model.t.value;
-  return [APPEARANCE.theme, ...(context.designs.length > 1 ? [APPEARANCE.design] : []), APPEARANCE.language, APPEARANCE.externalImages].map(({ id, label }) => settingSearch(t, id, label));
+  return [APPEARANCE.theme, ...(context.designs.length > 1 ? [APPEARANCE.design] : []), APPEARANCE.language, APPEARANCE.layout, APPEARANCE.externalImages].map(({ id, label }) => settingSearch(t, id, label));
 }
 
 /** Theme is available in full Settings only; design and language also appear in quick settings. */
@@ -57,6 +58,8 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           </Button>
         ))}
       </ButtonGroup></> : null}
+      {searchable ? <SettingRow settingId={APPEARANCE.layout.id} label={t("layout.setting")}
+        control={<Button onClick={() => setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
         description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
         control={<Switch label={t("settings.externalImages")} describedBy="appearance-image-description"
