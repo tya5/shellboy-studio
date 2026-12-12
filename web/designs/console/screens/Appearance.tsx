@@ -70,17 +70,21 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   const themes = context.customThemes!;
   const t = context.model.t.value;
   const catalogue = themes.catalogue.value;
+  const applied = themes.appliedId.value;
+  const files = catalogue.status === "complete" ? catalogue.files : [];
+  const appliedHasAction = files.some(file => file.id === applied && file.status === "ready");
   useEffect(() => { void themes.refresh(); return themes.closeCatalogue; }, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
     : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
   return <div role="group" aria-label={t("settings.themeFiles")}>
     <Button variant="ghost" disabled={catalogue.status === "loading"} onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
+    {applied && !appliedHasAction ? <div role="status">{t("settings.themeApplied", { name: applied })}</div> : null}
     {themes.rejection.value ? <div role="status">{reason(themes.rejection.value)}</div> : null}
     {catalogue.status === "failed" ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
-    {catalogue.status === "complete" ? catalogue.files.map(file => <div key={file.id}>
-      {file.status === "ready" ? <Button variant="ghost" aria-pressed={themes.appliedId.value === file.id} disabled={themes.verifying.value}
+    {files.map(file => <div key={file.id}>
+      {file.status === "ready" ? <Button variant="ghost" aria-pressed={applied === file.id} disabled={themes.verifying.value}
         onClick={() => void themes.select(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
-    </div>) : null}
+    </div>)}
   </div>;
 }

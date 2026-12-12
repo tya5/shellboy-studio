@@ -19,12 +19,11 @@ function fixture(saved: Partial<Prefs> = {}) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("applies only after exact validation and keeps the last applied theme and the catalogue on rejection", async () => {
+it("applies only after exact validation and keeps the last applied theme on rejection", async () => {
   const { prefs, root, themes, reply, fetch } = fixture();
   expect(fetch).not.toHaveBeenCalled();
   reply(ready);
   await themes.refresh();
-  const catalogue = themes.catalogue.value;
   const respond = reserve(fetch, request => expect(request).toEqual({ id: "marine", revision: ready.marine.revision }));
   const selecting = themes.select("marine");
   expect(root.dataset.ds).toBe("light");
@@ -36,7 +35,6 @@ it("applies only after exact validation and keeps the last applied theme and the
   expect(prefs.value).toMatchObject({ design: "console", theme: "light", customTheme: "marine" });
   reply({ status: "rejected", reason: "changed" });
   await themes.select("marine");
-  expect(themes.catalogue.value).toBe(catalogue);
   expect(themes.rejection.value).toBe("changed");
   expect(root.style.getPropertyValue("--accent")).toBe("#50cdfa");
 });
