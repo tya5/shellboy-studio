@@ -5,10 +5,9 @@ import type { LayoutApp } from "../../../ui-core/src/layout";
 import { CompactApp } from "../system/components";
 import { AppFrame } from "../system/components/AppFrame";
 import { Notice } from "../system/components/Notice";
-import { readFrameMessage, sendAppFrame } from "./app-frame-relay";
+import { useFrameMessages } from "./app-frame-relay";
 
 type Mounted = { owner: object; spec: LayoutApp; title: string; url: string; session: string; params: object };
-const MAX_CALLS = 8;
 
 export function LayoutAppHost({ context, spec }: { context: DesignContext; spec: LayoutApp }) {
   const { model } = context;
@@ -21,50 +20,51 @@ export function LayoutAppHost({ context, spec }: { context: DesignContext; spec:
   const mounted = current && !("failed" in current) ? current : undefined;
   const frame = useRef<HTMLIFrameElement>(null);
   const theme = context.customThemes?.frameTheme?.value ?? { theme: context.prefs.value.theme };
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
   useEffect(() => {
     if (!instance) return;
-    const cancel = new Cancel();
-    const failed = () => setState({ owner, spec, failed: true });
-    void model.data.operations.openLayoutApp(thread, spec.name, spec.params, { cancel, selectedInstance: instance }).then(out => {
-      if (cancel.cancelled || owner !== model.data.owner.peek()) return;
-      if (!out.ok) return failed();
-      const { name, title, thread: returned, url, params, page } = out.value;
+    let live = true;
+    let session: string | undefined;
+    const retire = (id: string) => void model.data.operations.retireLayoutApp(thread, spec.name, id, instance);
+    const failed = () => setState({owner, spec, failed: true});
+    // Keep the launch receipt alive: a removed slot must retire a late session too.
+    void model.data.operations.openLayoutApp(thread, spec.name, spec.params, {selectedInstance: instance}).then(out => {
+      if (!out.ok) {
+        if (live && owner === model.data.owner.peek()) failed();
+        return;
+      }
+      const {name, title, thread: returned, url, params, page} = out.value;
       const match = typeof url === "string" ? /^\/a\/([a-f0-9]{32})\/index\.html$/.exec(url) : null;
-      if (!match || typeof url !== "string" || name !== spec.name || returned !== thread.threadId || page !== false || typeof title !== "string" || !params || typeof params !== "object" || Array.isArray(params)) return failed();
-      setState({ owner, spec, title, url, session: match[1]!, params });
+      if (match) session = match[1]!;
+      if (!live || owner !== model.data.owner.peek() || !session || typeof url !== "string" || name !== spec.name || returned !== thread.threadId || page !== false || typeof title !== "string" || !params || typeof params !== "object" || Array.isArray(params)) {
+        if (session) { retire(session); session = undefined; }
+        if (live && owner === model.data.owner.peek()) failed();
+        return;
+      }
+      setState({owner, spec, title, url, session, params});
     });
-    return () => cancel.cancel();
+    return () => { live = false; if (session) retire(session); };
   }, [model, thread, instance, owner, spec]);
 
-  useLayoutEffect(() => {
-    if (!mounted || !instance) return;
-    const cancel = new Cancel();
-    let calls = 0;
-    const handle = (event: MessageEvent) => {
-      const target = frame.current;
-      if (!target || owner !== model.data.owner.peek()) return;
-      const message = readFrameMessage(target, event);
-      if (!message) return;
-      if (message.type === "ready") { sendAppFrame(target, { type: "theme", ...themeRef.current }); return; }
-      if (message.type === "error") { setState({owner, spec, failed: true}); return; }
-      if (calls >= MAX_CALLS) { sendAppFrame(target, {type: "reply", id: message.id, ok: false, error: {code: "busy"}}); return; }
-      calls++;
-      void model.data.operations.callLayoutApp(thread, spec.name, mounted.session, message.op, message.args, {
-        cancel, selectedInstance: instance, waits: message.op === "data.wait" || message.op === "events.wait",
-      }).then(out => {
-        if (cancel.cancelled || frame.current !== target || owner !== model.data.owner.peek()) return;
-        const reply = out.ok ? out.value : {ok: false, error: out.error};
-        if (message.op === "app.info" && reply.ok && typeof reply.result === "object" && reply.result !== null) {
-          sendAppFrame(target, {type: "reply", id: message.id, ...reply, result: {...reply.result, params: mounted.params}});
-        } else sendAppFrame(target, {type: "reply", id: message.id, ...reply});
-      }).finally(() => { calls--; });
+  const cancel = useMemo(() => new Cancel(), [mounted]);
+  useLayoutEffect(() => () => cancel.cancel(), [cancel]);
+  useFrameMessages(theme, function* () {
+    const target = frame.current;
+    if (!target || !mounted || !instance) return;
+    yield {
+      frame: target, params: mounted.params,
+      current: () => !cancel.cancelled && frame.current === target && owner === model.data.owner.peek(),
+      call: async (op, args) => {
+        const out = await model.data.operations.callLayoutApp(thread, spec.name, mounted.session, op, args, {
+          cancel, selectedInstance: instance, waits: op === "data.wait" || op === "events.wait",
+        });
+        return out.ok ? {ok: out.value.ok, result: out.value.result, error: out.value.error} : {ok: false, error: out.error};
+      },
+      report: () => {
+        void model.data.operations.retireLayoutApp(thread, spec.name, mounted.session, instance);
+        setState({owner, spec, failed: true});
+      },
     };
-    addEventListener("message", handle);
-    return () => { cancel.cancel(); removeEventListener("message", handle); };
-  }, [mounted, instance, model, owner, spec, thread]);
-  useEffect(() => { if (frame.current) sendAppFrame(frame.current, {type: "theme", ...theme}); }, [theme]);
+  }, [mounted]);
 
   return <CompactApp label={spec.name} height={spec.height}>
     {mounted ? <AppFrame title={mounted.title} url={mounted.url} hidden={false} frameRef={frame} />

@@ -44,3 +44,51 @@ it.each(["lead", "other"])("mounts only the accepted App in its exact Thread (%s
     act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
   }
 });
+
+it("retires exactly the removed slot, including its late replacement, while another frame stays usable", async () => {
+  const {model, data, t} = await fixtureModel({ownerResponds: call => !call.command.startsWith("apps.")});
+  const prefs = signal<Prefs>({design: "console", theme: "console", lang: "en", weights: {cached: 0.1, output: 5}});
+  const context: DesignContext = {model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false};
+  const other = {...spec, name: "other-app"};
+  const replacement = {...spec, name: "late-app"};
+  const host = document.body.appendChild(document.createElement("div"));
+  const present = (first?: LayoutApp) => act(() => render(<>
+    {first && <LayoutAppHost key="first" context={context} spec={first} />}
+    <LayoutAppHost key="other" context={context} spec={other} />
+  </>, host));
+  const callFor = (command: string, name: string) => t.request(command, call => (call.args as {name?: string})?.name === name);
+  const sessionUrl = (letter: string) => `/a/${letter.repeat(32)}/index.html`;
+  const response = (app: LayoutApp, letter: string) => ({name: app.name, title: app.name, thread: app.threadId, url: sessionUrl(letter), params: app.params, page: false});
+  const visible = (name: string) => host.querySelector<HTMLIFrameElement>(`iframe[title="${name}"]`);
+  try {
+    const opening = callFor("apps.open", spec.name), sibling = callFor("apps.open", other.name);
+    present(spec);
+    const [one, two] = await Promise.all([opening, sibling]);
+    const admitted = domPublication(host, () => !!visible(spec.name) && !!visible(other.name));
+    try {
+      act(() => { t.ok(one.id, response(spec, "a")); t.ok(two.id, response(other, "b")); });
+      await admitted.promise;
+    } finally { admitted.dispose(); }
+    const retire = callFor("apps.embedded.retire", spec.name), late = callFor("apps.open", replacement.name);
+    present(replacement);
+    const retired = await retire;
+    expect(retired.args).toEqual({name: spec.name, thread: "lead", session: "a".repeat(32)});
+    t.ok(retired.id, {});
+    const lateOpen = await late;
+    const discard = callFor("apps.embedded.retire", replacement.name);
+    present();
+    t.ok(lateOpen.id, response(replacement, "c"));
+    const lateRetired = await discard;
+    expect(lateRetired.args).toEqual({name: replacement.name, thread: "lead", session: "c".repeat(32)});
+    t.ok(lateRetired.id, {});
+    expect(visible(replacement.name)).toBeNull();
+    const frame = visible(other.name)!;
+    const dispatch = callFor("apps.call", other.name);
+    window.dispatchEvent(new MessageEvent("message", {origin: "null", source: frame.contentWindow, data: {shellboy: true, type: "call", id: 7, op: "app.info"}}));
+    const relayed = await dispatch;
+    expect(relayed.args).toMatchObject({op: "app.info", embedded_session: "b".repeat(32)});
+    t.ok(relayed.id, {ok: true, result: {}});
+  } finally {
+    act(() => render(null, host)); host.remove(); model.dispose(); data.stop();
+  }
+});

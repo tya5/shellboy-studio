@@ -70,10 +70,9 @@ export function parseLayout(source: string | null): Result<StudioLayout, Exclude
 }
 
 function validApp(node: Record<string, unknown>): boolean {
-  if (typeof node.name !== "string" || node.name.length === 0 || node.name.length > 200 || /[\u0000-\u001f]/.test(node.name)) return false;
+  if (typeof node.name !== "string") return false;
   if (typeof node.threadId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(node.threadId)) return false;
   if (node.height !== "compact" && node.height !== "regular") return false;
   if (!object(node.params)) return false;
-  const pairs = Object.entries(node.params);
-  return pairs.length <= 16 && pairs.every(([key, value]) => /^[A-Za-z][A-Za-z0-9_-]{0,39}$/.test(key) && typeof value === "string" && value.length <= 1024);
+  return Object.values(node.params).every(value => typeof value === "string");
 }

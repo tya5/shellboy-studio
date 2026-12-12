@@ -1,3 +1,4 @@
+import { ShellPriority } from "./ShellPriority";
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
 import type { Lang, Translate } from "../../../ui-core/src/i18n";
 import { BrandLogo } from "../system/components/BrandLogo";
@@ -17,9 +18,9 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
   return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
 }
 
-export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, apps, footer }: {
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, apps, appsHidden, footer }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; apps?: ComponentChildren; footer: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; apps?: ComponentChildren; appsHidden?: boolean; footer: ComponentChildren;
 }) {
   const content = <>
     <div class="side-header">
@@ -29,7 +30,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
         {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={closeRef} label={t("threads.close")} onClick={onClose}><Icon role="settings.close" /></Button></Tooltip> : null}
       </div>
     </div>
-    <div class="shell-priority">
+    <ShellPriority sidebar slots={apps} hidden={appsHidden}>
     <div class="side-middle">
       {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
       <div class="sidehead">
@@ -38,8 +39,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
       {children}
     </div>
-    {apps}
-    </div>
+    </ShellPriority>
     {footer}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;

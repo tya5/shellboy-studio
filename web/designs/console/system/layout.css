@@ -33,12 +33,13 @@
 .alerts:empty{display:none}
 
 .view{flex:1;min-height:0;display:flex}
-/* Required content gets its touch-sized working area before slots take space. */
+/* Required controls reserve their laid-out extent before slots take space. */
+.shell-priority{--shell-required-space:0px}
 .shell-priority,.shell-required{display:contents}
-.side>.shell-priority{--shell-required-space:calc(5 * var(--size-touch))}
-.main>.shell-priority{--shell-required-space:calc(6 * var(--size-touch))}
-.shell-priority:has(>.shell-app-slots:not([hidden])){flex:1;min-block-size:0;display:grid;grid-template-rows:minmax(min(100%,var(--shell-required-space)),1fr) minmax(0,max-content)}
+.shell-priority:has(>.shell-app-slots:not([hidden])){flex:1;min-block-size:0;display:grid;grid-template-rows:minmax(min(100%,var(--shell-required-space,0px)),1fr) minmax(0,max-content)}
 .shell-priority:has(>.shell-app-slots:not([hidden]))>.shell-required{display:flex;flex-direction:column;min-block-size:0}
+/* If even the required controls cannot fit, keep both tracks reachable in order. */
+.shell-priority[data-shell-overflow]:has(>.shell-app-slots:not([hidden])){grid-template-rows:var(--shell-required-space) max-content;overflow:auto}
 .shell-app-slots{min-block-size:0;overflow:auto;overscroll-behavior:contain}
 
 .status{display:flex;align-items:center;gap:var(--space-16);padding:var(--space-8) var(--space-16);border-top:1px solid var(--line);background:var(--panel);font:var(--type-caption);color:var(--muted);white-space:nowrap;overflow:hidden}

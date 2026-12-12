@@ -10,3 +10,7 @@ Pattern: Console's fixed ShellFooter and AppFrame, with named layout slots from
 [VS Code custom layout](https://code.visualstudio.com/docs/configure/custom-layout).
 
 Styles: style.css in this directory.
+
+The sidebar reserves the first Thread row together with the preceding chrome;
+the main host reserves its leading route control and fixed Conversation dock
+when present. The reservation uses the rendered controls, not App height.

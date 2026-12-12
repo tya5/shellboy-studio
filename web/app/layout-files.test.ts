@@ -23,7 +23,8 @@ it("lists without applying and publishes only a verified explicit selection", as
   expect(persist).not.toHaveBeenCalled();
   fetch.mockResolvedValueOnce(reply(document));
   await files.select("work", revision);
-  expect(files.arrangement.value).toBe(admitted);
+  expect(files.selected.value).toBe("work");
+  expect(files.arrangement.value).toEqual(admitted);
   expect(persist).toHaveBeenLastCalledWith("work");
   fetch.mockResolvedValueOnce(reply(document, "a".repeat(64)));
   await files.select("work", revision);
