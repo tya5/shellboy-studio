@@ -67,7 +67,7 @@ interface ListPages {
   readonly parent?: ThreadContext;
 }
 
-type HintKind = "owner" | "data" | "resync";
+type HintKind = "owner" | "data";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -1219,7 +1219,7 @@ export class ShellboyData {
         if (!next.refreshTracked) return;
         break;
     }
-    this.notifyHints(next.kind === "resync" ? "resync" : "owner");
+    this.notifyHints(next.kind === "resync" ? "data" : "owner");
     if (this.canRead()) void this.resyncAll();
   }
 

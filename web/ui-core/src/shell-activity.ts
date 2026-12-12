@@ -245,6 +245,7 @@ export class ShellActivity {
       if (this.handle.peek() === handle) reads.publishPlacement(placement ?? new Map());
     });
     this.shellRead = { scope, close: () => { publish(); stop(); lease(); } };
+    if (previous?.scope.handle === handle || reads.shells.state.peek().loaded) reads.renewShells();
   }
 
   private clearPlacementReads(): void {
