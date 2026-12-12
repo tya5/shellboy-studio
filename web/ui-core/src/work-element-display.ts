@@ -108,9 +108,6 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       if (reason) { state = { source: "wire", value: reason }; context.push({ name: "reason", value: reason }); }
       break;
     }
-    case "live-activity":
-      if (!("domain" in source) || source.domain !== "live" || (facts.nodeKind !== "run" && facts.nodeKind !== "turn")) return undefined;
-      label = "Activity"; text = facts.nodeKind === "run" ? "Run" : "Turn"; detail = "none"; break;
     case "unknown-problem": label = "Unsupported item"; text = facts.nodeKind ? "Item details are not supported" : "The item kind was not provided"; break;
     case "client-terminal": {
       label = "Saved-history confirmation";

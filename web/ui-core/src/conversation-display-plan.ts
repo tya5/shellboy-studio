@@ -23,7 +23,6 @@ export interface ConversationDisplayPlanEntry {
   readonly presentationContainer?: string;
   readonly body: DisplayBodySource;
   readonly work?: CapturedWorkElement;
-  readonly groupOnly?: true;
   readonly lifetime: DisplayLifetime;
 }
 export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly phase: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly phase: string }; }
@@ -121,8 +120,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
         : unavailable(source.kind);
     const lifetime = lifetimeFor(human ? 'canonical-human' : 'retained');
     const captured = work.get(item.key);
-    const groupOnly = captured?.classification.displayPolicy === "notification-context" && !captured.metadata.notification;
-    return Object.freeze({ item, body, lifetime, ...(groupOnly ? { groupOnly: true as const } : captured ? { work: captured } : {}) });
+    return Object.freeze({ item, body, lifetime, ...(captured ? { work: captured } : {}) });
   });
   return Object.freeze({ tailProgressTurn: input.tailProgressTurn, exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups: Object.freeze([...(input.projection.workGroups ?? [])]), partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
 }

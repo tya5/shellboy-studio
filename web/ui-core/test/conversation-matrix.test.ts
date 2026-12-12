@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectHistoryWindowItems, normalizeLiveWorkFacts } from "../src/conversation-items";
+import { projectHistoryWindowItems } from "../src/conversation-items";
 import type { HistoryItem, HistorySavedItem } from "../../data/src/protocol";
 const text: HistorySavedItem = { kind: "text", item_identity: "body", text: "safe typed text", text_complete: true };
 const call: HistorySavedItem = { kind: "tool_call", item_identity: "call", execution_ids: ["execution"] };
@@ -34,13 +34,18 @@ describe("FINAL Section2 canonical node/item matrix", () => {
     const { materializeHistoryPresentation } = await import("../src/conversation");
     const result = materializeHistoryPresentation([{ node_id: "canonical-node", ...row.node, executions: [{ execution_id: "execution" }] }]).rows;
     if (row.semantic === "conversation") expect(result.some(entry => entry.type === "message" || entry.type === "note" && entry.kind === "ordinaryEmpty")).toBe(true);
-    else expect(result.some(entry => entry.type === "note" && entry.kind === row.kind)).toBe(true);
+    else expect(result.some(entry => entry.type === "note" && entry.kind === row.kind)).toBe(!/^1[2-5]/.test(row.name));
     expect(result.some(entry => entry.type === "steps")).toBe(true);
     expect(JSON.stringify(result)).not.toContain("private aggregate");
   });
 
   for (const row of rows) it(row.name, () => {
     const out = projectHistoryWindowItems({ keyScope: ["owner", "thread"], revision: 1, nodes: [{ node_id: "node", ...row.node }] });
+    if (/^1[2-5]/.test(row.name)) {
+      expect(out.projection.sequence).toEqual([]);
+      expect(out.projection.workGroups).toEqual([]);
+      return;
+    }
     expect(out.projection.items[0]?.source.kind).toBe(row.kind);
     expect(out.projection.sequence?.[0]?.kind).toBe(row.semantic);
     if (row.semantic === "work") expect(out.projection.workGroups).toHaveLength(1);
@@ -48,9 +53,6 @@ describe("FINAL Section2 canonical node/item matrix", () => {
     if (!["tool"].includes(row.kind)) expect(out.projection.workGroups?.[0]?.toolItemKeys ?? []).toEqual([]);
     expect(JSON.stringify(out.projection)).not.toContain("private aggregate");
     if (row.kind === "unavailable") expect(out.projection.items[0]?.source).toMatchObject({ reason: "response_budget" });
-  });
-  it("24 pending accepted held INPUT is separate not Work", () => {
-    expect(normalizeLiveWorkFacts({ scope: "thread", items: [{ id: "pending", kind: "message", state: "held", thread_id: "thread", message_id: "message" }] })).toEqual([]);
   });
   it("matrix aliases and arbitrary phase never create a second classification", async () => {
     const { classifySavedHistoryCase } = await import("../src/conversation-items");
@@ -72,25 +74,25 @@ describe("FINAL Section2 canonical node/item matrix", () => {
 
 it("legacy adapter preserves canonical Work identities without fabricated revisions or body authority", async () => {
   const { projectLegacyHistoryItems } = await import("../src/conversation-items");
-  const out = projectLegacyHistoryItems({ nodes: [{ node_id: "event", kind: "event", excerpt: "private diagnostic" }, { node_id: "tool", kind: "tool_result", executions: [{ execution_id: "execution" }] }, { node_id: "interruption", kind: "interrupted_wait" }, { node_id: "human", kind: "user", excerpt: "literal human" }] });
+  const out = projectLegacyHistoryItems({ nodes: [{ node_id: "event", kind: "event", provenance: { notification: { kind: "turn_started" } }, excerpt: "private diagnostic" }, { node_id: "tool", kind: "tool_result", executions: [{ execution_id: "execution" }] }, { node_id: "interruption", kind: "interrupted_wait" }, { node_id: "human", kind: "user", excerpt: "literal human" }] });
   expect(out.projection.items.map(item => item.source.kind)).toEqual(["record", "tool", "interruption", "user"]);
   expect(out.projection.items.every(item => item.source.windowRevision === undefined && item.source.revision === undefined)).toBe(true);
   expect(out.projection.sequence?.map(row => row.kind)).toEqual(["work", "conversation"]);
   expect(JSON.stringify(out.projection)).not.toContain("private diagnostic");
 });
-it("legacy materializeHistoryPresentation publishes event/context identities and never arbitrary assistant aggregate", async () => {
+it("legacy materializeHistoryPresentation publishes only admitted event/context identities and never arbitrary assistant aggregate", async () => {
   const { materializeHistoryPresentation } = await import("../src/conversation");
-  const rows = materializeHistoryPresentation([{ node_id: "event", kind: "event", excerpt: "private diagnostic" }, { node_id: "context", kind: "context" }, { node_id: "assistant", kind: "assistant_response", excerpt: "unproved prose" }]).rows;
-  expect(rows.map(row => row.id)).toEqual(["event", "context", "assistant"]);
+  const rows = materializeHistoryPresentation([{ node_id: "event", kind: "event", provenance: { notification: { kind: "turn_started" } }, excerpt: "private diagnostic" }, { node_id: "context", kind: "context" }, { node_id: "assistant", kind: "assistant_response", excerpt: "unproved prose" }]).rows;
+  expect(rows.map(row => row.id)).toEqual(["event", "assistant"]);
   expect(rows.every(row => row.type !== "message")).toBe(true);
   expect(JSON.stringify(rows)).not.toContain("private diagnostic");
   expect(JSON.stringify(rows)).not.toContain("unproved prose");
 });
 
-it("crosspath event/context with execution sidefacts retain canonical record rows", async () => {
+it("crosspath event/context with execution sidefacts retain only admitted record rows", async () => {
   const { materializeHistoryPresentation } = await import("../src/conversation");
   for (const kind of ["event", "context"]) {
-    const rows = materializeHistoryPresentation([{ node_id: kind, kind, excerpt: "private record payload", executions: [{ execution_id: "exec" }] }]).rows;
+    const rows = materializeHistoryPresentation([{ node_id: kind, kind, provenance: { notification: { kind: "turn_started" } }, excerpt: "private record payload", executions: [{ execution_id: "exec" }] }]).rows;
     expect(rows.some(row => row.type === "note" && row.id === kind && row.kind === "record")).toBe(true);
     expect(rows.some(row => row.type === "steps")).toBe(true);
     expect(JSON.stringify(rows)).not.toContain("private record payload");
@@ -113,7 +115,7 @@ it("crosspath typed assistant multi-item text needs no aggregate excerpt", async
 
 it("canonical presentation exposes whole-input projection plus independent execution facts and provenance", async () => {
   const { materializeHistoryPresentation } = await import("../src/conversation");
-  const input: HistoryItem[] = [{ node_id: "a", kind: "assistant_response", items: [{ ...text, item_identity: "one", text: "one" }, { ...text, item_identity: "two", text: "two" }], executions: [{ execution_id: "exec" }] }, { node_id: "b", kind: "event", items: [text], executions: [{ execution_id: "exec" }] }];
+  const input: HistoryItem[] = [{ node_id: "a", kind: "assistant_response", items: [{ ...text, item_identity: "one", text: "one" }, { ...text, item_identity: "two", text: "two" }], executions: [{ execution_id: "exec" }] }, { node_id: "b", kind: "event", provenance: { notification: { kind: "turn_started" } }, items: [text], executions: [{ execution_id: "exec" }] }];
   const view = materializeHistoryPresentation(input);
   expect(view.projection.items).toHaveLength(3);
   expect(view.steps.map(step => step.executionId)).toEqual(["exec"]);
@@ -159,21 +161,12 @@ it("four Work category counts exclude duplicate associated tool rows and retain 
   const { projectHistoryWindowItems } = await import("../src/conversation-items");
   const out = projectHistoryWindowItems({ revision: 1, keyScope: ["owner", "thread"], nodes: [
     { node_id: "assistant", kind: "assistant_response", items: [call, { ...call, item_identity: "result", kind: "tool_result" }, reasoning] },
-    { node_id: "event", kind: "event", items: [text] },
+    { node_id: "event", kind: "event", provenance: { notification: { kind: "turn_started" } }, items: [text] },
     { node_id: "problem", kind: "interrupted_wait", items: [] },
   ] });
   expect(out.projection.workGroups?.[0]?.categoryCounts).toEqual({ Tools: 1, Reasoning: 1, Notifications: 1, Problems: 1 });
   expect(out.projection.workGroups?.[0]?.interrupted).toBe(true);
 });
-it("qualified legacy boundary groups unversioned saved facts with explicitly live facts without public bypass", async () => {
-  const { projectLegacyHistoryItems, projectSavedItems } = await import("../src/conversation-items");
-  const mapped = projectLegacyHistoryItems({ nodes: [{ node_id: "event", kind: "event" }], liveFacts: [{ domain: "live", scope: "thread", recordId: "actual", kind: "record" }] });
-  expect(mapped.projection.workGroups?.[0]?.memberKeys).toHaveLength(2);
-  expect(mapped.projection.items[0]?.source).not.toHaveProperty("windowRevision");
-  expect(() => projectSavedItems(mapped.projection.items.map(item => item.source))).toThrow();
-  expect(() => projectLegacyHistoryItems({ nodes: [], liveFacts: [{ nodeId: "invented", itemIdentity: "invented", kind: "record" }] })).toThrow();
-});
-
 it("row04 missing structured sender is receivedUnknown, never inferred human from role or text", async () => {
   const { classifySavedHistoryCase, projectLegacyHistoryItems } = await import("../src/conversation-items");
   expect(classifySavedHistoryCase("user", "text").id).toBe("receivedUnknown");
@@ -183,12 +176,10 @@ it("row04 missing structured sender is receivedUnknown, never inferred human fro
 });
 
 it("input case normalization happens before grouping and stored-column consumers reject missing cases", async () => {
-  const { normalizeConversationFacts, canonicalItemCase, normalizeLiveWorkFacts } = await import("../src/conversation-items");
+  const { normalizeConversationFacts, canonicalItemCase } = await import("../src/conversation-items");
   expect(() => canonicalItemCase({ domain: "live", scope: "thread", recordId: "actual", kind: "record" })).toThrow();
   const normalized = normalizeConversationFacts([{ domain: "live", scope: "thread", recordId: "actual", kind: "user", text: "no sender proof" }]);
   expect(canonicalItemCase(normalized[0]!).id).toBe("receivedUnknown");
-  const live = normalizeLiveWorkFacts({ scope: "thread", items: [{ id: "shell", thread_id: "thread", kind: "shell", state: "running", execution_id: "exec" }] });
-  expect(live[0]?.classificationCase).toBe("toolCall");
   expect(normalizeConversationFacts(normalized)[0]?.classificationCase).toBe("receivedUnknown");
 });
 it("typed user and summary preserve explicit partial/completed facts through both projection boundaries", async () => {

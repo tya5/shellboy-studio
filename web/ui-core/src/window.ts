@@ -4,7 +4,7 @@ import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
 import type { HistoryWindowInput } from '../../data/src/history-input';
-import { captureConversationInput, conversationIdentityEqual, savedAttemptIds, captureCurrentWork, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
+import { conversationIdentityEqual, savedAttemptIds, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import type { ThreadHandle } from "../../data/src/store";
 import { isActiveWorkTurn, projectHistoryWindowItems } from './conversation-items';
 import type { HistoryBody } from "../../data/src/protocol";

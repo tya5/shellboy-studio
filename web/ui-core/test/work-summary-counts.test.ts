@@ -11,7 +11,7 @@ function fixture(kinds: HistoryItem["kind"][], first: number, last: number) {
   const rows = kinds.map((kind, ordinal): HistoryItem => ({ node_id: `n${ordinal}`, kind, selection: { ordinal }, items: [] }));
   const snapshot: WindowAcceptedSnapshot = { generation: 1, epoch: 1, disposed: false, rows: rows.slice(first, last + 1), range: { first, last }, pending: false, revision: 2, total: rows.length };
   const projection = projectHistoryWindowItems({ revision: 2, keyScope: ["scope"], nodes: snapshot.rows }).projection;
-  const plan = { scope: "scope", workGroups: projection.workGroups, entries: [] } as unknown as ConversationDisplayPlan;
+  const plan = { scope: "scope", workGroups: projection.workGroups, entries: projection.items.map(item => ({ item })) } as unknown as ConversationDisplayPlan;
   const answer = (args: Omit<HistoryWindowArgs, "thread_id">) => {
     const anchor = args.ordinal!;
     expect(args).toMatchObject({ excerpt_chars: 0, items: true, expect_node_id: rows[anchor]!.node_id });

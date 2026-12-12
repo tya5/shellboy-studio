@@ -29,13 +29,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   expect(f.model.longReader.peek()!.acceptedView.peek().rows).toEqual(nodes);
   expect(f.t.calls('history.window').every(call=>(call.args as {items?:boolean}).items===true)).toBe(true);
-  await act(async () => {
-    const t = f.model.t.value;
-    const category = t('work.summary.notification', {n: 2});
-    const heading = [...host.querySelectorAll<HTMLElement>('summary[aria-label]')].find(summary => summary.getAttribute('aria-label')?.startsWith(`${t('work.group')}: ${category}`));
-    expect(heading, category).toBeDefined();
-    heading!.click();
-  });
+  expect(host.querySelector("[data-work-heading]")).toBeNull();
   for(const node of nodes.slice(0,2)){
    expect(host.querySelector(`.conversation-row[data-node="${node.node_id}"]`)).toBeNull();
    expect(host.textContent).not.toContain(node.items![0]!.kind==='text'?node.items![0]!.text:'');
@@ -88,6 +82,7 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
  try{
   await act(async()=>{render(<App context={context}/>,host);await settle(f.t,f.db);});
   // Open the disclosure before inspecting notification content.
+  expect(host.querySelector("[data-work-heading]")?.getAttribute("aria-label")).toContain(f.model.t.value("work.summary.notification", { n: labels.length }));
   await act(async()=>{
    for (const work of host.querySelectorAll<HTMLDetailsElement>('details[data-work-group]')) {
     work.open=true;

@@ -38,7 +38,7 @@ import { WorkElementRow, formatWorkElementDisplay } from "../system/components/W
 import { Disclosure } from "../system/components/Disclosure";
 import type { HandoffRecord } from "../../../data/src/handoff";
 import { speakerOf, type Speaker } from "../../../ui-core/src/conversation";
-import { CANONICAL_CASES, scopeIssuedWorkFacts, type CanonicalCase, projectHistoryWindowItems, projectSavedItems, withPresentationContainers, normalizeLiveWorkFacts, projectOwnedHandoffFacts, workDisplayMetadata, type NormalizedSavedItem } from "../../../ui-core/src/conversation-items";
+import { CANONICAL_CASES, type CanonicalCase, withPresentationContainers, workDisplayMetadata } from "../../../ui-core/src/conversation-items";
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
@@ -260,7 +260,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   return <ConversationItems items={planItems} ordinalByNode={ordinalByNode} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups}
     isItemAbsent={item => {
       const planned = planByKey.get(item.key);
-      return planned?.membership === "empty-saved" || planned?.entry.groupOnly === true;
+      return planned?.membership === "empty-saved";
     }} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
       if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId} />;

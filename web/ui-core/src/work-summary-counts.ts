@@ -2,7 +2,7 @@ import { retainedStringBytes, type RetainedBudget } from "../../data/src/retaine
 import { Cancel } from "../../data/src/operations";
 import type { HistoryWindowArgs, HistoryWindowResult, HistoryItem } from "../../data/src/protocol";
 import type { Outcome } from "../../data/src/errors";
-import { projectHistoryWindowItems, projectSavedItems, type WorkGroup, type ProjectedSavedItem } from "./conversation-items";
+import { projectHistoryWindowItems, projectSelectedItems, type WorkGroup, type ProjectedSavedItem } from "./conversation-items";
 import type { ConversationDisplayPlan } from "./conversation-display-plan";
 import type { WindowAcceptedSnapshot } from "./window";
 
@@ -70,9 +70,11 @@ export async function readWorkSummaryEdges(snapshot: WindowAcceptedSnapshot, pla
     try {
       if (before && !await walk(-1, snapshot.rows[0]!, left)) return;
       if (!qualified() || (after && !await walk(1, snapshot.rows.at(-1)!, right)) || !qualified()) return;
-      const saved = project([...left.reverse().flat(), ...snapshot.rows, ...right.flat()]);
-      const live = plan.entries.flatMap(({ item }) => "domain" in item.source && item.source.domain === "live" ? [item.source] : []);
-      const projection = live.length ? projectSavedItems([...saved.items.map(item => item.source), ...live]) : saved;
+      // Widen only the saved edges. The accepted sequence already owns the exact reply boundary.
+      const accepted = new Map(plan.entries.map(({ item }) => [item.source, item]));
+      const sources = [...project(left.reverse().flat()).items.map(item => item.source),
+        ...accepted.keys(), ...project(right.flat()).items.map(item => item.source)];
+      const projection = projectSelectedItems(sources, source => accepted.get(source));
       const members = new Set(group.memberKeys);
       const matches = projection.workGroups?.filter(candidate => candidate.memberKeys.some(key => members.has(key))) ?? [];
       if (matches.length !== 1) return;

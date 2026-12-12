@@ -444,7 +444,7 @@ it("preserves canonical prefix and captured live suffix across accepted replacem
    const plan = f.w.acceptedView.peek().displayPlan!;
    return [...plan.entries.map(entry => entry.item.source.nodeId), ...plan.localRegion.tailRows.flatMap(row => row.kind === "live" && "domain" in row.item.source ? [row.item.source.recordId] : [])];
   };
-  const before=ids(), prefix=before.slice(0,18), liveA=`handoff:${a}`,liveB=`handoff:${b}`,liveC=`handoff:${c}`;
+  const before=ids(), prefix=before.slice(0,before.indexOf(`handoff:${a}`)), liveA=`handoff:${a}`,liveB=`handoff:${b}`,liveC=`handoff:${c}`;
   expect(before).toEqual([...prefix,liveA,liveB,liveC]);
   const beforeB=f.handle.handoff.value.find(record=>record.attemptId===b)!,beforeC=f.handle.handoff.value.find(record=>record.attemptId===c)!;
   f.owner.append(2);
