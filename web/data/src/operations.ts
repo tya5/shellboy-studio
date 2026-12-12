@@ -1,3 +1,4 @@
+import type { OwnerAvailability, OwnerContext, ReadProvenance, ThreadContext } from "./owner-context";
 import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
 import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
 import { decodeAppLaunchSpec, decodeAppPage, type AppLaunchSpec, type AppPage } from "./app-catalogue";
@@ -585,6 +586,7 @@ function guideReceiptSource(raw: unknown, name: string): { name: string; path: s
 }
 
 export interface ReadOptions {
+  context?: ThreadContext;
   selectedInstance?: string;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
@@ -656,6 +658,7 @@ export class Operations {
     private readonly newId: UuidFn,
     private readonly historyWindowSupported: () => boolean = () => false,
     private readonly cache?: ReadCache,
+    private readonly session?: { owner: OwnerContext; generation(): number; availability(): OwnerAvailability },
   ) {}
 
   /** Client-local reservation key, never passed to Link. */
@@ -668,19 +671,36 @@ export class Operations {
     mutation?: { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks },
     read?: ReadOptions,
   ): Promise<Outcome<T>> {
-    const { retain, cancel, ...options } = read ?? {};
-    if (retain && this.cache && !mutation) return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
-      () => this.run(command, args, decode, undefined, { ...options, cancel }));
+    const { retain, cancel, context, ...options } = read ?? {};
+    const session = mutation ? undefined : this.session;
+    const wireThread = isObject(args) ? [args.thread_id, args.owed_by_thread_id, args.asked_by_thread_id]
+      .find((id): id is string => typeof id === "string") : undefined;
+    const thread = context ?? (session && wireThread !== undefined ? { owner: session.owner, threadId: wireThread } : undefined);
+    const source: ReadProvenance | undefined = session && {
+      owner: session.owner, ...(thread && { thread }), generation: session.generation(), availability: session.availability(),
+    };
+    if (context && (context.owner !== session?.owner || (wireThread !== undefined && context.threadId !== wireThread)))
+      return { ok: false, error: { kind: "not_applied", message: "Read belongs to a different Thread context" } };
+    const settle = (out: Outcome<T>): Outcome<T> => {
+      if (!source || !session) return out;
+      if (out.ok && source.generation !== session.generation())
+        return { ok: false, error: { kind: "cancelled", message: "Read session retired" }, source };
+      return { ...out, source };
+    };
+    if (retain && this.cache && !mutation) {
+      return settle(await this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
+        () => this.run(command, args, decode, undefined, { ...options, cancel, context })));
+    }
     let announcedId = mutation?.operationId;
     const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
     forget?.();
     const extra = mutation ? { operationId: announcedId } : {};
-    if (!reply.ok) return { ok: false, error: reply.error, ...extra, ...(reply.error.kind === "unconfirmed" && reply.error.operationId ? { operationId: reply.error.operationId } : {}) };
+    if (!reply.ok) return settle({ ok: false, error: reply.error, ...extra, ...(reply.error.kind === "unconfirmed" && reply.error.operationId ? { operationId: reply.error.operationId } : {}) });
     const ownerOperationId = reply.response.operation_id;
-    return { ...unwrap(reply.response, decode), ...extra,
-      ...(typeof ownerOperationId === "string" && ownerOperationId.trim() !== "" && { ownerOperationId }) };
+    return settle({ ...unwrap(reply.response, decode), ...extra,
+      ...(typeof ownerOperationId === "string" && ownerOperationId.trim() !== "" && { ownerOperationId }) });
   }
 
   // ---- reads ----

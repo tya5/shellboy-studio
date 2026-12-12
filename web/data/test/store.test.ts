@@ -15,7 +15,7 @@ import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, re
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "id" });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "id" });
   const db = new FakeOwnerDb();
   data.start();
   t.open();
@@ -260,7 +260,7 @@ describe("Activity status publication", () => {
 
 it("routes decoded bridge diagnostics and capabilities to the public facts", () => {
   const t = new FakeTransport();
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start();
   t.open();
   t.push({ t: "hello", bridge_version: "test", listen: "fixture", owner: { state: "connected", info: {
@@ -281,7 +281,7 @@ describe("shared subscription", () => {
   it("writes one coalesced subscription and replays it immediately after reopen", () => {
     const t = new FakeTransport();
     const deferred: Array<() => void> = [];
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t,
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t,
       deferWatch: callback => deferred.push(callback) });
     const frame = (thread_ids: string[], list: boolean) => ({ thread_ids: new Set(thread_ids), list });
     const watches = () => t.watches().map(watch => frame(watch.thread_ids, watch.list));
@@ -319,7 +319,7 @@ describe("shared subscription", () => {
   it("invalidates the evicted cold hint at the wire limit without dropping an open Thread", () => {
     const t = new FakeTransport();
     const deferred: Array<() => void> = [];
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t,
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t,
       deferWatch: callback => deferred.push(callback) });
     data.start();
     t.open();
@@ -895,7 +895,7 @@ describe("paging", () => {
   it("requests creation ordering for constrained membership reads", () => {
     for (const filter of [{ query: "x" }, { tags: ["pin"] }, { cwd: "/tmp" }, { awaiting: "human" }] satisfies ListFilter[]) {
       const t = new FakeTransport();
-      const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+      const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
       data.setListFilter(filter);
       data.start();
       t.open();
@@ -1022,7 +1022,7 @@ describe("live text preview", () => {
     const t = new FakeTransport();
     const owner = new FakeOwnerDb();
     owner.history["a"] = saved;
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "op", schedule: f.schedule });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "op", schedule: f.schedule });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
@@ -1217,7 +1217,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const end = start + PAGE_LIMIT;
       return { ok: true, result: { items: all.slice(start, end), ...(end < all.length ? { next_cursor: String(end) } : {}) } };
     };
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();
@@ -1487,7 +1487,7 @@ describe("reads nobody needs are cancelled", () => {
     const db = new FakeOwnerDb();
     db.details.a = details("a");
     db.history.a = Array.from({ length: 450 }, (_, i) => ({ node_id: `n${i}`, kind: "user", excerpt: "x", provenance: { created_at: `2026-11-07T00:00:${String(i % 60).padStart(2, "0")}+00:00` }, selection: { ordinal: i } }));
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "x" });
     data.start();
     t.open();
     t.push({ t: "hello", bridge_version: "0", owner: connected });
@@ -1510,7 +1510,7 @@ describe("reads nobody needs are cancelled", () => {
   it("a new search cancels the read for the old one, and reads again even if that was still queued", async () => {
     const t = new FakeTransport();
     const db = new FakeOwnerDb();
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "x" });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "x" });
     data.trackThreadList();
     data.start();
     t.open();

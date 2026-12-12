@@ -1,3 +1,4 @@
+import type { ReadProvenance } from "./owner-context";
 import type { ApiError, BridgeError } from "./protocol";
 
 /** Why an operation did not produce a value. Presentation chooses wording; kinds are stable. */
@@ -24,6 +25,7 @@ export function lostConnection(error: OpError | undefined): boolean {
 }
 
 type OperationIdentity = {
+  readonly source?: ReadProvenance;
   /** Submitted mutation ID, retained even when no owner reply arrives. */
   operationId?: string;
   /** ID supplied in an owner response, never inferred from the request. */

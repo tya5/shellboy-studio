@@ -1246,7 +1246,7 @@ describe('right panel purpose',()=>{
 
  it.each(['Back', 'Escape'] as const)('keeps the mounted Activity list, scroll, selection and opener focus on %s', close => {
   const transport = new WebSocketTransport({ url: 'ws://unused.invalid', createSocket() { throw new Error('Panel navigation must not connect'); } });
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport, retainedBudget: new RetainedBudget() });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, lang: 'ja', pending: noPending, scheduler: idleScheduler });
   const row = { id: 'shell-running', label: 'npm test', state: 'running' };
   const acceptedWork = { running: [row], pending: [], partial: false };

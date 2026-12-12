@@ -58,7 +58,7 @@ export function acceptShellPlacement(facts: ShellFacts, stamp: ShellScope, id: s
   return keepShellFacts({ ...facts, exactRevision: accepted }, rows, stamp, demand);
 }
 
-type OutputScope = { handle: object | undefined; epoch: number | undefined };
+type OutputScope = { handle: Pick<ThreadHandle, "context"> | undefined; epoch: number | undefined };
 type OutputReceipt = OutputScope & { watch: object; execution: string; cursor?: string };
 type OutputWalk = { receipt: OutputReceipt; text: string; stderr: StderrRange[] };
 
@@ -231,7 +231,7 @@ export class ShellActivity {
     const exactAtStart = this.shellFacts.peek().exactRevision;
     this.shellRead = attempt;
     const { handle, epoch } = scope;
-    const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
+    const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel, context: handle.context });
     if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled ||
         !scopeMatches(scope, this.handle.peek(), handle.liveEpoch()) || this.connection.peek() !== "connected") return;
     this.shellFacts.value = acceptShellList(this.shellFacts.peek(), scope, exactAtStart, out.value.items, this.placementDemand.peek());
@@ -271,7 +271,7 @@ export class ShellActivity {
         if (!current()) break;
         dirty.delete(id);
         if (!this.placementDemand.peek().has(id)) continue;
-        const out = await this.ops.shellPlacement(handle.threadId, id, { cancel });
+        const out = await this.ops.shellPlacement(handle.threadId, id, { cancel, context: handle.context });
         if (!current()) break;
         if (!out.ok || dirty.has(id)) continue;
         this.shellFacts.value = acceptShellPlacement(this.shellFacts.peek(), { handle, epoch }, id, out.value, this.placementDemand.peek());
@@ -385,7 +385,7 @@ export class ShellActivity {
       while (!cancel.cancelled && read.walk) {
         const { receipt } = read.walk;
         const out = await this.ops.shellRead({ execution_id: receipt.execution, segments: true,
-          ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel });
+          ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel, context: read.scope.handle?.context });
         const more = batch(() => {
           const walk = cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
           const step = settleOutput(walk, receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);

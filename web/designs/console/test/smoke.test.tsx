@@ -2285,7 +2285,7 @@ describe("Phone tabs", () => {
     expect(el.querySelector(".more-panel")).toBeNull();
   });
   it.each([["en", "Inbox"], ["ja", "受信箱"]] as const)("uses the Inbox label in the %s nav and page title", (lang, inbox) => {
-    const model = new AppModel({ data: new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: { start() {}, stop() {}, send: () => false } }), scheduler: idleScheduler, lang });
+    const model = new AppModel({ data: new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => ({ start() {}, stop() {}, send: () => false }) }), scheduler: idleScheduler, lang });
     model.applyRoute({ view: "inbox" });
     const el = draw(model, { lang });
     const action = [...el.querySelectorAll(".tabbar a")].find(link => link.getAttribute("aria-label") === inbox);
@@ -2433,7 +2433,7 @@ describe("Settings", () => {
   it("opens Connections from an old Settings Compaction link without listing the retired page", () => {
     const route = parseRoute("#/settings/compaction");
     expect(route).toEqual({ view: "settings", section: "connections" });
-    const model = new AppModel({ data: new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: { start() {}, stop() {}, send: () => false } }), scheduler: idleScheduler });
+    const model = new AppModel({ data: new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => ({ start() {}, stop() {}, send: () => false }) }), scheduler: idleScheduler });
     model.applyRoute(route);
     const el = draw(model);
     expect(el.querySelector('a[href="#/settings/connections"][aria-current="page"]')).not.toBeNull();

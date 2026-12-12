@@ -19,7 +19,7 @@ it.each([
   { section: "index", value: "embedding-model", settingId: "embedding.model" },
 ] as const)("offers a picker only for the editable $section model value", ({ section, value, settingId }) => {
   const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Settings witness must not connect"); } });
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport, retainedBudget: new RetainedBudget() });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
   const context: DesignContext = { model, designs: DESIGNS, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), setPrefs() {}, submitToken: async () => false };
   const host = document.body.appendChild(document.createElement("div"));

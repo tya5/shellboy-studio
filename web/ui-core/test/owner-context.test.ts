@@ -1,42 +1,59 @@
 import { expect, it } from "vitest";
-import { connected, details, flush } from "../../data/test/harness";
-import { fixtureModel, settle } from "./fixture";
+import { connected, details, FakeTransport } from "../../data/test/harness";
+import { ShellboyData } from "../../data/src";
+import { ReadLease } from "../../data/src/read-cache";
+import { RetainedBudget } from "../../data/src/retained-budget";
 
-it("isolates equal Thread IDs across owner contexts and ignores an old session's result", async () => {
-  const laptop = { endpoint: "ws://laptop.example/ws" };
-  const mini = { endpoint: "wss://mini.example/ws" };
-  const a = await fixtureModel({ ownerContext: laptop, route: "conversation", threadId: "lead",
-    ownerResponds: call => call.command !== "thread.get" });
-  const b = await fixtureModel({ ownerContext: mini, route: "conversation", threadId: "lead",
-    configure(db) { db.details.lead = details("lead", { title: "Mini work" }); } });
+function owner(endpoint: string) {
+  const transport = new FakeTransport();
+  const context = { endpoint };
+  const data = new ShellboyData({ ownerContext: context, retainedBudget: new RetainedBudget(), connect: url => {
+    expect(url).toBe(endpoint);
+    return transport;
+  } });
+  data.start();
+  transport.open();
+  const hello = () => transport.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
+  hello();
+  return { data, transport, hello, thread: data.threadContext("same") };
+}
+
+it("keeps the named cached read separate and rejects a result delivered before session retirement", async () => {
+  const a = owner("ws://laptop.example/ws");
+  const b = owner("wss://mini.example/ws");
+  const lease = new ReadLease(true);
+  const read = (x: typeof a, context = x.thread) => x.data.operations.threadGet(context.threadId,
+    { context, retain: { scope: context.threadId, lease } });
+  const expectTitle = async (result: ReturnType<typeof read>, context: typeof a.thread, title: string) => {
+    expect(await result).toMatchObject({ ok: true, source: { owner: context.owner, thread: context, availability: "connected" }, value: { title } });
+  };
   try {
-    const old = a.t.calls("thread.get").find(call => (call.args as { thread_id?: string }).thread_id === "lead")!;
-    const miniContext = b.model.selectedThreadContext.value!;
-    const miniDetail = b.model.handle.value?.captureDetail();
-    expect(miniContext).toEqual({ owner: mini, threadId: "lead" });
-    expect(miniDetail).toMatchObject({ context: miniContext, value: { title: "Mini work" } });
-    expect(a.model.selectedThreadContext.value).toEqual({ owner: laptop, threadId: "lead" });
-    expect(a.model.details.value).toBeUndefined();
-    expect(a.data.openThread(miniContext, () => 0)).toMatchObject({ ok: false, error: { kind: "not_applied" } });
+    const laptop = read(a), mini = read(b);
+    a.transport.ok(a.transport.calls("thread.get")[0]!.id, details("same", { title: "Laptop work" }));
+    b.transport.ok(b.transport.calls("thread.get")[0]!.id, details("same", { title: "Mini work" }));
+    await expectTitle(laptop, a.thread, "Laptop work");
+    await expectTitle(mini, b.thread, "Mini work");
+    await expectTitle(read(a), a.thread, "Laptop work");
+    await expectTitle(read(b), b.thread, "Mini work");
+    expect(a.transport.calls("thread.get")).toHaveLength(1);
+    expect(b.transport.calls("thread.get")).toHaveLength(1);
+    expect(await read(a, b.thread)).toMatchObject({ ok: false, error: { kind: "not_applied" } });
 
-    a.t.drop();
-    expect(a.model.connection.value).toBe("connecting");
-    expect(b.model.connection.value).toBe("connected");
-    a.t.open();
-    a.t.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
-    a.t.ok(old.id, details("lead", { title: "Obsolete Laptop read" }));
-    await flush();
-    expect(a.model.details.value).toBeUndefined();
-    const fresh = a.t.calls("thread.get").find(call => call.id !== old.id && (call.args as { thread_id?: string }).thread_id === "lead")!;
-    a.t.ok(fresh.id, details("lead", { title: "Laptop work" }));
-    await settle(a.t, a.db);
-    expect(a.model.handle.value?.captureDetail()).toMatchObject({
-      context: { owner: laptop, threadId: "lead" }, value: { title: "Laptop work" },
-    });
-    expect(b.model.details.value?.title).toBe("Mini work");
-    expect(miniDetail?.isCurrent()).toBe(true);
+    a.data.reads.invalidate("same");
+    const old = read(a);
+    // The Link accepts the frame now; the awaiting data-source continuation has not settled yet.
+    a.transport.ok(a.transport.calls("thread.get")[1]!.id, details("same", { title: "Retired result" }));
+    a.transport.drop();
+    expect(a.data.availability.value).toBe("connecting");
+    expect(b.data.availability.value).toBe("connected");
+    a.transport.open();
+    a.hello();
+    expect(await old).toMatchObject({ ok: false, error: { kind: "cancelled", message: "Read session retired" }, source: { thread: a.thread } });
+    const fresh = read(a);
+    a.transport.ok(a.transport.calls("thread.get")[2]!.id, details("same", { title: "New Laptop work" }));
+    await expectTitle(fresh, a.thread, "New Laptop work");
+    await expectTitle(read(b), b.thread, "Mini work");
   } finally {
-    a.model.dispose(); a.data.stop();
-    b.model.dispose(); b.data.stop();
+    lease.close(); a.data.stop(); b.data.stop();
   }
 });
