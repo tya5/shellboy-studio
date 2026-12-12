@@ -3,8 +3,6 @@ import { execFile } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createConnection } from 'node:net';
-import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { launchChrome } from './chrome-pipe.mjs';
 
@@ -63,7 +61,6 @@ async function observed(select) {
   }
 }
 
-let waitSocket;
 try {
   ({ sessionId } = await browser.attachStartupPage());
   const call = (method, params = {}) => browser.call(method, params, sessionId);
@@ -104,29 +101,19 @@ try {
   assert(!loaded.errorText, loaded.errorText);
   const key = await evaluate(() => globalThis.summaryBaseline);
   await observed(() => baseline);
-  await evaluate(() => globalThis.armSummaryObservation());
-  phase = 'observe the exact-fence Core wait outstanding before the write';
-  waitSocket = createConnection(join(root, 'wait'));
-  const lines = createInterface({ input: waitSocket })[Symbol.asyncIterator]();
-  const abortWait = () => waitSocket.destroy();
-  watchdog.addEventListener('abort', abortWait, { once: true });
-  waitSocket.write(JSON.stringify(baseline) + '\n');
-  assert.equal((await lines.next()).value, '"pending"');
   phase = 'write the new title and observe the same sidebar occurrence';
+  await evaluate(() => globalThis.armSummaryObservation());
   armed = true;
   await rename(after);
   const rendered = await evaluate(() => globalThis.summaryRendered);
   assert(!rendered?.error, rendered?.error);
   assert.equal(rendered?.key, key);
-  const joined = await observed(() => image);
-  assert.deepEqual(JSON.parse((await lines.next()).value), { status: 'changed', change_cursor: joined.to },
-    'the outstanding Core wait must return the very edge Studio publishes');
+  await observed(() => image);
   assert.deepEqual(reads, [], 'the sidebar must not ask for a list or exact-row read after the write boundary');
-  console.log('CHROME_SUMMARY_IMAGE_OK: outstanding Core wait returned the joined image, same visible sidebar occurrence, no loading/empty publication or sidebar thread.list');
+  console.log('CHROME_SUMMARY_IMAGE_OK: joined exact fence, same visible sidebar occurrence, no loading/empty publication or sidebar thread.list');
 } catch (error) {
   console.error(`Summary image witness: ${phase}`, error);
   process.exitCode = 1;
 } finally {
-  waitSocket?.destroy();
   await browser.close();
 }

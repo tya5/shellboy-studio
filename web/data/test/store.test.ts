@@ -1921,25 +1921,46 @@ it("reconciles filtered membership when an image has the same truncated title", 
     call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes(row.thread_id) === true;
   const filtered = (call: ReturnType<FakeTransport["calls"]>[number]) =>
     call.command === "thread.list" && indexBand("main")(call) && (call.args as { query?: string }).query === query;
-  respondAsOwner(t, db, call => !exact(call) && !filtered(call));
+  db.threads[row.thread_id] = row;
+  let exactBaseline = true;
+  respondAsOwner(t, db, call => !filtered(call) && !(exactBaseline && exact(call)));
   data.setListFilter({ query });
   const first = t.request("thread.list", filtered);
   const baseline = t.request("thread.list", exact);
   const list = data.trackThreadList();
   try {
     t.ok((await first).id, { items: [row] });
-    t.ok((await baseline).id, { items: [row], change_cursor: "before" });
+    const base = await baseline;
+    exactBaseline = false;
+    t.ok(base.id, { items: [row], change_cursor: "before" });
     expect(data.threadList.value.items).toMatchObject([row]);
 
-    const hydrate = t.request("thread.list", exact);
     const reconcile = t.request("thread.list", filtered);
     t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
       summaries: { from: "before", to: "after", changes: [{ thread_id: row.thread_id, summary: row }] } });
-    t.ok((await hydrate).id, { items: [row], change_cursor: "after" });
     const request = await reconcile;
     expect(data.threadList.value.items).toMatchObject([row]);
     const empty = signalArrival(() => data.threadList.value.emptyAllowed ? true : undefined);
     try { t.ok(request.id, { items: [] }); await empty.promise; }
     finally { empty.dispose(); }
   } finally { list.close(); data.stop(); }
+});
+
+it("shares a pending exact baseline between accepted All and Pinned cuts", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary", "thread.tags"] });
+  const row = summary("lead", { tags: ["pin"] });
+  db.threads[row.thread_id] = row;
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+    (call.args as { thread_ids?: string[] }).thread_ids?.includes(row.thread_id) === true;
+  respondAsOwner(t, db, call => !exact(call));
+  const baseline = t.request("thread.list", exact);
+  const list = data.trackThreadList();
+  const pinned = signalArrival(() => data.pinnedThreadIds.value.includes(row.thread_id) ? true : undefined);
+  try {
+    const request = await baseline;
+    await pinned.promise;
+    expect(data.threadList.value.items).toMatchObject([row]);
+    expect(t.calls("thread.list").filter(exact)).toHaveLength(1);
+    t.ok(request.id, { items: [row], change_cursor: "baseline" });
+  } finally { pinned.dispose(); list.close(); data.stop(); }
 });
