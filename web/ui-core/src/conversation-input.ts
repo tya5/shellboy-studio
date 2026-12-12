@@ -1,4 +1,4 @@
-import { coversSelectedTail, orderTailEntries } from "./viewport-planner";
+import { orderTailEntries } from "./viewport-planner";
 import { turnCue } from "./turn-cue";
 import type { HistoryItem } from "../../data/src/protocol";
 import { ownSendPresentation, type OwnSendTailRow } from "./own-send-presentation";
@@ -171,7 +171,7 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
   const canonicalProjection = baseCanonical;
   const current = input.current();
-  const workAtTail = coversSelectedTail(snapshot);
+  const workAtTail = snapshot.selectedTail;
   const work = current && workAtTail ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
   const liveTail = work && !snapshot.ownerPlacement ? input.records.flatMap(record =>
     record.replyId !== undefined || savedAttemptIds(snapshot.rows).has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
