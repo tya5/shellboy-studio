@@ -33,10 +33,15 @@ it.each([sample(750, 850), sample(850, 1050, 200)])("does not detach on a resize
   expect(observeScroll(atEnd(), resized).state.following).toBe(true);
 });
 
-it("recognizes scrollbar motion without a preceding gesture and resumes when the content fits", () => {
+it("recognizes scrollbar motion without a gesture and stays detached through a zero-range clamp", () => {
   const detached = observeScroll(atEnd(), sample(500)).state;
   expect(detached.following).toBe(false);
-  expect(observeScroll(detached, sample(0, 80)).state.following).toBe(true);
+  const clamped = observeScroll(detached, sample(0, 80));
+  expect(clamped.moved).toBe(false);
+  expect(clamped.state.following).toBe(false);
+  const regrown = observeScroll(clamped.state, sample(0));
+  expect(regrown.state.following).toBe(false);
+  expect(observeScroll(regrown.state, sample(950)).state.following).toBe(true);
 });
 
 it("does not plan a write when already at the requested end", () => {
