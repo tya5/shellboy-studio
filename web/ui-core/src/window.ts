@@ -1,3 +1,4 @@
+import { ViewportPlanner } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
@@ -180,7 +181,8 @@ export class ConversationWindow {
   readonly error = signal<string | undefined>(undefined);
   readonly diagnostic=signal<Readonly<{reason:'input-bound'|'invalid-input'|'cyclic-input'|'publication-rejected';generation:number;revision:number|undefined;ownerEpoch:number;at:number}>|undefined>(undefined);
   /** At the newest node with the view at the bottom: new rows keep it there. */
-  readonly following = signal(true);
+  readonly viewportPlanner = new ViewportPlanner();
+  readonly following = this.viewportPlanner.followingState;
   /** Rows exist past what is shown, while not following: offer the jump to the newest. */
   readonly newer = signal(false);
   /** The path was rewritten (compaction, rewind, prune) and the view re-read. */
@@ -347,7 +349,7 @@ export class ConversationWindow {
     const managed = viewport?.previousFollowing !== undefined;
     const follow = managed ? atBottom : atBottom && (pendingTail ? wasFollowing : now.last === this.total - 1);
     if (follow !== wasFollowing) {
-      if (!managed) this.following.value = follow;
+      if (!managed) this.viewportPlanner.submit(follow ? "reattach" : "detach");
       if (follow && this.newer.peek()) void this.readTail();
     }
     this.updateBucketPins();
@@ -421,7 +423,7 @@ export class ConversationWindow {
     this.wanted.clear();
     for (const read of this.inflight.values()) read.cancel.cancel();
     this.inflight.clear();
-    this.following.value = true;
+    this.viewportPlanner.submit("jump");
     this.jumping = true;
     if (this.restoringViewport) {
       this.restoringViewport = undefined;
@@ -465,6 +467,7 @@ export class ConversationWindow {
       for (const bucket of this.buckets.values()) this.releaseBucket(bucket);
       this.buckets.clear();
       this.heights = new Heights();
+      this.viewportPlanner.release();
       this.wanted.clear();
       this.failed.clear();
       this.scrollRequest = this.scrollHandle = undefined;
@@ -968,7 +971,7 @@ export class ConversationWindow {
       if (saved) this.restoringViewport = { ...saved };
     }
     const viewport = this.restoringViewport;
-    if (viewport) { this.lastAnchor = viewport.anchor; this.following.value = false; }
+    if (viewport) { this.lastAnchor = viewport.anchor; this.viewportPlanner.submit("restore"); }
     const args: WindowReadArgs = viewport
       ? { ordinal: viewport.anchor.ordinal, before: WINDOW_NODES / 2, after: WINDOW_NODES / 2 - 1, expect_node_id: viewport.anchor.nodeId, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true }
       : known && !latest
@@ -994,7 +997,7 @@ export class ConversationWindow {
       else if (out.error.kind === "cancelled") this.drainTailHint();
       else {
         this.tailFailed = true;
-        if (this.jumping) { this.jumping = false; this.following.value = false; }
+        if (this.jumping) { this.jumping = false; this.viewportPlanner.submit("tail-unavailable"); }
         this.fail(out.error.message);
         this.version.value++;
       }

@@ -1,4 +1,4 @@
-import { batch, computed, signal, type Signal } from "@preact/signals-core";
+import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, type ScrollSample } from "./scroll-intent";
 import { ViewportGeometry } from "./viewport-geometry";
 
@@ -21,7 +21,7 @@ export type ViewportAnchor = {
 export type ViewportUpdate = {
   readonly measurements?: readonly (readonly [key: string, height: number])[];
   /** Coordinates are in the slot space. The adapter qualifies and normalizes them. */
-  readonly observation?: { readonly kind: "native" | "program"; readonly sample: ScrollSample; readonly origin?: number; readonly mayFollow?: boolean };
+  readonly observation?: { readonly kind: "native" | "measured" | "program"; readonly sample: ScrollSample; readonly origin?: number; readonly mayFollow?: boolean };
   readonly intent?: { readonly kind: "jump" | "detach" | "upward" | "other" };
   /** Native adapter resolves identities and supplies candidate coordinates; policy picks one. */
   readonly correction?: Readonly<{ heading?: number | undefined; reading?: number | undefined; request?: number | undefined; origin?: number | undefined }>;
@@ -42,6 +42,7 @@ export type ViewportPlan = {
   readonly following: boolean;
   readonly anchor: "none" | "preserved" | "displaced" | "lost" | "unresolved";
   readonly offsets: readonly number[];
+  readonly observedOffset: number;
   readonly topIndex: number | undefined;
   readonly visibleMeasuredKeys: readonly string[];
 };
@@ -69,8 +70,8 @@ function plan(frame: Frame, following: boolean): ViewportPlan {
   const anchorTarget = index !== undefined && rowAnchor
     ? geometry.offset(index) + (rowAnchor.insideRow ?? 0) - rowAnchor.viewportOffset
     : undefined;
-  const nativeTarget = frame.correction === undefined ? undefined : following ? "end"
-    : frame.correction.heading ?? frame.correction.reading ?? frame.correction.request ?? frame.correction.origin;
+  const nativeTarget = frame.correction && correctionTarget(frame.correction, following,
+    anchorTarget === undefined ? undefined : Math.max(0, Math.min(end, anchorTarget)) + frame.origin);
   const target = following ? end : typeof nativeTarget === "number" ? nativeTarget - frame.origin : anchorTarget ?? top;
   const offset = Math.max(0, Math.min(end, target));
   const range = cut.windowed === false || sample.clientHeight <= 0 ? [0, cut.keys.length] as const
@@ -84,6 +85,7 @@ function plan(frame: Frame, following: boolean): ViewportPlan {
       : !frame.sample || anchorTarget === undefined ? "unresolved"
       : !following && offset === anchorTarget ? "preserved" : "displaced",
     offsets: Array.from({ length: cut.keys.length + 1 }, (_, i) => geometry.offset(i)),
+    observedOffset: top,
     topIndex: cut.keys.length ? geometry.locate(top) : undefined,
     visibleMeasuredKeys: frame.observed
       ? geometry.visibleIndices(top, sample.clientHeight).map(i => cut.keys[i]!)
@@ -94,13 +96,29 @@ function plan(frame: Frame, following: boolean): ViewportPlan {
 /** One live binding; no subscriber sees an intermediate cut, range or correction. */
 export class ViewportPlanner {
   private intent = initialScrollIntent;
-  private readonly follow: Signal<boolean>;
-  constructor(follow?: Signal<boolean>) {
-    this.follow = follow ?? signal(true);
-    this.sharedFollow = follow !== undefined;
-  }
-  private readonly sharedFollow: boolean;
+  private readonly follow = signal(true);
+  readonly followingState: ReadonlySignal<boolean> = computed(() => this.follow.value);
   get following(): boolean { return this.follow.peek(); }
+
+  submit(intent: "jump" | "restore" | "tail-unavailable" | "detach" | "reattach"): void {
+    this.follow.value = intent === "jump" || intent === "reattach";
+  }
+
+  /** Same intent policy even when accepted rows have not mounted. */
+  observeUnbound(sample: ScrollSample, mayFollow: boolean): boolean {
+    const outcome = observeScroll({ ...this.intent, following: this.following }, sample);
+    this.intent = outcome.state;
+    this.follow.value = mayFollow && outcome.state.following;
+    return outcome.moved;
+  }
+
+  observePosition(sample: ScrollSample, wrote: boolean): void {
+    this.intent = wrote ? recordProgramScroll(this.intent, sample) : measurePosition(this.intent, sample);
+  }
+
+  correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>) {
+    return correctionTarget(correction, this.following);
+  }
 
   gesture(gesture: import("./scroll-intent").ScrollGesture): void {
     this.intent = scrollGesture(this.intent, gesture);
@@ -112,15 +130,15 @@ export class ViewportPlanner {
   });
 
   /** Render a newly accepted slot set before the layout effect can bind its DOM. */
-  project(cut: ViewportCut): ViewportPlan {
+  project(cut: ViewportCut, anchor?: ViewportAnchor): ViewportPlan {
     const current = this.result.value;
-    return current?.cut === cut ? current : plan(this.nextFrame(cut), current?.cut.scope === cut.scope ? current.following : this.follow.value);
+    return current?.cut === cut ? current : plan(this.nextFrame(cut, anchor), current && current.cut.scope !== cut.scope ? true : this.follow.value);
   }
 
-  private nextFrame(cut: ViewportCut): Frame {
+  private nextFrame(cut: ViewportCut, supplied?: ViewportAnchor): Frame {
     const prior = this.frame.peek();
     const sameScope = prior?.cut.scope === cut.scope;
-    const anchor = sameScope ? prior.anchor : null;
+    const anchor = sameScope ? supplied ?? prior.anchor : null;
     return { cut, geometry: new ViewportGeometry(cut.keys, cut.estimate,
       sameScope && prior.cut.measurementContext === cut.measurementContext ? prior.geometry : undefined),
       sample: sameScope ? prior.sample : undefined, origin: sameScope ? prior.origin : 0,
@@ -146,8 +164,9 @@ export class ViewportPlanner {
     const prior = this.frame.peek();
     const sameScope = prior?.cut.scope === cut.scope;
     const sameCut = prior?.cut === cut;
-    const following = sameScope || this.sharedFollow ? this.follow.peek() : true;
-    let intent = { ...(sameScope ? this.intent : initialScrollIntent), following };
+    const replacedScope = prior !== undefined && !sameScope;
+    const following = replacedScope ? true : this.follow.peek();
+    let intent = { ...(replacedScope ? initialScrollIntent : this.intent), following };
     let moved = false;
     const { geometry, sample: previousSample, observed: wasObserved, anchor: previousAnchor } = sameCut ? prior : this.nextFrame(cut);
     let sample = previousSample, observed = wasObserved, anchor = previousAnchor;
@@ -168,6 +187,7 @@ export class ViewportPlanner {
       }
       observed = true;
       if (update.observation.kind === "program") intent = recordProgramScroll(intent, sample);
+      else if (update.observation.kind === "measured") intent = measurePosition(intent, sample);
       else {
         const outcome = observeScroll(intent, sample);
         intent = outcome.state;
@@ -180,7 +200,7 @@ export class ViewportPlanner {
       intent = { ...intent, following: update.intent.kind === "jump" };
       anchor = null;
     }
-    if (update.anchor !== undefined) anchor = update.anchor;
+    if (update.anchor !== undefined && (!moved || update.anchor === null)) anchor = update.anchor;
     this.intent = intent;
     batch(() => {
       if (!sameCut || measured || sample !== prior.sample || origin !== prior.origin || observed !== prior.observed || !sameCorrection(correction, prior.correction) || !sameAnchor(anchor, prior.anchor)) {
@@ -200,4 +220,12 @@ function sameAnchor(a: Frame["anchor"], b: Frame["anchor"]): boolean {
 function sameCorrection(a: Frame["correction"], b: Frame["correction"]): boolean {
   return a === b || (a !== undefined && b !== undefined && a.heading === b.heading && a.reading === b.reading
     && a.request === b.request && a.origin === b.origin);
+}
+
+function measurePosition(state: import("./scroll-intent").ScrollIntentState, sample: ScrollSample) {
+  return { ...state, top: sample.scrollTop, height: sample.scrollHeight, viewport: sample.clientHeight };
+}
+
+function correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>, following: boolean, keyed?: number): number | "end" | undefined {
+  return following ? "end" : correction.heading ?? correction.reading ?? keyed ?? correction.request ?? correction.origin;
 }

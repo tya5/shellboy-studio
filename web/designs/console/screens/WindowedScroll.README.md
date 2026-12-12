@@ -14,3 +14,9 @@ passes the accepted slot sequence and current DOM facts, and applies the plan
 through the existing transaction. Window supplies tail evidence and keeps
 semantic read demand; it does not measure the same keyed slots. Focus pins
 and exact paragraph/heading qualification remain at the DOM boundary.
+The planner alone writes follow; Window submits Jump/restore/tail-unavailable
+intents. Before projecting a replacement slice, the adapter supplies the
+surviving candidate from the last mounted measured slice and its signed
+viewport offset. The transaction distinguishes measurement from a scroll
+write that actually changes the native offset. The older ordinal-only path
+is selected explicitly, never as a fallback during a keyed mount gap.
