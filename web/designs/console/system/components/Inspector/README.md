@@ -9,3 +9,5 @@ Styles: style.css in this directory. Header actions use Section’s existing act
 For a collapsible fact group, supply `disclosure` so Section uses the card title itself as the trigger. The row mark column is for an icon, not a word: place visible status qualifiers such as Foreground in the wrapping metadata.
 
 Put partial, loading, or failure states in the owning card via `headingStatus`. Keep continuation controls in that same card and never render a detached status line.
+
+Only accepted facts admit a card. Coverage may annotate one that already exists; an empty partial page can still offer a named, frameless continuation without creating a placeholder card (#420).

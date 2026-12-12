@@ -1183,7 +1183,8 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="thread"]')!.click());
    await act(async()=>{await settle(f.t,f.db);});
    const page=f.host.querySelector('#panel-page-thread')!;
-   expect(page.querySelector('section[aria-label="添付"]')?.textContent ?? page.textContent).toContain('添付を読み込めませんでした');
+   expect(page.querySelector('section[aria-label="添付"]')).toBeNull();
+   expect(page.textContent).toContain('添付を読み込めませんでした');
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(0);
   } finally {f.model.dispose();f.data.stop();}
  });

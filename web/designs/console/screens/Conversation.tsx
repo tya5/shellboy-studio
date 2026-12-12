@@ -48,7 +48,7 @@ import type { SavedItemProjection } from "../../../ui-core/src/conversation-item
 import { ConversationItems, type ConversationItem, type ConversationToolSummary, type ConversationWorkGroup } from "./ConversationItems";
 import { ConversationStatusView } from "./ConversationStatusView";
 export { statusCharacter } from "./ConversationStatusView";
-import { computed, effect, untracked } from "@preact/signals-core";
+import { computed, effect } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -757,6 +757,12 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
     // The existing Thread watch publishes the updated attachment selection.
   }
   return <div class="panel-list" data-panel-list="possessions">
+    {!publication?.attachments && publication?.attachmentContinuation?.error ? <Notice tone="bad">{t("panel.attachmentsFailed")}</Notice> : null}
+    {!publication?.artifacts && publication?.artifactContinuation?.error ? <Notice tone="bad">{t("activity.listReadFailed")}</Notice> : null}
+    {!publication?.artifacts && publication?.artifactContinuation?.cursor ? <Button variant="list-action" label={`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}
+      disabled={publication.artifactContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
+    {!publication?.attachments && publication?.attachmentContinuation?.cursor ? <Button variant="list-action" label={`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}
+      disabled={publication.attachmentContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
     {publication?.artifacts ? <ArtifactList model={model} observation={artifacts} page={publication?.artifacts} context={context} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
     {publication?.attachments ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
@@ -906,12 +912,17 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
   const t = model.t.value;
   const tab = "decisions";
   const card = decisions.cards[side];
-  if (!card) return null;
+  const label = t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply");
+  if (!card) {
+    const page = decisions.unloaded[side];
+    return page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`} disabled={page.loadingMore}
+      disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null;
+  }
   const { page, rows, count, coverage } = card;
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? details?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <InspectorGroup headingStatus={coverage ? t(coverage) : undefined} label={t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count}>
+    <InspectorGroup headingStatus={coverage ? t(coverage) : undefined} label={label} count={count}>
     {rows.map(reply => {
       const peer = side === "asked_by" && reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
       const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
@@ -921,7 +932,7 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={live && model.panelOpener.value[tab]?.id === reply.message_id}
         actions={live && side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={live ? panelOperationError(model, reply.message_id) : undefined} onSelect={opener => { if (live) model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true); }} /></SectionRow>;
     })}
-    {page.cursor ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    {page?.cursor ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
     </InspectorGroup>
   </div>;
 }
@@ -1238,12 +1249,27 @@ function useInspectorThread(model: AppModel, context: ThreadContext | undefined)
   return binding && binding.context === context && binding.result.ok ? binding.result.value : undefined;
 }
 
+/** Partial cuts can prove presence, but only a complete cut can prove absence. */
+function acceptedCardMembership() {
+  const admitted = new Set<string>();
+  return (id: string, hasFacts: boolean, complete: boolean) => {
+    if (hasFacts) admitted.add(id);
+    else if (complete) admitted.delete(id);
+    return admitted.has(id);
+  };
+}
+type CardMembership = ReturnType<typeof acceptedCardMembership>;
+
 function useInspectorPublication(model: AppModel, context: ThreadContext | undefined, handle: InspectorHandle | undefined) {
-  const signals = useMemo(() => context && model.data.ownerContext === context.owner ? {
-    decisions: computed(() => projectInspectorDecisions(model, context, handle?.panelReads.replies)),
-    activity: computed(() => projectInspectorActivity(model, context, handle)),
-    thread: computed(() => projectInspectorThread(model, handle)),
-  } : undefined, [model, context, handle]);
+  const signals = useMemo(() => {
+    if (!context || model.data.ownerContext !== context.owner) return;
+    const decisions = acceptedCardMembership(), activity = acceptedCardMembership(), thread = acceptedCardMembership();
+    return {
+      decisions: computed(() => projectInspectorDecisions(model, context, decisions, handle?.panelReads.replies)),
+      activity: computed(() => projectInspectorActivity(model, context, activity, handle)),
+      thread: computed(() => projectInspectorThread(model, thread, handle)),
+    };
+  }, [model, context, handle]);
   return signals && { decisions: signals.decisions.value, activity: signals.activity.value, thread: signals.thread.value };
 }
 
@@ -1261,32 +1287,33 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
   return !page.context || (page.context.threadId === context.threadId && page.context.owner === context.owner);
 }
 
-function projectInspectorDecisions(model: AppModel, context: ThreadContext, pages?: ReplyPages) {
+function projectInspectorDecisions(model: AppModel, context: ThreadContext, membership: CardMembership, pages?: ReplyPages) {
   const { children, childPartial } = inspectorChildren(model, context);
   const facts = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
   const owed = pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined;
   const sent = pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined;
-  const humanPartial = !model.pending.complete?.value || childPartial;
+  const connected = model.data.owner.value.state === "connected";
+  const humanPartial = !connected || !model.pending.complete?.value || childPartial;
   const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed" : model.pending.loading?.value ? "common.loading" : "panel.partial";
   const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
-  const directionalCard = (page: typeof owed, rows: typeof owedRows) => {
-    if (!page || (!rows.length && !(page.loaded && !page.complete) && !page.error && !page.cursor)) return undefined;
-    const coverage = page.error ? "activity.listReadFailed" : page.loadingMore ? "common.loading" : !page.complete ? "panel.partial" : undefined;
-    return { page, rows, coverage, count: rows.length ? page.complete ? rows.length : `${rows.length}+` : undefined } as const;
+  const directionalCard = (side: string, page: typeof owed, rows: typeof owedRows) => {
+    if (!membership(side, !!rows.length, connected && !!page?.complete && !page.loading && !page.error)) return undefined;
+    const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed" : page?.loadingMore ? "common.loading" : !page?.complete ? "panel.partial" : undefined;
+    return { page, rows, coverage, count: rows.length ? page?.complete ? rows.length : `${rows.length}+` : undefined } as const;
   };
   const cards = {
-    forYou: facts.questions.length || (model.pending.loaded?.value && humanCoverage === "panel.partial") || humanCoverage === "activity.listReadFailed"
+    forYou: membership("for-you", !!facts.questions.length, !humanPartial && !model.pending.loading?.value && !model.pending.error?.value)
       ? { rows: facts.questions, coverage: humanCoverage, count: facts.questions.length ? humanPartial ? `${facts.questions.length}+` : facts.questions.length : undefined } : undefined,
-    owed_by: directionalCard(owed, owedRows),
-    asked_by: directionalCard(sent, sentRows),
+    owed_by: directionalCard("owed_by", owed, owedRows),
+    asked_by: directionalCard("asked_by", sent, sentRows),
   } as const;
   const count = new Set([...facts.represented, ...owedRows.map(row => row.message_id), ...sentRows.map(row => row.message_id)]).size;
-  return { direct: facts.direct, cards,
+  return { direct: facts.direct, cards, unloaded: { owed_by: owed, asked_by: sent },
     count: count ? (!humanPartial && owed?.complete && sent?.complete ? count : `${count}+` as const) : undefined } as const;
 }
 
-function projectInspectorActivity(model: AppModel, context: ThreadContext, handle?: InspectorHandle) {
+function projectInspectorActivity(model: AppModel, context: ThreadContext, membership: CardMembership, handle?: InspectorHandle) {
   const { childPage, children, childPartial } = inspectorChildren(model, context);
   const { direct, questions } = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
   const ownerReady = model.data.owner.value.state === "connected";
@@ -1302,23 +1329,27 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, handl
   const count = rowCount ? work.partial ? `${rowCount}+` as const : rowCount : undefined;
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
-  const showWork = !!(runId || !ownerReady || rowCount || work.partial || workRead?.error || ownerStatus && ownerStatus !== "idle");
-  return { runId, count, cards: {
+  const showWork = membership("work", !!(runId || rowCount || ownerStatus && ownerStatus !== "idle"),
+    ownerReady && !!workRead?.value && !workRead.loading && !workRead.stale && !work.partial && !workRead.error);
+  return { runId, count, childAction: childPage?.action, cards: {
     work: showWork ? { work, shells, ownerReady, ownerStatus, count, coverage, shellPage } : undefined,
-    children: childRows.length || childPage?.error || childPage?.action === "more" ? {
+    children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
       rows: childRows, questions, action: childPage?.action,
       count: childRows.length ? childPartial ? `${childRows.length}+` as const : childRows.length : undefined,
-      coverage: childCoverage,
+      coverage: !ownerReady ? "common.notReadable" as const : childCoverage,
     } : undefined,
   } } as const;
 }
 
-function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
+function projectInspectorThread(model: AppModel, membership: CardMembership, handle?: InspectorHandle) {
   const caps = model.data.capabilities.value;
   const readers = handle?.panelReads;
   const attachments = caps.includes(CAPABILITY_ATTACHMENT_PAGE) ? readers?.attachments.state.value : undefined;
   const artifacts = caps.includes(CAPABILITY_ARTIFACTS) ? readers?.artifacts.list.state.value : undefined;
-  return { outputs: attachments || artifacts ? { attachments, artifacts } : undefined,
+  const admitted = <T extends { items: readonly unknown[]; loaded?: boolean; complete?: boolean }>(id: string, page: T | undefined) =>
+    membership(id, !!(page?.items.length || (page?.loaded && page.complete)), false) ? page : undefined;
+  return { outputs: attachments || artifacts ? { attachments: admitted("attachments", attachments), artifacts: admitted("artifacts", artifacts),
+    attachmentContinuation: attachments, artifactContinuation: artifacts } : undefined,
     settings: { details: handle?.detail.value.value },
     automation: handle && readers ? { commands: readers.commands.state.value,
       service: handle.definitions.service.value, schedule: handle.definitions.schedule.value } : undefined,
@@ -1394,23 +1425,7 @@ function InspectorWork({ context }: { context: ThreadContext }) {
     return () => handle.setWorkActive(false);
   }, [handle]);
   const readers = handle?.panelReads;
-  useEffect(() => {
-    if (!handle || !modelForMenu || !readers) return;
-    let close: (() => void) | undefined;
-    const demand = computed(() => JSON.stringify(handle.work.value.value?.items.flatMap(item => item.kind === "shell" ? [[item.execution_id, item.state]] : []) ?? []));
-    let last = "[]";
-    const stop = effect(() => {
-      const connected = modelForMenu.data.owner.value.state === "connected";
-      const next = demand.value;
-      untracked(() => {
-        if (!connected) { close?.(); close = undefined; return; }
-        if (!close && next !== "[]") close = readers.observeShells(context);
-        else if (close && next !== last && next !== "[]") readers.renewShells();
-        last = next;
-      });
-    });
-    return () => { stop(); close?.(); };
-  }, [modelForMenu, handle, readers, context]);
+  useEffect(() => readers?.observeShells(context), [readers, context]);
   const runId = runtime?.publication?.activity.runId;
   const [runStopConfirm, setRunStopConfirm] = useState<RunStopTarget>();
   const runStopMenu = useRowMenu(runId && modelForMenu && runtime?.actions === context ? { label: modelForMenu.t.value("activity.runningActions"), entries: [{ key: "stop-run", label: modelForMenu.t.value("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
@@ -1448,8 +1463,12 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const { model } = runtime;
   const t = model.t.value;
   const card = runtime.publication?.activity.cards.children;
-  if (!card) return null;
-  const { rows: childRows, questions, action, count, coverage } = card;
+  const action = runtime.publication?.activity.childAction;
+  const continueChildren = action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"}
+    label={!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : undefined}
+    onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
+  if (!card) return continueChildren;
+  const { rows: childRows, questions, count, coverage } = card;
   return <InspectorGroup label={t("panel.directChildren")} count={count} headingStatus={coverage ? t(coverage) : undefined}>
         {childRows.map(row => {
           const question = questions.find(item => item.threadId === row.thread_id);
@@ -1459,7 +1478,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
             href={formatRoute({ view: "conversation", threadId: row.thread_id })} leading={<StatusMark status={status} label={word} word={false} />}
             secondary={question ? <IconButton glyph="panel.reply_needed" label={t("panel.tab.decisions")} onClick={() => model.setPanelTab("decisions")} /> : undefined} />;
         })}
-        {action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"} onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null}
+        {continueChildren}
       </InspectorGroup>;
 }
 

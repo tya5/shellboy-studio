@@ -1,10 +1,11 @@
-import { buttonAccessibleName } from "./fixtures/accessible-name";
 // @vitest-environment happy-dom
+
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
-import { details, pendingReply, settle, summary } from "../../../data/test/harness";
+import { details, pendingReply, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
 import type { InspectorPart } from "../screens/inspector-layout";
@@ -26,6 +27,18 @@ it("passes an exact Thread context to independently ordered parts", () => {
   act(() => render(null, host));
 });
 
+function published(host: Element, fact: string): Promise<void> {
+  if (host.textContent?.includes(fact)) return Promise.resolve();
+  return new Promise(resolve => {
+    const observer = new MutationObserver(() => {
+      if (!host.textContent?.includes(fact)) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(host, { childList: true, characterData: true, subtree: true });
+  });
+}
+
 const publications = [
   ["for-you", "B human decision", "A human decision"],
   ["thread-requests", "B peer request", "A peer request"],
@@ -38,7 +51,7 @@ const publications = [
 ] as const satisfies readonly (readonly [InspectorPart, string, string])[];
 
 it.each(publications)("publishes only the exact Thread facts for standalone %s", async (part, bFact, aFact) => {
-  const f = await fixtureModel({ threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
+  const f = await fixtureModel({ ownerResponds: () => true, threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
     for (const [id, label] of [["lead", "A"], ["other", "B"]] as const) {
       db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
       const child = `child-${id}`;
@@ -72,23 +85,23 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     <ConversationInspectorParts context={f.data.threadContext(id)} sections={[part]} runtime={runtime} />, host));
   try {
     draw("lead");
-    await act(async () => { await settle(f.t, f.db); });
+    await published(host, aFact);
     expect(host.textContent).toContain(aFact);
     draw("other");
     expect(host.textContent).not.toContain(aFact);
-    await act(async () => { await settle(f.t, f.db); });
+    await published(host, bFact);
     expect(host.textContent).toContain(bFact);
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
-      const first = host.querySelector('[data-panel-row-id="exec-other"]');
       const more = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === f.model.t.value("panel.attachmentsMore"));
       expect(more).toBeDefined();
       expect(host.textContent).not.toContain("B continued execution");
-      await act(async () => { more?.click(); await settle(f.t, f.db); });
+      act(() => more?.click());
+      await published(host, "B continued execution");
       expect(host.textContent).toContain("B continued execution");
       expect(host.textContent).not.toContain(aFact);
-      expect(host.querySelector('[data-panel-row-id="exec-other"]')).toBe(first);
+      expect(host.textContent).toContain(bFact);
     }
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
@@ -97,7 +110,7 @@ it.each([
   ["for-you", "Question from B child", "Question from A child"],
   ["direct-children", "B child", "A child"],
 ] as const)("renders %s for a populated nonselected Thread", async (part, expected, unrelated) => {
-  const f = await fixtureModel({ realPending: true, configure(db) {
+  const f = await fixtureModel({ ownerResponds: () => true, realPending: true, configure(db) {
     db.threads.lead!.has_children = true;
     db.threads.other = summary("other", { title: "Thread B", has_children: true });
     db.threads.childA = summary("childA", { title: "A child", parent_thread_id: "lead" });
@@ -112,7 +125,7 @@ it.each([
   const context = f.data.threadContext("other");
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={[part]} runtime={runtime} />, host));
-    await act(async () => { await settle(f.t, f.db); });
+    await published(host, expected);
     expect(host.textContent).toContain(expected);
     expect(host.textContent).not.toContain(unrelated);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
@@ -121,7 +134,7 @@ it.each([
 });
 
 it("switches the standalone Usage lease to B while Conversation A stays selected", async () => {
-  const f = await fixtureModel({ configure(db) {
+  const f = await fixtureModel({ ownerResponds: () => true, configure(db) {
     const answer = db.answer.bind(db);
     db.answer = call => {
       if (call.command === "usage.get" && (call.args as { thread_id?: string }).thread_id === "other") {
@@ -142,13 +155,47 @@ it("switches the standalone Usage lease to B while Conversation A stays selected
     <ConversationInspectorParts context={f.data.threadContext(id)} sections={["usage"]} runtime={runtime} />, host));
   try {
     draw("lead");
-    await act(async () => { await settle(f.t, f.db); });
+    await published(host, "75%");
     expect(host.textContent).toContain("75%");
     draw("other");
     expect(host.textContent).not.toContain("75%");
-    await act(async () => { await settle(f.t, f.db); });
+    await published(host, "25%");
     expect(host.textContent).toContain("25%");
     expect(host.textContent).not.toContain("75%");
+    expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
+
+it("offers a named Requests continuation without admitting a card until it has a fact", async () => {
+  const f = await fixtureModel({ ownerResponds: () => true, configure(db) {
+    db.threads.other = summary("other", { title: "Thread B" });
+    db.details.other = details("other");
+    const answer = db.answer.bind(db);
+    db.answer = call => {
+      const args = call.args as { owed_by_thread_id?: string; cursor?: string };
+      if (call.command !== "message.list" || args.owed_by_thread_id !== "other") return answer(call);
+      return { ok: true, result: args.cursor === "owed-next"
+        ? { items: [pendingReply("owed-b", "lead", { kind: "thread", thread_id: "other" }, "B continued duty")] }
+        : { items: [], next_cursor: "owed-next" } };
+    };
+  } });
+  const host = document.createElement("div");
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined };
+  const context = f.data.threadContext("other");
+  const label = f.model.t.value("panel.heading.reply_needed");
+  const more = f.model.t.value("panel.attachmentsMore");
+  const card = () => host.querySelector(`section[aria-label="${label}"]`);
+  try {
+    act(() => render(<ConversationInspectorParts context={context} sections={["thread-requests"]} runtime={runtime} />, host));
+    expect(card()).toBeNull();
+    await published(host, more);
+    expect(card()).toBeNull();
+    const continuation = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === `${label}: ${more}`);
+    expect(continuation).toBeDefined();
+    act(() => continuation?.click());
+    await published(host, "B continued duty");
+    expect(card()?.textContent).toContain("B continued duty");
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });

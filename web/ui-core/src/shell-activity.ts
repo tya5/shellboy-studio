@@ -8,11 +8,11 @@ import type { Route } from "./route";
 import type { WorkRegions } from "./work";
 
 type ShellScope = { handle: object; epoch: number };
-type ShellReadScope = ShellScope & { handle: ThreadHandle; executions: string };
+type ShellReadScope = ShellScope & { handle: ThreadHandle };
 type ShellPlacement = Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">;
 type ShellFact = { listed: ShellEntry; exact?: undefined }
   | { listed?: ShellEntry; exact: { accepted: number; fields: ShellPlacement } };
-const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch && a.executions === b.executions;
+const sameShellScope = (a: ShellReadScope | undefined, b: ShellReadScope) => a?.handle === b.handle && a.epoch === b.epoch;
 export interface OutputState {
   text: string;
   stderr?: readonly StderrRange[];
@@ -139,10 +139,9 @@ export class ShellActivity {
     // Only accepted shell demand changes renew metadata; History notifications alone do not.
     disposers.push(effect(() => {
       const handle = this.handle.value;
-      const executions = this.shellDemand.value;
       if (!handle || this.route.value.view !== "conversation" || this.connection.value !== "connected") return;
       const epoch = handle.liveEpochSignal.value;
-      untracked(() => { void this.refreshShells({ handle, epoch, executions }); });
+      untracked(() => { this.bindShellPage({ handle, epoch }); });
     }));
     disposers.push(this.data.link.subscribe(event => {
       if (event.kind !== "frame") return;
@@ -216,20 +215,16 @@ export class ShellActivity {
     return observations;
   });
 
-  private readonly shellDemand = computed(() => {
-    const executions = [...this.shellObservations.value].flatMap(([id, observation]) =>
-      observation.accepted ? [[id, observation.accepted.state] as const] : []);
-    return executions.length ? JSON.stringify(executions.sort(([a], [b]) => a.localeCompare(b))) : "";
-  });
+  private readonly historyShellDemand = computed(() => this.ports.accepted().flatMap(item =>
+    (item.executions ?? []).map(step => [step.execution_id, step.state] as const)));
 
-  private refreshShells(scope: ShellReadScope): void {
+  private bindShellPage(scope: ShellReadScope): void {
     const previous = this.shellRead;
     if (sameShellScope(previous?.scope, scope)) return;
-    if (!scope.executions) { previous?.close(); this.shellRead = undefined; return; }
     if (this.placementReads && (this.placementReads.handle !== scope.handle || this.placementReads.epoch !== scope.epoch)) this.clearPlacementReads();
     const { handle, epoch } = scope;
     const reads = handle.panelReads;
-    const lease = reads.observeShells(handle.context);
+    const lease = reads.observeShells(handle.context, this.historyShellDemand);
     previous?.close();
     let accepted: readonly ShellEntry[] | undefined;
     let exactAtStart = this.shellFacts.peek().exactRevision;
@@ -245,7 +240,6 @@ export class ShellActivity {
       if (this.handle.peek() === handle) reads.publishPlacement(placement ?? new Map());
     });
     this.shellRead = { scope, close: () => { publish(); stop(); lease(); } };
-    if (previous?.scope.handle === handle || reads.shells.state.peek().loaded) reads.renewShells();
   }
 
   private clearPlacementReads(): void {
