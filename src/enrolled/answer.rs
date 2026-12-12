@@ -1,5 +1,10 @@
 //! The only write behind enrollment: reply to one saved named human question.
+mod projection;
 mod receipt;
+#[cfg(test)]
+mod tests;
+
+use projection::{Questions, QuestionsRequest, questions};
 
 use super::{
     AppState, Enrolled, Owner, TIMEOUT, auth, bearer, json_response, person, request_body,
@@ -13,17 +18,14 @@ use axum::{
     routing::post,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use shellboy::protocol::{
-    Command, DeliveryStatus, ErrorCode, MessageDetails, MessageListArgs, MessageListPage,
-    MessageListReplyState, MessageReplyArgs, MessageTarget,
+    Command, DeliveryStatus, ErrorCode, MessageDetails, MessageReplyArgs, MessageTarget,
 };
 use std::future::Future;
 
 const QUESTIONS: &str = "/enrolled-read/human-questions";
 const ANSWER: &str = "/enrolled-read/answer-human";
 const CHECK: &str = "/enrolled-read/check-human-answer";
-const QUESTION_LIMIT: u32 = 16;
 const TEXT_LIMIT: usize = 64 * 1024;
 const REQUEST_LIMIT: usize = 6 * TEXT_LIMIT + 4096; // worst-case JSON escaping
 
@@ -59,29 +61,6 @@ pub(super) fn routes<O: Owner>(
             );
     }
     router
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct QuestionsRequest {
-    cursor: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Question {
-    thread_id: String,
-    message_id: String,
-    excerpt: String,
-    text_answer: bool,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Questions {
-    grant: String,
-    instance: String,
-    epoch: String,
-    items: Vec<Question>,
-    next_cursor: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -158,81 +137,6 @@ async fn answer_grant<O: Owner>(
     Ok((grant.tag.clone(), grant.key.clone()))
 }
 
-fn question(row: Value) -> Result<Question, StatusCode> {
-    let malformed = StatusCode::BAD_GATEWAY;
-    if row["recipient"]["kind"] != "name"
-        || row["recipient"]["name"] != "human"
-        || row["sender"]["kind"] != "model"
-        || row["sender"]["thread_id"] != row["asked_by"]
-        || row["reply"]["state"] != "pending"
-    {
-        return Err(malformed);
-    }
-    let id = |field: &str| {
-        row[field]
-            .as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 128)
-            .map(str::to_owned)
-            .ok_or(malformed)
-    };
-    Ok(Question {
-        thread_id: id("asked_by")?,
-        message_id: id("message_id")?,
-        excerpt: row["excerpt"].as_str().ok_or(malformed)?.to_owned(),
-        text_answer: row.get("answer_schema").is_none(),
-    })
-}
-
-async fn questions<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    Json(request): Json<QuestionsRequest>,
-) -> Result<Response, StatusCode> {
-    let bearer = bearer(&headers)?;
-    let _permit = state
-        .global
-        .try_acquire()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    bounded(&state, async {
-        let (grant, _) = answer_grant(&state, bearer, None).await?;
-        let (owner, reply) = state
-            .owner
-            .call_with_welcome(
-                Command::MessageList(MessageListArgs {
-                    reply_state: Some(MessageListReplyState::Awaiting),
-                    owed_by_thread_id: None,
-                    asked_by_thread_id: None,
-                    to: Some("human".into()),
-                    limit: QUESTION_LIMIT,
-                    cursor: request.cursor,
-                }),
-                None,
-                None,
-            )
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
-        let page: MessageListPage =
-            serde_json::from_value(reply.result.ok_or(StatusCode::BAD_GATEWAY)?)
-                .map_err(|_| StatusCode::BAD_GATEWAY)?;
-        if page.items.len() > QUESTION_LIMIT as usize {
-            return Err(StatusCode::BAD_GATEWAY);
-        }
-        let items = page
-            .items
-            .into_iter()
-            .map(question)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(json_response(Questions {
-            grant,
-            instance: owner.instance_id,
-            epoch: owner.operation_epoch,
-            items,
-            next_cursor: page.next_cursor,
-        }))
-    })
-    .await?
-}
-
 fn eligible(message: &MessageDetails, target: &Target) -> bool {
     message.message_id == target.message_id
         && message.thread_id == target.thread_id
@@ -287,6 +191,7 @@ async fn answer<O: Owner>(
             Ok(response)
                 if response
                     .error
+                    .as_ref()
                     .is_some_and(|err| err.code == ErrorCode::TargetUnavailable) =>
             {
                 return Ok(Outcome::Stale);
@@ -319,7 +224,7 @@ async fn answer<O: Owner>(
             Ok(reply)
                 if reply.operation_id == operation
                     && reply.ok
-                    && receipt::matches_reply(reply.result, target) =>
+                    && receipt::matches_reply(reply.result.as_ref(), target) =>
             {
                 Outcome::Answered
             }

@@ -44,7 +44,7 @@ export async function withEnrolledPairs({ coreConfig, seed }, scenario) {
     const bridge = start(studio, ["--listen", "127.0.0.1:0", "--config-dir", config, "--data-dir", data, ...args], cwd);
     const origin = (await line(bridge.stdout, value => value.startsWith("open "))).split(" ")[1].slice(0, -1);
     const token = await readFile(join(config, "token"), "utf8");
-    return { origin, token, id, bridge };
+    return { origin, token, id, bridge, call };
   }
   async function post(origin, path, value = {}, cookie) {
     const response = await fetch(origin + path, { method: "POST", headers: { origin, "content-type": "application/json", ...(cookie ? { cookie } : {}) },

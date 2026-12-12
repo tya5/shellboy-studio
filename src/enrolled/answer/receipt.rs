@@ -21,10 +21,12 @@ pub(super) fn operation(key: &str, target: &Target) -> String {
     )
 }
 
-pub(super) fn matches_reply(result: Option<Value>, target: &Target) -> bool {
+pub(super) fn matches_reply(result: Option<&Value>, target: &Target) -> bool {
     result
-        .and_then(|value| serde_json::from_value::<MessageReplied>(value).ok())
-        .is_some_and(|reply| reply.reply_to == target.message_id && !reply.message_id.is_empty())
+        .and_then(|value| serde::Deserialize::deserialize(value).ok())
+        .is_some_and(|reply: MessageReplied| {
+            reply.reply_to == target.message_id && !reply.message_id.is_empty()
+        })
 }
 
 fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) -> Outcome {
@@ -36,7 +38,7 @@ fn classify(receipt: OperationReceiptDetails, target: &Target, operation: &str) 
         && receipt.replay_policy == OperationReplayPolicy::ReturnSavedOutcome
         && receipt.state == "completed"
         && receipt.outcome["error"].is_null()
-        && matches_reply(receipt.outcome.get("result").cloned(), target)
+        && matches_reply(receipt.outcome.get("result"), target)
     {
         Outcome::Answered
     } else {

@@ -60,7 +60,8 @@ export class EnrolledAnswers {
   readonly permission = this.access as Readonly<typeof this.access>;
   readonly current = computed(() => {
     const question = this.focus.value, page = this.state.value;
-    return question && !page?.error && page?.transportReady !== false && page?.items.find(row => key(row) === key(question) && sameScope(question, row));
+    if (!question || page?.error || page?.transportReady === false || page?.loading || page?.refreshing) return;
+    return page?.items.find(row => key(row) === key(question) && sameScope(question, row));
   });
   readonly draft = computed(() => this.current.value ? this.draftText.value : "");
   readonly result = computed(() => {
@@ -134,7 +135,7 @@ export class EnrolledAnswers {
   pick(messageId: string): void {
     const page = this.state.peek();
     const question = page?.items.find(row => row.message_id === messageId);
-    if (!question || page?.error || page?.transportReady === false || this.active.peek()) return;
+    if (!question || page?.error || page?.transportReady === false || page?.loading || page?.refreshing || this.active.peek()) return;
     batch(() => { this.focus.value = question; this.draftText.value = ""; this.status.value = undefined; });
   }
   edit(text: string): void { if (this.current.peek() && !this.active.peek() && text.length <= TEXT_LIMIT) this.draftText.value = text; }
