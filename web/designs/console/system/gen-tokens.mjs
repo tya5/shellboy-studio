@@ -66,7 +66,8 @@ export function themeSchema(tokens) {
       const typeSize = schema.tokens[`type-${name.slice(5)}`]?.kind === "type";
       const min = radii.has(name) ? 0 : name === "size-touch" ? 44 : typeSize ? Math.max(11, base * 0.85) : base * 0.75;
       const max = radii.has(name) ? 16 : base * 1.25;
-      schema.tokens[name] = { kind: "number", min, max, unit };
+      const kind = tokens.layout.tokens.find(t => t.name === name)?.valueType ?? "number";
+      schema.tokens[name] = { kind, min, max, unit };
     }
   }, () => {});
   const rows = Object.entries(schema.tokens).map(([name, rule]) => `    ${JSON.stringify(name)}: ${JSON.stringify(rule)}`);

@@ -9,17 +9,17 @@ function catalog(value: unknown): ThemeFile[] {
   return Object.entries(value).map(([id, row]) => {
     if (!isCustomThemeId(id) || !record(row)) throw new Error("invalid theme entry");
     if (row.status === "invalid" && typeof row.reason === "string") return { id, status: "invalid", reason: row.reason };
-    if (row.status !== "ready" || !record(row.tokens)) throw new Error("invalid theme tokens");
+    if (row.status !== "ready" || typeof row.revision !== "string" || !/^[a-f0-9]{64}$/.test(row.revision) || !record(row.tokens)) throw new Error("invalid theme tokens");
     const tokens: Record<string, string> = Object.create(null);
     for (const [key, token] of Object.entries(row.tokens)) {
       if (!/^[a-z][a-z0-9-]*$/.test(key) || typeof token !== "string") throw new Error("invalid theme token");
       tokens[key] = token;
     }
-    return { id, status: "ready", tokens };
+    return { id, status: "ready", revision: row.revision, tokens };
   });
 }
 
-export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes {
+export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restoreSaved(): Promise<void> } {
   const files = signal<ThemeFile[]>([]);
   const unavailable = signal(false);
   const preview = signal<Ready>();
@@ -27,7 +27,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   const applied = signal<Ready>();
   const startup = prefs.peek().customTheme;
   let restore = startup !== undefined;
-  let inFlight: Promise<void> | undefined;
+  let publication = 0;
   let properties: string[] = [];
 
   effect(() => {
@@ -45,33 +45,50 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     previewId.value = undefined;
   }
 
+  function publish(rows: ThemeFile[]) {
+    publication += 1;
+    files.value = rows;
+    unavailable.value = false;
+    if (restore) {
+      restore = false;
+      const row = rows.find(row => row.id === startup);
+      if (row?.status === "ready" && prefs.peek().customTheme === startup) applied.value = row;
+    }
+    const candidate = preview.peek();
+    if (candidate && !rows.some(row => sameRevision(candidate, row))) cancel();
+  }
+
+  function failed() {
+    publication += 1;
+    unavailable.value = true;
+    cancel();
+  }
+
+  async function read() {
+    const response = await fetch("/themes", { cache: "no-store" });
+    if (!response.ok) throw new Error("cannot load themes");
+    return catalog(await response.json());
+  }
+
+  async function restoreSaved() {
+    if (!restore) return;
+    const before = publication;
+    try {
+      const rows = await read();
+      if (publication === before) publish(rows);
+    } catch { /* Appearance reports the source status when it opens. */ }
+  }
+
   return {
-    files, unavailable, previewId, cancel,
-    refresh() {
-      if (inFlight) return inFlight;
-      inFlight = (async () => {
-        try {
-          const response = await fetch("/themes", { cache: "no-store" });
-          if (response.status === 401) return;
-          if (!response.ok) throw new Error("cannot load themes");
-          const rows = catalog(await response.json());
-          files.value = rows;
-          unavailable.value = false;
-          if (restore) {
-            restore = false;
-            const row = rows.find(row => row.id === startup);
-            if (row?.status === "ready" && prefs.peek().customTheme === startup && !applied.peek()) applied.value = row;
-          }
-          const candidate = preview.peek();
-          if (candidate) {
-            const current = rows.find(row => row.id === candidate.id);
-            if (current?.status !== "ready" || JSON.stringify(current.tokens) !== JSON.stringify(candidate.tokens)) cancel();
-          }
-        } catch {
-          unavailable.value = true;
-        }
-      })().finally(() => { inFlight = undefined; });
-      return inFlight;
+    files, unavailable, previewId, cancel, restoreSaved,
+    watch() {
+      const source = new EventSource("/themes/changes");
+      source.onmessage = event => {
+        try { publish(catalog(JSON.parse(event.data))); }
+        catch { failed(); }
+      };
+      source.onerror = failed;
+      return () => { source.close(); cancel(); };
     },
     preview(id) {
       const row = files.peek().find(file => file.id === id);
@@ -80,13 +97,26 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       preview.value = row;
       previewId.value = row.id;
     },
-    select() {
-      const row = preview.peek();
-      if (!row || unavailable.peek()) return;
-      // A preview is a validated snapshot, not a filename lookup on Apply.
-      applied.value = row;
-      setPrefs({ customTheme: row.id });
-      cancel();
+    async select() {
+      const candidate = preview.peek();
+      if (!candidate || unavailable.peek()) return;
+      const before = publication;
+      try {
+        const rows = await read();
+        if (preview.peek() !== candidate) return;
+        if (publication === before) publish(rows);
+        const current = rows.find(row => sameRevision(candidate, row));
+        if (preview.peek() !== candidate || !current) return;
+        applied.value = candidate;
+        setPrefs({ customTheme: candidate.id });
+        cancel();
+      } catch {
+        if (publication === before && preview.peek() === candidate) failed();
+      }
     },
   };
+}
+
+function sameRevision(candidate: Ready, row: ThemeFile) {
+  return row.status === "ready" && row.id === candidate.id && row.revision === candidate.revision;
 }

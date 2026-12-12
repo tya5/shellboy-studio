@@ -96,7 +96,7 @@
     "size-sidebar": {"kind":"number","min":195,"max":325,"unit":"px"},
     "focus-stroke": {"kind":"number","min":1.5,"max":2.5,"unit":"px"},
     "focus-offset": {"kind":"number","min":1.5,"max":2.5,"unit":"px"},
-    "z-popover": {"kind":"number","min":26.25,"max":43.75,"unit":""},
+    "z-popover": {"kind":"integer","min":26.25,"max":43.75,"unit":""},
     "size-right-panel": {"kind":"number","min":255,"max":425,"unit":"px"},
     "size-preview": {"kind":"number","min":112.5,"max":187.5,"unit":"px"},
     "size-details": {"kind":"number","min":255,"max":425,"unit":"px"},

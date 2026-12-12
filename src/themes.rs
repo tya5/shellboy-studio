@@ -8,10 +8,15 @@ use axum::{
     Json,
     extract::State,
     http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
 };
+use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path, sync::LazyLock};
 
 const MAX_FILE: u64 = 16384;
@@ -57,8 +62,13 @@ struct ThemeFile {
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum Theme {
-    Ready { tokens: BTreeMap<String, String> },
-    Invalid { reason: String },
+    Ready {
+        revision: String,
+        tokens: BTreeMap<String, String>,
+    },
+    Invalid {
+        reason: String,
+    },
 }
 
 fn slug(name: &str) -> bool {
@@ -124,6 +134,16 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
     for (key, value) in &file.tokens {
         let rule = rules.get(key).ok_or("token")?;
         let css = match rule["kind"].as_str().unwrap_or_default() {
+            "integer" => {
+                let number = value.as_i64().ok_or("token")?;
+                bounded(
+                    value,
+                    rule["min"].as_f64().unwrap(),
+                    rule["max"].as_f64().unwrap(),
+                )
+                .ok_or("token")?;
+                format!("{number}{}", rule["unit"].as_str().unwrap())
+            }
             "number" => {
                 let number = bounded(
                     value,
@@ -267,11 +287,23 @@ async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
                 .await
                 .map_err(|_| "read")?;
             let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
-            validate(&bytes)
+            validate(&bytes).map(|tokens| {
+                (
+                    Sha256::digest(&bytes).iter().fold(
+                        String::with_capacity(64),
+                        |mut hex, byte| {
+                            use std::fmt::Write;
+                            write!(hex, "{byte:02x}").expect("string write");
+                            hex
+                        },
+                    ),
+                    tokens,
+                )
+            })
         }
         .await;
         let theme = match validated {
-            Ok(tokens) => Theme::Ready { tokens },
+            Ok((revision, tokens)) => Theme::Ready { revision, tokens },
             Err(reason) => Theme::Invalid { reason },
         };
         themes.insert(id.to_owned(), theme);
@@ -301,6 +333,78 @@ pub(crate) async fn catalog<O: Owner>(
         .into_response()
 }
 
+async fn watch_themes(
+    data_dir: &Path,
+) -> Result<
+    (
+        notify::RecommendedWatcher,
+        std::sync::Arc<tokio::sync::Notify>,
+    ),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    let studio = tokio::fs::canonicalize(data_dir).await?.join("studio");
+    let canonical = tokio::fs::canonicalize(&studio).await?;
+    if canonical != studio {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+    }
+    let themes = studio.join("themes");
+    let dirty = std::sync::Arc::new(tokio::sync::Notify::new());
+    let mut watcher = notify::RecommendedWatcher::new(
+        {
+            let dirty = dirty.clone();
+            move |event: notify::Result<notify::Event>| {
+                if !event.as_ref().is_ok_and(|event| {
+                    event.kind.is_access()
+                        || !event
+                            .paths
+                            .iter()
+                            .any(|path| path == &studio || path.starts_with(&themes))
+                }) {
+                    dirty.notify_one();
+                }
+            }
+        },
+        notify::Config::default().with_follow_symlinks(false),
+    )?;
+    watcher.watch(&canonical, RecursiveMode::Recursive)?;
+    Ok((watcher, dirty))
+}
+
+pub(crate) async fn changes<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let data_dir = state.config.data_dir.clone();
+    let Ok((watcher, dirty)) = watch_themes(&data_dir).await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let source = (watcher, dirty, data_dir, state.cancel.clone(), true);
+    let stream = futures_util::stream::unfold(
+        source,
+        |(watcher, dirty, data_dir, cancel, initial)| async move {
+            if !initial {
+                tokio::select! {
+                    _ = cancel.cancelled() => return None,
+                    _ = dirty.notified() => {},
+                }
+            }
+            let event = match load(&data_dir).await {
+                Ok(themes) => Event::default().json_data(themes),
+                Err(_) => Event::default().json_data(Option::<()>::None),
+            };
+            Some((event, (watcher, dirty, data_dir, cancel, false)))
+        },
+    );
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Sse::new(stream).keep_alive(KeepAlive::default()),
+    )
+        .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,12 +424,19 @@ mod tests {
         let path = dir.join("marine.json");
         std::fs::write(&path, br#"{"version":1,"tokens":{"radius":5}}"#).unwrap();
         let catalog = load(&fixture.0).await.unwrap();
-        assert!(matches!(&catalog["marine"], Theme::Ready { tokens } if tokens["radius"] == "5px"));
+        assert!(
+            matches!(&catalog["marine"], Theme::Ready { tokens, .. } if tokens["radius"] == "5px")
+        );
+        let (_watcher, dirty) = watch_themes(&fixture.0).await.unwrap();
+        let changed = dirty.notified();
         std::fs::write(
             &path,
             br##"{"version":1,"tokens":{"radius":4,"fg":"#0a1220"}}"##,
         )
         .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), changed)
+            .await
+            .expect("native watcher did not publish");
         let catalog = load(&fixture.0).await.unwrap();
         assert!(
             matches!(&catalog["marine"], Theme::Invalid { reason } if reason == "contrast:fg/bg")
@@ -353,6 +464,7 @@ mod tests {
             r#"{"font-sans":"url(https://example.invalid/font)"}"#,
             r#"{"radius":"5px"}"#,
             r#"{"size-touch":25}"#,
+            r#"{"z-popover":35.5}"#,
             r#"{"type-title":{"weight":700,"lineHeight":0.3}}"#,
             r##"{"accent":"#abc"}"##,
         ] {
