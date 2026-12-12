@@ -12,6 +12,7 @@ import { createLayoutFiles } from "../../../app/layout-files";
 import { admitConsoleLayout } from "../layout";
 import { App } from "../screens/App";
 import { AppearanceChoices } from "../screens/Appearance";
+import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { publicConversationFixture } from "./conversation-fixture";
 
 const custom = { ...defaultLayout, regions: { ...defaultLayout.regions,
@@ -75,6 +76,45 @@ it("admits a valid layout containing three Apps", () => {
   const regions = {...defaultLayout.regions, leftSidebar: [...defaultLayout.regions.leftSidebar, app("one"), app("two"), app("three")]};
   const result = admitConsoleLayout(JSON.stringify({version: 1, regions}));
   expect(result.ok).toBe(true);
+});
+
+it("places Owner and Awaiting through the selected layout and restores both on reset", async () => {
+  const fixture = await publicConversationFixture({nodes: []});
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
+  const files = createLayoutFiles(undefined, () => {}, admitConsoleLayout);
+  const endpoint = "https://enrolled.example";
+  const owners = new OwnerSwitch(fixture.data.retainedBudget, async path => path === "owner" ? {owner: endpoint}
+    : {owner: endpoint, state: "ready", page: {limit: 50, filters: {}, items: []}});
+  await owners.discover();
+  const context = {model: fixture.model, owners, prefs, setPrefs() {}, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
+  const t = fixture.model.t.value;
+  const sidebar = () => host.querySelector(`aside[aria-label="${t("threads.title")}"]`)!;
+  const picker = () => [...sidebar().querySelectorAll("label")].find(el => el.textContent === t("owners.picker"));
+  const awaiting = () => [...sidebar().querySelectorAll("summary")].find(el => el.textContent === t("sidebar.needsYou"));
+  const pickerFirst = () => !!(picker()!.compareDocumentPosition(awaiting()!) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const revision = "a".repeat(64);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const select = async (leftSidebar: readonly {part: string}[]) => {
+    fetch.mockResolvedValueOnce(Response.json({...defaultLayout, regions: {...defaultLayout.regions, leftSidebar}},
+      {headers: {etag: `"${revision}"`}}));
+    await act(() => files.select("work", revision));
+  };
+  try {
+    act(() => render(<App context={context} />, host));
+    expect(pickerFirst()).toBe(true);
+    await select([...defaultLayout.regions.leftSidebar].reverse());
+    expect(pickerFirst()).toBe(false);
+    await select([{part: "thread-tools"}, {part: "thread-list"}]);
+    expect(picker()).toBeUndefined();
+    expect(awaiting()).toBeUndefined();
+    expect(sidebar().querySelector(`input[aria-label="${t("threads.search")}"]`)).not.toBeNull();
+    act(() => files.reset());
+    expect(pickerFirst()).toBe(true);
+  } finally {
+    act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
+  }
 });
 
 it("offers the built-in and named layouts as choices and keeps reset when discovery fails", async () => {

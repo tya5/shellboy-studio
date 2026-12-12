@@ -1,8 +1,8 @@
-import { AwaitingPlacement } from "./Awaiting";
-import { OwnerPicker, RemoteConversation, RemoteThreadList } from "./OwnerSwitch";
+import { SidebarParts, type SidebarSlots } from "../layout/sidebar-parts";
+import { RemoteConversation } from "./OwnerSwitch";
 import { ShellPriority } from "./ShellPriority";
 import { LayoutAppHost } from "./LayoutApp";
-import { defaultConsoleLayout, type SidebarPart } from "../layout";
+import { defaultConsoleLayout } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
@@ -398,7 +398,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
-  const sidebarParts: Record<SidebarPart, () => ComponentChildren> = {
+  const sidebarSlots: SidebarSlots = {
     "thread-tools": () => <>
       <AppSidebarTools>
         <div class="side-controls">
@@ -471,9 +471,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           appsHidden={sidebarAppsHidden}
           apps={!remote && sidebarApps.length ? sidebarApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />) : null}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
-          <OwnerPicker context={context} />
-          <AwaitingPlacement context={context} close={closeDrawer} />
-          {remote ? <RemoteThreadList context={context} owners={remote} close={closeDrawer} /> : layout.leftSidebar.map(part => typeof part === "string" ? <Fragment key={part}>{sidebarParts[part]()}</Fragment> : null)}
+          <SidebarParts parts={layout.leftSidebar} slots={sidebarSlots} context={context} close={closeDrawer} />
         </AppSidebar>
         <div class="main">
           {layout.header.map(part => <Fragment key={part}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">

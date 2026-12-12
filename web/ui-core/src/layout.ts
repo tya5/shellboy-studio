@@ -1,6 +1,10 @@
 /** Layouts describe composition only. Neither scope nor capabilities come from JSON. */
 export const LAYOUT_REGIONS = ["leftSidebar", "rightSidebar", "main", "header", "footer"] as const;
-export const LAYOUT_PARTS = ["thread-tools", "thread-list", "route-content", "route-header", "connection-status", "decisions", "activity", "thread", "app"] as const;
+export const REQUIRED_SIDEBAR_PARTS = ["thread-tools", "thread-list"] as const;
+export const OPTIONAL_SIDEBAR_PARTS = ["owner-picker", "awaiting"] as const;
+export type RequiredSidebarPart = typeof REQUIRED_SIDEBAR_PARTS[number];
+export type OptionalSidebarPart = typeof OPTIONAL_SIDEBAR_PARTS[number];
+export const LAYOUT_PARTS = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS, "route-content", "route-header", "connection-status", "decisions", "activity", "thread", "app"] as const;
 const containers = ["tabs", "horizontal", "vertical"] as const;
 export type LayoutRegion = typeof LAYOUT_REGIONS[number];
 export type LayoutPart = typeof LAYOUT_PARTS[number];
@@ -11,7 +15,7 @@ export type LayoutRejection = "size" | "json" | "version" | "format" | "bounds" 
 /** The admitted arrangement, not a document to validate in the renderer. */
 export type ConsoleLayout = Readonly<{
   design: "console";
-  leftSidebar: readonly ("thread-tools" | "thread-list" | LayoutApp)[];
+  leftSidebar: readonly (RequiredSidebarPart | OptionalSidebarPart | LayoutApp)[];
   rightSidebar: readonly ("decisions" | "activity" | "thread")[];
   main: readonly "route-content"[];
   header: readonly "route-header"[];
