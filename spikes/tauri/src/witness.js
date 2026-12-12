@@ -9,12 +9,12 @@ if (document.readyState === 'complete') start();
 else window.addEventListener('load', start, {once: true});
 
 function captureWhenReady() {
-  const visibleText = document.body.innerText;
-  // The empty conversation is the loaded state of this specific fixture.
-  if (!visibleText.includes('Disposable Tauri spike')
-    || !visibleText.includes('Send a message to start this thread.')) return;
-  const composer = document.querySelector('textarea#composer');
-  if (!composer || composer.matches(':disabled, [readonly]') || !composer.getClientRects().length) return;
+  if (!document.body.innerText.includes('Disposable Tauri spike')) return;
+  const conversation = document.querySelector('.convo[data-conversation-panel]');
+  const empty = conversation?.querySelector('.scroll-frame > .scroll > .empty-state-root');
+  const composer = conversation?.querySelector('textarea#composer');
+  if (!empty?.getClientRects().length || !composer?.getClientRects().length
+    || composer.matches(':disabled, [readonly]')) return;
 
   observer.disconnect();
   composer.focus();
