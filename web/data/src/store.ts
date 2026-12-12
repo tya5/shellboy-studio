@@ -199,7 +199,7 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, i) => id === b[i]);
 
 /** The same decoded row: every field equal (a hint can change any of them, `updated_at` or not). */
-const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary): boolean =>
+const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary | undefined): boolean =>
   a === b || (a !== undefined && JSON.stringify(a) === JSON.stringify(b));
 
 const rowBytes = (row: ThreadSummary) => 192 + retainedStringBytes(row.thread_id) + retainedStringBytes(JSON.stringify(row));
