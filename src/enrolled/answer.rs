@@ -50,15 +50,15 @@ pub(super) fn routes<O: Owner>(
         router = router
             .route(
                 "/enrolled-read/questions",
-                post(relay_questions::<O>).layer(DefaultBodyLimit::max(4096)),
+                post(relay::<O, QuestionsRequest>).layer(DefaultBodyLimit::max(4096)),
             )
             .route(
                 "/enrolled-read/answer",
-                post(relay_answer::<O>).layer(DefaultBodyLimit::max(REQUEST_LIMIT)),
+                post(relay::<O, Answer>).layer(DefaultBodyLimit::max(REQUEST_LIMIT)),
             )
             .route(
                 "/enrolled-read/check-answer",
-                post(relay_check::<O>).layer(DefaultBodyLimit::max(4096)),
+                post(relay::<O, Target>).layer(DefaultBodyLimit::max(4096)),
             );
     }
     router
@@ -275,52 +275,59 @@ async fn check<O: Owner>(
     .await?
 }
 
-async fn relay_questions<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    Json(request): Json<QuestionsRequest>,
-) -> Result<Response, StatusCode> {
-    relay::<O, Questions>(&state, &headers, QUESTIONS, &request, None).await
-}
-async fn relay_answer<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    Json(request): Json<Answer>,
-) -> Result<Response, StatusCode> {
-    relay::<O, Outcome>(
-        &state,
-        &headers,
-        ANSWER,
-        &request,
-        Some(&request.target.grant),
-    )
-    .await
-}
-async fn relay_check<O: Owner>(
-    State(state): State<AppState<O>>,
-    headers: HeaderMap,
-    Json(target): Json<Target>,
-) -> Result<Response, StatusCode> {
-    relay::<O, Outcome>(&state, &headers, CHECK, &target, Some(&target.grant)).await
+// Each fixed request binds its route, response shape and failure at both relay edges.
+trait RelayOperation: Serialize {
+    type Reply: serde::de::DeserializeOwned + Serialize;
+    const PATH: &'static str;
+    const BEFORE_FORWARD: &'static str;
+    const AFTER_FORWARD: &'static str;
+    fn grant(&self) -> Option<&str> {
+        None
+    }
 }
 
-async fn relay<O: Owner, T: serde::de::DeserializeOwned + Serialize>(
-    state: &AppState<O>,
-    headers: &HeaderMap,
-    route: &str,
-    body: &impl Serialize,
-    grant: Option<&str>,
+impl RelayOperation for QuestionsRequest {
+    type Reply = Questions;
+    const PATH: &'static str = QUESTIONS;
+    const BEFORE_FORWARD: &'static str = "unavailable";
+    const AFTER_FORWARD: &'static str = "unavailable";
+}
+
+impl RelayOperation for Answer {
+    type Reply = Outcome;
+    const PATH: &'static str = ANSWER;
+    const BEFORE_FORWARD: &'static str = "not_sent";
+    const AFTER_FORWARD: &'static str = "unconfirmed";
+    fn grant(&self) -> Option<&str> {
+        Some(&self.target.grant)
+    }
+}
+
+impl RelayOperation for Target {
+    type Reply = Outcome;
+    const PATH: &'static str = CHECK;
+    const BEFORE_FORWARD: &'static str = "unconfirmed";
+    const AFTER_FORWARD: &'static str = "unconfirmed";
+    fn grant(&self) -> Option<&str> {
+        Some(&self.grant)
+    }
+}
+
+async fn relay<O: Owner, R: RelayOperation>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<R>,
 ) -> Result<Response, StatusCode> {
-    let browser = person(state, headers)?;
+    let browser = person(&state, &headers)?;
     let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
     let owner = upstream.origin.origin().ascii_serialization();
     let response = |state| json_response(serde_json::json!({"state": state, "owner": owner}));
     let Ok(_permit) = state.global.try_acquire() else {
-        return Ok(response("not_sent"));
+        return Ok(response(R::BEFORE_FORWARD));
     };
-    let mut slot = match bounded(state, upstream.session.lock()).await {
+    let mut slot = match bounded(&state, upstream.session.lock()).await {
         Ok(slot) => slot,
-        Err(_) => return Ok(response("not_sent")),
+        Err(_) => return Ok(response(R::BEFORE_FORWARD)),
     };
     let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
         return Ok(response("sign_in_needed"));
@@ -328,11 +335,19 @@ async fn relay<O: Owner, T: serde::de::DeserializeOwned + Serialize>(
     let Some(tag) = session.answer.as_deref() else {
         return Ok(response("read_only"));
     };
-    if grant.is_some_and(|expected| !auth::same(tag, expected)) {
+    if request
+        .grant()
+        .is_some_and(|expected| !auth::same(tag, expected))
+    {
         return Ok(response("grant_changed"));
     }
-    let request = request_body(upstream.request(route).bearer_auth(&session.bearer), body)?;
-    match upstream_request::<T>(request, &state.cancel, super::BODY_LIMIT).await {
+    let Ok(request) = request_body(
+        upstream.request(R::PATH).bearer_auth(&session.bearer),
+        &request,
+    ) else {
+        return Ok(response(R::BEFORE_FORWARD));
+    };
+    match upstream_request::<R::Reply>(request, &state.cancel, super::BODY_LIMIT).await {
         Ok(result) => Ok(json_response(
             serde_json::json!({"state": "ready", "owner": owner, "result": result}),
         )),
@@ -342,10 +357,6 @@ async fn relay<O: Owner, T: serde::de::DeserializeOwned + Serialize>(
         }
         Err(StatusCode::FORBIDDEN) => Ok(response("read_only")),
         Err(StatusCode::CONFLICT) => Ok(response("grant_changed")),
-        Err(_) => Ok(response(if route == ANSWER {
-            "unconfirmed"
-        } else {
-            "unavailable"
-        })),
+        Err(_) => Ok(response(R::AFTER_FORWARD)),
     }
 }

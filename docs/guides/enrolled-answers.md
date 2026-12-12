@@ -22,6 +22,8 @@ cannot be confirmed, verify from the issuing Studio.
 Revoking the grant blocks the next action, not work the issuing Studio already
 admitted. Use `/enrolled-read/issue` to enroll again with read-only access.
 
-Each outcome names the question it belongs to, even after that question leaves
-the pending list. Dismiss a settled outcome when you no longer need it. An
-unconfirmed outcome remains available to check until the enrollment is retired.
+An unconfirmed outcome names the question even after it leaves the pending
+list. Once the answer is confirmed, its recovery action disappears; the Inbox
+briefly shows the result while open. If enrollment is retired first, a
+notice names the previous owner and directs you to verify there. You can
+dismiss that notice after reading it.

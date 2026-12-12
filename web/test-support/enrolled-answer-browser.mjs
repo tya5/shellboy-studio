@@ -14,7 +14,7 @@ const mock = createServer(async (request, response) => {
   }
   let body = "";
   for await (const chunk of request) body += chunk;
-  const name = ["A", "B", "other B"].find(value => !prompted.has(value) && body.includes(`Seed duty ${value}`));
+  const name = ["A", "B", "other B", "third B"].find(value => !prompted.has(value) && body.includes(`Seed duty ${value}`));
   if (name) prompted.add(name);
   const output = name ? [{ type: "function_call", status: "completed", call_id: `ask-${name}`, name: "shell",
     arguments: JSON.stringify({ command: `shellboy message ask --to human --text 'Saved question ${name}'` }) }]
@@ -42,7 +42,8 @@ try {
         return { thread: id, question: saved.find(request => request.excerpt === `Saved question ${name}`).message_id };
       }
       const primary = await question(name);
-      return { ...primary, second: name === "B" ? await question("other B") : undefined };
+      return { ...primary, second: name === "B" ? await question("other B") : undefined,
+        third: name === "B" ? await question("third B") : undefined };
     },
   }, async ({ a, b, code, cookie, cdp, evalPage, post, snap }) => {
     const endpoint = new URL(b.origin).host;
@@ -143,15 +144,24 @@ try {
     await wait("saved question leaves the pending list", nodes => !find(inbox(nodes), "button", question(first)) && find(inbox(nodes), "button", question(second)));
     await button(question(second));
     await enter("Second answer from laptop");
+    const toggleInbox = () => click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
+    await toggleInbox();
+    await wait("Inbox closes", nodes => inbox(nodes).length === 0);
+    await toggleInbox();
+    await status("Answer not confirmed", nodes => outcome(nodes, first));
     await click("button", "Check answer", nodes => outcome(nodes, first));
-    await status(`Answered on ${endpoint}`, nodes => outcome(nodes, first));
+    const previous = nodes => within(nodes, find(inbox(nodes), "region", "Previous answer outcome"));
+    await status(`Answered on ${endpoint}`, previous);
+    assert.equal(outcome(await tree(), first).length, 0);
     await wait("the other editor keeps its unsent draft", nodes => editor(nodes)?.value?.value === "Second answer from laptop");
     assert.equal(find(outcome(await tree(), second), "StaticText", `Answered on ${endpoint}`), undefined);
     assert.equal(b.call("message", "get", "--message", b.id.question).reply.node_id, exact.reply.node_id);
     assert.equal(b.call("message", "get", "--message", b.id.second.question).reply.state, "pending");
     await snap("studio-443-answered.png");
-    await click("button", "Dismiss outcome", nodes => outcome(nodes, first));
-    await wait("dismissed saved outcome", nodes => outcome(nodes, first).length === 0);
+    await toggleInbox();
+    await wait("Inbox closes after receipt", nodes => inbox(nodes).length === 0);
+    await toggleInbox();
+    await wait("second editor reopens without a settled outcome", nodes => editor(nodes) && previous(nodes).length === 0);
 
     await loseAcknowledgment();
     await button("Send answer");
@@ -159,11 +169,24 @@ try {
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     await button("Refresh");
     await status("Sign-in needed");
-    await status(`Verify the answer on ${endpoint}`);
+    const retired = nodes => within(nodes, find(inbox(nodes), "region", `Previous enrollment on ${endpoint}`));
+    const verify = `Verify the answer on ${endpoint} from the previous enrollment.`;
+    await status(verify, retired);
     const revoked = await tree();
     assert.equal(editor(revoked), undefined);
     assert.equal(find(inbox(revoked), "button", "Check answer"), undefined);
-    console.log("1 browser scenario passed: named question outcomes, receipt-only recovery, and revocation");
+    const replacement = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
+    assert.equal(await connect(replacement), 204);
+    await button("Refresh");
+    await button(question("Saved question third B"));
+    await enter("Draft for the new enrollment");
+    await status(verify, retired);
+    assert.equal(find(inbox(await tree()), "button", "Check answer"), undefined);
+    await click("button", "Dismiss", retired);
+    await wait("old enrollment notice dismissed", nodes => retired(nodes).length === 0);
+    assert.equal(editor(await tree())?.value?.value, "Draft for the new enrollment");
+    assert.equal(b.call("message", "get", "--message", b.id.third.question).reply.state, "pending");
+    console.log("1 browser scenario passed: receipt recovery, transient settlement, and retired-owner notice across re-enrollment");
   });
 } finally {
   mock.closeAllConnections();
