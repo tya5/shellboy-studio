@@ -57,7 +57,7 @@ export class EnrolledAnswers {
   private readonly ledger = signal<ReadonlyMap<string, Attempt>>(new Map());
   readonly owner = computed(() => this.endpoint());
   readonly state = computed(() => this.binding.value?.pages.state.value);
-  readonly permission = this.access as Readonly<typeof this.access>;
+  readonly permission = computed(() => this.access.value);
   readonly current = computed(() => {
     const question = this.focus.value, page = this.state.value;
     if (!question || page?.error || page?.transportReady === false || page?.loading || page?.refreshing) return;
@@ -67,6 +67,8 @@ export class EnrolledAnswers {
   readonly result = computed(() => {
     const question = this.focus.value;
     const attempt = question && this.ledger.value.get(key(question));
+    const header = this.state.value?.header;
+    if (attempt?.result === "unconfirmed" && header && !sameScope(header, attempt.target)) return "verify_on_owner";
     return attempt?.result ?? this.status.value;
   });
   readonly canCheck = computed(() => {
@@ -136,6 +138,7 @@ export class EnrolledAnswers {
     const page = this.state.peek();
     const question = page?.items.find(row => row.message_id === messageId);
     if (!question || page?.error || page?.transportReady === false || page?.loading || page?.refreshing || this.active.peek()) return;
+    if (this.focus.peek()?.message_id === question.message_id) return;
     batch(() => { this.focus.value = question; this.draftText.value = ""; this.status.value = undefined; });
   }
   edit(text: string): void { if (this.current.peek() && !this.active.peek() && text.length <= TEXT_LIMIT) this.draftText.value = text; }

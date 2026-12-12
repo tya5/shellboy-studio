@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import { Button } from "../system/components/Button";
+import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { Section, SectionRow } from "../system/components/Section";
 
@@ -41,12 +42,11 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
       <Button variant="ghost" disabled={busy} onClick={() => answers.pick(row.message_id)}>{row.excerpt || row.message_id}</Button>
     </SectionRow>)}
     {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
-    {current && (current.text_answer ? <section class="q" aria-label={ja ? `${owner} への回答` : `Answer to ${owner}`}>
-      <div class="question-card-text">{current.excerpt}</div>
-      <label for="enrolled-answer-text">{ja ? `${owner} への回答` : `Answer to ${owner}`}</label>
-      <textarea id="enrolled-answer-text" value={answers.draft.value} disabled={busy || held} onInput={e => answers.edit(e.currentTarget.value)} />
-      <div class="acts"><Button variant="primary" disabled={!answers.canSend.value || held} onClick={() => void answers.send()}>{ja ? "回答を送信" : "Send answer"}</Button></div>
-    </section> : <Notice>{ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}</Notice>)}
+    {current && <QuestionCard key={current.message_id} id={`enrolled-${current.message_id}`} question={current.excerpt}
+      label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
+      readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
+      textControl={{ value: answers.draft.value, edit: text => answers.edit(text), blocked: busy || held }}
+      busy={!answers.canSend.value} onAnswer={() => void answers.send()} />}
     {result && <p role="status">{captions[result]}</p>}
     {answers.canCheck.value && <Button onClick={() => void answers.check()}>{ja ? "回答を確認" : "Check answer"}</Button>}
   </div>;
