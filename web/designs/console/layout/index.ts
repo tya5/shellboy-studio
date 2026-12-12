@@ -26,11 +26,13 @@ function admitApps<T extends LayoutPart>(nodes: readonly LayoutNode[], required:
 function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed: readonly P[], required: readonly P[], sidebar = false): readonly ConsoleNode<P>[] | undefined {
   const seen = new Set<P>();
   let ownerPicker = false;
-  function visit(input: readonly LayoutNode[]): readonly ConsoleNode<P>[] | undefined {
+  function visit(input: readonly LayoutNode[], insideTabs = false): readonly ConsoleNode<P>[] | undefined {
     const result: ConsoleNode<P>[] = [];
     for (const node of input) {
       if ("container" in node) {
-        const children = visit(node.children);
+        const tabs = node.container === "tabs";
+        if (tabs && insideTabs) return;
+        const children = visit(node.children, insideTabs || tabs);
         if (!children) return;
         if (children.length) result.push(Object.freeze({ container: node.container, children }));
       } else if ("name" in node) result.push(Object.freeze({ ...node, params: Object.freeze({ ...node.params }) }));

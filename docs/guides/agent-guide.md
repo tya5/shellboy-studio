@@ -148,8 +148,9 @@ In `leftSidebar`, `rightSidebar` and `main`, use `horizontal` for equal-width
 sections, `vertical` for stacked sections, or `tabs` for keyboard-navigable
 pages. On phones, horizontal sections stack in the same order; tabs stay
 as tabs. Keep `route-content` exactly once. A layout has at most 64 nodes
-and two levels of containers. Apps may be children of those containers, or
-follow `connection-status` in the footer. Use
+and two levels of containers. Do not nest `tabs` inside `tabs`. Tabs can sit
+inside `horizontal` or `vertical`, or contain them. Apps may be children of
+those containers, or follow `connection-status` in the footer. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
 declared string launch values. Use `compact` or `regular` for height. There are
 no owner URLs, permissions, CSS, free positioning, or file-viewer slots.
