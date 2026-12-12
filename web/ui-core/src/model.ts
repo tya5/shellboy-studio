@@ -1,3 +1,4 @@
+import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import { OWN_SEND_CAPACITY } from "../../data/src/protocol";
 import type { TrimAskSettlement } from "./thread-trim";
 import { ShellActivity } from "./shell-activity";
@@ -120,6 +121,7 @@ export interface AppModelOptions {
   unreadPreferences?: UnreadPreferences;
   data: ShellboyData;
   pending?: PendingAdapter;
+  enrolledAnswers?: EnrolledAnswers | undefined;
   lang?: Lang;
   /** Current time source for ages. */
   nowMs?: () => number;
@@ -215,6 +217,7 @@ export class AppModel {
   readonly ops: Operations;
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
   readonly pending: PendingAdapter;
+  readonly enrolledAnswers?: EnrolledAnswers | undefined;
   private readonly emptyPanelReads: ThreadPanelReads;
   get replyPages() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection());
@@ -397,6 +400,7 @@ export class AppModel {
     this.scheduler = options.scheduler;
     this.unreadPreferences = options.unreadPreferences;
     this.data = options.data;
+    this.enrolledAnswers = options.enrolledAnswers;
     this.shellActivity = new ShellActivity({ data: this.data, handle: this.handle, route: this.route,
       connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
       running: () => this.work.value.running, holds: () => this.ownHoldFacts.value, threadCancel: () => this.threadReads });

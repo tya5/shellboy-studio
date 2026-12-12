@@ -1,4 +1,6 @@
-//! One opt-in Studio-to-Studio read session. Neither bridge persists remote facts.
+//! One opt-in Studio-to-Studio session. Neither bridge persists remote facts.
+mod answer;
+mod grant;
 use crate::{
     auth,
     owner::Owner,
@@ -12,6 +14,7 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use grant::{Grant, Slot};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use shellboy::protocol::{Command, ThreadListArgs};
@@ -36,17 +39,6 @@ pub(crate) struct Enrolled {
     upstream: Option<Upstream>,
 }
 
-#[derive(Default)]
-enum Slot {
-    #[default]
-    Empty,
-    Pending {
-        code: String,
-        expires: Instant,
-    },
-    Granted(String),
-}
-
 struct Upstream {
     origin: Url,
     client: reqwest::Client,
@@ -56,6 +48,7 @@ struct Upstream {
 struct Session {
     browser: String,
     bearer: String,
+    answer: Option<String>,
 }
 
 impl Enrolled {
@@ -114,6 +107,7 @@ pub(crate) fn routes<O: Owner>(
     if enrolled.issuer.is_some() {
         router = router
             .route("/enrolled-read/issue", post(issue::<O>))
+            .route("/enrolled-read/issue-answer", post(issue_answer::<O>))
             .route("/enrolled-read/revoke", post(revoke::<O>))
             .route(REDEEM, post(redeem::<O>).layer(DefaultBodyLimit::max(256)))
             .route(READ, post(page::<O>).layer(DefaultBodyLimit::max(4096)))
@@ -138,7 +132,7 @@ pub(crate) fn routes<O: Owner>(
                 post(thread_list::<O>).layer(DefaultBodyLimit::max(4096)),
             );
     }
-    router
+    answer::routes(router, enrolled)
 }
 
 fn person<O>(state: &AppState<O>, headers: &HeaderMap) -> Result<String, StatusCode> {
@@ -177,12 +171,6 @@ struct Code {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Grant {
-    bearer: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct PageRequest {
     cursor: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -204,7 +192,22 @@ async fn issue<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    person(&state, &headers)?;
+    issue_scope(&state, &headers, false).await
+}
+
+async fn issue_answer<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    issue_scope(&state, &headers, true).await
+}
+
+async fn issue_scope<O: Owner>(
+    state: &AppState<O>,
+    headers: &HeaderMap,
+    answer: bool,
+) -> Result<Response, StatusCode> {
+    person(state, headers)?;
     let mut slot = state
         .enrolled
         .issuer
@@ -221,6 +224,7 @@ async fn issue<O: Owner>(
     *slot = Slot::Pending {
         code: digest(&code),
         expires: Instant::now() + auth::PAIRING_TTL,
+        answer,
     };
     Ok(json_response(Code { code }))
 }
@@ -253,17 +257,7 @@ async fn redeem<O: Owner>(
         .expect("issuer route")
         .lock()
         .await;
-    if !valid_hex(&code.code)
-        || !matches!(&*slot, Slot::Pending { code: expected, expires } if *expires > Instant::now() && auth::same(expected, &digest(&code.code)))
-    {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let bearer = format!(
-        "{PREFIX}{}",
-        auth::random_hex().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    );
-    *slot = Slot::Granted(digest(&bearer));
-    Ok(json_response(Grant { bearer }))
+    Ok(json_response(slot.redeem(&code.code, Instant::now())?))
 }
 
 async fn page<O: Owner>(
@@ -323,16 +317,20 @@ async fn window<O: Owner>(
     Ok(json_response(window))
 }
 
+fn bearer(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    machine(headers)?;
+    text(headers, header::AUTHORIZATION)
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| value.strip_prefix(PREFIX).is_some_and(valid_hex))
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
 async fn granted_read<O: Owner, T: DeserializeOwned>(
     state: &AppState<O>,
     headers: &HeaderMap,
     command: Command,
 ) -> Result<T, StatusCode> {
-    machine(headers)?;
-    let bearer = text(headers, header::AUTHORIZATION)
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| value.strip_prefix(PREFIX).is_some_and(valid_hex))
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let bearer = bearer(headers)?;
     let permit = state
         .global
         .try_acquire()
@@ -344,7 +342,7 @@ async fn granted_read<O: Owner, T: DeserializeOwned>(
         .expect("issuer route")
         .lock()
         .await;
-    if !matches!(&*slot, Slot::Granted(expected) if auth::same(expected, &digest(bearer))) {
+    if !slot.permits(bearer) {
         return Err(StatusCode::UNAUTHORIZED);
     }
     drop(slot);
@@ -362,8 +360,11 @@ async fn receive<T: DeserializeOwned>(
     mut response: reqwest::Response,
     bound: usize,
 ) -> Result<T, StatusCode> {
-    if response.status() == StatusCode::UNAUTHORIZED {
-        return Err(StatusCode::UNAUTHORIZED);
+    if matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::CONFLICT
+    ) {
+        return Err(response.status());
     }
     if response.status() != StatusCode::OK
         || response.content_length().is_some_and(|n| n > bound as u64)
@@ -430,6 +431,7 @@ async fn connect<O: Owner>(
     *slot = Some(Session {
         browser,
         bearer: grant.bearer,
+        answer: grant.answer.filter(|tag| valid_hex(tag)),
     });
     Ok(StatusCode::NO_CONTENT)
 }
