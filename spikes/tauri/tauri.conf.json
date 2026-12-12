@@ -1,0 +1,7 @@
+{
+  "productName": "Studio Tauri Spike",
+  "identifier": "dev.shellboy.studio-spike",
+  "build": { "frontendDist": "assets" },
+  "app": { "windows": [], "withGlobalTauri": false },
+  "bundle": { "active": false }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "studio-tauri-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tauri = "=2.13.0"
+
+[build-dependencies]
+tauri-build = "=2.8.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "=0.6.2"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSImage"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSData", "NSError"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["WKWebView", "WKSnapshotConfiguration", "objc2-app-kit", "block2"] }
+
+[profile.dev]
+debug = 0
+incremental = false
