@@ -497,6 +497,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
+          <div class="shell-priority"><div class="shell-required">
           {layout.main.map(part => <section key={part} class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
@@ -504,7 +505,9 @@ function AppSurface({ context }: { context: DesignContext }) {
             </SectionLayoutContext.Provider>
           </section>)}
           {layout.footer.includes("connection-status") ? statusFooter : null}
+          </div>
           {footerApps.length > 0 ? <div class="shell-app-slots">{footerApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />)}</div> : null}
+          </div>
           <nav class="tabbar" aria-label={t("nav.views")}>
             <NavItem {...inboxNav} />
             <NavItem {...conversationNav} />
