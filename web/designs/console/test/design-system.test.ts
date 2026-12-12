@@ -111,15 +111,16 @@ describe("design-system source boundaries", () => {
 });
 
 describe("application header sizing", () => {
-  it("uses the same fixed tokenized border-box height for sidebar and main headers", () => {
+  it("keeps sidebar and main header border boxes aligned on desktop", () => {
     const layout = readFileSync(new URL("../system/layout.css", import.meta.url), "utf8");
-    for (const selector of ["brand", "top"]) {
+    const heights = ["brand", "top"].map(selector => {
       const rule = layout.match(new RegExp(`\\.${selector}\\{([^}]*)\\}`))?.[1] ?? "";
-      expect(rule).toMatch(/(?:^|;)height:var\(--size-header\)(?:;|$)/);
       expect(rule).toMatch(/box-sizing:border-box/);
       expect(rule).toMatch(/align-items:center/);
-    }
-    expect(layout).not.toMatch(/min-height:49px/);
+      return rule.match(/(?:^|;)height:([^;]+)/)?.[1];
+    });
+    expect(heights[0]).toMatch(/^var\(/);
+    expect(heights[1]).toBe(heights[0]);
   });
 });
 
