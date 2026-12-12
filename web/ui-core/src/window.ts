@@ -311,12 +311,20 @@ export class ConversationWindow {
     return this.offsetOf(a.ordinal) + a.offset;
   }
 
+  /** Semantic evidence only: an unloaded edge cannot reattach the viewport. */
+  viewportMayFollow(ref: WindowAcceptedSnapshot): boolean {
+    if (this.jumping || this.total === 0) return true;
+    if (this.tailCancel || this.verifying || this.tailAgain) return this.following.peek();
+    return ref.range?.last === this.total - 1;
+  }
+
   /** Tell what shows. Cancels reads that left the margin now; requests what entered it after a pause. */
-  view(scrollTop: number, clientHeight: number, atBottom: boolean, viewport?: { ordinal: number; totalHeight: number; range?: WindowAcceptedSnapshot["range"] }): void {
+  view(scrollTop: number, clientHeight: number, atBottom: boolean, viewport?: { ordinal: number | undefined; totalHeight: number; range?: WindowAcceptedSnapshot["range"]; previousFollowing?: boolean }): void {
     if (this.disposed) return;
+    const wasFollowing = viewport?.previousFollowing ?? this.following.peek();
     if (this.jumping && atBottom) return; // keep the old reading position until the target window arrives
     // A second detach cancels the read, not the deferred hint.
-    if (!atBottom && (this.jumping || (this.following.peek() && this.newer.peek()))) {
+    if (!atBottom && (this.jumping || (wasFollowing && this.newer.peek()))) {
       this.jumping = false;
       this.tailCancel?.cancel();
       this.tailCancel = undefined;
@@ -327,16 +335,19 @@ export class ConversationWindow {
     this.viewTop = scrollTop;
     this.viewHeight = clientHeight;
     if (this.total === 0) return;
-    this.lastAnchor = viewport && this.isLoaded(viewport.ordinal) ? { ordinal: viewport.ordinal, nodeId: this.itemAt(viewport.ordinal)?.node_id, offset: 0 } : this.anchor(scrollTop);
+    if (viewport?.ordinal !== undefined && this.isLoaded(viewport.ordinal)) {
+      this.lastAnchor = { ordinal: viewport.ordinal, nodeId: this.itemAt(viewport.ordinal)?.node_id, offset: 0 };
+    } else if (viewport?.previousFollowing === undefined) this.lastAnchor = this.anchor(scrollTop);
     const now = viewport?.range ?? this.renderRange();
     if (!now) return;
     // Pixels cannot navigate across an unloaded gap. Run switches are explicit and bump version.
     // The scroller's end is the path's end: trailing nodes that draw nothing have no height to reach.
     // Missing tail evidence is not a user detach and cannot create follow intent.
     const pendingTail = !!this.tailCancel || this.verifying || this.tailAgain;
-    const follow = atBottom && (pendingTail ? this.following.peek() : now.last === this.total - 1);
-    if (follow !== this.following.peek()) {
-      this.following.value = follow;
+    const managed = viewport?.previousFollowing !== undefined;
+    const follow = managed ? atBottom : atBottom && (pendingTail ? wasFollowing : now.last === this.total - 1);
+    if (follow !== wasFollowing) {
+      if (!managed) this.following.value = follow;
       if (follow && this.newer.peek()) void this.readTail();
     }
     this.updateBucketPins();

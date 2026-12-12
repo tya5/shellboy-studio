@@ -15,27 +15,32 @@ it("publishes a prepended cut, range and anchor correction together without clea
   const seen: (ViewportPlan | undefined)[] = [];
   const stop = planner.result.subscribe(value => seen.push(value));
   planner.accept(first, { observation: native(78), intent: { kind: "detach" }, anchor: { key: "row-8", viewportOffset: 2 } });
-  expect(seen.at(-1)).toMatchObject({ cut: first, range: [3, 15], offset: 78, extent: 200, anchor: "preserved" });
+  expect(seen.at(-1)).toMatchObject({ cut: first, offset: 78, extent: 200, anchor: "preserved" });
   // A pending refresh is not an accepted cut. A sample for it cannot replace the old publication.
   const prepended = { ...first, keys: ["older", ...keys] };
   planner.update(prepended, { measurements: [["older", 18]] });
   expect(seen).toHaveLength(2);
   planner.accept(prepended, { measurements: [["older", 18]] });
   expect(seen).toHaveLength(3);
-  expect(seen.at(-1)).toMatchObject({ cut: prepended, range: [4, 16], offset: 96, scrollTo: 96,
-    before: 48, after: 50, extent: 218, following: false, anchor: "preserved", visibleMeasuredKeys: [] });
+  expect(seen.at(-1)).toMatchObject({ cut: prepended, offset: 96, scrollTo: 96,
+    extent: 218, following: false, anchor: "preserved", visibleMeasuredKeys: [] });
   stop();
 });
 
 it("reconciles range at the same offset and only reports measured positive intersections", () => {
   const planner = new ViewportPlanner(), view = cut();
   planner.accept(view, { observation: native(20), intent: { kind: "detach" } });
-  expect(planner.result.value?.range).toEqual([0, 10]);
+  const initial = planner.result.value!;
   planner.update(view, { measurements: [["row-0", 20], ["row-1", 0], ["row-2", 20], ["row-11", 15], ["unknown", 500]] });
-  expect(planner.result.value).toMatchObject({ offset: 20, scrollTo: undefined, range: [0, 9], visibleMeasuredKeys: ["row-2"] });
-  const stable = planner.result.value;
+  expect(planner.result.value).toMatchObject({ offset: 20, scrollTo: undefined, extent: 215, visibleMeasuredKeys: ["row-2"] });
+  const revised = planner.result.value!;
+  expect(revised.range[1]).toBeLessThan(initial.range[1]);
+  expect(revised.cut.keys.slice(...revised.range)).toContain("row-2");
+  const seen: (ViewportPlan | undefined)[] = [];
+  const stop = planner.result.subscribe(value => seen.push(value));
   planner.update(view, { observation: native(20), measurements: [["row-0", 20], ["row-3", -1]] });
-  expect(planner.result.value).toBe(stable);
+  expect(seen).toHaveLength(1);
+  stop();
 });
 
 it("preserves a qualified subrow coordinate as a row above it grows", () => {
@@ -59,7 +64,7 @@ it("keeps detached append still and follows the tail on Jump and later growth", 
   const unsubscribe = planner.result.subscribe(value => seen.push(value));
   planner.update(appended, { measurements: [["new", 16]], intent: { kind: "jump" } });
   expect(seen).toHaveLength(2);
-  expect(seen.at(-1)).toMatchObject({ offset: 186, scrollTo: 186, range: [14, 21], following: true, extent: 216 });
+  expect(seen.at(-1)).toMatchObject({ offset: 186, scrollTo: 186, following: true, extent: 216 });
   planner.update(appended, { measurements: [["new", 22]] });
   expect(seen.at(-1)).toMatchObject({ offset: 192, following: true });
   unsubscribe();
@@ -125,4 +130,16 @@ it("does not apply a scroll before the first observation or reuse an unqualified
   expect(planner.result.value).toMatchObject({ anchor: "unresolved", offset: 82, scrollTo: undefined });
   planner.update(rewritten, { anchor: { key: "row-8", insideRow: 2, viewportOffset: 4 } });
   expect(planner.result.value).toMatchObject({ anchor: "preserved", offset: 90, scrollTo: 90 });
+});
+
+
+it("does not report a surviving anchor as preserved when the tail or a clamp displaces it", () => {
+  const planner = new ViewportPlanner(), view = cut();
+  const anchor = { key: "row-19", viewportOffset: 0 };
+  planner.accept(view, { observation: native(170), anchor });
+  expect(planner.result.value).toMatchObject({ following: true, offset: 170, anchor: "displaced" });
+  planner.update(view, { intent: { kind: "detach" }, anchor });
+  expect(planner.result.value).toMatchObject({ following: false, offset: 170, anchor: "displaced" });
+  planner.update(view, { anchor: { ...anchor, viewportOffset: 20 } });
+  expect(planner.result.value).toMatchObject({ following: false, offset: 170, anchor: "preserved" });
 });

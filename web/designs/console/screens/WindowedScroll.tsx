@@ -1,4 +1,5 @@
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
+import { batch } from "@preact/signals-core";
 import type { ComponentChildren, VNode } from "preact";
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { materializeHistoryPresentation, type AppModel, type ConversationRow, type ConversationWindow } from "../../../ui-core/src";
@@ -8,6 +9,8 @@ import { EmptyState } from "../system/components/EmptyState";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 
+import { scrollTarget } from "../../../ui-core/src/scroll-intent";
+import { ViewportPlanner } from "../../../ui-core/src/viewport-planner";
 import { conversationViewport, type MountedViewport } from "./conversationViewport";
 import { measureAcceptedRows } from "./acceptedRowMeasure";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
@@ -21,15 +24,11 @@ export function heldRange(visible: { first: number; last: number }, total: numbe
   return range;
 }
 
-function mountedRange(geometry: MountedViewport["geometry"], top: number, height: number, following: boolean, acceptedCount: number): readonly [number, number] {
-  return acceptedCount <= 8 || height <= 0 ? [0, geometry.keys.length] : geometry.range(top, height, following);
-}
-
 type HeldRef<T> = { current: T };
 
 /** Context can outlive a render; none of these functions closes over its reader or scroll port. */
-function useMountedViewport(viewportState: { height: number; following: boolean; fallback: number }, focusedKey: string | undefined,
-  lastTop: HeldRef<number>, active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, string>>,
+function useMountedViewport(inputs: Omit<import("./conversationViewport").ConversationViewport, "commit" | "mount">,
+  active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, string>>,
   byKey: HeldRef<Map<string, HTMLElement>>, dirty: HeldRef<Set<HTMLElement>>, resize: HeldRef<ResizeObserver | undefined>) {
   const mount = useCallback((key: string, element: HTMLElement | null) => {
     const old = byKey.current.get(key);
@@ -40,7 +39,7 @@ function useMountedViewport(viewportState: { height: number; following: boolean;
     }
   }, []);
   const commit = useCallback((viewport: MountedViewport | undefined) => { active.current = viewport; }, []);
-  return useMemo(() => ({ following: viewportState.following, fallback: viewportState.fallback, focusedKey, range: (geometry: MountedViewport["geometry"], top: number, acceptedCount: number) => mountedRange(geometry, top, viewportState.height, viewportState.following, acceptedCount), get top() { return lastTop.current; }, mount, commit }), [viewportState, focusedKey]);
+  return useMemo(() => ({ ...inputs, mount, commit }), [inputs.planner, inputs.scope, inputs.publication, inputs.fallback, inputs.focusedKey]);
 }
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
@@ -72,37 +71,29 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
 
   const active = useRef<MountedViewport>();
   const [focusedKey, setFocusedKey] = useState<string>();
-  const lastTop = useRef(0);
+  const planner = useMemo(() => new ViewportPlanner(renderAcceptedView ? win.following : undefined), [win, !!renderAcceptedView]);
   const fallbackProbe = useRef<HTMLDivElement>(null);
-  const [viewportState, setViewport] = useState({height: 0, following: true, fallback: 0});
-  const refreshViewport = (box: HTMLElement, start: number) => {
-    const top = Math.max(0, box.scrollTop - start), height = box.clientHeight;
-    lastTop.current = top;
-    const following = intent.current.following && win.following.peek();
-    const fallback = fallbackProbe.current?.getBoundingClientRect().height ?? 0;
-    setViewport(previous => previous.height === height && previous.following === following && previous.fallback === fallback
-      ? previous : {height, following, fallback});
-    const current = active.current;
-    if (current) current.reconcile(mountedRange(current.geometry, top, height, following, current.acceptedCount));
-  };
+  const [fallback, setFallback] = useState(0);
   const mounted = useRef(new Map<Element, string>());
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
-  const viewport = useMountedViewport(viewportState, focusedKey, lastTop, active, mounted, byKey, dirty, resize);
-  const tellWindow = (box: HTMLElement, start: number, following: boolean) => {
+  const viewport = useMountedViewport({ planner, scope: accepted ? win.acceptedView.currentCapability : win,
+    publication: accepted ?? win, fallback, focusedKey }, active, mounted, byKey, dirty, resize);
+  const tellWindow = (box: HTMLElement, start: number, following: boolean, previousFollowing?: boolean) => {
     const top = box.scrollTop - start;
     const current = active.current;
-    const index = current?.geometry.locate(top);
+    const plan = planner.result.peek();
+    const index = plan?.cut === current?.cut ? plan?.topIndex : undefined;
     const ordinal = index === undefined ? undefined : current?.ordinals[index];
-    win.view(top, box.clientHeight, following, ordinal === undefined || !current ? undefined : { ordinal, totalHeight: current.geometry.offset(current.geometry.keys.length), range: accepted?.range });
-    if (renderAcceptedView) refreshViewport(box, start);
+    win.view(top, box.clientHeight, following, previousFollowing === undefined || !plan ? undefined : { ordinal, totalHeight: plan.extent, range: accepted?.range, previousFollowing });
+    if (renderAcceptedView) setFallback(fallbackProbe.current?.getBoundingClientRect().height ?? 0);
     if (onVisibleNodes && accepted && win.acceptedView.isCurrent(accepted)) {
-      const ids = current?.geometry.visibleIndices(top, box.clientHeight).flatMap(index => {
-        const id = current.nodeIds[index];
-        return id === undefined || !byKey.current.has(current.geometry.keys[index]!) ? [] : [id];
-      });
-      onVisibleNodes(accepted, ids ?? []);
+      const ids = current && plan?.cut === current.cut ? plan.visibleMeasuredKeys.flatMap(key => {
+        const id = current.nodeIds[current.cut.keys.indexOf(key)];
+        return id === undefined || !byKey.current.has(key) ? [] : [id];
+      }) : [];
+      onVisibleNodes(accepted, ids);
     }
   };
   const readingIndex = useMemo(() => ({
@@ -144,24 +135,25 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     const box = el.current;
     if (!box || win.status.peek() === "loading" || (renderAcceptedView && !win.acceptedView.isCurrent(accepted!))) return;
     let start = 0;
-    writer.current.run(port, {
+    let measurements: [string, number][] = [];
+    let previousFollowing = win.following.peek();
+    const transact = () => writer.current.run(port, {
         measure: (ref) => {
           if (renderAcceptedView && ref !== accepted) return;
           start = rowOrigin(box);
           // Read native motion before measurements and tail correction can overwrite it.
-          if (intent.current.detachBeforeLayout(box, () => { win.pathChanged.value = false; })) {
+          if (!active.current && intent.current.detachBeforeLayout(box, () => { win.pathChanged.value = false; })) {
             const context = accepted ? readingContext(accepted, () => win.acceptedView.isCurrent(accepted)) : undefined;
             readingAnchor.current.capture(box, context);
           }
           const current = active.current;
           if (current) {
+            measurements = [];
             for (const node of dirty.current) {
               const key = mounted.current.get(node);
-              if (key !== undefined) current.geometry.measure(key, node.getBoundingClientRect().height);
+              if (key !== undefined) measurements.push([key, node.getBoundingClientRect().height]);
             }
             dirty.current.clear();
-            const { geometry, spacers } = current;
-            for (const { node, from, to } of spacers) node.style.height = `${geometry.offset(to) - geometry.offset(from)}px`;
           } else {
             const changes: [number, number][] = [];
             if (!renderAcceptedView) for (const child of box.querySelectorAll<HTMLElement>("[data-o]"))
@@ -174,24 +166,56 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           const context = accepted ? readingContext(accepted, () => port.acceptedView.isCurrent(_ref) && win.acceptedView.isCurrent(accepted)) : undefined;
 
           const heading = headingAnchor.current.peek();
+          const current = active.current;
           const delta = heading?.delta ?? readingAnchor.current.correction(box, context);
           return {
             ownsScrollRequest: false,
             consume: () => { if (heading) headingAnchor.current.consume(heading); },
             write: () => {
-              const following = intent.current.following && win.following.peek();
-              if (following) intent.current.program(box, box.scrollHeight);
-              else if (delta !== undefined) intent.current.program(box, box.scrollTop + delta);
-              else if (request) intent.current.program(box, request.target + start);
-              else if (origin.current !== undefined && start !== origin.current)
-                intent.current.program(box, box.scrollTop + start - origin.current);
+              if (current && accepted) {
+                previousFollowing = planner.following;
+                const sample = { scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight };
+                const moved = planner.accept(current.cut, { measurements,
+                  observation: { kind: "native", sample, origin: start, mayFollow: win.viewportMayFollow(accepted) },
+                  correction: {
+                    heading: heading ? box.scrollTop + heading.delta : undefined,
+                    reading: !heading && delta !== undefined ? box.scrollTop + delta : undefined,
+                    request: request === undefined ? undefined : request.target + start,
+                    origin: origin.current === undefined || origin.current === start ? undefined : box.scrollTop + start - origin.current,
+                  },
+                });
+                if (moved) {
+                  win.pathChanged.value = false;
+                  if (previousFollowing && !planner.following) readingAnchor.current.capture(box, context);
+                }
+                if (!context?.isCurrent()) return;
+                const plan = planner.result.peek()!;
+                for (const { from, to, node } of current.spacers) node.style.height = `${plan.offsets[to]! - plan.offsets[from]!}px`;
+                const target = plan.nativeTarget;
+                if (target !== undefined) {
+                  const bounded = scrollTarget(box, target === "end" ? box.scrollHeight : target);
+                  if (bounded !== undefined) box.scrollTop = bounded;
+                }
+                planner.update(current.cut, { observation: { kind: "program", sample: box, origin: start } });
+                tellWindow(box, start, planner.following, previousFollowing);
+              } else {
+                if (intent.current.following && win.following.peek()) intent.current.program(box, box.scrollHeight);
+                else if (delta !== undefined) intent.current.program(box, box.scrollTop + delta);
+                else if (request) intent.current.program(box, request.target + start);
+                else if (origin.current !== undefined && start !== origin.current)
+                  intent.current.program(box, box.scrollTop + start - origin.current);
+                tellWindow(box, start, intent.current.following);
+              }
               origin.current = start;
-              tellWindow(box, start, intent.current.following);
             },
-            capture: () => readingAnchor.current.capture(box, context),
+            capture: () => {
+              readingAnchor.current.capture(box, context);
+            },
           };
         },
     });
+    if (active.current) batch(transact);
+    else transact();
   };
 
   // One frame belongs to this mounted scroll root; RO delivery only invalidates it.
@@ -208,6 +232,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     active.current = undefined;
     cancelFrame();
     writer.current.cancel();
+    planner.release();
   }, [win]);
   useLayoutEffect(() => {
     if (typeof ResizeObserver === "undefined") return;
@@ -300,19 +325,26 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
       }}
       onClickCapture={(e) => {
         const heading = (e.target as Element).closest<HTMLElement>(".step summary");
-        if (heading && !intent.current.following) headingAnchor.current.capture(heading);
+        if (heading && !(active.current ? planner.following : intent.current.following)) headingAnchor.current.capture(heading);
       }}
-      onWheel={(e) => { if (e.deltaY < 0 && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); intent.current.wheel(e.deltaY); if (!intent.current.following) win.following.value = false; }}
-      onTouchStart={(e) => { if (e.touches[0]) { touchY.current = e.touches[0].clientY; intent.current.touchStart(e.touches[0].clientY); } }}
-      onTouchMove={(e) => { if (e.touches[0]) { const y = e.touches[0].clientY; if (touchY.current !== undefined && y > touchY.current && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); touchY.current = y; intent.current.touchMove(y); } if (!intent.current.following) win.following.value = false; }}
-      onKeyDown={(e) => { if (["PageUp", "Home", "ArrowUp"].includes(e.key) && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); intent.current.key(e.key); if (!intent.current.following) win.following.value = false; }}
-      onScroll={(e) => {
+      onWheel={(e) => { if (e.deltaY < 0 && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); if (active.current) planner.gesture({ kind: "upward", upward: e.deltaY < 0 }); else { intent.current.wheel(e.deltaY); if (!intent.current.following) win.following.value = false; } }}
+      onTouchStart={(e) => { if (e.touches[0]) { touchY.current = e.touches[0].clientY; if (active.current) planner.gesture({ kind: "touch-start", y: e.touches[0].clientY }); else intent.current.touchStart(e.touches[0].clientY); } }}
+      onTouchMove={(e) => { if (e.touches[0]) { const y = e.touches[0].clientY; if (touchY.current !== undefined && y > touchY.current && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); touchY.current = y; if (active.current) planner.gesture({ kind: "touch-move", y }); else { intent.current.touchMove(y); if (!intent.current.following) win.following.value = false; } } }}
+      onKeyDown={(e) => { if (["PageUp", "Home", "ArrowUp"].includes(e.key) && e.currentTarget.scrollHeight <= e.currentTarget.clientHeight) win.requestOlder(); if (active.current) planner.gesture({ kind: "upward", upward: ["PageUp", "Home", "ArrowUp"].includes(e.key) }); else { intent.current.key(e.key); if (!intent.current.following) win.following.value = false; } }}
+      onScroll={(e) => batch(() => {
         if (win.status.peek() === "loading") return;
         const b = e.currentTarget;
-        tellWindow(b, rowOrigin(b), intent.current.scroll(b, () => { win.pathChanged.value = false; }));
+        const start = rowOrigin(b);
+        const current = active.current;
+        if (current && accepted) {
+          const previous = planner.following;
+          const moved = planner.accept(current.cut, { observation: { kind: "native", sample: b, origin: start, mayFollow: win.viewportMayFollow(accepted) } });
+          if (moved) win.pathChanged.value = false;
+          tellWindow(b, start, planner.following, previous);
+        } else tellWindow(b, start, intent.current.scroll(b, () => { win.pathChanged.value = false; }));
         const context = accepted ? readingContext(accepted, () => win.acceptedView.isCurrent(accepted)) : undefined;
         readingAnchor.current.capture(b, context);
-      }}
+      })}
     >
       {win.pathChanged.value ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => { win.pathChanged.value = false; }}>{t("common.close")}</Button>}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (

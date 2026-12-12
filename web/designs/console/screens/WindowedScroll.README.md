@@ -7,3 +7,10 @@ binding samples the scroller, applies a planned offset only when needed, and
 records the actual post-write offset. Both native scroll and pre-layout
 observations use the same policy. Heading and reading anchors, the single
 current-view writer, and the Window demand channel retain their existing owners.
+
+For the accepted keyed surface, `ui-core/src/viewport-planner.ts` owns the
+live measurement index and computed range, correction, and follow. Console
+passes the accepted slot sequence and current DOM facts, and applies the plan
+through the existing transaction. Window supplies tail evidence and keeps
+semantic read demand; it does not measure the same keyed slots. Focus pins
+and exact paragraph/heading qualification remain at the DOM boundary.
