@@ -9,7 +9,7 @@ export function EnrolledInbox({ answers, lang }: { answers: EnrolledAnswers; lan
   const [open, setOpen] = useState(false);
   if (!endpoint) return null;
   const owner = new URL(endpoint).host;
-  return <Section title={lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`} disclosure={{ open, onToggle: setOpen }}>
+  return <Section title={lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`} disclosure={{ open, onToggle: event => setOpen(event.currentTarget.open) }}>
     {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} />}
   </Section>;
 }
