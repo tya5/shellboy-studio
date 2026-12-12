@@ -78,11 +78,13 @@ it("admits a valid layout containing three Apps", () => {
   expect(result.ok).toBe(true);
 });
 
-it("places Owner and Awaiting through the selected layout and restores both on reset", async () => {
+it("keeps Owner and Awaiting in default placement when selecting or restoring a #439 layout", async () => {
   const fixture = await publicConversationFixture({nodes: []});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
-  const files = createLayoutFiles(undefined, () => {}, admitConsoleLayout);
+  let saved: string | undefined;
+  const persist = (id: string | undefined) => { saved = id; };
+  const files = createLayoutFiles(undefined, persist, admitConsoleLayout);
   const endpoint = "https://enrolled.example";
   const owners = new OwnerSwitch(fixture.data.retainedBudget, async path => path === "owner" ? {owner: endpoint}
     : {owner: endpoint, state: "ready", page: {limit: 50, filters: {}, items: []}});
@@ -96,22 +98,37 @@ it("places Owner and Awaiting through the selected layout and restores both on r
   const revision = "a".repeat(64);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
+  const legacy = [{part: "thread-list"}, {part: "thread-tools"}];
+  const response = (leftSidebar: readonly {part: string}[]) => Response.json(
+    {...defaultLayout, regions: {...defaultLayout.regions, leftSidebar}}, {headers: {etag: `"${revision}"`}});
   const select = async (leftSidebar: readonly {part: string}[]) => {
-    fetch.mockResolvedValueOnce(Response.json({...defaultLayout, regions: {...defaultLayout.regions, leftSidebar}},
-      {headers: {etag: `"${revision}"`}}));
+    fetch.mockResolvedValueOnce(response(leftSidebar));
     await act(() => files.select("work", revision));
+  };
+  const precedes = (first: Element, second: Element) => !!(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const threadSearch = () => sidebar().querySelector(`input[aria-label="${t("threads.search")}"]`)!;
+  const tree = () => sidebar().querySelector('[role="tree"]')!;
+  const expectLegacyPlacement = () => {
+    expect(pickerFirst()).toBe(true);
+    expect(precedes(awaiting()!, tree())).toBe(true);
+    expect(precedes(tree(), threadSearch())).toBe(true);
   };
   try {
     act(() => render(<App context={context} />, host));
     expect(pickerFirst()).toBe(true);
     await select([...defaultLayout.regions.leftSidebar].reverse());
     expect(pickerFirst()).toBe(false);
-    await select([{part: "thread-tools"}, {part: "thread-list"}]);
-    expect(picker()).toBeUndefined();
-    expect(awaiting()).toBeUndefined();
-    expect(sidebar().querySelector(`input[aria-label="${t("threads.search")}"]`)).not.toBeNull();
-    act(() => files.reset());
+    await select(legacy);
+    expectLegacyPlacement();
+    act(() => render(null, host));
+    const restored = createLayoutFiles(saved, persist, admitConsoleLayout);
+    fetch.mockResolvedValueOnce(response(legacy));
+    await restored.restore();
+    act(() => render(<App context={{...context, layoutFiles: restored}} />, host));
+    expectLegacyPlacement();
+    act(() => restored.reset());
     expect(pickerFirst()).toBe(true);
+    expect(precedes(threadSearch(), tree())).toBe(true);
   } finally {
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
   }

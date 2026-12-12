@@ -12,7 +12,7 @@ read and validated again on each browser load. There is no editor or watcher.
   "children": [...] }`. `tabs`, `horizontal`, and `vertical` are schema
   vocabulary. The Console implements the inspector tabs in phase 1. List containers are reserved. Installed `app` leaves can follow the fixed sidebar or footer parts. The host owns their compact and regular heights, and validates the exact owning Thread before mounting the same sandboxed frame used in Apps.
 - The Console requires each shell part exactly once in its supported region,
-  except the optional enrolled-owner sidebar controls described below. Reorder the sidebar leaves or inspector tabs by changing
+  except the enrolled-owner sidebar controls, whose placement can be omitted. Reorder the sidebar leaves or inspector tabs by changing
   their list order. Stable tab IDs keep actions and focus independent of order.
 - Do not put colours, fonts, CSS, arbitrary sizes, owner URLs, or actions in
   the file. An App leaf names a registered artifact and its expected Thread. Chrome retains the sidebar drawers, inspector sheet, widths, collapse,
@@ -33,8 +33,9 @@ for the accepted layout boundary.
 
 `sidebar-parts.tsx` materializes admitted sidebar leaves in document order.
 The default puts `owner-picker` and `awaiting` before the local Thread tools
-and list. The two enrolled-owner controls are optional in authored layouts;
-when specified, use each at most once, in the sidebar before App leaves.
+and list. Authored layouts can place each control once in the sidebar before
+App leaves. At admission, omitted controls are placed at the start of the
+sidebar in built-in order; explicitly placed leaves keep their relative order.
 Both remain absent without an enrolled owner. Part bindings take the existing
 owner contexts; Awaiting opens only an admitted Thread context. Layout files
 never supply endpoint or action authority. Register new composition parts in

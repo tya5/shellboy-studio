@@ -1,6 +1,9 @@
-import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
+import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type OptionalSidebarPart, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
+const defaultOwnerParts = bundled.regions.leftSidebar.map(node => node.part).filter(
+  (part): part is OptionalSidebarPart => OPTIONAL_SIDEBAR_PARTS.some(candidate => candidate === part),
+);
 const inspector = ["decisions", "activity", "thread"] as const;
 export type InspectorTabPart = typeof inspector[number];
 
@@ -28,7 +31,10 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
   const fixed = nodes.slice(0, firstApp < 0 ? nodes.length : firstApp);
   const supported = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part =>
     fixed.some(node => "part" in node && node.part === part))];
-  return admitApps(nodes, supported);
+  const sidebar = admitApps(nodes, supported);
+  if (!sidebar) return;
+  // Preserve the default leading controls for files that predate their catalogue entries.
+  return Object.freeze([...defaultOwnerParts.filter(part => !sidebar.includes(part)), ...sidebar]);
 }
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {

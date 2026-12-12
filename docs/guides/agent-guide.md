@@ -140,8 +140,9 @@ Writing never applies a layout. A rejected file falls back to the default; **Use
 default design** clears the selection without affecting the theme.
 
 Version 1 has five named regions. Keep the required parts once in their shown
-regions. The sidebar parts `owner-picker` and `awaiting` are optional in authored
-layouts; the built-in layout includes both. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
+regions. To change where `owner-picker` and `awaiting` appear, place them once
+in the sidebar before any Apps. If omitted, Studio places them at the start
+of the sidebar in built-in order. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
 are reserved. There are at most 64 nodes and two levels of containers. Append
 `app` parts after the built-in sidebar or footer parts. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
