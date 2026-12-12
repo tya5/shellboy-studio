@@ -1521,8 +1521,12 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    items: [{ kind: 'tool_call', item_identity: 'call', execution_ids: [] }] };
  const answer: HistoryItem = { node_id: nextReply, kind: 'assistant_response', selection: { ordinal: 2 },
    items: [{ kind: 'text', item_identity: 'answer', text: 'answer', text_complete: true }] };
- const cue = () => host.querySelectorAll(`[data-tail-progress="${turn}"]`);
- const writing = (id: string) => host.querySelector(`[data-reply-id="${id}"][data-live-overlay]`);
+ const cue = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === "Working");
+ const writing = (id: string) => [...host.querySelectorAll(`[data-node="${id}"] .message-sender small`)]
+   .find(node => node.textContent?.trim() === "Writing");
+ const savedAnswer = () => host.querySelector(`[data-node="${nextReply}"] .message-markdown`);
+ const savedNotice = () => [...host.querySelectorAll('[role="status"] span')]
+   .filter(node => node.textContent?.trim() === "Reply saved.");
  const read = (terminal?: string, anchor?: string) => f.t.request('history.window', call => {
    const args = call.args as WindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true
@@ -1534,8 +1538,8 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    const work = f.t.request('status', isWork);
    const settled = domPublication(host, () => {
      if (live) return !!writing(live) && cue().length === 1;
-     if (revision === 2) return !writing(firstReply) && !!host.querySelector(`[data-node="${firstReply}"]`);
-     return !!host.querySelector(`[data-node="${nextReply}"] .message-markdown`) && !writing(nextReply) && cue().length === 0;
+     if (revision === 2) return !writing(firstReply) && cue().length === 1 && !!host.querySelector(`[data-node="${firstReply}"]`);
+     return savedAnswer()?.textContent?.trim() === "answer" && !writing(nextReply) && cue().length === 0 && savedNotice().length === 1;
    });
    try {
      await act(async () => {
@@ -1553,7 +1557,7 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
        f.t.ok((await tail).id, { thread_id: thread, total: items.length, revision, items, placement: {
          instance_id: 'i1', read_sequence: revision,
          ...(live ? { live: { reply_id: live, position: { ordinal: items.length, revision } } } : {}),
-         ...(terminal && !live ? { terminal: { reply_id: terminal, state: 'saved', position: { ordinal: items.length - 1, revision } } } : {}),
+         ...(terminal && revision === 2 ? { terminal: { reply_id: terminal, state: 'saved', position: { ordinal: items.length - 1, revision } } } : {}),
        } });
      });
      await settled.promise;
@@ -1562,17 +1566,18 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  try {
    await publish(1, [input], firstReply);
    expect(cue()).toHaveLength(1);
-   expect(writing(firstReply)).not.toBeNull();
+   expect(writing(firstReply)).toBeDefined();
    await publish(2, [input, savedToolCall], undefined, firstReply, input.node_id);
-   expect(writing(firstReply)).toBeNull();
-   expect(host.querySelector('[data-live-overlay]')).toBeNull();
+   expect(writing(firstReply)).toBeUndefined();
    expect(cue()).toHaveLength(1);
    await publish(3, [input, savedToolCall], nextReply, undefined, savedToolCall.node_id);
-   expect(writing(nextReply)).not.toBeNull();
+   expect(writing(nextReply)).toBeDefined();
    expect(cue()).toHaveLength(1);
    await publish(4, [input, savedToolCall, answer], undefined, nextReply, savedToolCall.node_id);
-   expect(writing(nextReply)).toBeNull();
-   expect(host.querySelector(`[data-node="${nextReply}"]`)).not.toBeNull();
+   expect(writing(nextReply)).toBeUndefined();
+   expect(savedAnswer()?.textContent?.trim()).toBe("answer");
+   expect(host.querySelector(`[data-node="${firstReply}"]`)!.compareDocumentPosition(savedAnswer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   expect(savedNotice()).toHaveLength(1);
    expect(cue()).toHaveLength(0);
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -1588,7 +1593,8 @@ it('shows active Turn progress at the selected tail without exact attempt placem
    } });
  const host = document.createElement('div'); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
- const visible = () => host.querySelector(`[data-tail-progress="${turn}"]`);
+ const cues = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === "Working");
+ const visible = () => cues()[0];
  const published = domPublication(host, () => !!visible() && !!host.querySelector('[data-node="selected-tail"]'));
  const work = f.t.request('status', isWork);
  const tail = f.t.request('history.window', call => {
@@ -1603,9 +1609,9 @@ it('shows active Turn progress at the selected tail without exact attempt placem
      f.t.ok((await tail).id, { thread_id: thread, revision: 1, total: 1, items: [{ node_id: 'selected-tail', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'body', text: 'input', text_complete: true }] }] });
    });
    await published.promise;
-   expect(host.querySelectorAll('[data-tail-progress]')).toHaveLength(1);
+   expect(cues()).toHaveLength(1);
    expect(host.querySelector('[data-node="selected-tail"]')!.compareDocumentPosition(visible()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-   expect(host.querySelector('[data-live-overlay]')).toBeNull();
+   expect([...host.querySelectorAll('.message-sender small')].some(node => node.textContent?.trim() === 'Writing')).toBe(false);
  } finally {
    published.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop();
  }

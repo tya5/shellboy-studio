@@ -1,5 +1,5 @@
 import { mayFollowEdge } from "./scroll-intent";
-import { planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
+import { coversSelectedTail, planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
@@ -48,6 +48,8 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly observedReply?: NonNullable<NonNullable<HistoryWindowResult["placement"]>["live"]>;
   readonly savedReply?: WindowAcceptedSnapshot["observedReply"];
   readonly replyRows?: readonly PlannedReplyRow[];
+  readonly selectedTail?: boolean;
+  readonly promotedReply?: string;
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -545,10 +547,9 @@ export class ConversationWindow {
   }
 
   private prepareCaptured(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, input: ConversationSemanticInput, reason: PublicationReason, replacement = false, retained?: ConversationDisplayPlan): PreparedConversationPublication | undefined {
-    const terminal = snapshot.placement?.terminal;
     const exactReply = snapshot.ownerPlacement ? Object.freeze({
       arriving: snapshot.replyRows?.find(row => row.writing)?.nodeId,
-      saved: terminal?.state === 'saved' ? terminal.reply_id : undefined,
+      saved: snapshot.promotedReply,
     }) : undefined;
     const displayPlan = composeConversationDisplayPlan({ generation: snapshot.generation, revision: snapshot.revision,
       capability, rows: snapshot.rows, canonicalProjection: input.canonicalProjection, projection: input.projection,
@@ -647,8 +648,12 @@ export class ConversationWindow {
     const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
       ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
     const showEdge = !!placement && this.following.peek();
-    const replyRows = planReplyRows(selection, savedReply, observedReply).filter(row => !row.edge || showEdge);
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, disposed: false };
+    const selectedTail = coversSelectedTail(selection);
+    const receipt = placement?.terminal;
+    const membership = planReplyRows({ ...selection, selectedTail }, savedReply, observedReply,
+      sameOwner ? prior.outstandingReplyId ?? prior.observedReply?.reply_id : undefined, receipt?.state === 'saved' ? receipt.reply_id : undefined);
+    const replyRows = membership.rows.filter(row => !row.edge || showEdge);
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, selectedTail, promotedReply: membership.saved, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {

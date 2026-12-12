@@ -11,8 +11,8 @@ export type ViewportCut = {
   readonly windowed?: boolean;
 };
 
-export function coversSelectedTail(cut: { readonly total: number; readonly range?: { readonly last: number } }): boolean {
-  return cut.total === 0 || cut.range?.last === cut.total - 1;
+export function coversSelectedTail(cut: { readonly pending: boolean; readonly revision?: number; readonly total: number; readonly range?: { readonly last: number } }): boolean {
+  return !cut.pending && cut.revision !== undefined && (cut.total === 0 || cut.range?.last === cut.total - 1);
 }
 
 /** Merge exact positions into the existing saved order. Positions are not rows. */
@@ -34,22 +34,25 @@ export function planReplyRows(cut: {
   readonly rows: readonly { readonly node_id?: string }[];
   readonly range: Readonly<{ first: number; last: number }> | undefined;
   readonly total: number;
+  readonly selectedTail: boolean;
   readonly revision: number | undefined;
-}, saved: ReplyFact | undefined, live: ReplyFact | undefined): readonly PlannedReplyRow[] {
+}, saved: ReplyFact | undefined, live: ReplyFact | undefined, previousNode?: string, receiptNode?: string): { rows: readonly PlannedReplyRow[]; saved?: string } {
   const result: PlannedReplyRow[] = [];
+  const hasSaved = (node: string) => cut.rows.some(row => row.node_id === node);
   const include = (fact: ReplyFact | undefined, writing: boolean) => {
-    if (!fact?.reply_id || fact.position.revision !== cut.revision || cut.rows.some(row => row.node_id === fact.reply_id)) return;
+    if (!fact?.reply_id || fact.position.revision !== cut.revision || hasSaved(fact.reply_id)) return;
     const { ordinal } = fact.position;
     const inside = cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last;
     // Core can reserve predecessors not yet in History. Admit only the reply,
     // not the positions between the saved tail and the reserved ordinal.
     const edge = writing && ordinal >= cut.total
-      && coversSelectedTail(cut);
+      && cut.selectedTail;
     if (inside || edge) result.push({ nodeId: fact.reply_id, ordinal, writing, edge });
   };
   include(saved, false);
   if (live?.reply_id !== saved?.reply_id) include(live, true);
-  return result;
+  const promoted = [previousNode, live?.position.revision === cut.revision ? live?.reply_id : undefined].find(node => node !== undefined && hasSaved(node));
+  return { rows: result, saved: promoted ?? receiptNode };
 }
 
 export type ViewportAnchor = {
