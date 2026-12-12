@@ -53,11 +53,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 builder = builder
                     .initialization_script(include_str!("witness.js"))
                     .on_document_title_changed(|window, title| {
-                        if title.starts_with("Spike fixture:") {
-                            println!("fixture document title: {title}");
-                            if let Err(error) = window.with_webview(|view| snapshot(view.inner())) {
-                                eprintln!("Snapshot setup failed: {error}");
-                            }
+                        if !title.starts_with("Spike fixture:") {
+                            return;
+                        }
+                        println!("fixture document title: {title}");
+                        if title == "Spike fixture: thread=true focus=true inserted=true"
+                            && let Err(error) = window.with_webview(|view| snapshot(view.inner()))
+                        {
+                            eprintln!("Snapshot setup failed: {error}");
                         }
                     });
             }
