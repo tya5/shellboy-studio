@@ -1151,7 +1151,7 @@ describe('right panel purpose',()=>{
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
    respondAsOwner(f.t, f.db, call => call.command !== 'attachment.list');
-   const firstInputPage = (call: {args: unknown}) => {
+   const firstInputPage = (call: {args?: unknown}) => {
     const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
     return thread_id === 'lead' && cursor === undefined;
    };
