@@ -150,18 +150,18 @@ try {
     await toggleInbox();
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     await click("button", "Check answer", nodes => outcome(nodes, first));
-    const previous = nodes => within(nodes, find(inbox(nodes), "region", "Previous answer outcome"));
-    await status(`Answered on ${endpoint}`, previous);
-    assert.equal(outcome(await tree(), first).length, 0);
+    const firstOutcome = nodes => outcome(nodes, first);
+    await status(`Answered on ${endpoint}: ${first}`, firstOutcome);
+    assert.equal(find(firstOutcome(await tree()), "button", "Check answer"), undefined);
     await wait("the other editor keeps its unsent draft", nodes => editor(nodes)?.value?.value === "Second answer from laptop");
-    assert.equal(find(outcome(await tree(), second), "StaticText", `Answered on ${endpoint}`), undefined);
+    assert.equal(outcome(await tree(), second).length, 0);
     assert.equal(b.call("message", "get", "--message", b.id.question).reply.node_id, exact.reply.node_id);
     assert.equal(b.call("message", "get", "--message", b.id.second.question).reply.state, "pending");
     await snap("studio-443-answered.png");
     await toggleInbox();
     await wait("Inbox closes after receipt", nodes => inbox(nodes).length === 0);
     await toggleInbox();
-    await wait("second editor reopens without a settled outcome", nodes => editor(nodes) && previous(nodes).length === 0);
+    await wait("second editor reopens without a settled outcome", nodes => editor(nodes) && firstOutcome(nodes).length === 0);
 
     await loseAcknowledgment();
     await button("Send answer");

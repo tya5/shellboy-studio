@@ -44,11 +44,12 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
         current={row.message_id === current?.message_id} onClick={() => answers.pick(row.message_id)} />)}
     {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {answers.outcomes.value.map(action => {
-      const question = action.question === undefined ? undefined : reference(action.question);
-      return <section key={action.id} aria-label={question === undefined ? (ja ? "直前の回答結果" : "Previous answer outcome") : (ja ? `回答の結果: ${question}` : `Answer outcome: ${question}`)}>
-        <Notice title={question} tone={action.result === "unconfirmed" ? "wait" : undefined} actions={action.result === "unconfirmed" &&
+      const question = reference(action.question);
+      const pending = action.result === "sending" || action.result === "checking" || action.result === "unconfirmed";
+      return <section key={action.id} aria-label={ja ? `回答の結果: ${question}` : `Answer outcome: ${question}`}>
+        <Notice title={pending ? question : undefined} tone={action.result === "unconfirmed" ? "wait" : undefined} actions={action.result === "unconfirmed" &&
           <Button variant="ghost" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>}>
-          <div>{captions[action.result]}</div>
+          <div>{pending ? captions[action.result] : `${captions[action.result]}: ${question}`}</div>
         </Notice>
       </section>;
     })}

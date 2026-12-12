@@ -59,7 +59,7 @@ export class EnrolledAnswers {
   private readonly focus = signal<string>();
   private readonly draftText = signal("");
   private readonly attempts = new InboxOutcomeLedger<Attempt>(entry => entry.charge.close());
-  private readonly settled = signal<{ id: string; result: SettledResult }>();
+  private readonly settled = signal<{ id: string; question: string; result: SettledResult }>();
   private observing = false;
   private readonly readGeneration = signal(0);
   readonly owner = computed(() => this.endpoint());
@@ -70,9 +70,9 @@ export class EnrolledAnswers {
   readonly retiredOwner = this.attempts.retiredOwner;
   private readonly held = computed(() => this.liveScope() ? this.attempts.held() : []);
   readonly outcomes = computed(() => {
-    const rows: { id: string; question: string | undefined; result: Result }[] = this.held.value.map(([id, attempt]) => ({ id, question: attempt.question, result: attempt.result }));
+    const rows: { id: string; question: string; result: Result }[] = this.held.value.map(([id, attempt]) => ({ id, question: attempt.question, result: attempt.result }));
     const settled = this.settled.value;
-    if (settled && this.liveScope()) rows.push({ ...settled, question: this.state.value?.items.find(row => key(row) === settled.id)?.excerpt });
+    if (settled && this.liveScope()) rows.push(settled);
     return rows;
   });
   readonly busy = computed(() => this.held.value.some(([, attempt]) => attempt.result !== "unconfirmed"));
@@ -236,9 +236,9 @@ export class EnrolledAnswers {
         attempt.result = result;
         this.attempts.changed();
       } else {
-        // Keep no excerpt, attempt or reservation after a definitive answer outcome.
+        // Hand the reference to the open Inbox status, not to a settled ledger entry.
+        if (this.observing && !denied) this.settled.value = { id, question: attempt.question, result };
         this.attempts.remove(id);
-        if (this.observing && !denied) this.settled.value = { id, result };
       }
       if (value === "sign_in_needed" || value === "read_only") {
         this.retire(value);
