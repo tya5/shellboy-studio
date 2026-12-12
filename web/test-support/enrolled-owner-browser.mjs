@@ -44,13 +44,12 @@ await withEnrolledPairs({
     };
   }` });
   await cdp("Page.navigate", { url: `${a.origin}/#token=${a.token}` });
-  await waitFor(`document.querySelector('#owner-picker') && document.body.innerText.includes('Owner A sample')`);
+  await waitFor(`[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)}) && document.body.innerText.includes('Owner A sample')`);
   assert.equal(await evalPage(`fetch('/enrolled-read/connect', { method:'POST', headers:{'content-type':'application/json'}, body:${JSON.stringify(JSON.stringify(code))} }).then(r=>r.status)`), 204);
   await evalPage(`location.hash = '/conversation/${a.id}'`);
   await waitFor(`window.releaseA && document.querySelector('[data-composer-owner]')?.textContent === 'This Studio'`);
-  await snap("studio-427-picker-local.png");
-  const pick = value => evalPage(`{ const select = document.querySelector('#owner-picker'); select.value = ${JSON.stringify(value)}; select.dispatchEvent(new Event('change', { bubbles: true })); }`);
-  await pick("remote");
+  await snap("studio-442-sections-local.png");
+  await evalPage(`[...document.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)}).click()`);
   await waitFor(`document.querySelector('[data-remote-list]')?.innerText.includes('Owner B sample')`);
   await evalPage(`document.querySelector('[data-panel-row-id=${JSON.stringify(b.id)}] button').click()`);
   await waitFor(`document.querySelector('[data-remote-history]').innerText.includes('Owner B saved message') && document.querySelector('#composer').disabled`);
@@ -62,10 +61,9 @@ await withEnrolledPairs({
   await waitFor(`window.acceptedLocalNode === ${JSON.stringify(node)}`);
   assert(await evalPage(`document.querySelector('[data-remote-history]').innerText.includes('Owner B saved message') && !document.body.innerText.includes('Owner A saved message')`));
   assert.equal(await evalPage(`document.querySelector('[data-composer-owner]').textContent`), new URL(b.origin).host);
-  await snap("studio-427-picker-remote.png");
-  await pick("local");
+  await snap("studio-442-sections-remote.png");
+  await evalPage(`document.querySelector('a[href="#/conversation/${a.id}"]').click()`);
   await waitFor(`!document.querySelector('[data-remote-owner]') && document.body.innerText.includes('Owner A saved message') && !document.body.innerText.includes('Owner B saved message')`);
-  await pick("remote");
   await waitFor(`document.querySelector('[data-remote-list]')?.innerText.includes('Owner B sample')`);
   await evalPage(`document.querySelector('[data-panel-row-id=${JSON.stringify(b.id)}] button').click()`);
   await waitFor(`document.querySelector('[data-remote-history]').innerText.includes('Owner B saved message')`);
@@ -76,6 +74,6 @@ await withEnrolledPairs({
   await post(b.origin, "/enrolled-read/revoke", {}, cookie);
   await evalPage(`document.querySelector('[data-panel-row-id=${JSON.stringify(b.id)}] button').click()`);
   await waitFor(`document.querySelector('dialog#thread-sidebar:not([open])') && document.querySelector('[data-remote-history]')?.innerText.includes('Sign-in needed') && !document.body.innerText.includes('Owner B saved message') && !document.body.innerText.includes('Owner A saved message') && !document.querySelector('[data-remote-list]').innerText.includes('No threads yet.')`);
-  await snap("studio-427-picker-revoked.png");
-  console.log("1 Chromium owner-switch scenario passed");
+  await snap("studio-442-sections-revoked.png");
+  console.log("1 Chromium owner sections scenario passed");
 });

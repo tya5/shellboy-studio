@@ -3,7 +3,7 @@ import { enrolledTransport, type EnrolledRequest } from "../../data/src/enrolled
 import { PageRun } from "../../data/src/page-run";
 import type { HistoryItem } from "../../data/src/protocol";
 import type { RetainedBudget } from "../../data/src/retained-budget";
-import type { OwnerContext, ThreadContext } from "../../data/src/owner-context";
+import type { OwnerContext, ThreadContext } from "../../data/src";
 import { ShellboyData, type Handle } from "../../data/src/store";
 
 type HistoryWindow = { readonly items: readonly HistoryItem[]; readonly total: number };
@@ -79,6 +79,13 @@ export class OwnerSwitch {
     });
   }
 
+  refreshList(owner: OwnerContext) {
+    if (this.remote.peek() !== owner) return;
+    const session = this.session.peek();
+    if (!session) this.enableAwaiting(owner);
+    else if (session.data.ownerContext === owner) void session.data.refreshThreadList();
+  }
+
   openAwaiting(thread: ThreadContext): boolean {
     const session = this.session.peek();
     if (!session?.data.acceptedAwaitingThread(thread)) return false;
@@ -108,10 +115,18 @@ export class OwnerSwitch {
     void session.history.refresh();
   }
 
-  open(threadId: string) {
+  open(thread: ThreadContext): boolean {
     const session = this.session.peek();
-    if (!this.selected.peek() || !session?.data.threadList.peek().acceptedRows?.some(row => row.thread_id === threadId)) return;
-    batch(() => this.openQualified(session, session.data.threadContext(threadId), "list"));
+    if (!session || session.data.ownerContext !== thread.owner) return false;
+    const list = session.data.threadList.peek();
+    if (list.error || !list.acceptedRows?.some(row => row.thread_id === thread.threadId)) return false;
+    batch(() => {
+      const switching = this.selected.peek() !== thread.owner;
+      this.selected.value = thread.owner;
+      if (switching) session.sidebar = session.data.trackThreadList();
+      this.openQualified(session, thread, "list", switching);
+    });
+    return true;
   }
 
   private openQualified({ data, history }: NonNullable<OwnerSwitch["session"]["value"]>, thread: ThreadContext,

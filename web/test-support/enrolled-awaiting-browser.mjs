@@ -51,10 +51,10 @@ try {
     }
     await cdp("Page.enable");
     await cdp("Page.navigate", { url: `${a.origin}/#token=${a.token}` });
-    await waitFor(`document.querySelector('#owner-picker')`);
+    await waitFor(`[...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === ${JSON.stringify(`Expand ${new URL(b.origin).host}`)})`);
     assert.equal(await evalPage(`fetch('/enrolled-read/connect', { method:'POST', headers:{'content-type':'application/json'}, body:${JSON.stringify(JSON.stringify(code))} }).then(r=>r.status)`), 204);
     await evalPage(`[...document.querySelectorAll('summary')].find(node => node.textContent === 'Awaiting you').click()`);
-    const area = label => `document.querySelector('section[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']')`;
+    const area = label => `[...document.querySelectorAll('summary')].find(node => node.textContent === 'Awaiting you')?.parentElement.querySelector('section[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']')`;
     const remoteLabel = new URL(b.origin).host;
     const local = area('This Studio'), remote = area(remoteLabel);
     await waitFor(`${local}?.innerText.includes('Owner A duty') && ${remote}?.innerText.includes('Owner B duty')`);

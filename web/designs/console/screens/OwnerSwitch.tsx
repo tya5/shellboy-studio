@@ -3,38 +3,37 @@ import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { Button } from "../system/components/Button";
-import { Field } from "../system/components/Field";
+import { useEffect } from "preact/hooks";
 import { AppSidebarListStatus } from "./AppFrame";
 import { Composer } from "../system/components/Composer";
 import { ListRow } from "../system/components/ListRow";
 import { Message } from "../system/components/Message";
-export function OwnerPicker({ remote, selected, select, t }: {
-  remote: OwnerContext; selected?: OwnerContext; select(owner?: OwnerContext): void; t: DesignContext["model"]["t"]["value"];
-}) {
-  return <div class="side-search"><Field id="owner-picker" as="select" label={t("owners.picker")}
-    value={selected === remote ? "remote" : "local"}
-    onSelectChange={value => select(value === "remote" ? remote : undefined)}
-    options={[{ value: "local", label: t("owners.local") }, { value: "remote", label: new URL(remote.endpoint).host }]} /></div>;
-}
-
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
 
 function statusLabel(t: DesignContext["model"]["t"]["value"], state: "loading" | "unavailable" | "sign_in_needed") {
   return t(state === "loading" ? "common.loadingRows" : state === "sign_in_needed" ? "owners.signIn" : "owners.unavailable");
 }
 
-export function RemoteThreadList({ context, owners, close }: RemoteProps & { close(): void }) {
-  const t = context.model.t.value, data = owners.session.value?.data, list = data?.threadList.value;
+export function RemoteThreadList({ context, owners, owner, close }: RemoteProps & { owner: OwnerContext; close(): void }) {
+  const t = context.model.t.value, session = owners.session.value;
+  const data = session?.data.ownerContext === owner ? session.data : undefined;
+  const list = data?.threadList.value;
   const denied = owners.signInNeeded.value;
+  useEffect(() => {
+    if (!denied && !data) owners.enableAwaiting(owner);
+    const demand = data?.trackThreadList();
+    return () => demand?.close();
+  }, [owners, owner, data, denied]);
+  const unavailable = list?.error || (data && data.availability.value === "ownerDown");
+  const selected = owners.selected.value === owner ? owners.thread.value : undefined;
   return <div class="side-list" data-remote-list="">
-    <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => owners.refresh()}>{t("owners.reload")}</Button>
-    {denied ? <div class="side-note" role="status">{t("owners.signIn")}</div> : <>
+    <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => owners.refreshList(owner)}>{t("owners.reload")}</Button>
+    {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> : <>
       {list?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id} title={row.title || row.thread_id}
-        selected={owners.thread.value?.threadId === row.thread_id} onSelect={() => { owners.open(row.thread_id); close(); }} />)}
+        selected={selected?.owner === owner && selected.threadId === row.thread_id} onSelect={() => { if (data && owners.open(data.threadContext(row.thread_id))) close(); }} />)}
       {list?.action === "more" && <Button variant="list-action" disabled={list.actionBusy} disabledReason={t("common.loadingRows")}
         onClick={() => void data?.loadMoreThreads()}>{t("threads.more")}</Button>}
-      {list?.error && <div class="side-note" role="status">{t(list.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div>}
-      <AppSidebarListStatus t={t} loading={!list?.loaded && list?.loading === true} empty={list?.emptyAllowed === true} filtered={false} />
+      <AppSidebarListStatus t={t} loading={!list?.loaded && (!list || list.loading)} empty={list?.emptyAllowed === true} filtered={false} />
     </>}
   </div>;
 }

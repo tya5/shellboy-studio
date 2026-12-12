@@ -62,3 +62,6 @@ folded or open. Omit an unknown count and show the existing running mark only
 for a positive running total. The chip is not a count of the loaded subtree.
 
 When the sidebar selects this as its leading row, the link declares its laid-out extent to the shell.
+
+In the local owner section, the existing link callback receives the click event
+so ordinary activation can switch owners; modified clicks retain link semantics.

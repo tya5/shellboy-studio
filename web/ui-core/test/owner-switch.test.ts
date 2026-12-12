@@ -33,7 +33,7 @@ test("shared refresh keeps a later-page selection and accepted History after fai
   try {
     await listed.promise;
     await data.loadMoreThreads();
-    model.open("second");
+    model.open(model.session.peek()!.data.threadContext("second"));
     expect(await saved.promise).toBe("Saved remote text for second");
     fail();
     model.refresh();
@@ -51,7 +51,7 @@ test("switching cools a disclosed cut; navigating back to a visited Thread still
   try {
     await firstPage.promise;
     await session.data.loadMoreThreads();
-    model.open("first");
+    model.open(model.session.peek()!.data.threadContext("first"));
     await signalArrival(() => session.historyView.value.loaded ? true : undefined).promise;
     model.select();
     expect(session.historyView.value.items[0]?.excerpt).toBe("Saved remote text for first");
@@ -66,11 +66,11 @@ test("switching cools a disclosed cut; navigating back to a visited Thread still
       return history && !history.loading && history.items[0]?.excerpt === "Saved remote text for first" ? true : undefined;
     });
     await Promise.all([resumedList.promise, resumedHistory.promise]);
-    model.open("second");
+    model.open(model.session.peek()!.data.threadContext("second"));
     await signalArrival(() => model.session.value?.historyView.value.items[0]?.excerpt === "Saved remote text for second" ? true : undefined).promise;
     const denied = signalArrival(() => model.signInNeeded.value ? true : undefined);
     revoke();
-    model.open("first");
+    model.open(model.session.peek()!.data.threadContext("first"));
     await denied.promise;
     expect(model.thread.value).toBeUndefined();
     expect(session.historyView.value.items).toEqual([]);
@@ -81,7 +81,7 @@ test("switching cools a disclosed cut; navigating back to a visited Thread still
 test("cold list and History share the existing eviction boundary", async () => {
   const { model, budget, session } = fixture();
   await signalArrival(() => session.data.threadList.value.loaded ? true : undefined).promise;
-  model.open("first");
+  model.open(model.session.peek()!.data.threadContext("first"));
   await signalArrival(() => session.historyView.value.loaded ? true : undefined).promise;
   model.select();
   budget.setLimit(0);
@@ -100,7 +100,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
     const accepted = signalArrival(() => historyView.value.loaded ? historyView.value : undefined);
     try {
       await listed.promise;
-      model.open("first");
+      model.open(model.session.peek()!.data.threadContext("first"));
       expect(historyView.value.emptyAllowed).toBe(false);
       deliver(reply({ thread_id: "first", revision: 1, total, items: [] }));
       expect(await accepted.promise).toMatchObject({ items: [], complete: empty, emptyAllowed: empty });
@@ -140,7 +140,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
     await next.promise;
     model.select(model.remote.peek());
     await ordinary.promise;
-    model.open("ordinary");
+    model.open(model.session.peek()!.data.threadContext("ordinary"));
     await old.promise;
     model.select();
     openingLater = true;
@@ -185,9 +185,33 @@ test("the exact target title follows the list that admitted navigation", async (
     await ordinary.promise;
     expect(model.title.peek()).toBe("Awaiting title");
     handle.close();
-    model.open("shared");
+    model.open(model.session.peek()!.data.threadContext("shared"));
     expect(model.title.peek()).toBe("Renamed ordinary title");
   } finally {
     awaiting.dispose(); ordinary.dispose(); handle.close(); data.retireReadOwner();
+  }
+});
+
+
+test("an admitted list Thread selects its exact owner and History together", async () => {
+  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "owner" ? { owner: owner.endpoint }
+    : path === "thread-list" ? page("first") : history("first"));
+  await model.discover();
+  model.enableAwaiting(model.remote.peek()!);
+  const session = model.session.peek()!;
+  const demand = session.data.trackThreadList();
+  const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.find(row => row.thread_id === "first"));
+  const presented = signalArrival(() => session.historyView.value.items[0]?.excerpt);
+  try {
+    await listed.promise;
+    expect(model.open({ owner, threadId: "first" })).toBe(false);
+    expect(model.selected.peek()).toBeUndefined();
+    const target = session.data.threadContext("first");
+    expect(model.open(target)).toBe(true);
+    expect(model.thread.peek()).toEqual(target);
+    expect(model.selected.peek()).toBe(target.owner);
+    expect(await presented.promise).toBe("Saved remote text for first");
+  } finally {
+    listed.dispose(); presented.dispose(); demand.close(); model.select(); session.data.retireReadOwner();
   }
 });

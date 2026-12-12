@@ -1,9 +1,6 @@
-import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type OptionalSidebarPart, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
+import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
-const defaultOwnerParts = bundled.regions.leftSidebar.map(node => node.part).filter(
-  (part): part is OptionalSidebarPart => OPTIONAL_SIDEBAR_PARTS.some(candidate => candidate === part),
-);
 const inspector = ["decisions", "activity", "thread"] as const;
 export type InspectorTabPart = typeof inspector[number];
 
@@ -33,8 +30,15 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
     fixed.some(node => "part" in node && node.part === part))];
   const sidebar = admitApps(nodes, supported);
   if (!sidebar) return;
-  // Preserve the default leading controls for files that predate their catalogue entries.
-  return Object.freeze([...defaultOwnerParts.filter(part => !sidebar.includes(part)), ...sidebar]);
+  // Older files placed the local list explicitly and had no remote list leaf.
+  const hasRemote = sidebar.includes("remote-thread-list");
+  const admitted: ConsoleLayout["leftSidebar"][number][] = sidebar.includes("awaiting") ? [] : ["awaiting"];
+  for (const part of sidebar) {
+    if (part === "owner-picker") continue; // Row selection replaces the retired picker.
+    admitted.push(part);
+    if (part === "thread-list" && !hasRemote) admitted.push("remote-thread-list");
+  }
+  return Object.freeze(admitted);
 }
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {

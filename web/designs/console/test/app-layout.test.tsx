@@ -78,7 +78,7 @@ it("admits a valid layout containing three Apps", () => {
   expect(result.ok).toBe(true);
 });
 
-it("keeps Owner and Awaiting in default placement when selecting or restoring a #439 layout", async () => {
+it("keeps Awaiting and owner sections when selecting or restoring a #439 layout", async () => {
   const fixture = await publicConversationFixture({nodes: []});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
@@ -92,9 +92,10 @@ it("keeps Owner and Awaiting in default placement when selecting or restoring a 
   const context = {model: fixture.model, owners, prefs, setPrefs() {}, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
   const t = fixture.model.t.value;
   const sidebar = () => host.querySelector(`aside[aria-label="${t("threads.title")}"]`)!;
-  const picker = () => [...sidebar().querySelectorAll("label")].find(el => el.textContent === t("owners.picker"));
-  const awaiting = () => [...sidebar().querySelectorAll("summary")].find(el => el.textContent === t("sidebar.needsYou"));
-  const pickerFirst = () => !!(picker()!.compareDocumentPosition(awaiting()!) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const ownerSection = (name: string) => sidebar().querySelector(`[aria-label="${name}"]`)!;
+  const local = () => ownerSection(t("owners.local"));
+  const remote = () => ownerSection("enrolled.example");
+  const awaiting = () => [...sidebar().querySelectorAll("summary")].find(el => el.textContent === t("sidebar.needsYou"))!;
   const revision = "a".repeat(64);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
@@ -109,15 +110,15 @@ it("keeps Owner and Awaiting in default placement when selecting or restoring a 
   const threadSearch = () => sidebar().querySelector(`input[aria-label="${t("threads.search")}"]`)!;
   const tree = () => sidebar().querySelector('[role="tree"]')!;
   const expectLegacyPlacement = () => {
-    expect(pickerFirst()).toBe(true);
-    expect(precedes(awaiting()!, tree())).toBe(true);
+    expect(precedes(awaiting(), local())).toBe(true);
+    expect(precedes(local(), remote())).toBe(true);
     expect(precedes(tree(), threadSearch())).toBe(true);
   };
   try {
     act(() => render(<App context={context} />, host));
-    expect(pickerFirst()).toBe(true);
+    expect(precedes(local(), remote())).toBe(true);
     await select([...defaultLayout.regions.leftSidebar].reverse());
-    expect(pickerFirst()).toBe(false);
+    expect(precedes(remote(), local())).toBe(true);
     await select(legacy);
     expectLegacyPlacement();
     act(() => render(null, host));
@@ -127,7 +128,7 @@ it("keeps Owner and Awaiting in default placement when selecting or restoring a 
     act(() => render(<App context={{...context, layoutFiles: restored}} />, host));
     expectLegacyPlacement();
     act(() => restored.reset());
-    expect(pickerFirst()).toBe(true);
+    expect(precedes(local(), remote())).toBe(true);
     expect(precedes(threadSearch(), tree())).toBe(true);
   } finally {
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
