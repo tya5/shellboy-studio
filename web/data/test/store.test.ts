@@ -1912,3 +1912,34 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     expect(data.threadList.value.items[0]?.activity).toBe("tools");
   } finally { stop(); children.close(); list.close(); data.stop(); }
 });
+
+it("reconciles filtered membership when an image has the same truncated title", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const row = summary("lead", { title: "Shared prefix", title_truncated: true });
+  const query = "suffix beyond the returned prefix";
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+    call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes(row.thread_id) === true;
+  const filtered = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+    call.command === "thread.list" && indexBand("main")(call) && (call.args as { query?: string }).query === query;
+  respondAsOwner(t, db, call => !exact(call) && !filtered(call));
+  data.setListFilter({ query });
+  const first = t.request("thread.list", filtered);
+  const baseline = t.request("thread.list", exact);
+  const list = data.trackThreadList();
+  try {
+    t.ok((await first).id, { items: [row] });
+    t.ok((await baseline).id, { items: [row], change_cursor: "before" });
+    expect(data.threadList.value.items).toMatchObject([row]);
+
+    const hydrate = t.request("thread.list", exact);
+    const reconcile = t.request("thread.list", filtered);
+    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
+      summaries: { from: "before", to: "after", changes: [{ thread_id: row.thread_id, summary: row }] } });
+    t.ok((await hydrate).id, { items: [row], change_cursor: "after" });
+    const request = await reconcile;
+    expect(data.threadList.value.items).toMatchObject([row]);
+    const empty = signalArrival(() => data.threadList.value.emptyAllowed ? true : undefined);
+    try { t.ok(request.id, { items: [] }); await empty.promise; }
+    finally { empty.dispose(); }
+  } finally { list.close(); data.stop(); }
+});

@@ -206,8 +206,9 @@ function stableSummaryPlacement(before: ThreadSummary, after: ThreadSummary, que
   return before.parent_thread_id === after.parent_thread_id && before.archived_at === after.archived_at
     && (child ? before.updated_at === after.updated_at : before.created_at === after.created_at)
     && (!query.cwd || before.cwd === after.cwd)
+    // Core searches the full display title, not the bounded summary prefix.
     && (!query.query || (before.title === after.title && before.cwd === after.cwd && before.excerpt === after.excerpt
-      && before.excerpt_complete === after.excerpt_complete && before.title_truncated === after.title_truncated))
+      && before.excerpt_complete === after.excerpt_complete && !before.title_truncated && !after.title_truncated))
     // The canonical counts are not for an arbitrary selected name.
     && !query.awaiting
     && (!query.tags?.length || JSON.stringify(before.tags ?? []) === JSON.stringify(after.tags ?? []));
@@ -1950,7 +1951,8 @@ export class ShellboyData {
       if (!old || !current) return;
       return (filter.archived !== "include" && old.archived_at !== current.archived_at)
         || (!!filter.cwd && old.cwd !== current.cwd)
-        || (!!filter.query && (old.title !== current.title || old.cwd !== current.cwd || old.excerpt !== current.excerpt))
+        || (!!filter.query && (old.title_truncated || current.title_truncated
+          || old.title !== current.title || old.cwd !== current.cwd || old.excerpt !== current.excerpt))
         || (!!filter.awaiting && old.awaiting_named_count !== current.awaiting_named_count)
         || (!!filter.tags?.length && JSON.stringify(old.tags ?? []) !== JSON.stringify(current.tags ?? []));
     });

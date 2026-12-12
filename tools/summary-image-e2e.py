@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Witness exact-owner sidebar replacement in a disposable browser and owner pair."""
 import argparse
+from contextlib import contextmanager
+from queue import Queue
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from time import monotonic
@@ -21,7 +23,17 @@ def main():
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
     deadline = monotonic() + 60
     run_driver = sibling('tail-e2e').run_driver
-    with sibling('isolated-owner').isolated_pair(core, studio, deadline=deadline) as (_, _, url, root, _):
+    isolated = sibling('isolated-owner')
+
+    @contextmanager
+    def bridge_owner(root, data, env, deadline):
+        events = Queue()
+        relay = Path(__file__).with_name('summary-wait-relay.py')
+        with isolated.child(['python3', '-B', relay, data], root, env, events) as proc:
+            isolated.ready(events, proc, lambda line: line == 'ready', deadline)
+            yield root / 'bridge-owner'
+
+    with isolated.isolated_pair(core, studio, deadline=deadline, bridge_owner=bridge_owner) as (_, _, url, root, _):
         status = run_driver(['node', Path(__file__).with_suffix('.mjs'), chrome, core, root], url, deadline)
         if status:
             raise SystemExit(status if status > 0 else 128 - status)
