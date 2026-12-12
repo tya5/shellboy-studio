@@ -496,6 +496,26 @@ describe("resync, restart and loss", () => {
     } finally { children.close(); list.close(); data.stop(); }
   });
 
+  it("keeps one accepted child page until both inspector and sidebar release it", async () => {
+    const { t, data, db } = await setup();
+    db.threads.child = summary("child", { parent_thread_id: "parent" });
+    const list = data.trackThreadList();
+    const context = data.threadContext("parent");
+    const sidebar = data.trackParentChildren(context, "exclude");
+    const inspector = data.trackParentChildren(context, "exclude");
+    const accepted = () => [...data.childLists.value.values()].find(page => page.parent === context);
+    try {
+      await settle(t, db);
+      expect(accepted()?.items).toEqual(["child"]);
+      expect(t.calls("thread.list").filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
+      sidebar.close();
+      sidebar.close();
+      expect(accepted()?.items).toEqual(["child"]);
+      inspector.close();
+      expect(accepted()).toBeUndefined();
+    } finally { sidebar.close(); inspector.close(); list.close(); data.stop(); }
+  });
+
   it("reports partial active Status and stops when the owner repeats a cursor", async () => {
     const { t, data, db } = await setup();
     const answer = db.answer.bind(db);

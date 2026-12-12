@@ -114,15 +114,15 @@ it("retains panel row selection after Back, rejects hidden cross-panel navigatio
   panel.open(target, focus, false, false);
   expect(panel.detail.value).toBeUndefined();
   panel.open(target, focus, true, false);
-  expect(panel.tab.value).toBe("possessions");
+  expect(panel.tab.value).toBe("thread");
   expect(panel.detail.value?.opener?.()).toBe(true);
   expect(focus).toHaveBeenCalledOnce();
   panel.close();
   expect(panel.detail.value).toBeUndefined();
-  expect(panel.opener.value.possessions).toMatchObject({ kind: "artifact", id: "report" });
+  expect(panel.opener.value.thread).toMatchObject({ kind: "artifact", id: "report" });
   expect(write).not.toHaveBeenCalled();
   const reply = transitionPanel({ tab: "work", openers: {} }, { type: "open", target: { kind: "reply", id: "ask", replySide: "owed_by" }, allowed: true, phone: true });
-  expect(reply.tab).toBe("reply-needed");
+  expect(reply.tab).toBe("decisions");
 });
 
 

@@ -1,0 +1,14 @@
+.thread-inspector { display:grid; align-content:start; gap:var(--space-16); padding:var(--space-12); }
+.inspector-copy { display:grid; gap:var(--space-4); min-width:0; }
+.inspector-facts { display:grid; gap:var(--space-8); }
+.inspector-row { display:flex; align-items:center; min-width:0; }
+.inspector-target { flex:1; min-width:0; display:grid; grid-template-columns:var(--size-icon) minmax(0,1fr) auto; align-items:center; gap:var(--space-8); min-height:var(--size-control); border:0; background:none; text-decoration:none; color:inherit; text-align:start; padding:var(--space-4) 0; border-radius:var(--radius-s); }
+:is(a,button).inspector-target { cursor:pointer; }
+:is(a,button).inspector-target:is(:hover,:focus-visible) { background:var(--hover); }
+.inspector-mark { color:var(--muted); }
+.inspector-title { font:var(--type-body); font-weight:500; color:var(--fg); overflow-wrap:anywhere; }
+.inspector-meta { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
+.inspector-action { flex:none; }
+@container app (max-width:899px) {
+  .inspector-target,.inspector-action .btn-icon { min-height:var(--size-touch); min-width:var(--size-touch); }
+}

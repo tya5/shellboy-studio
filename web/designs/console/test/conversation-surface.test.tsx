@@ -77,7 +77,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     guideSources: { value: { rows: undefined, error: undefined }, watchPicker: unexpected }, ops: { browsePath: unexpected, setThreadSetting: unexpected },
   };
   function AdmittedConversation({ instance }: { instance: string }) {
-    const [tab, setTab] = useState<"info" | "settings">("info");
+    const [tab, setTab] = useState<import("../../../ui-core/src/model").RightPanelTab>("work");
     const [collapsed, setCollapsed] = useState(placement === "dock");
     const [requestedThread, setRequestedThread] = useState<string>();
     const [state, dispatch] = useReducer(transitionConversationSurface, {});
@@ -85,14 +85,14 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
       open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
     const { destination } = useThreadSettingsDestination({ instance, thread: "lead",
       tab, requestedDestination: state.destination, dispatch, panel, panelCollapsed: collapsed,
-      setTab: next => { if (next === "info" || next === "settings") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
+      setTab: next => { if (next === "work" || next === "thread") setTab(next); }, onExpandDockedPanel: () => setCollapsed(false) });
     return <>
       <ThreadHeader model={headerModel} actions={actions} fallback={() => null} settings={false} onSettings={noop}
         onList={noop} listButtonRef={noop} onDelete={unexpected} onEditTags={unexpected} onMove={unexpected} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
-        panel={<><PanelTabs label={t("panel.title")} items={[{ id: "info", label: t("threadSettings.appearance"), icon: "panel.information" },
-          { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
-          {tab === "settings" && !collapsed && <ThreadSettingsPanel model={model} details={accepted} destination={destination}
+        panel={<><PanelTabs label={t("panel.title")} items={[{ id: "work", label: t("threadSettings.appearance"), icon: "panel.information" },
+          { id: "thread", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
+          {tab === "thread" && !collapsed && <ThreadSettingsPanel model={model} details={accepted} destination={destination}
             instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected, threadContext: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
     </>;
   }
@@ -222,9 +222,9 @@ it("retains the newer destination across a stale consume and retires it on scope
   const b = { thread: "a", field: "connection", consume: noop } as const;
   let state = transitionConversationSurface({}, { type: "destination", destination: a });
   state = transitionConversationSurface(state, { type: "destination", destination: b });
-  const current = { thread: "a", tab: "settings" } as const;
-  const switchedThread = { thread: "b", tab: "settings" } as const;
-  const switchedTab = { thread: "a", tab: "info" } as const;
+  const current = { thread: "a", tab: "thread" } as const;
+  const switchedThread = { thread: "b", tab: "thread" } as const;
+  const switchedTab = { thread: "a", tab: "work" } as const;
   const switchedOwner = { ...current, instance: "replacement" };
   state = transitionConversationSurface(state, { type: "consume", destination: a });
   expect(qualifiedSettingsDestination(state.destination, current)).toBe(b);
@@ -242,7 +242,7 @@ it("retires only the destination on scope change, and clears the captured confir
   state = transitionConversationSurface(state, { type: "sheet-label", label: "Activity" });
   const target = { executionId: "shell-1", command: "echo ready" };
   state = transitionConversationSurface(state, { type: "shell-stop", target });
-  state = transitionConversationSurface(state, { type: "scope", thread: "b", tab: "settings" });
+  state = transitionConversationSurface(state, { type: "scope", thread: "b", tab: "thread" });
   expect(state.destination).toBeUndefined();
   expect(state.sheetLabel).toBe("Activity");
   expect(state.shellStop).toBe(target);

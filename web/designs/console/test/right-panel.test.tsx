@@ -28,11 +28,10 @@ import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs
 import { App } from '../screens/App';
 
 /** layout.css as a browser applies it in a container of `width`; happy-dom does not evaluate container queries. */
-const activityPanel = (host: HTMLElement) => host.querySelector('[data-panel-list="work"]')!;
-const activityHeadings = (host: HTMLElement) => [...activityPanel(host).querySelectorAll('h3')];
+const automationHeadings = (host: HTMLElement) => [...host.querySelectorAll('#panel-page-thread h3')] as HTMLElement[];
 const groupLabel = (heading: HTMLElement) => heading.textContent?.trim().replace(/\s*\d+\+?$/, '') ?? '';
 const activityGroup = (host: HTMLElement, heading: string) => {
- const group = activityHeadings(host).find(node => groupLabel(node) === heading)?.closest('section');
+ const group = automationHeadings(host).find(node => groupLabel(node) === heading)?.closest('section');
  if (!group) throw new Error(`Missing Activity group: ${heading}`);
  return group;
 };
@@ -79,7 +78,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
  return {...f,host,context,prefs,store,stored};
 }
 
-async function setupExposedPanel(configure?: Parameters<typeof fixtureModel>[0]) {
+async function setupExposedPanelWithCapabilities(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0]) {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
    constructor(private readonly callback: ResizeObserverCallback) { super(callback); }
@@ -87,20 +86,23 @@ async function setupExposedPanel(configure?: Parameters<typeof fixtureModel>[0])
     if (node.matches('[data-panel-root]')) this.callback([], this);
    }
   });
-  return setup(undefined, configure).finally(() => vi.unstubAllGlobals());
+  return setup(capabilities, configure).finally(() => vi.unstubAllGlobals());
 }
 
+const setupExposedPanel = (configure?: Parameters<typeof fixtureModel>[0]) => setupExposedPanelWithCapabilities(undefined, configure);
 
-it('exposes the Activity lower bound at zero in its accessible tab name', () => {
+
+it.each([false, true])('omits zero-count text from badges and tab names (rail: %s)', rail => {
  const t = translator('en');
  const host = document.createElement('div');
- const draw = (partial: boolean) => act(() => render(<PanelTabs label={t('panel.title')} rail selected="work"
+ const draw = (partial: boolean) => act(() => render(<PanelTabs label={t('panel.title')} rail={rail} selected="work"
   items={[activityTab(t, { running: [], pending: [], partial })]} onSelect={() => {}} />, host));
  try {
-  draw(true);
-  expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(`${t('panel.tab.work')} 0+`);
-  draw(false);
-  expect(host.querySelector('[role="tab"]')?.getAttribute('aria-label')).toBe(t('panel.tab.work'));
+  for (const partial of [true, false]) {
+   draw(partial);
+   expect([...host.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('aria-label'))).toEqual([t('panel.tab.work')]);
+   expect(host.querySelector('.panel-tab-count')).toBeNull();
+  }
  } finally { act(() => render(null, host)); }
 });
 
@@ -173,7 +175,7 @@ it('shows bounded empty, retains the admitted compaction on malformed refresh, a
    expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
   }
   draw([]);
-  expect(host.textContent).toContain(t('panel.empty.compactions'));
+  expect(host.querySelector('section')).toBeNull();
   expect(host.querySelector('tbody')).toBeNull();
   expect(host.querySelector('[role="status"]')).toBeNull();
  } finally { act(() => render(null, host)); }
@@ -196,7 +198,7 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
 describe('right panel purpose',()=>{
  it('does not refresh hidden Work labels on a clock tick and catches up when opened', async () => {
   const f = await setupExposedPanel();
-  const work = f.host.querySelector('[data-panel-list="work"]')!;
+  const work = f.host.querySelector('#panel-page-work')!;
   const at = Date.parse('2026-11-21T00:00:00Z');
   const row = work.querySelector('[data-panel-row-id="shell-running"]')!;
   const root = work.closest('[data-panel-root]')!;
@@ -218,7 +220,7 @@ describe('right panel purpose',()=>{
    await act(() => { f.model.now.value = at + 65_000; });
    expect(mutations()).toHaveLength(0);
    await act(() => { f.context.setPrefs({ panelCollapsed: false }); });
-   const reopened = root.querySelector('[data-panel-list="work"] [data-panel-row-id="shell-running"]');
+   const reopened = root.querySelector('#panel-page-work [data-panel-row-id="shell-running"]');
    expect(reopened?.textContent).toBeTruthy();
    expect(reopened?.textContent).not.toBe(visible);
   } finally { observer.disconnect(); f.model.dispose(); }
@@ -247,7 +249,7 @@ describe('right panel purpose',()=>{
   const detail = () => f.host.querySelector('[data-panel-detail]')!;
   const fact = (label: string) => [...detail().querySelectorAll('dt')].find(dt => dt.textContent === label)?.nextElementSibling?.textContent;
   const open = async (id: string) => {
-   const button = activityPanel(f.host).querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
+   const button = f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
    const reads = f.t.calls().length;
    await pump(() => button.click());
    const definitionCalls = f.t.calls().slice(reads).filter(({ command }) => /^(schedule|service)\./.test(command));
@@ -255,6 +257,7 @@ describe('right panel purpose',()=>{
   };
   const back = () => pump(() => detail().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
   try {
+   await pump(() => f.model.setPanelTab('thread'));
    await pump(hint);
    const services = activityGroup(f.host, t('service.heading'));
    expect(services.textContent).toContain('tracker');
@@ -309,8 +312,10 @@ describe('right panel purpose',()=>{
   try {
    if(width===390) await pump(()=>click('[data-conversation-header] .shell-toggle-panel'));
    else await pump(hint);
-   const list=f.host.querySelector('[data-panel-list="work"]')!;
-   expect(list.querySelector('[data-panel-row-id="shell-running"]')).not.toBeNull();
+   const shown = width === 390 ? f.host.querySelector('[data-phone-panel]')! : f.host;
+   expect(shown.querySelector('#panel-page-work [data-panel-row-id="shell-running"]')).not.toBeNull();
+   await pump(() => f.model.setPanelTab('thread'));
+   const list=shown.querySelector('#panel-page-thread')!;
    for(const command of ['schedule.list','service.list']) expect(f.t.calls(command).at(-1)?.args).toEqual({thread_id:'lead'});
    const opener=list.querySelector<HTMLButtonElement>(`${schedule} .panel-list-main`)!;
    const priorRead=f.t.calls('schedule.list').at(-1)?.id;
@@ -416,8 +421,8 @@ describe('right panel purpose',()=>{
   try {
    if(width===390) {
     await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
-    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
-   } else await pump(()=>{});
+   }
+   await pump(() => f.model.setPanelTab('thread'));
    expect(group().textContent).toContain('Workspace summary');
    const more=[...group().querySelectorAll('button')].find(button=>button.textContent===t('contextCommands.more'))!;
    await pump(()=>more.click());
@@ -464,7 +469,7 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
 
- it.each([['activity', false], ['activity', true], ['apps', false], ['apps', true]] as const)('keeps %s identical across a held hint (rows=%s)', async (surface, populated) => {
+ it.each([['automation', false], ['automation', true], ['apps', false], ['apps', true]] as const)('keeps %s identical across a held hint (rows=%s)', async (surface, populated) => {
   const original = ResizeObserver;
   vi.stubGlobal('ResizeObserver', class extends original {
    constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
@@ -484,23 +489,22 @@ describe('right panel purpose',()=>{
     ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:populated && call.command === 'context.list' ? 'context-next' : null}}
     : answer(call);
   }});
-  const activitySections = [
-   ['work.running', 'status'], ['panel.pending', 'status'], ['service.heading', 'service.list'],
-   ['schedule.heading', 'schedule.list'], ['contextCommands.heading', 'context.list'],
+  const automationSections = [
+   ['service.heading', 'service.list'], ['schedule.heading', 'schedule.list'], ['contextCommands.heading', 'context.list'],
   ] as const;
-  const sections = surface === 'apps' ? [['view.apps', 'apps.list']] as const : activitySections;
+  const sections = surface === 'apps' ? [['view.apps', 'apps.list']] as const : automationSections;
   const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
   try {
-   await pump(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); });
-   const work = f.host.querySelector('[data-panel-list="work"]')!;
+   await pump(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); else f.model.setPanelTab('thread'); });
+   await pump(() => {});
+   const work = f.host.querySelector('#panel-page-thread')!;
    const namedFacts = () => {
     if (surface === 'apps') {
      expect(f.host.textContent).toContain(populated ? 'Fixture board' : f.model.t.value('apps.empty'));
      return;
     }
-    for (const [key, fact] of [['work.running', 'Current verification'], ['panel.pending', f.model.t.value('work.textUnavailable')],
-      ['service.heading', 'Fixture service'], ['schedule.heading', 'Fixture schedule'], ['contextCommands.heading', 'Notes']] as const) {
-     expect(activityGroup(f.host, f.model.t.value(key)).textContent?.includes(fact), `${fact}: ${activityGroup(f.host, f.model.t.value(key)).textContent}`).toBe(populated);
+    for (const [key, fact] of [['service.heading', 'Fixture service'], ['schedule.heading', 'Fixture schedule'], ['contextCommands.heading', 'Notes']] as const) {
+     expect(activityGroup(f.host, f.model.t.value(key)).textContent?.includes(fact)).toBe(populated);
     }
    };
    namedFacts();
@@ -526,7 +530,7 @@ describe('right panel purpose',()=>{
     }
    });
    namedFacts();
-   if (surface === 'activity' && populated) {
+   if (surface === 'automation' && populated) {
     f.t.onCall = holdReads;
     await pump(hint);
     const start = [...work.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('service.startNamed', { name: 'Fixture service' }))!;
@@ -573,6 +577,7 @@ describe('right panel purpose',()=>{
   };
   const nextRead = () => f.t.calls('context.list').at(-1)!;
   try {
+   await pump(() => f.model.setPanelTab('thread'));
    await pump(() => {});
    hold = true;
    if (mode === 'refresh') {
@@ -604,7 +609,7 @@ describe('right panel purpose',()=>{
   {running:false,services:true,schedules:true},
   {running:true,services:false,schedules:true},
   {running:false,services:true,schedules:false},
- ])('keeps one section order in Activity: %j',async state=>{
+ ])('keeps separate Work and Automation ordering: %j',async state=>{
   const original = ResizeObserver;
   let reveal: (() => void) | undefined;
   vi.stubGlobal('ResizeObserver', class extends original {
@@ -625,13 +630,14 @@ describe('right panel purpose',()=>{
   const t=f.model.t.value;
   try {
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const expected = [t('work.running'), t('panel.pending'), t('service.heading'), t('schedule.heading'), t('contextCommands.heading')];
-   const headings = activityHeadings(f.host).map(groupLabel);
+   expect(!!f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"]')).toBe(state.running);
+   await act(async()=>f.model.setPanelTab('thread'));
+   await act(async()=>{await settle(f.t,f.db);});
+   const expected = [t('service.heading'), t('schedule.heading'), t('contextCommands.heading')];
+   const headings = automationHeadings(f.host).map(groupLabel);
    expect(headings.filter(heading => expected.includes(heading))).toEqual(expected);
    expect(headings[headings.indexOf(t('schedule.heading')) + 1]).toBe(t('contextCommands.heading'));
    for (const [heading, populated, row] of [
-    [t('work.running'), state.running, '[data-panel-row-id="shell-running"]'],
-    [t('panel.pending'), false, '[data-panel-row-id]'],
     [t('service.heading'), state.services, '[data-schedule-row="service"]'],
     [t('schedule.heading'), state.schedules, '[data-panel-row-id]'],
     [t('contextCommands.heading'), false, '[data-panel-row-id]'],
@@ -659,6 +665,7 @@ describe('right panel purpose',()=>{
   const statuses=()=>groups().map(group=>group.querySelector('[role="status"]')?.textContent);
   try {
    const answer=f.db.answer.bind(f.db);
+   await act(async()=>{f.model.setPanelTab('thread');await settle(f.t,f.db);});
    await act(async()=>{await settle(f.t,f.db);});
    expect(statuses()).toEqual(commands.map(()=>t('activity.listReadFailed')));
    await act(async()=>{
@@ -690,7 +697,7 @@ describe('right panel purpose',()=>{
   try {
    f.db.threads.lead=summary('lead',{state:'completed'});
    await act(async()=>{hint();await settle(f.t,f.db);});
-   const trigger=[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-list="work"] button')].find(button=>button.getAttribute('aria-label')===text('activity.runningActions'));
+   const trigger=[...f.host.querySelectorAll<HTMLButtonElement>('#panel-page-work button')].find(button=>button.getAttribute('aria-label')===text('activity.runningActions'));
    expect(trigger).toBeDefined();
    await act(async()=>trigger!.click());
    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent === text('action.stopEverythingConfirm'));
@@ -719,11 +726,14 @@ describe('right panel purpose',()=>{
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-  const row=()=>f.host.querySelector('[data-panel-list="work"] [data-panel-row-id="pending"]');
+  const row=()=>f.host.querySelector('#panel-page-work:not([hidden]) [data-panel-row-id="pending"]');
   const count=()=>f.host.querySelector('[data-panel-tab="work"] .panel-tab-count')?.textContent;
-  const activity=()=>f.host.querySelector('[data-panel-list="work"]')?.textContent;
+  const activity=()=>f.host.querySelector('#panel-page-work:not([hidden])')?.textContent;
   const text=f.model.t.value;
   try {
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
+   const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
+   expect(sheet.open).toBe(true);
    f.db.bodies.pending='Pending fixture message';
    f.db.work.lead=[{kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'held'}];
    await act(async()=>{hint();await settle(f.t,f.db);});
@@ -749,16 +759,19 @@ describe('right panel purpose',()=>{
    expect(count()).toBe('1');
    expect(row()!.closest('section')!.querySelector('p.muted')).toBeNull();
    expect(activity()).not.toContain(text('work.stale'));
-   await act(async()=>row()!.querySelector<HTMLButtonElement>('.panel-list-main')!.click());
-   const cancel=[...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-detail] button')].find(item=>item.textContent===text('work.cancel'));
+   await act(async()=>row()!.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!.click());
+   expect(sheet.open).toBe(false);
+   const canonical=f.host.querySelector<HTMLElement>('[data-canonical-queued="pending"]')!;
+   expect(document.activeElement).toBe(canonical);
+   const cancel=[...canonical.querySelectorAll<HTMLButtonElement>('button')].find(item=>item.textContent===text('work.cancel'));
    expect(cancel?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(cancel!.getAttribute('aria-describedby')!)?.textContent).toBe(text('activity.actionRefused'));
    await act(async()=>cancel!.click());
    expect(f.t.calls('message.cancel')).toHaveLength(0);
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
-   const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
-   expect(sheet.open).toBe(true);
-   await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
+   const reopened=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
+   expect(reopened.open).toBe(true);
+   await act(async()=>reopened.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
    expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(activity()).not.toContain(text('work.stale'));
@@ -766,14 +779,14 @@ describe('right panel purpose',()=>{
    await act(async()=>{await settle(f.t,f.db);});
    expect(row()).toBeNull();
    expect(count()).toBeUndefined();
-   expect(activityPanel(f.host).querySelector(`button[aria-label="${text('activity.runningActions')}"]`)).not.toBeNull();
+   expect(f.host.querySelector('#panel-page-work:not([hidden])')!.querySelector(`button[aria-label="${text('activity.runningActions')}"]`)).not.toBeNull();
   } finally {f.model.dispose();f.data.stop();}
  });
 
  it.each([
   { id: 'reply-needed', headingKey: 'panel.heading.reply_needed', filter: 'owed_by_thread_id', received: true },
   { id: 'awaiting-reply', headingKey: 'panel.heading.awaiting_reply', filter: 'asked_by_thread_id', received: false },
- ] as const)('keeps the $id badge and rows on the same accepted directional cut', async ({ id, headingKey, filter, received }) => {
+ ] as const)('keeps the $id badge and rows on the same accepted directional cut', async ({ headingKey, filter, received }) => {
   const row = (id: string, text: string) => pendingReply(id, received ? 'child' : 'lead',
    { kind: 'thread', thread_id: received ? 'lead' : 'child' }, text);
   const partialPage = { items: [row('original', 'Original request')], next_cursor: 'more-requests' };
@@ -785,12 +798,15 @@ describe('right panel purpose',()=>{
    const answer = db.answer;
    db.answer = call => matchesDirection(call) ? { ok: true, result: partialPage } : answer(call);
   } });
-  const tab = () => f.host.querySelector<HTMLButtonElement>(`[data-panel-tab="${id}"]`)!;
-  const panel = () => f.host.querySelector(`[data-panel-list="${id}"]`)!;
-  const heading = f.model.t.value(headingKey);
+  const tab = () => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!;
+  const panel = () => f.host.querySelector(`#panel-page-decisions section[aria-label="${f.model.t.value(headingKey)}"]`)!;
+  const combinedCount = () => new Set([...f.model.replyPages.owed_by.value.items, ...f.model.replyPages.asked_by.value.items].map(row => row.message_id)).size;
+  const heading = f.model.t.value('panel.tab.decisions');
   const retained = () => {
-   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${partialPage.items.length}+`);
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${combinedCount()}+`);
    expect(panel().textContent).toContain('Original request');
+   expect(panel().querySelector('h3 [role=status]')?.textContent).toContain(f.model.t.value('panel.partial'));
+   expect([...panel().querySelectorAll('button')].some(button => button.textContent === f.model.t.value('panel.attachmentsMore'))).toBe(true);
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
@@ -803,8 +819,10 @@ describe('right panel purpose',()=>{
    const page = signalArrival(() => f.model.replyPages.presentation(received ? 'owed_by' : 'asked_by').page.items.some(row => row.message_id === 'replacement') ? true : undefined);
    try { await act(async () => { f.t.ok(request.id, replacementPage); await page.promise; }); }
    finally { page.dispose(); }
-   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${replacementPage.items.length}`);
+   expect(tab().getAttribute('aria-label')).toBe(`${heading} ${combinedCount()}+`);
    expect(panel().textContent).toContain('Replacement request');
+   expect(panel().querySelector('h3 [role=status]')).toBeNull();
+   expect([...f.host.querySelectorAll('#panel-page-decisions [role=status]')].every(status => status.closest('section[aria-label]') !== null)).toBe(true);
    expect(panel().textContent).not.toContain('Original request');
   } finally { f.model.dispose(); f.data.stop(); }
  });
@@ -815,7 +833,7 @@ describe('right panel purpose',()=>{
   try {
    f.db.replies=[pendingReply("owed-model","child",{kind:"thread",thread_id:"lead"},"Question from child")];
    await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});await settle(f.t,f.db);});
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    await act(async()=>{await settle(f.t,f.db);});
    const row=f.host.querySelector('[data-panel-row-id="owed-model"]')!;
    expect(row.textContent).toContain("Child review Thread");
@@ -828,7 +846,7 @@ describe('right panel purpose',()=>{
   try {
    f.db.replies=[pendingReply("owed-model","missing-child",{kind:"thread",thread_id:"lead"},"Question from child")];
    await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});await settle(f.t,f.db);});
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    await act(async()=>{await settle(f.t,f.db);});
    const row=f.host.querySelector('[data-panel-row-id="owed-model"]')!;
    expect(row.textContent).toContain(f.model.t.value("convo.modelSender"));
@@ -841,10 +859,10 @@ describe('right panel purpose',()=>{
   try {
    await act(async()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
-   await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="reply-needed"]')!.click());
+   await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="asked-child"] button')!.click());
    await act(async()=>{await settle(f.t,f.db);});
-   const detail=sheet.querySelector('#panel-page-reply-needed [data-panel-detail]')!;
+   const detail=sheet.querySelector('#panel-page-decisions [data-panel-detail]')!;
    expect(detail).not.toBeNull();
    expect(detail.querySelector('textarea')).not.toBeNull();
    const links=[...detail.querySelectorAll<HTMLAnchorElement>('a')];
@@ -854,7 +872,7 @@ describe('right panel purpose',()=>{
  });
 
  it('names request details and their Back actions separately and translates delivery states', async () => {
-  const f=await setup(['attachment.list.page']);
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
   const answer=f.db.answer.bind(f.db);
   const attachment=(id:string,delivery_status:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path:`/fixture/${id}.txt`,kind:'file',delivery_status,selected:true,managed:false});
   f.db.answer=call=>call.command==='attachment.list'
@@ -892,7 +910,7 @@ describe('right panel purpose',()=>{
     const list=namedRegion(panel,listName);
     expect([...list?.querySelectorAll('button') ?? []].some(button=>button.textContent?.includes(question))).toBe(true);
    };
-   const {panel:owed}=await open(t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
+   const {panel:owed}=await open(t('panel.tab.decisions'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    expect(owed.textContent).toContain('Waiting for the child Thread');
    expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
@@ -900,25 +918,28 @@ describe('right panel purpose',()=>{
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
    expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(partyLink(owed,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
-   await returnFromRequest(owed,t('panel.tab.reply_needed'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
-   const {panel:asked}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
+   await returnFromRequest(owed,t('panel.tab.decisions'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
+   const {panel:asked}=await open(t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
    expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
    expect(asked.textContent).toContain(t("inbox.recipientYou"));
    expect(partyLink(asked,t("inbox.recipientYou"))).toBeUndefined();
    expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
-   await returnFromRequest(asked,t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
-   const {panel:sentThread}=await open(t('panel.tab.awaiting_reply'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
+   await returnFromRequest(asked,t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
+   const {panel:sentThread}=await open(t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
    expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
    expect(partyLink(sentThread,'Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
    expect(f.t.calls('thread.get').some(call=>(call.args as {thread_id:string}).thread_id==='remote')).toBe(true);
-   const {panel:pending}=await open(t('panel.tab.work'),t('panel.pending'),t('work.textUnavailable'));
-   expect(pending.textContent).toContain('受付済み');
+   await act(async()=>f.model.setPanelTab('work'));
+   const queued=f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="queued"] [data-panel-row-trigger]')!;
+   expect(queued.textContent).toContain('受付済み');
+   await act(async()=>queued.click());
+   expect(document.activeElement).toBe(f.host.querySelector('[data-canonical-queued="queued"]'));
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
-    const {panel,row}=await open(t('panel.tab.possessions'),t('panel.attachments'),name);
+    const {panel,row}=await open(t('panel.tab.thread'),t('panel.attachments'),name);
     expect(panel.textContent).toContain(name);
     expect(panel.textContent).toContain(state);
-    const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===t('panel.backToTab',{tab:t('panel.tab.possessions')}));
+    const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===t('panel.backToTab',{tab:t('panel.tab.thread')}));
     expect(back).toBeDefined();
     await act(async()=>back!.click());
     expect(document.activeElement).toBe(row);
@@ -938,7 +959,7 @@ describe('right panel purpose',()=>{
     if (call.command === 'thread.get' && getId(call) === 'remote') { held = call; f.db.answered.add(call.id); }
     else previous?.(call);
    };
-   const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.awaiting_reply')))!;
+   const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.decisions')))!;
    await act(async () => { tab.click(); await settle(f.t,f.db); });
    const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
    const row = [...panel.querySelectorAll('button')].find(button => button.textContent?.includes('Waiting for the remote Thread'))!;
@@ -988,11 +1009,11 @@ describe('right panel purpose',()=>{
    }
    return answer(call);
   };
-  const page=f.host.querySelector('#panel-page-possessions')!;
+  const page=f.host.querySelector('#panel-page-thread')!;
   const pump=async (work:()=>void)=>{ await act(async()=>work()); await act(async()=>{await settle(f.t,f.db);}); };
   try {
    expect(f.t.calls('artifact.list')).toHaveLength(0);
-   await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click());
+   await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="thread"]')!.click());
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.getAttribute('data-panel-row-id'))).toEqual(['z','a']);
    const artifacts = [...page.querySelectorAll('section')].find(section => section.getAttribute('aria-label') === f.model.t.value('artifact.band'));
    expect(artifacts?.textContent).toContain('Diagram');
@@ -1042,7 +1063,7 @@ describe('right panel purpose',()=>{
 
 
  it('opens the attachment section on demand, pages by cursor, and refreshes on the Thread hint', async () => {
-  const f=await setup(['attachment.list.page']);
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
   const row=(id:string,path:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path,kind:'file',delivery_status:'applied',selected:true,managed:false});
   let first:{items:ReturnType<typeof row>[];next_cursor?:string}={items:[row('a','/fixture/readme.txt')],next_cursor:'opaque'};
   const answer=f.db.answer.bind(f.db);
@@ -1051,12 +1072,10 @@ describe('right panel purpose',()=>{
    : answer(call);
   try {
    const tabs=[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')];
-   expect(tabs.map(tab=>tab.dataset.panelTab)).toEqual(['work','reply-needed','awaiting-reply','possessions','info','settings']);
-   expect(f.t.calls('attachment.list')).toHaveLength(0);
-   await act(async()=>{tabs[3]!.click();});
+   expect(tabs.map(tab=>tab.dataset.panelTab)).toEqual(['decisions','work','thread']);
+   await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='thread')!.click();});
    await act(async()=>{await settle(f.t,f.db);});
-   expect(f.t.calls('attachment.list').map(call=>call.args)).toEqual([{thread_id:'lead',limit:50}]);
-   const page=f.host.querySelector('#panel-page-possessions')!;
+   const page=f.host.querySelector('#panel-page-thread')!;
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(1);
    const opener=page.querySelector<HTMLButtonElement>('[data-panel-row-id="a"] button')!;
    expect(opener.textContent).toContain('readme.txt');
@@ -1066,47 +1085,46 @@ describe('right panel purpose',()=>{
    expect(document.activeElement).toBe(opener);
    const more=[...page.querySelectorAll('button')].find(btn=>btn.textContent==='さらに表示')!;
    await act(async()=>{more.click();await settle(f.t,f.db);});
-   expect(f.t.calls('attachment.list').at(-1)?.args).toEqual({thread_id:'lead',limit:50,cursor:'opaque'});
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txtファイル','notes.txtファイル']);
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="b"] button')!.click());
    first={items:[row('c','/fixture/new.txt')],next_cursor:'new-cut'};
    f.db.threads.lead!.state='running';
-   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await flush();});
-   const read=f.t.calls('attachment.list').at(-1)!;
-   expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(2);
-   expect(page.querySelector('[role=status]')).toBeNull();
-   expect(read.args).toEqual({thread_id:'lead',limit:50});
-   await act(async()=>{
-    f.db.answered.add(read.id); f.t.ok(read.id,first);
-    // Reply page reads share the transport budget with the attachment continuation.
-    for (const call of f.t.calls().filter(call => call.command !== 'attachment.list' && !f.db.answered.has(call.id))) {
-     f.db.answered.add(call.id); const result = f.db.answer(call);
-     if (result.ok) f.t.ok(call.id,result.result); else f.t.ownerError(call.id,result.code);
-    }
-    await flush();
-   });
-   expect(f.t.calls('attachment.list').at(-1)?.args).toEqual({thread_id:'lead',limit:50,cursor:'new-cut'});
+   let heldContinuation: (() => void) | undefined;
+   const originalAnswer = f.t.onCall;
+   f.t.onCall = call => {
+    if (call.command === 'attachment.list' && (call.args as {cursor?: string}).cursor === 'new-cut') {
+     f.db.answered.add(call.id);
+     heldContinuation = () => f.t.ok(call.id, {items:[row('b','C:\\fixture\\notes.txt')]});
+    } else originalAnswer?.(call);
+   };
+   try {
+    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
+   } finally { f.t.onCall = originalAnswer; }
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('notes.txt');
    expect(page.querySelector('[data-panel-row-id="a"]')).not.toBeNull();
    expect(page.querySelector('[data-panel-row-id="c"]')).toBeNull();
-   await act(async()=>{await settle(f.t,f.db);});
+   expect(heldContinuation).toBeDefined();
+   await act(async()=>{heldContinuation?.();await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="c"]')?.textContent).toContain('new.txt');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('notes.txt');
    first={items:[]};
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
-   expect(page.querySelector('h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
+   expect(page.querySelector('[data-panel-detail] h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
    expect(namedRegion(page, f.model.t.value("panel.attachments"))?.textContent).toContain(f.model.t.value('panel.empty.attachments'));
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   expect(document.activeElement).toBe(tabs[3]);
+   expect(document.activeElement).toBe(tabs.find(tab=>tab.dataset.panelTab==='thread'));
    await act(async()=>tabs[0]!.click());
+   expect(page.hasAttribute('hidden')).toBe(true);
+   first={items:[row('after-hide','/fixture/after-hide.txt')]};
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
-   expect(f.t.calls('attachment.list')).toHaveLength(5);
+   await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='thread')!.click();await settle(f.t,f.db);});
+   expect(page.querySelector('[data-panel-row-id="after-hide"]')?.textContent).toContain('after-hide.txt');
   } finally {f.model.dispose();f.data.stop();}
  });
 
  it('keeps hint failures visible in detail and honors the section cursor', async () => {
-  const f=await setup(['attachment.list.page']);
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
   const row=(id:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path:`/fixture/${id}.txt`,kind:'file',delivery_status:'applied',selected:true,managed:false});
   let mode:'initial'|'unavailable'|'partial'|'expired'='initial';
   const answer=f.db.answer.bind(f.db);
@@ -1120,10 +1138,10 @@ describe('right panel purpose',()=>{
   };
   const hint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);};
   try {
-   const tab=f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!;
+   const tab=f.host.querySelector<HTMLButtonElement>('[data-panel-tab="thread"]')!;
    await act(async()=>tab.click());
    await act(async()=>{await settle(f.t,f.db);});
-   const panel=f.host.querySelector('#panel-page-possessions')!;
+   const panel=f.host.querySelector('#panel-page-thread')!;
    const more=()=>[...panel.querySelectorAll('button')].find(btn=>btn.textContent==='さらに表示');
    const openFirst=()=>panel.querySelector<HTMLButtonElement>('[data-panel-row-id="first"] button')!.click();
    const back=()=>panel.querySelector<HTMLButtonElement>('[data-panel-back]')!.click();
@@ -1157,14 +1175,14 @@ describe('right panel purpose',()=>{
  });
 
  it('rejects the legacy array and shows an attachment read error', async () => {
-  const f=await setup(['attachment.list.page']);
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
   const answer=f.db.answer.bind(f.db);
   f.db.answer=call=>call.command==='attachment.list'?{ok:true,result:[]}:answer(call);
   try {
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="thread"]')!.click());
    await act(async()=>{await settle(f.t,f.db);});
-   const page=f.host.querySelector('#panel-page-possessions')!;
-   expect(page.querySelector('[role="status"]')?.textContent).toContain('添付を読み込めませんでした');
+   const page=f.host.querySelector('#panel-page-thread')!;
+   expect(page.querySelector('section[aria-label="添付"]')?.textContent ?? page.textContent).toContain('添付を読み込めませんでした');
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(0);
   } finally {f.model.dispose();f.data.stop();}
  });
@@ -1179,25 +1197,19 @@ describe('right panel purpose',()=>{
     expect(visible()).toEqual([document.getElementById(selected.getAttribute('aria-controls')!)]);
     return visible()[0]!;
    };
-   const received=tab(/^受けた依頼(?: |$)/);
-   const sent=tab(/^出した依頼(?: |$)/);
-   await act(async()=>{received.click();await settle(f.t,f.db);});
-   expect(assertPanel(received).textContent).toContain('Waiting for the child Thread');
-   expect(visible()[0]!.textContent).not.toContain('Need an answer from this conversation');
-   await act(async()=>{
-    received.focus();received.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
-    await settle(f.t,f.db);
-   });
-   expect(document.activeElement).toBe(sent);
-   expect(assertPanel(sent).textContent).toContain('Need an answer from this conversation');
-   expect(visible()[0]!.textContent).not.toContain('Waiting for the child Thread');
-   const values=['model-a','high','test-connection','/fixture/panel'];
-   const info=tab(/^分析$/);
-   await act(async()=>{info.click();});
-   for(const value of values) expect(assertPanel(info).textContent).not.toContain(value);
-   const settings=tab(/^設定$/);
-   await act(async()=>{settings.click();});
-   for(const value of values) expect(assertPanel(settings).textContent).toContain(value);
+   const decisions=tab(new RegExp(`^${f.model.t.value('panel.tab.decisions')}(?: |$)`));
+   const activity=tab(new RegExp(`^${f.model.t.value('panel.tab.work')}(?: |$)`));
+   const thread=tab(new RegExp(`^${f.model.t.value('panel.tab.thread')}(?: |$)`));
+   await act(async()=>{decisions.click();await settle(f.t,f.db);});
+   const content=assertPanel(decisions);
+   expect(content.textContent).toContain('Waiting for the child Thread');
+   expect(content.textContent).toContain('Need an answer from this conversation');
+   await act(async()=>{decisions.focus();decisions.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));});
+   expect(document.activeElement).toBe(activity);
+   expect(assertPanel(activity).textContent).not.toContain('Need an answer from this conversation');
+   await act(async()=>{activity.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));});
+   expect(document.activeElement).toBe(thread);
+   for(const value of ['model-a','high','test-connection','/fixture/panel']) expect(assertPanel(thread).textContent).toContain(value);
   }finally{f.model.dispose();f.data.stop();}
  });
 
@@ -1206,9 +1218,11 @@ describe('right panel purpose',()=>{
   try {
    let execution = "shell-running";
    const row=()=>f.host.querySelector(`[data-panel-row-id="${execution}"]`)!;
-   const titles=()=>[...row().querySelectorAll('.panel-list-title')].map(node=>node.textContent);
+   const title=()=>row().querySelector('.inspector-title')?.textContent;
+   const meta=()=>row().querySelector('.inspector-meta')?.textContent;
    const heading=()=>f.host.querySelector('[data-panel-detail] .cmd')!;
-   expect(titles()).toEqual(['Current verification','npm test']);
+   expect(title()).toBe('Current verification');
+   expect(meta()).toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
    expect(heading().textContent).toBe('Current verificationnpm test');
    expect(heading().querySelector('.mono.caption')?.textContent).toBe('npm test');
@@ -1217,7 +1231,8 @@ describe('right panel purpose',()=>{
    f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution } : item);
    f.db.shells.lead=[{execution_id:execution,state:'running',command_excerpt:'npm test'}];
    await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});await settle(f.t,f.db);});
-   expect(titles()).toEqual(['npm test']);
+   expect(title()).toBe('npm test');
+   expect(meta()).not.toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
    expect(heading().textContent).toBe('npm test');
    expect(heading().querySelector('.mono.caption')).toBeNull();
@@ -1227,13 +1242,13 @@ describe('right panel purpose',()=>{
  it('keeps the Activity elapsed time following the clock (#171)',async()=>{
   const f=await setupExposedPanel();
   try{
-   const subtitle=()=>f.host.querySelector('[data-panel-list="work"] [data-panel-row-id="shell-running"] .panel-list-subtitle')?.textContent;
+   const subtitle=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] .inspector-meta')?.textContent;
    act(()=>{f.model.now.value=Date.parse('2026-11-21T00:00:05Z');});
    const first=subtitle();
    expect(first).toBeTruthy();
    // Witness for the rest of the panel: change the row's saved label behind the signals' back. Only a
    // render of the whole Activity list would show it, and a tick of the clock must not cause one.
-   const title=()=>f.host.querySelector('[data-panel-list="work"] [data-panel-row-id="shell-running"] .panel-list-title')?.textContent;
+   const title=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] .inspector-title')?.textContent;
    const shown=title();
    const row=f.model.work.peek().running.find(item=>item.id==='shell-running')! as {label:string};
    row.label='Unannounced label';
@@ -1254,7 +1269,7 @@ describe('right panel purpose',()=>{
    const root = useRef<HTMLElement>(null);
    const t = model.t.value;
    return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={model.panelTab.value} tab={model.panelTab} detailInput={model.panelDetail}
-    panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}} renderSettings={() => null}
+    panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}}
     renderList={(_id, visible) => <PanelActivity model={model} visible={visible} work={acceptedWork}
      resource={{ value: acceptedWork, loading: false }} disconnected={false} />}
     renderDetail={(item, target, onBack) => <section key={target.id} data-panel-detail>
@@ -1302,7 +1317,7 @@ describe('right panel purpose',()=>{
    db.replies[0]!.answer_schema = {type:'object',properties:{'a/b':{type:'string',title:'Name',default:'draft'}}};
   }});
   try {
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="awaiting-reply"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="owed-human"] button')!.click());
    const panel = f.host.querySelector('[data-panel-detail]')!;
    expect(panel.querySelector('textarea')).toBeNull();
@@ -1338,14 +1353,14 @@ describe('right panel purpose',()=>{
  it('retains the human question opener after Back on desktop', async () => {
   const f=await setupExposedPanel();
   try {
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="awaiting-reply"]')!.click());
-   const panel=f.host.querySelector('#panel-page-awaiting-reply')!;
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+   const panel=f.host.querySelector('#panel-page-decisions')!;
    const row=panel.querySelector('[data-panel-row-id="owed-human"]')!;
    expect(row.getAttribute('data-waiting')).toBe('true');
    expect(row.textContent).toContain('2.4s');
    await act(async()=>row.querySelector('button')!.click());
    expect(panel.querySelector('[data-panel-detail] textarea')).not.toBeNull();
-   const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')==='出した依頼に戻る');
+   const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===f.model.t.value('panel.backToTab',{tab:f.model.t.value('panel.tab.decisions')}));
    expect(back).toBeDefined();
    await act(async()=>back!.click());
    expect(row.getAttribute('aria-current')).toBe('true');
@@ -1362,7 +1377,7 @@ describe('right panel purpose',()=>{
    expect(f.prefs.value.panelCollapsed).toBe(false);
    expect(loadPrefs(f.store,DESIGNS).panelCollapsed).toBe(false);
    expect(f.host.querySelector('#panel-page-work [data-panel-detail]')?.textContent).toContain('npm test');
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="awaiting-reply"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    const row=f.host.querySelector('[data-panel-row-id="owed-human"]')!;
    await act(async()=>row.querySelector('button')!.click());
    let operation: Promise<void> | undefined;
@@ -1373,7 +1388,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{void f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
    expect(f.t.calls('message.cancel')).toHaveLength(1);
    await act(async()=>{f.db.answered.add(call.id); f.t.ownerError(call.id,'synthetic','fixture cancellation failed'); await operation;});
-   expect(f.host.querySelector('#panel-page-awaiting-reply [role=alert]')?.textContent).toContain('fixture cancellation failed');
+   expect(f.host.querySelector('#panel-page-decisions [role=alert]')?.textContent).toContain('fixture cancellation failed');
    await act(async()=>row.querySelector('button')!.click());
    expect(f.host.querySelector('[data-panel-detail] [role=alert]')?.textContent).toContain('fixture cancellation failed');
   } finally {f.model.dispose();f.data.stop();}
@@ -1393,13 +1408,16 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    await act(async()=>{shortcut();});
    expect(sheet()?.querySelector('[data-phone-panel]')).not.toBeNull();
-   for (const [id, expected] of [['shell-running','npm test'],['queued','Queued fixture message']]) {
-    const opener=sheet()!.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
-    await act(async()=>{opener.click();await settle(f.t,f.db);});
-    expect(sheet()?.querySelector('[data-panel-detail]')?.textContent).toContain(expected);
-    await act(async()=>sheet()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-    expect(document.activeElement).toBe(opener);
-   }
+   const opener=sheet()!.querySelector<HTMLButtonElement>('[data-panel-row-id="shell-running"] [data-panel-row-trigger]')!;
+   await act(async()=>{opener.click();await settle(f.t,f.db);});
+   expect(sheet()?.querySelector('[data-panel-detail]')?.textContent).toContain('npm test');
+   await act(async()=>sheet()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   expect(document.activeElement).toBe(opener);
+   const queued=sheet()!.querySelector<HTMLButtonElement>('[data-panel-row-id="queued"] [data-panel-row-trigger]')!;
+   await act(async()=>queued.click());
+   expect(sheet()).toBeNull();
+   expect(document.activeElement?.getAttribute('data-canonical-queued')).toBe('queued');
+   await act(async()=>{shortcut();});
    await act(async()=>{shortcut();});
    expect(sheet()).not.toBeNull();
    await act(async()=>sheet()!.querySelector<HTMLButtonElement>('.work-sheet-head button')!.click());
@@ -1526,12 +1544,12 @@ describe('right panel purpose',()=>{
    await act(async()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'9',code:'Digit9',altKey:true,bubbles:true,cancelable:true}));});
    expect(f.prefs.value.panelCollapsed).toBe(true);
    expect(f.host.querySelector('[data-panel-rail]')).not.toBeNull();
-   expect(f.host.querySelectorAll('[data-panel-rail] [role=tab]')).toHaveLength(5);
+   expect(f.host.querySelectorAll('[data-panel-rail] [role=tab]')).toHaveLength(3);
    const action=f.host.querySelector<HTMLButtonElement>('[data-panel-rail] [data-panel-tab="work"]')!;
    const tip=f.host.querySelector(`[id="${action.getAttribute('aria-describedby')}"]`);
    expect(tip?.getAttribute('role')).toBe('tooltip');
    await act(async()=>{action.focus();action.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));});
-   expect(document.activeElement?.getAttribute('data-panel-tab')).toBe('reply-needed');
+   expect(document.activeElement?.getAttribute('data-panel-tab')).toBe('thread');
    expect(f.model.panelTab.peek()).toBe('work');
    expect(f.prefs.value.panelCollapsed).toBe(true);
    const saved=f.stored.value;
@@ -1541,9 +1559,9 @@ describe('right panel purpose',()=>{
    await act(async()=>render(<App context={context}/>,f.host!));
    Object.defineProperty(f.host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
    expect(prefs.value.panelCollapsed).toBe(true);expect(f.stored.value).toBe(saved);
-   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-rail] [data-panel-tab="awaiting-reply"]')!.click());
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-rail] [data-panel-tab="decisions"]')!.click());
    expect(prefs.value.panelCollapsed).toBe(false);
-   expect(f.model.panelTab.peek()).toBe('awaiting-reply');
+   expect(f.model.panelTab.peek()).toBe('decisions');
   }finally{f.model.dispose();f.data.stop();}
  });
 });
@@ -1574,7 +1592,7 @@ it('does not route global shortcuts from Japanese IME, editors, or handled event
 });
 
 it.each([false, true])('returns focus to the retained attachment when hint arrives first: %s', async (hintFirst) => {
- const f = await setup(['attachment.list.page']);
+ const f = await setupExposedPanelWithCapabilities(['attachment.list.page']);
  const row = { attachment_id:'managed', source_node_id:'source', thread_id:'lead', path:'/fixture/photo.png', kind:'image', delivery_status:'applied', selected:true, managed:true };
  const answer = f.db.answer.bind(f.db);
  f.db.answer = call => call.command === 'attachment.list' ? {ok:true, result:{items:[row]}} : answer(call);
@@ -1583,7 +1601,7 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
    f.t.push({t:'hello', bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
    await settle(f.t, f.db);
   });
-  await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="possessions"]')!.click(); });
+  await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="thread"]')!.click(); });
   await act(async () => { await settle(f.t, f.db); });
   const t = f.model.t.value;
   const button = [...f.host.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === t('attachment.removeNamed', {name:'photo.png'}))!;

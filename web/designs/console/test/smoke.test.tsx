@@ -313,7 +313,7 @@ it("keeps the context disclosure before the first measurement and after summariz
   const button = ring()!.closest('button')!;
   expect(button.getAttribute('aria-label')).toContain('unknown');
   act(() => button.click());
-  expect(model.panelTab.value).toBe('info');
+  expect(model.panelTab.value).toBe('thread');
 });
 
 describe("App request and guide", () => {
@@ -404,16 +404,17 @@ describe("Conversation right-panel activity", () => {
     act(() => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
     await act(async () => settle(t, db));
     const sidebar = el.querySelector(".details")!;
-    const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+$/, ""));
-    expect(headings).toEqual(["Running", "Waiting for history", "Services", "Schedules", "Context commands"]);
+    const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""));
+    expect(headings).toEqual(["Work"]);
     expect(text(sidebar)).not.toContain("This also stops this Run’s shells.");
     expect(text(sidebar)).toContain("test command");
     expect(text(sidebar)).toContain("Please review");
     db.work.lead = [];
     act(() => t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
     await act(async () => settle(t, db));
-    expect(el.querySelectorAll("#panel-page-work [data-panel-row-id]")).toHaveLength(0);
-    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+$/, ""))).toEqual(["Running", "Waiting for history", "Services", "Schedules", "Context commands"]);
+    expect(el.querySelector('#panel-page-work [data-panel-row-id="exec-1"]')).toBeNull();
+    expect(el.querySelector('#panel-page-work [data-panel-row-id="m"]')).toBeNull();
+    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Work"]);
     model.dispose();
   });
 });
@@ -659,8 +660,8 @@ describe("Conversation", () => {
     const ring = el.querySelector('.composer-row .context-ring')?.closest('button')!;
     expect(ring).not.toBeNull();
     act(() => ring.click());
-    expect(el.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Analytics");
-    expect(el.querySelector('#panel-page-info:not([hidden])')).not.toBeNull();
+    expect(el.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Thread");
+    expect(el.querySelector('#panel-page-thread:not([hidden])')).not.toBeNull();
     expect(text(el)).not.toContain("Shellboy event v1");
     expect(el.querySelector('.st[data-status="running"]')).toBeTruthy();
   });
@@ -708,7 +709,7 @@ describe("Conversation", () => {
     expect(text(diagnostic)).toContain("Choose an action");
     expect([...el.querySelectorAll("button")].filter(button => text(button).trim() === "Retry").map(button => notice.contains(button))).toEqual([true]);
   });
-  it("loads Thread totals only in a visible Analytics observation, including reopening", async () => {
+  it("starts Usage only when shown and retains its lease across tab switches", async () => {
     const observers = new Map<Element, ResizeObserverCallback>();
     vi.stubGlobal("ResizeObserver", class {
       constructor(private readonly notify: ResizeObserverCallback) {}
@@ -725,7 +726,7 @@ describe("Conversation", () => {
       observers.get(panel)!([], {} as ResizeObserver);
     });
     expect(t.calls("usage.get")).toHaveLength(0);
-    act(() => model.setPanelTab("info"));
+    act(() => el.querySelector<HTMLButtonElement>('button[aria-label^="Context:"]')!.click());
     reveal(false);
     expect(t.calls("usage.get")).toHaveLength(0);
     reveal(true);
@@ -744,9 +745,11 @@ describe("Conversation", () => {
     expect(info()).not.toContain("75%");
     const pending = t.calls("usage.get").at(-1)!;
     act(() => { model.setPanelTab("work"); });
-    expect(t.cancels()).toContain(pending.id);
+    expect(t.cancels()).not.toContain(pending.id);
+    expect(el.querySelector("#panel-page-thread")?.hasAttribute("hidden")).toBe(true);
     await act(async () => { await settle(t, db); });
-    expect(info()).not.toContain("75%");
+    act(() => model.setPanelTab("thread"));
+    expect(info()).toContain("75%");
     expect(t.calls("usage.get")).toHaveLength(3);
   });
   it("edits and resets only the selected Thread setting, then waits for hint readback before Undo", async () => {
@@ -754,7 +757,7 @@ describe("Conversation", () => {
       Object.assign(db.details.lead!, { spill: false, effective_spill: false, auto_compact_at: null, effective_auto_compact_at: 200000 });
     } });
     const el = draw(model);
-    act(() => model.setPanelTab("settings"));
+    act(() => model.setPanelTab("thread"));
     const row = (key: string) => el.querySelector<HTMLElement>(`[data-setting-id="thread.${key}"]`)!;
     const button = (key: string, label: string) => [...row(key).querySelectorAll("button")].find(x => x.textContent === label)!;
     expect(row("auto_compact_at").textContent).toContain("200000Default");
@@ -784,7 +787,7 @@ describe("Conversation", () => {
   it("closes an untouched title editor without writing the display title", async () => {
     const { model, t } = await fixtureModel({ capabilities: ["thread.settings"] });
     const el = draw(model);
-    act(() => model.setPanelTab("settings"));
+    act(() => model.setPanelTab("thread"));
     const row = el.querySelector<HTMLElement>('[data-setting-id="thread.title"]')!;
     act(() => row.querySelector("button")!.click());
     const editor = el.querySelector('dialog[open]')!;
@@ -800,7 +803,7 @@ describe("Conversation", () => {
         spill: null, effective_spill: true };
     } });
     const el = draw(model);
-    act(() => model.setPanelTab("settings"));
+    act(() => model.setPanelTab("thread"));
     for (const [key, prefill] of [["auto_compact_at", "200000"], ["spill", "on"]] as const) {
       const row = el.querySelector<HTMLElement>(`[data-setting-id="thread.${key}"]`)!;
       const action = (name: string) => [...row.querySelectorAll("button")].find(button => button.textContent === name)!;
@@ -818,7 +821,7 @@ describe("Conversation", () => {
       db.details.lead = { ...db.details.lead!, max_tokens: Number.MAX_SAFE_INTEGER + 1 };
     } });
     const el = draw(model);
-    act(() => model.setPanelTab("settings"));
+    act(() => model.setPanelTab("thread"));
     const row = () => el.querySelector<HTMLElement>('[data-setting-id="thread.max_tokens"]')!;
     expect(row().textContent).toContain(model.t.value("common.notReadable"));
     expect(row().textContent).toContain("Set for this Thread");
@@ -956,7 +959,7 @@ describe("Recorded usage (#118)", () => {
       disconnect() {}
     });
     const el = draw(r.model);
-    await act(async () => { r.model.setPanelTab("info"); el.querySelector<HTMLElement>("[data-panel-root]")!.style.display = "block"; notify([], {} as ResizeObserver); });
+    await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label^="Context:"]')!.click(); el.querySelector<HTMLElement>("[data-panel-root]")!.style.display = "block"; notify([], {} as ResizeObserver); });
     await act(async () => { await settle(r.t, r.db); });
     return { ...r, panel: el.querySelector("[data-panel-info]")! };
   }
@@ -2694,7 +2697,7 @@ describe("Character status information", () => {
       const tr = model.t.value;
       const sent = () => [...el.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => {
         const name = buttonAccessibleName(tab);
-        return name === tr("panel.heading.awaiting_reply") || name.startsWith(`${tr("panel.heading.awaiting_reply")} `);
+        return name === tr("panel.tab.decisions") || name.startsWith(`${tr("panel.tab.decisions")} `);
       });
       const ready = domPublication(el, () => !!header()?.querySelector('[data-status]') && !!list() && work() === description && !!sent());
       try { await ready.promise; } finally { ready.dispose(); }

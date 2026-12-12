@@ -49,12 +49,14 @@ export function useThreadSettingsDestination({ instance, thread, tab, requestedD
   }, [destination, requestedDestination, instance, thread, tab]);
   const clearDestination = () => dispatch({ type: "destination", destination: undefined });
   const openPhonePanelIfHidden = () => { if (panel.kind === "sheet-closed") panel.open(); };
+  const [disclosure, setDisclosure] = useState<{ kind: "info" | "settings"; key: number }>();
   const openThreadPanel = (tab: "info" | "settings", field: SettingsDestination["field"] = "connection") => {
+    setDisclosure(prev => ({ kind: tab, key: (prev?.key ?? 0) + 1 }));
     if (tab === "settings" && thread) {
       const next: SettingsDestination = { instance, thread, field, consume: () => dispatch({ type: "consume", destination: next }) };
       dispatch({ type: "destination", destination: next });
     } else clearDestination();
-    setTab(tab);
+    setTab("thread");
     openPhonePanelIfHidden();
     if (panel.kind === "docked" && panelCollapsed) onExpandDockedPanel?.();
   };
@@ -63,5 +65,5 @@ export function useThreadSettingsDestination({ instance, thread, tab, requestedD
     if (request.thread === thread && request.instance === instance) openThreadPanel("settings", request.field);
     binding?.consume();
   }, [request, thread, instance]);
-  return { destination, clearDestination, openThreadPanel, openPhonePanelIfHidden };
+  return { destination, clearDestination, disclosure, openThreadPanel, openPhonePanelIfHidden };
 }

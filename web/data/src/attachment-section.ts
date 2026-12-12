@@ -1,5 +1,5 @@
-import type { AttachmentDetails, ShellboyData, ThreadContext } from "../../data/src";
-import { PageRun } from "../../data/src/page-run";
+import type { AttachmentDetails, ShellboyData, ThreadContext } from "./index";
+import { PageRun } from "./page-run";
 
 export class AttachmentSection {
   private readonly pages: PageRun<AttachmentDetails>;
@@ -11,7 +11,7 @@ export class AttachmentSection {
   }
 
   observe(thread: ThreadContext): () => void {
-    return this.pages.observe(thread, async (cursor, cancel, lease) => {
+    return this.pages.share(thread, async (cursor, cancel, lease) => {
       const out = await this.data.operations.attachmentList(thread, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });

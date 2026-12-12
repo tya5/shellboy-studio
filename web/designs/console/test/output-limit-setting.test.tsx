@@ -143,7 +143,7 @@ it.each([null, 'thread_override'] as const)('uses only the saved source (%s) for
   expect(action).toBeDefined();
   await act(async()=>{action!.click();await settle(r.t,r.db);});
   const row=host.querySelector<HTMLElement>('[data-setting-id="thread.max_tokens"]');
-  expect(r.model.panelTab.value).toBe('settings');
+  expect(r.model.panelTab.value).toBe('thread');
   expect(row?.dataset.highlighted).toBe('true');
   expect(row?.contains(document.activeElement)).toBe(true);
  }

@@ -53,7 +53,7 @@ type ThreadSettingsModel = PathPickerModel & {
   handle: { peek(): { threadId: string } | undefined };
 };
 
-export function ThreadSettingsPanel({ model, details, cwdSupported, destination, onChangeOwner, instructions }: { model: ThreadSettingsModel; instructions?: ComponentChildren; details: ThreadDetails; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+export function ThreadSettingsPanel({ model, details, cwdSupported, destination, onChangeOwner, instructions, readOnly }: { model: ThreadSettingsModel; instructions?: ComponentChildren; readOnly?: boolean; details: ThreadDetails; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const root = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
@@ -69,7 +69,7 @@ export function ThreadSettingsPanel({ model, details, cwdSupported, destination,
     (destination.field === "instructions" ? row : row.querySelector("button"))?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
-  const enabled = model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
+  const enabled = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {instructions}
     {rows(details).map(({ section, entries }) => <Section key={section} title={t(section)}>

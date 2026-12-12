@@ -59,11 +59,20 @@ export function Inbox({ model }: { model: AppModel }) {
   useEffect(() => inbox.observe(), [inbox]);
   const local = useSignal<InboxState>({});
   const owner = model.data.owner.value;
+  const route = model.route.value;
+  const requested = route.view === "inbox" ? route.messageId : undefined;
   const facts = inboxFacts(model, inbox);
   const visible = [...facts.human.items, ...facts.groups.flatMap(group => group.items)];
-  const snapshot = { type: "visible", ids: visible.map(item => item.id) } as const;
+  const { human } = facts;
+  const target = requested === undefined ? undefined : {
+    id: requested,
+    humanIds: human.items.map(item => item.id),
+    status: human.error ? "failed" : human.loading || !human.loaded ? "loading"
+      : human.complete === true ? "unavailable" : "partial",
+  } as const;
+  const snapshot = { type: "visible", ids: visible.map(item => item.id), target } as const;
   const current = transitionInbox(local.value, owner, snapshot);
-  useLayoutEffect(() => { local.value = transitionInbox(local.peek(), model.data.owner.peek(), snapshot); }, [model, owner, current.current]);
+  useLayoutEffect(() => { local.value = transitionInbox(local.peek(), model.data.owner.peek(), snapshot); }, [model, owner, current.current, current.targetStatus]);
   const ages = useMemo(() => {
     let published = new Map<string, string>();
     return computed(() => {
@@ -76,7 +85,10 @@ export function Inbox({ model }: { model: AppModel }) {
   const intent = async (action: InboxIntent) => {
     const pending = model.pending;
     switch (action.type) {
-      case "pick": local.value = transitionInbox(local.peek(), model.data.owner.peek(), action); return;
+      case "pick":
+        local.value = transitionInbox(local.peek(), model.data.owner.peek(), action);
+        if (requested !== undefined) model.navigate({ view: "inbox" });
+        return;
       case "moreHuman": await pending.more?.(); return;
       case "moreRecipients": await inbox.names.more(); return;
       case "moreGroup": await inbox.group(action.name)?.more(); return;
@@ -91,7 +103,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
   const { t, directory, human: pending, groups, held, titles, local, ages } = view;
   const human = directory.items.find(row => row.name === "human");
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
-  const current = visible.find(item => item.id === local.current);
+  const current = local.current === undefined ? undefined : visible.find(item => item.id === local.current);
   const readOnly = current !== undefined && current.recipient !== "human";
   const busy = local.request !== undefined;
   const failure = local.failure && { ...local.failure, message: t(local.failure.kind, { message: errorMessage(local.failure.error) }) };
@@ -132,6 +144,9 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
       </div>
       <div class="qdetail">
+        {local.targetStatus && local.targetStatus !== "failed" ? <p role="status" class="caption muted">{t(({
+          loading: "common.loading", partial: "panel.partial", unavailable: "panel.requestUnavailable",
+        } as const)[local.targetStatus])}</p> : null}
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
           {item.choice && view.canRecover ? <Button variant="warn" disabled={busy} disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "recover", id: item.id, withdraw: item.action === "withdraw" })}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
           {item.discardable && view.canDiscard ? <Button variant="ghost" disabled={busy} disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "discard", id: item.id })}>{t("composer.discard")}</Button> : null}

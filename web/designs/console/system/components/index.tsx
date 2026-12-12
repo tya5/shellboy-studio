@@ -11,3 +11,5 @@ export { OverlayHost } from "./OverlayHost";
 export { DetailActionMenu } from "./DetailActionMenu";
 
 export { LocationPath } from "./LocationPath";
+
+export { Inspector, InspectorGroup, InspectorRow } from "./Inspector";

@@ -192,7 +192,7 @@ it("does not show an old Check, allow Try, or restrict Conversation cwd after th
 
     const cwd = () => host.querySelector<HTMLElement>('[data-setting-id="thread.cwd"]');
     const visible = domPublication(host, () => !!cwd());
-    act(() => { model.applyRoute({ view: "conversation", threadId: "lead" }); model.setPanelTab("settings"); });
+    act(() => { model.applyRoute({ view: "conversation", threadId: "lead" }); model.setPanelTab("thread"); });
     await visible.promise;
     expect(cwd()?.textContent).not.toContain(tr("agentConnection.cwdUnsupported"));
     expect([...cwd()!.querySelectorAll("button")].some(node => buttonAccessibleName(node) === tr("threadSettings.change"))).toBe(true);

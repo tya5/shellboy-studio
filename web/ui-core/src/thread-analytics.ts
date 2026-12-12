@@ -62,7 +62,7 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" |
     }));
   };
   const hints = data.watchHints(threadId, kind => {
-    if (kind === "data") advance({ type: "hint", owner: readable.peek() });
+    if (kind !== "owner") advance({ type: "hint", owner: readable.peek() });
   });
   const stop = effect(() => { const owner = readable.value; untracked(() => advance({ type: "owner", owner })); });
   return { context, availability: data.availability, usage: computed(() => output.value.usage), compactions: computed(() => output.value.compactions),

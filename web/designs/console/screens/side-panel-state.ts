@@ -16,6 +16,6 @@ export function canRestorePanelFocus(target: PanelFocusTarget, tab: RightPanelTa
 
 export function panelPage(tab: string, selected: RightPanelTab, detail: Detail | undefined, collapsed: boolean) {
   const active = tab === selected;
-  const drilledIn = active && !collapsed && !!detail && (selected === "possessions") === (detail.kind === "attachment" || detail.kind === "artifact");
+  const drilledIn = active && !collapsed && !!detail;
   return { active, drilledIn, hidden: !active || collapsed };
 }

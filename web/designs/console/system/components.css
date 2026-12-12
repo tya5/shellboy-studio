@@ -85,6 +85,8 @@
 @import "./components/ScheduleLayout/style.css";
 
 @import "./components/ListDivider/style.css";
+@import "./components/Inspector/style.css";
+
 
 @import "./components/ChildrenChip/style.css";
 @import "./components/FilterChips/style.css";

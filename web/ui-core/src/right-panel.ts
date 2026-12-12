@@ -1,7 +1,7 @@
 import { batch, computed, signal } from "@preact/signals-core";
 import type { ReplySide } from "../../data/src";
 
-export type RightPanelTab = "work" | "reply-needed" | "awaiting-reply" | "possessions" | "info" | "settings";
+export type RightPanelTab = "work" | "decisions" | "thread";
 export type RightPanelTarget = Readonly<{ kind: "step" | "message" | "reply" | "attachment" | "artifact" | "schedule" | "service" | "context-command"; id: string; replySide?: ReplySide }>;
 export type RightPanelDetail = RightPanelTarget & Readonly<{ opener?: () => boolean; activityRowOnPhone?: boolean }>;
 export type PanelPreference = Readonly<{ visible: () => boolean; collapsed: () => boolean; write: (collapsed: boolean) => void }>;
@@ -15,8 +15,7 @@ export function transitionPanel(state: PanelState, event: Event): PanelState {
   if (event.type !== "open") return { tab: state.tab, openers: state.openers };
   if (!event.allowed) return state;
   const { target } = event;
-  const tab = target.kind === "attachment" || target.kind === "artifact" ? "possessions" : target.kind === "reply"
-    ? target.replySide === "owed_by" ? "reply-needed" : "awaiting-reply" : "work";
+  const tab = target.kind === "reply" ? "decisions" : target.kind === "step" || target.kind === "message" ? "work" : "thread";
   return { tab, openers: { ...state.openers, [tab]: target }, detail: target, phone: event.phone };
 }
 

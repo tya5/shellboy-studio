@@ -21,7 +21,7 @@ export class ReplyPages {
   }
 
   observe(thread: ThreadContext): () => void {
-    const observeSide = (side: ReplySide) => this.runs[side].observe(thread, async (cursor, cancel, lease) => {
+    const observeSide = (side: ReplySide) => this.runs[side].share(thread, async (cursor, cancel, lease) => {
       const out = await this.data.operations.messageList({ thread, side }, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });

@@ -13,7 +13,7 @@ it.each([true,false])('shows inherited output in Thread Settings with capability
  const host=document.createElement('div');document.body.append(host);
  const context:DesignContext={model:r.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};
  try{
-  await act(async()=>{render(<App context={context}/>,host);r.model.setPanelTab('settings');await settle(r.t,r.db);});
+  await act(async()=>{render(<App context={context}/>,host);r.model.setPanelTab('thread');await settle(r.t,r.db);});
   const row=host.querySelector('[data-setting-id="thread.max_tokens"]')!;
   expect(row.textContent).toContain('Default');
   expect(row.querySelector('[title="8,192"]')?.textContent).toBe('8.19k');
@@ -43,7 +43,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
  });
  const rename = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${copy('header.rename')}"]`);
  try {
-  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('settings'); await settle(r.t,r.db); });
+  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); await settle(r.t,r.db); });
   for (const [field, fact] of [['title','Saved title'],['connection','proxy'],['model','fixture-model'],['effort','high']] as const) {
    expect(row(field).textContent).toContain(fact);
    expect(row(field).querySelector('input,select')).toBeNull();

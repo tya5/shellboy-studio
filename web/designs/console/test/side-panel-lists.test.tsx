@@ -70,15 +70,15 @@ it("uses the canonical unknown sender without substituting the missing body labe
 
 it("keeps focus return tied to the live tab and its closed detail", () => {
   const target = { id: "shell-running", kind: "step", activityRowOnPhone: true };
-  expect(transitionSidePanel({ type: "select", tab: "settings" }, "work", target, false)).toEqual({ kind: "select", tab: "settings" });
+  expect(transitionSidePanel({ type: "select", tab: "thread" }, "work", target, false)).toEqual({ kind: "select", tab: "thread" });
   expect(transitionSidePanel({ type: "back" }, "work", target, false)).toEqual({ kind: "close", focus: { tab: "work" } });
   const effect = transitionSidePanel({ type: "back" }, "work", target, true);
   expect(effect).toEqual({ kind: "close", focus: { tab: "work", rowId: "shell-running" } });
   if (effect.kind !== "close") throw new Error("expected Back effect");
   expect(canRestorePanelFocus(effect.focus, "work", undefined, false)).toBe(true);
-  expect(canRestorePanelFocus(effect.focus, "settings", undefined, false)).toBe(false);
+  expect(canRestorePanelFocus(effect.focus, "thread", undefined, false)).toBe(false);
   expect(canRestorePanelFocus(effect.focus, "work", target, false)).toBe(false);
   expect(canRestorePanelFocus(effect.focus, "work", undefined, true)).toBe(false);
   expect(panelPage("work", "work", target, false)).toEqual({ active: true, drilledIn: true, hidden: false });
-  expect(panelPage("possessions", "possessions", target, false)).toEqual({ active: true, drilledIn: false, hidden: false });
+  expect(panelPage("thread", "work", target, false)).toEqual({ active: false, drilledIn: false, hidden: true });
 });

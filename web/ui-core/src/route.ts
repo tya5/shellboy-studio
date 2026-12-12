@@ -8,6 +8,8 @@ export type AnalyticsSection = (typeof ANALYTICS_SECTIONS)[number];
 export interface Route {
   view: ViewName;
   threadId?: string;
+  /** Inbox only: an exact human request, never a Thread ID. */
+  messageId?: string;
   /** Branches only: the point chosen on that Thread's path. */
   nodeId?: string;
   /** Apps only: the open tab. Absent shows the list. */
@@ -31,7 +33,12 @@ export const START_ROUTE: Route = { view: "conversation" };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
-  if (parts[0] === "inbox") return { view: "inbox" };
+  if (parts[0] === "inbox") {
+    if (parts[1] === "request" && parts[2] && parts.length === 3) {
+      try { return { view: "inbox", messageId: decodeURIComponent(parts[2]) }; } catch { /* use Inbox without a target */ }
+    }
+    return { view: "inbox" };
+  }
   // Old stored hashes for retired screens land in the surviving Conversation view.
   if (parts[0] === "monitor" || parts[0] === "threads") return START_ROUTE;
   if (parts[0] === "setup") return parts[1] === "embedding" ? { view: "setup", step: "embedding" } : parts[1] === "share" ? { view: "setup", step: "share" } : { view: "setup" };
@@ -71,6 +78,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export function formatRoute(route: Route): string {
+  if (route.view === "inbox" && route.messageId) return `#/inbox/request/${encodeURIComponent(route.messageId)}`;
   if (route.view === "conversation")
     return route.threadId ? `#/conversation/${encodeURIComponent(route.threadId)}` : "#/conversation";
   if (route.view === "apps" && route.appName) return `#/apps/${encodeURIComponent(route.appName)}${route.appQuery !== undefined ? `?${route.appQuery}` : ""}`;
