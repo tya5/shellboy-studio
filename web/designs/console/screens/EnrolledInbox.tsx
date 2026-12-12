@@ -3,7 +3,8 @@ import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import { Button } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
-import { Section, SectionRow } from "../system/components/Section";
+import { QuestionItem } from "../system/components/QuestionItem";
+import { Section } from "../system/components/Section";
 
 export function EnrolledInbox({ answers, lang }: { answers: EnrolledAnswers; lang: string }) {
   const endpoint = answers.owner.value;
@@ -19,8 +20,7 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
   useEffect(() => answers.observe(), [answers]);
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
   const result = answers.result.value;
-  const busy = result === "sending" || result === "checking";
-  const held = result === "unconfirmed" || result === "verify_on_owner";
+  const busy = answers.busy.value, held = answers.focusedHeld.value;
   const captions = {
     sending: ja ? `${owner} に送信中` : `Sending to ${owner}`,
     checking: ja ? `${owner} で確認中` : `Checking on ${owner}`,
@@ -38,16 +38,22 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
     {!permission && (page?.error || page?.transportReady === false) && <Notice title={ja ? "利用できません" : "Unavailable"} />}
     {!permission && page?.emptyAllowed && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
-    {!permission && !page?.error && page?.transportReady !== false && page?.items.map(row => <SectionRow key={row.message_id}>
-      <Button variant="ghost" disabled={busy} onClick={() => answers.pick(row.message_id)}>{row.excerpt || row.message_id}</Button>
-    </SectionRow>)}
+    {!permission && !page?.error && page?.transportReady !== false && page?.items.map(row =>
+      <QuestionItem key={row.message_id} title={owner} question={row.excerpt || row.message_id}
+        current={row.message_id === current?.message_id} onClick={() => answers.pick(row.message_id)} />)}
     {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {current && <QuestionCard key={current.message_id} id={`enrolled-${current.message_id}`} question={current.excerpt}
       label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       textControl={{ value: answers.draft.value, edit: text => answers.edit(text), blocked: busy || held }}
       busy={!answers.canSend.value} onAnswer={() => void answers.send()} />}
+    {answers.held.value.map(action => <Notice key={action.id} tone="wait" actions={!action.pending &&
+      <Button variant="warn" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>}>
+      <div role="status">{captions[action.pending ?? "unconfirmed"]}</div>
+      <div>{action.messageId}</div>
+    </Notice>)}
+    {answers.needsLocalVerification.value && <p role="status">{captions.verify_on_owner}</p>}
+    {answers.capacityReached.value && <p role="status">{ja ? "先に未確認の回答を確認してください" : "Check earlier answers before sending another."}</p>}
     {result && <p role="status">{captions[result]}</p>}
-    {answers.canCheck.value && <Button onClick={() => void answers.check()}>{ja ? "回答を確認" : "Check answer"}</Button>}
   </div>;
 }

@@ -14,6 +14,44 @@ import type { Outcome, OpError } from "./errors";
 export const HUMAN_PAGE_LIMIT = REPLY_PAGE_SIZE;
 /** Questions retained across Show more; also the bound of the reply-outcome ledger. */
 export const HUMAN_RETAINED = REPLY_RETENTION;
+export type InboxOutcome = { uncertain?: true | undefined; settled?: boolean; outcomeShown?: boolean };
+
+/** The Inbox outcome owner: accepted absence reclaims only resolved, published outcomes. */
+export class InboxOutcomeLedger<Entry extends InboxOutcome> {
+  private readonly revision = signal(0);
+  private readonly entries = new Map<string, Entry>();
+
+  get full(): boolean { this.revision.value; return this.entries.size >= HUMAN_RETAINED; }
+  get(id: string): Entry | undefined { this.revision.value; return this.entries.get(id); }
+  held(): readonly [string, Entry][] {
+    this.revision.value;
+    return [...this.entries].filter(([, entry]) => entry.uncertain);
+  }
+  admit(id: string, create: () => Entry): Entry | undefined {
+    if (this.entries.has(id) || this.entries.size >= HUMAN_RETAINED) return;
+    const entry = create();
+    this.entries.set(id, entry);
+    this.changed();
+    return entry;
+  }
+  changed(): void { this.revision.value = this.revision.peek() + 1; }
+  remove(id: string): void { if (this.entries.delete(id)) this.changed(); }
+  reclaim(contains: (id: string) => boolean): void {
+    let removed = false;
+    for (const [id, entry] of this.entries) {
+      if (entry.settled && entry.outcomeShown && !entry.uncertain && !contains(id)) removed = this.entries.delete(id) || removed;
+    }
+    if (removed) this.changed();
+  }
+  /** Retired authority never survives as a recoverable action or a capacity charge. */
+  retire(): boolean {
+    const verifyOnOwner = [...this.entries.values()].some(entry => entry.uncertain);
+    this.entries.clear();
+    this.changed();
+    return verifyOnOwner;
+  }
+}
+
 export interface PendingItem {
   id: string;
   threadId: string;
@@ -87,8 +125,7 @@ export class HumanInbox implements PendingAdapter {
   private stopTitles: () => void;
   // At most the retained questions' duties. Keep only unconfirmed outcomes
   // across rereads; never replace their receipt with a fresh mutation identity.
-  private readonly recoveryRevision = signal(0);
-  private attempts = new Map<string, { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; uncertain?: true; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
+  private readonly attempts = new InboxOutcomeLedger<InboxOutcome & { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; operationId?: string | undefined; result?: Promise<Outcome<unknown>> | undefined }>();
   constructor(private readonly data: ShellboyData) {
     this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", cut => {
       const handoff = this.handoffSource;
@@ -138,7 +175,7 @@ export class HumanInbox implements PendingAdapter {
         if (!s.loaded || s.loading || s.error) return;
         const ids = new Set(items.map(i => i.id));
         if (this.handoffSource) ids.add(this.handoffSource.item.id);
-        for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown && !attempt.uncertain) this.attempts.delete(id);
+        this.attempts.reclaim(id => ids.has(id));
       });
     });
   }
@@ -225,15 +262,14 @@ export class HumanInbox implements PendingAdapter {
   cancel(id: string): Promise<Outcome<unknown>> { return this.mutate(id, undefined); }
 
   held(): readonly HeldInboxAction[] {
-    this.recoveryRevision.value;
     this.data.owner.value; this.data.connection.value;
     this.items.value; this.exactSig.value;
     const owner = this.currentScope()?.info.instance_id;
-    return [...this.attempts].flatMap(([id, attempt]) => attempt.uncertain ? [{
+    return this.attempts.held().map(([id, attempt]) => ({
       id, question: attempt.question, action: attempt.action,
       text: typeof attempt.input === "string" ? attempt.input : undefined, discardable: attempt.settled === true,
       choice: attempt.operationId ? "check" : owner === attempt.owner && !!this.acceptedItem(id) ? "restart" : undefined,
-    }] : []);
+    }));
   }
   recovery(id: string) { return this.held().find(item => item.id === id)?.choice; }
   recover(id: string): Promise<Outcome<unknown>> {
@@ -243,8 +279,7 @@ export class HumanInbox implements PendingAdapter {
   discard(id: string): void {
     const attempt = this.attempts.get(id);
     if (!attempt?.uncertain || !attempt.settled) return;
-    this.attempts.delete(id);
-    this.recoveryRevision.value++;
+    this.attempts.remove(id);
   }
 
   private async mutate(id: string, input: ReplyInput | undefined, explicit = false): Promise<Outcome<unknown>> {
@@ -266,11 +301,12 @@ export class HumanInbox implements PendingAdapter {
     if (explicit && !attempt?.uncertain) return fail("no uncertain action to recover");
     if (attempt?.uncertain && !check && !explicit) return fail("choose a new attempt or discard the previous action");
     if (!attempt) {
-      if (this.attempts.size >= HUMAN_RETAINED) return fail("reply outcome capacity reached; inspect previous outcomes");
+      if (this.attempts.full) return fail("reply outcome capacity reached; inspect previous outcomes");
       if (!authorized()) return fail("human inbox scope changed");
       const item = this.acceptedItem(id);
       if (!item || !owner) return fail("question is no longer in the displayed human inbox");
-      attempt = { question: item.question, action: input === undefined ? "withdraw" : typeof input === "object" && input.action === "decline" ? "decline" : "answer", input: typeof input === "object" ? structuredClone(input) : input, owner }; this.attempts.set(id, attempt);
+      attempt = this.attempts.admit(id, () => ({ question: item.question, action: input === undefined ? "withdraw" : typeof input === "object" && input.action === "decline" ? "decline" : "answer", input: typeof input === "object" ? structuredClone(input) : input, owner }));
+      if (!attempt) return fail("question action could not be admitted");
     }
     const entry = attempt;
     if (!check && !authorized()) return fail("human inbox scope changed");
@@ -287,19 +323,19 @@ export class HumanInbox implements PendingAdapter {
         entry.operationId = entry.uncertain ? out.operationId : undefined;
         if (typeof entry.input === "object" && (entry.operationId || !entry.uncertain)) entry.input = undefined;
       } else if (out.ok) entry.uncertain = undefined;
-      this.recoveryRevision.value++;
+      this.attempts.changed();
       if (!out.ok) {
         entry.result = undefined;
-        if (!entry.uncertain) this.attempts.delete(id);
+        if (!entry.uncertain) this.attempts.remove(id);
       }
       entry.outcomeShown = true;
-      if (check && out.ok && !this.items.peek().some(item => item.id === id)) this.attempts.delete(id);
+      if (check && out.ok && !this.items.peek().some(item => item.id === id)) this.attempts.remove(id);
       if (out.ok && withdrawal) {
         const failure = messageCancelFailure(out.value, id, "reply");
         if (failure !== undefined) {
           entry.result = undefined;
           // A definitive refusal must not replay the same mutation receipt on retry.
-          this.attempts.delete(id);
+          this.attempts.remove(id);
           return fail(failure);
         }
       }
@@ -308,8 +344,8 @@ export class HumanInbox implements PendingAdapter {
       }
       return out;
     });
-    this.recoveryRevision.value++;
+    this.attempts.changed();
     return entry.result;
   }
-  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.stopTitles(); this.clearHandoff(); this.pages.close(); this.attempts.clear(); }
+  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.stopTitles(); this.clearHandoff(); this.pages.close(); this.attempts.retire(); }
 }

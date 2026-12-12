@@ -130,6 +130,10 @@ bundled copy). This is a bridge API, not an owner picker
 or a way to open another owner's history or send it messages. Do not enroll or
 revoke on the person's behalf, handle their bearer, or retry a revoked grant.
 
+For the separate, explicitly approved capability to answer a remote Studio's
+plain-text human questions, see [enrolled answers](enrolled-answers.md). The
+direct Thread-list endpoint remains read-only.
+
 ## Write a Studio layout
 
 Write `$SHELLBOY_DATA_DIR/studio/layouts/<name>.json`. Use a slug of up to 32
