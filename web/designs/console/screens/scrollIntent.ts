@@ -140,11 +140,14 @@ type CanonicalAnchor = { key: string; offset: number; epoch: number; capability:
 export class ReadingAnchor {
   private canonical: CanonicalAnchor | undefined;
   private saved: { node: string; step?: string; members: string[]; offset: number } | undefined;
-  capture(box: HTMLElement, context?: ReadingContext, retainSaved = false): void {
+  capture(box: HTMLElement, context?: ReadingContext, preserveReadingPoint = false): void {
     const anchor = this.canonical;
-    if (retainSaved && anchor?.kind === 'saved' && context?.isCurrent() && context.epoch === anchor.epoch && context.capability === anchor.capability) {
-      const nodes = context.nodes;
-      if ("has" in nodes ? nodes.has(anchor.node) : nodes.includes(anchor.node)) return;
+    // A layout clamp or a programmatic scroll echo is not a new reading position.
+    if (preserveReadingPoint && anchor && context?.isCurrent() && context.epoch === anchor.epoch && context.capability === anchor.capability) {
+      if (anchor.kind === 'saved') {
+        const nodes = context.nodes;
+        if ("has" in nodes ? nodes.has(anchor.node) : nodes.includes(anchor.node)) return;
+      } else if (context.previewText?.(anchor.key, anchor.attempt)?.startsWith(anchor.text) || this.correction(box, context) !== undefined) return;
     }
     this.canonical = undefined;
     if (box.querySelector('.conversation-items')) {
