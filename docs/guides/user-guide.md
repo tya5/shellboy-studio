@@ -298,17 +298,6 @@ its authenticated same-origin session. The next laptop Thread-list read returns
 `sign_in_needed`; the laptop's own Core and local Thread list are unaffected.
 Issue and redeem a fresh code if access is needed again.
 
-To let this laptop answer the remote Studio's plain-text human questions,
-explicitly choose `POST /enrolled-read/issue-answer` in step 2 instead of
-`/enrolled-read/issue`. Revoke an existing grant before issuing a replacement.
-Keep the one-use code private. On the laptop open **Inbox**, then **Inbox on
-<remote owner>**. Review the owner label before sending. Typed questions must
-still be answered on the remote Studio. A lost confirmation offers **Check
-answer**, which only reads the saved outcome. If access has been revoked or the
-outcome cannot be confirmed, verify on the remote Studio before answering again.
-This permission does not allow sending new messages or controlling Runs.
-
-
 ## Explicit Development Authentication Opt-Out
 
 Keep default authentication for normal use. Explicit `--no-auth` is for disposable development over loopback or deliberately trusted private access through HTTPS with an exact allowed host. Any tailnet peer or local process that can reach Studio in this mode can read conversations, send messages, start or stop runs, delete threads, and browse files and folders on the Core machine when local browsing is available, without signing in. Host and Origin checks are not authentication. Never use this mode on the public internet or via Funnel. Studio does not configure or verify your proxy or VPN. **Authentication off** is visible. Token and session checks are skipped, but normal feature requirements such as exact Core selection and local-only desktop actions still apply. Phone pairing is not needed in this mode. If you enable `/debug`, it also lacks token/session protection in this mode. Use the console CLI for `--no-auth`, not the desktop launcher.
