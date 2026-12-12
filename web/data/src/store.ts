@@ -799,22 +799,18 @@ export class ShellboyData {
     return target.parent ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
 
-  private requestHintedIndex(key: string): boolean {
-    if (!this.listRefs || !this.canRead()) return false;
-    return this.refresher.hint(key, true);
+  private requestHintedIndex(key: string): void {
+    if (this.listRefs && this.canRead()) void this.refresher.requestFresh(key);
   }
 
-  private ensureBandDemand(key: "archive" | "pinned", startIdle = true): boolean {
+  private ensureBandDemand(key: "archive" | "pinned"): void {
     const filter = this.bandFilter();
-    if (!filter || !this.canRead()) return false;
+    if (!filter || !this.canRead()) return;
     const demand = { filter, epoch: this.readQualificationEpoch, hint: (key === "archive" ? this.archivePages : this.pinnedPages).hint.peek() };
     const prior = this.bandDemand[key];
-    if (prior?.epoch === demand.epoch && prior.hint === demand.hint && sameListFilter(prior.filter, filter)) return true;
+    if (prior?.epoch === demand.epoch && prior.hint === demand.hint && sameListFilter(prior.filter, filter)) return;
     this.bandDemand[key] = demand;
-    if (this.refresher.hint(key, startIdle)) return true;
-    if (prior) this.bandDemand[key] = prior;
-    else delete this.bandDemand[key];
-    return false;
+    void this.refresher.requestFresh(key);
   }
 
   private refreshBands(): void {

@@ -1372,6 +1372,49 @@ async fn on_change_uses_the_shared_hints() {
     assert_eq!(out["result"]["threads"], json!(["bound"]));
 }
 
+#[tokio::test(start_paused = true)]
+async fn app_list_watch_translates_only_global_membership_facts() {
+    use shellboy_studio::hub::EventUpdate;
+
+    let f = fixture().await;
+    write_app(&f, "list", "bound", &[PAGE]);
+    write_app(&f, "exact", "bound", &[PAGE]);
+    let list = || {
+        f.state
+            .apps
+            .call("list", "events.wait", json!({"list": true}))
+    };
+    let exact = || f.state.apps.call("exact", "events.wait", json!({}));
+    assert_eq!(list().await["result"]["changed"], false);
+    assert_eq!(exact().await["result"]["changed"], false);
+
+    for update in [
+        EventUpdate {
+            index_changed: true,
+            ..EventUpdate::default()
+        },
+        EventUpdate {
+            retention_changed: true,
+            ..EventUpdate::default()
+        },
+    ] {
+        f.state.hub.apply_events(None, [], None, vec![], update);
+        assert_eq!(
+            list().await["result"],
+            json!({"changed": true, "threads": [], "list": true})
+        );
+        assert_eq!(
+            exact().await["result"],
+            json!({"changed": false, "threads": [], "list": false})
+        );
+    }
+    f.state.hub.hint(["bound"]);
+    assert_eq!(
+        list().await["result"],
+        json!({"changed": true, "threads": ["bound"], "list": false})
+    );
+}
+
 #[tokio::test]
 async fn hosts_are_bounded_and_unused_ones_make_room() {
     let f = fixture().await;

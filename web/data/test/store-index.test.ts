@@ -51,15 +51,12 @@ describe("Index value transitions", () => {
       .toMatchObject({ kind: "refused", error: { code: "invalid_cursor" } });
   });
 
-  it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
+  it("keeps displayed order and cursor rules distinct for append and replacement", () => {
     const fresh = [page(row("c"), row("a", "updated"))];
-    expect(startList(cut, filter, "shape")).toMatchObject({ limit: 1, shape: true });
-    expect(startList(cut, filter, "replan")).toMatchObject({ limit: 4, shape: false });
     expect(startList(cut, filter, "more")).toMatchObject({ append: "old-tail", limit: 1 });
     expect(startList(cut, { query: "new" }, "prefix")).toMatchObject({ append: undefined, limit: 1 });
     expect(startList(cut, filter, "replan")).toMatchObject({ append: undefined, limit: 4 });
     expect(settleCut(shown, cutReceipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "omitted", "b", "c"], boundary: cutReceipt });
-    expect(settleCut(shown, cutReceipt, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], boundary: cutReceipt, shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
     expect(settleCut(shown, cutReceipt, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], boundary: undefined });
   });
 

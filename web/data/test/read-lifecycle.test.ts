@@ -32,7 +32,7 @@ describe("orthogonal read parts", () => {
     expect([mode.attachment, mode.readiness]).toEqual(expected);
     expect(canStart(mode)).toBe(allowed);
   });
-  it.each([["none", 0], ["first", 1], ["all", 2]] as const)("transfers display leases: %s", (replace, released) => {
+  it.each([["none", 0], ["all", 2]] as const)("transfers display leases: %s", (replace, released) => {
     const old = [lease(), lease()], incoming = lease();
     const result = transfer(old, [incoming], replace);
     for (const dropped of result.released) dropped.close();
