@@ -1,3 +1,4 @@
+import { OwnerPicker, RemoteConversation, RemoteThreadList } from "./OwnerSwitch";
 import { resolveConsoleLayout, type SidebarPart } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
@@ -113,6 +114,7 @@ export function App({ context }: { context: DesignContext }) {
 function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
+  const remote = context.owners?.selected.value ? context.owners : undefined;
   const layoutSource = context.prefs.value.layout;
   const { layout, rejection } = useMemo(() => resolveConsoleLayout(layoutSource), [layoutSource]);
   const renameThread = useRef<() => void>(null);
@@ -390,7 +392,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>}>
     {t("layout.rejected", { reason: t(`layout.reason.${rejection}`) })}
   </Notice>;
-  if (chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
+  if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const sidebarParts: Record<SidebarPart, () => ComponentChildren> = {
     "thread-tools": () => <>
@@ -456,17 +458,19 @@ function AppSurface({ context }: { context: DesignContext }) {
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
         <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
-          destinations={[conversationNav, inboxNav, ...moreItems]}
-          selection={threadSelection.start()}
+          destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
+          selection={remote ? undefined : threadSelection.start()}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
-          {layout.leftSidebar.map(part => <Fragment key={part}>{sidebarParts[part]()}</Fragment>)}
+          <OwnerPicker context={context} />
+          {remote ? <RemoteThreadList context={context} owners={remote} close={closeDrawer} /> : layout.leftSidebar.map(part => <Fragment key={part}>{sidebarParts[part]()}</Fragment>)}
         </AppSidebar>
         <div class="main">
-          {layout.header.map(part => <Fragment key={part}>{route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          {layout.header.map(part => <Fragment key={part}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
-            <div class="crumb"><b>{title ?? ""}</b></div>
-            <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>
+            <div class="crumb"><b>{remote ? remote.session.value?.data.threadList.value.items.find(row => row.thread_id === remote.thread.value?.threadId)?.title : title ?? ""}</b></div>
+            {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
           </header>}</Fragment>)}
+          {remote ? <section class="view" aria-label={t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <>
           {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
           <div class="alerts">
             <ReleaseNotice context={context} t={t} />
@@ -486,7 +490,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           {layout.main.map(part => <section key={part} class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation inspectorTabs={layout.rightSidebar} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorTabs={layout.rightSidebar} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
           </section>)}
           {layout.footer.map(part => <Fragment key={part}>{statusFooter}</Fragment>)}
@@ -495,13 +499,14 @@ function AppSurface({ context }: { context: DesignContext }) {
             <NavItem {...conversationNav} />
             <MoreMenu label={t("nav.more")} items={moreItems} />
           </nav>
+          </>}
         </div>
       </AppFrame>
   );
   return <div class="app" ref={appRef}>
     {layoutNotice}
     <ThreadInstructionsBinding scope={instructionsScope}>
-      <AppRescuePlacement startupVisible={!!chrome.startup && !keepStorage} state={rescue} startup={startup} rescue={rescueChat} normal={normal} />
+      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={normal} />
     </ThreadInstructionsBinding>
   </div>;
 }

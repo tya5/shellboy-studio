@@ -1597,7 +1597,7 @@ export function Conversation(props: Parameters<typeof ConversationContent>[0]) {
   return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationContent {...props} /></ConversationFileFeedback></ConversationAppLinks>;
 }
 
-function ConversationContent({ model, inspectorTabs = defaultConsoleLayout.rightSidebar, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { inspectorTabs?: readonly InspectorTabPart[]; onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, ownerLabel, inspectorTabs = defaultConsoleLayout.rightSidebar, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorTabs?: readonly InspectorTabPart[]; onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1672,7 +1672,7 @@ function ConversationContent({ model, inspectorTabs = defaultConsoleLayout.right
         configurationRecovery={<ConnectionRecovery model={model} />}
         recovery={<RecoveryNotice key={handle.threadId} model={model} />}
         start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
-        context={context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
+        context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       /></>}
       panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} order={inspectorTabs} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}

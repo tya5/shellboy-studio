@@ -1,3 +1,4 @@
+import { OwnerSwitch } from "../ui-core/src/owner-switch";
 import { handOffDownload } from "../data/src/file-links";
 import type { PageFileEffects } from "../data/src/thread-export";
 import { parseStandaloneLaunch } from "../ui-core/src/app-launch-route";
@@ -84,7 +85,15 @@ async function main(): Promise<void> {
     schedule: callback => void scheduler.frame(callback),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));
-  effect(() => { if (data.connection.value === "open") void showAuthMode(); });
+  const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, async (path, body, signal) => {
+    try {
+      const response = await fetch(`/enrolled-read/${path}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal,
+      });
+      return response.ok ? await response.json() : undefined;
+    } catch { return undefined; }
+  });
+  effect(() => { if (data.connection.value === "open") { void showAuthMode(); void owners?.discover(); } });
   const model = new AppModel({
     scheduler,
     data,
@@ -120,6 +129,7 @@ async function main(): Promise<void> {
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
     scheduler: model.scheduler,
+    owners,
     updates,
     model,
     designs: DESIGNS,

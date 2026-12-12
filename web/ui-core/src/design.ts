@@ -1,4 +1,5 @@
 // The contract between the entry point and a design. A design receives this and draws.
+import type { OwnerSwitch } from "./owner-switch";
 import type { AppModel } from "./model";
 import type { Prefs } from "./prefs";
 import type { ReadonlySignal } from "@preact/signals-core";
@@ -39,6 +40,7 @@ export interface CustomThemes {
 export interface DesignContext {
   scheduler?: DesignScheduler;
   model: AppModel;
+  owners?: OwnerSwitch;
   designs: readonly DesignManifest[];
   prefs: ReadonlySignal<Prefs>;
   customThemes?: CustomThemes;
