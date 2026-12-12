@@ -1,7 +1,7 @@
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { SectionRow } from "../system/components/Section";
-import { artifactRevealPlatform, Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
+import { Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
@@ -31,15 +31,15 @@ function time(iso: string, lang: string): string {
   return at === undefined ? iso : new Intl.DateTimeFormat(lang, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(at);
 }
 
-export function useArtifactReveal(active: boolean, owner: AppModel["data"]["owner"]["value"]) {
-  const scope = useMemo(() => ({}), [active, owner]);
+export function useArtifactReveal(files: ArtifactFiles, active: boolean, owner: AppModel["data"]["owner"]["value"]) {
+  const scope = useMemo(() => ({}), [files, active, owner]);
   const [state, setState] = useState<ArtifactRead<ArtifactRevealPlatform | null>>();
   useEffect(() => {
     if (!active || owner.state !== "connected") return;
     const abort = new AbortController();
     const request = { scope };
     setState(state => transitionArtifactRead(state, { type: "request", request }));
-    void artifactRevealPlatform(abort.signal).then(platform => {
+    void files.revealPlatform(abort.signal).then(platform => {
       if (!abort.signal.aborted) setState(state => transitionArtifactRead(state, { type: "result", request, value: platform ?? null }));
     }, () => {});
     return () => abort.abort();

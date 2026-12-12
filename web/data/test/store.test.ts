@@ -420,6 +420,14 @@ describe("resync, restart and loss", () => {
       expect(page()?.parent).toBe(parent);
       expect(page()).toMatchObject({ items: ["prefix"], partial: true, action: "more", nextCursor: "more-children" });
 
+      const foreign = { ...parent, owner: { ...parent.owner } };
+      expect(await data.loadMoreParentChildren(foreign, "exclude")).toBeUndefined();
+      expect(t.calls("thread.list").filter(call => {
+        const query = call.args as { parent?: string; cursor?: string };
+        return query.parent === parent.threadId && query.cursor === "more-children";
+      })).toHaveLength(0);
+      expect(page()).toMatchObject({ action: "more", nextCursor: "more-children" });
+
       const refresh = first();
       t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
       const current = await refresh;
