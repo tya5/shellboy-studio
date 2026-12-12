@@ -4985,3 +4985,245 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
     drop(serve);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn enrolled_read_is_session_scoped_and_revocable_between_disposable_pairs() {
+    use axum::http::{StatusCode, header};
+    use shellboy_studio::{
+        auth::Auth,
+        hub::Hub,
+        server::{ServerConfig, Shared, serve},
+    };
+    use tokio_util::sync::CancellationToken;
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    async fn login(http: &reqwest::Client, origin: &str, token: &str) -> String {
+        let reply = http
+            .post(format!("{origin}/auth"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ORIGIN, origin)
+            .body(json!({"token": token}).to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), StatusCode::NO_CONTENT);
+        reply.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    }
+
+    async fn submit(
+        http: &reqwest::Client,
+        origin: &str,
+        route: &str,
+        cookie: Option<&str>,
+        body: Value,
+    ) -> reqwest::Response {
+        let mut request = http
+            .post(format!("{origin}/enrolled-read/{route}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.to_string());
+        if let Some(cookie) = cookie {
+            request = request
+                .header(header::COOKIE, cookie)
+                .header(header::ORIGIN, origin);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn value(reply: reqwest::Response) -> Value {
+        assert_eq!(reply.status(), StatusCode::OK);
+        serde_json::from_slice(&reply.bytes().await.unwrap()).unwrap()
+    }
+
+    async fn a_threads(client: &mut Client) -> Vec<String> {
+        client.ok("thread.list", json!({})).await["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["thread_id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    let bin =
+        PathBuf::from(std::env::var_os("SHELLBOY_BIN").expect("explicit pinned owner binary"));
+    let roots = [Scratch(temp_root()), Scratch(temp_root())];
+    let a_data = roots[0].0.join("data");
+    let b_data = roots[1].0.join("data");
+    let a_core = start_owner(&bin, &roots[0].0, &a_data).await;
+    let b_core = start_owner(&bin, &roots[1].0, &b_data).await;
+    let a_owner = Arc::new(IpcOwner::new(a_data.clone()));
+    let b_owner = Arc::new(IpcOwner::new(b_data.clone()));
+    let mut ids = Vec::new();
+    for (owner, root) in [(&a_owner, &roots[0].0), (&b_owner, &roots[1].0)] {
+        let reply = owner
+            .call(
+                CoreCommand::ThreadCreate(serde_json::from_value(json!({"cwd": root})).unwrap()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        ids.push(
+            reply.result.unwrap()["thread_id"]
+                .as_str()
+                .unwrap()
+                .to_owned(),
+        );
+    }
+    assert_ne!(ids[0], ids[1]);
+    let a_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let a_addr = a_listener.local_addr().unwrap();
+    let b_addr = b_listener.local_addr().unwrap();
+    let a = format!("http://{a_addr}");
+    let b = format!("http://{b_addr}");
+    let cancel = CancellationToken::new();
+    let a_token = "ab".repeat(32);
+    let b_token = "cd".repeat(32);
+    let config = |listen, data_dir: PathBuf, root: &Path| ServerConfig {
+        listen,
+        data_dir,
+        config_dir: root.join("studio"),
+        extra_hosts: vec![],
+        debug: false,
+    };
+    let mut a_state = Shared::with_cancel(
+        a_owner,
+        Hub::new(),
+        Auth::new(a_token.clone()),
+        config(a_addr, a_data.clone(), &roots[0].0),
+        cancel.clone(),
+    );
+    let mut b_state = Shared::with_cancel(
+        b_owner,
+        Hub::new(),
+        Auth::new(b_token.clone()),
+        config(b_addr, b_data.clone(), &roots[1].0),
+        cancel.clone(),
+    );
+    Arc::get_mut(&mut a_state)
+        .unwrap()
+        .configure_enrolled_read(false, Some(&b))
+        .unwrap();
+    Arc::get_mut(&mut b_state)
+        .unwrap()
+        .configure_enrolled_read(true, None)
+        .unwrap();
+    let a_server = tokio::spawn(serve(a_listener, a_state, fast_poll(), cancel.clone()));
+    let b_server = tokio::spawn(serve(b_listener, b_state, fast_poll(), cancel.clone()));
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Serve::HANG_WATCHDOG)
+        .build()
+        .unwrap();
+    let a_cookie = login(&http, &a, &a_token).await;
+    let another_a_cookie = login(&http, &a, &a_token).await;
+    let b_cookie = login(&http, &b, &b_token).await;
+    let mut request = format!("ws://{a_addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert(header::ORIGIN, a.parse().unwrap());
+    request
+        .headers_mut()
+        .insert(header::COOKIE, a_cookie.parse().unwrap());
+    let (ws, _) = tokio::time::timeout(
+        Serve::HANG_WATCHDOG,
+        tokio_tungstenite::connect_async(request),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut local = Client { ws, next: 0 };
+    assert_eq!(a_threads(&mut local).await, [ids[0].clone()]);
+
+    assert_eq!(
+        submit(&http, &b, "issue", None, json!({})).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let code = value(submit(&http, &b, "issue", Some(&b_cookie), json!({})).await).await;
+    assert_eq!(
+        submit(&http, &b, "redeem", Some(&b_cookie), code.clone())
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let connected = submit(&http, &a, "connect", Some(&a_cookie), code.clone()).await;
+    assert_eq!(connected.status(), StatusCode::NO_CONTENT);
+    assert!(connected.bytes().await.unwrap().is_empty());
+    assert_eq!(
+        submit(&http, &b, "redeem", None, code).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        submit(&http, &b, "page", None, json!({})).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        submit(&http, &a, "thread-list", None, json!({}))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        submit(
+            &http,
+            &a,
+            "thread-list",
+            Some(&a_cookie),
+            json!({"url":"http://127.0.0.1:9"})
+        )
+        .await
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let other =
+        value(submit(&http, &a, "thread-list", Some(&another_a_cookie), json!({})).await).await;
+    assert_eq!(other, json!({"state":"sign_in_needed", "owner":b}));
+
+    let remote = value(submit(&http, &a, "thread-list", Some(&a_cookie), json!({})).await).await;
+    assert_eq!(remote["state"], "ready");
+    assert_eq!(remote["owner"], b);
+    assert_eq!(remote["page"]["limit"], 50);
+    let remote_ids: Vec<_> = remote["page"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["thread_id"])
+        .collect();
+    assert_eq!(remote_ids, [&json!(ids[1])]);
+    assert!(remote.get("bearer").is_none());
+
+    assert_eq!(
+        submit(&http, &b, "revoke", Some(&b_cookie), json!({}))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let remote = value(submit(&http, &a, "thread-list", Some(&a_cookie), json!({})).await).await;
+    assert_eq!(remote, json!({"state":"sign_in_needed", "owner":b}));
+    assert_eq!(a_threads(&mut local).await, [ids[0].clone()]);
+
+    local.ws.close(None).await.unwrap();
+    drop(local);
+    cancel.cancel();
+    for server in [a_server, b_server] {
+        tokio::time::timeout(Serve::HANG_WATCHDOG, server)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+    }
+    stop_owner(&bin, &a_data, a_core).await;
+    stop_owner(&bin, &b_data, b_core).await;
+}
