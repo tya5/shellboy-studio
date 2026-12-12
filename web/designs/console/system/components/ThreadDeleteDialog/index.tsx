@@ -127,7 +127,7 @@ function SingleDeleteDialog({ model, actions, target, getReturnFocusTarget, onCl
   useEffect(() => {
     let closed = false;
     const publish = actions.claimFeedback();
-    void actions.run(ops => ops.threadDeletePreview(target.threadId), outcome => {
+    void actions.run(ops => ops.threadDeletePreview(ops.threadContext(target.threadId)), outcome => {
       if (closed || actions.deletion.peek() !== target) return;
       if (outcome.ok) setPreview({ target, value: outcome.value });
       else publish({ kind: "error", text: outcome.error.message });

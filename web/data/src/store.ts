@@ -168,7 +168,8 @@ class ThreadEntry {
   /** Cancels this Thread's reads: dropped if queued, a `cancel` frame if sent. Replaced on resume. */
   definitionLeases = new Cancel();
   cancel = new Cancel();
-  constructor(readonly id: string, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
+  get id() { return this.context.threadId; }
+  constructor(readonly context: ThreadContext, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
     this.live = new Handoff(schedule, nextOrdinal, budget);
     this.retained = new RetainedMap(budget, undefined, true);
   }
@@ -363,9 +364,9 @@ export class ShellboyData {
       const cut = this.childTotalCuts.peek().get(key);
       if (cut?.epoch === epoch && cut.hint === hint) continue;
       const read = { selectedInstance: owner.info.instance_id, onSent, cancel: demand.cancel };
-      const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
+      const count = await this.operations.childCount(this.threadContext(demand.parent), demand.archiveMode, undefined, read);
       if (!admitsChildTotals(receipt, current(key))) continue;
-      const running = await this.operations.childCount(demand.parent, demand.archiveMode, "running", read);
+      const running = await this.operations.childCount(this.threadContext(demand.parent), demand.archiveMode, "running", read);
       const settled = settleChildTotals(receipt, current(key), { count, running });
       if (settled) this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, settled);
     }
@@ -516,7 +517,11 @@ export class ShellboyData {
     this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads, {
       owner: this.ownerContext,
       generation: () => this.readQualificationEpoch,
-      availability: () => this.availability.peek(),
+      availability: () => {
+        const status = this.availability.peek();
+        // Repeated socket failures trigger a legacy UI prompt; they do not prove an auth failure.
+        return status === "authNeeded" ? "ownerDown" : status;
+      },
     });
     this.refresher = new Refresher((key, onSent) => this.read(key, onSent));
     this.connection = this.link.connection;
@@ -811,7 +816,7 @@ export class ShellboyData {
     if (!entry) {
       if (!this.admitWatch(threadId))
         return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
-      entry = new ThreadEntry(threadId, this.schedule, nextOrdinal, this.retainedBudget);
+      entry = new ThreadEntry(context, this.schedule, nextOrdinal, this.retainedBudget);
       entry.retainHandle();
       this.entries.set(threadId, entry);
       this.scheduleWatch();
@@ -890,7 +895,7 @@ export class ShellboyData {
         if (refused) return refused;
         const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.readHint };
         const owner = this.owner.peek();
-        const out = await this.operations.historyWindow({ thread_id: threadId, ...args }, { cancel });
+        const out = await this.operations.historyWindow(e.context, args, { cancel });
         if (out.ok && args.include_placement) {
           const placement = out.value.placement;
           const ids = args.outstanding_operation_ids ?? [];
@@ -1111,6 +1116,7 @@ export class ShellboyData {
       case "resync":
         batch(() => {
           this.session.value = next.state;
+          this.reads.clear();
           this.invalidateChildReads();
           this.listCacheWatch?.();
           this.refreshCoreWork();
@@ -1320,7 +1326,7 @@ export class ShellboyData {
       // Retire unfinished cache writes with the demand even if the wire call is still running.
       const offDemand = entry.definitionLeases.add(() => lease.close());
       entry.observation.value = issued.state;
-      const out = await this.operations.definitions(kind, entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
+      const out = await this.operations.definitions(kind, entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
       off();
       offDemand();
       const settled = settleDefinition(entry.observation.peek(), issued.receipt, this.entryScope(entry), out);
@@ -1708,7 +1714,7 @@ export class ShellboyData {
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
-    const out = await this.operations.threadGet(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
+    const out = await this.operations.threadGet(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
     const settled = settleDetail(entry.observation.peek(), receipt, this.entryScope(entry), out);
     if (settled?.display) entry.display("detail", lease);
@@ -1805,7 +1811,7 @@ export class ShellboyData {
     const detachDemand = entry.workLeases.add(() => lease.close());
     entry.workState.value = issued.state;
     try {
-      const out = await this.operations.threadWork(entry.id, { onSent, cancel, retain: { scope: entry.id, lease } });
+      const out = await this.operations.threadWork(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
       detachDemand();
       const settled = settleThreadWork(entry.workState.peek(), issued.receipt, this.workScope(entry), out);
       if (settled.kind === "obsolete") return;
@@ -1835,7 +1841,7 @@ export class ShellboyData {
   private async readWorkBodies(entry: ThreadEntry, effects: LabelEffects, receipt: WorkReceipt, ids: readonly string[]): Promise<void> {
     const readable = () => this.entries.get(entry.id) === entry && !entry.closed && !entry.paused && this.canRead();
     const bodies = await Promise.all(ids.map(async id => {
-      const out = await this.operations.historyGet({ node_id: id, limit_bytes: 1024 }, {
+      const out = await this.operations.historyGet(entry.context, { node_id: id, limit_bytes: 1024 }, {
         cancel: effects.cancel, retain: { scope: entry.id, lease: effects.lease },
       });
       return [id, out.ok && out.value.kind === "user" ? out.value.text : undefined] as const;

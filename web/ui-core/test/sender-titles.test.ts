@@ -1,3 +1,4 @@
+const owner = { endpoint: "test" };
 import { describe, expect, it, vi } from 'vitest';
 import { RetainedBudget } from '../../data/src/retained-budget';
 import { SenderTitles, SENDER_TITLE_LIMIT } from '../src/sender-titles';
@@ -5,9 +6,9 @@ import type { Operations, Outcome, ThreadDetails, ThreadSummary } from '../../da
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function rig(){
   const calls:{id:string;resolve:(out:Outcome<ThreadDetails>)=>void;cancel?:{cancelled:boolean}}[]=[];
-  const ops:Pick<Operations,'threadGet'>={threadGet:(id,options)=>new Promise(resolve=>calls.push({id,resolve,cancel:options?.cancel}))};
+  const ops:Pick<Operations,'threadGet'>={threadGet:(id,options)=>new Promise(resolve=>calls.push({id: id.threadId,resolve,cancel:options?.cancel}))};
   const budget=new RetainedBudget();
-  const resolver=new SenderTitles(ops,budget);
+  const resolver=new SenderTitles(ops, owner, budget);
   const ok=(index:number,id=calls[index]!.id,title='Current title')=>calls[index]!.resolve({ok:true,value:{thread_id:id,title} as ThreadDetails});
   return {resolver,calls,ok,budget};
 }
@@ -109,7 +110,7 @@ describe('bounded current sender title resolution',()=>{
   });
   it('reserves cancellation and attempt ownership before reentrant transport code',async()=>{
     let resolver:SenderTitles;let calls=0;
-    resolver=new SenderTitles({threadGet:()=>{calls++;resolver.close();return Promise.resolve({ok:true,value:{thread_id:'one',title:'late'} as ThreadDetails});}});
+    resolver=new SenderTitles({threadGet:()=>{calls++;resolver.close();return Promise.resolve({ok:true,value:{thread_id:'one',title:'late'} as ThreadDetails});}}, owner);
     resolver.update('owner/view',['one']);await flush();expect(calls).toBe(1);expect(resolver.values.value.size).toBe(0);
   });
 });
@@ -127,7 +128,7 @@ it.each(['scope','eviction'])('cancel reentrancy gives the newest %s update owne
   const resolver=new SenderTitles({threadGet:(_id,options)=>{
     options!.cancel!.add(()=>cancelAction?.());
     return new Promise(resolve=>{finish=resolve;});
-  }}, budget);
+  }}, owner, budget);
   resolver.update('A',['pending']);await flush();
   cancelAction=()=>resolver.update('C',['winner'],[{thread_id:'winner',title:'Winner title'} as ThreadSummary]);
   resolver.update(mode==='scope'?'B':'A',['stale'],[{thread_id:'stale',title:'Stale title'} as ThreadSummary]);
@@ -145,7 +146,7 @@ it.each(['ABA','leave','close'])('cancel callback %s cannot be overwritten by ou
     calls++;options!.cancel!.add(()=>{
       if(mode==='close')resolver.close();else resolver.update(mode==='leave'?undefined:'B',['winner'],[{thread_id:'winner',title:'Winner'} as ThreadSummary]);
     });return new Promise(resolve=>{finish=resolve;});
-  }});
+  }}, owner);
   const observed:string[]=[];const stop=resolver.values.subscribe(map=>{for(const value of map.values())if(value.title)observed.push(value.title);});
   resolver.update('A',['pending']);await flush();resolver.update('B',['stale'],[{thread_id:'stale',title:'Stale'} as ThreadSummary]);
   expect(observed).not.toContain('Stale');expect(calls).toBe(1);expect(resolver.inFlight).toBe(1);

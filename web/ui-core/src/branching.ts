@@ -3,7 +3,7 @@ import { RetainedMap, retainedStringBytes, type RetainedBudget } from "../../dat
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, DELETE_SET_LIMIT, type Operations, type OpError, type Outcome, type HistoryWindowArgs, type HistoryWindowResult } from "../../data/src";
 import { LANE_CONCURRENCY, LANE_EXCERPT_CHARS, LANE_OPENED_MAX, LANE_PAGE, LANE_QUEUE_MAX, LaneReader, laneGraph, needKey, type LaneNeed, type LaneSlice } from "./branch-lanes";
-import { readFamily, readRewind, type BranchFamily, type BranchItem, type RewindFacts } from "./branches";
+import { readFamily, readRewind, type BranchFamily as BranchFamilyPayload, type BranchItem, type RewindFacts } from "./branches";
 import { CAPABILITY_TAGS, checkTag, TAGS_PER_CALL, type TagInvalid } from "./org";
 
 const BRANCH_PAGE = 200;
@@ -24,8 +24,10 @@ export interface FamilyState {
   error: OpError | undefined;
 }
 
+type BranchFamily = BranchFamilyPayload & { context: import("../../data/src").ThreadContext };
+
 /** One family read to its end. Also used for the marks in a conversation. */
-export async function readWholeFamily(ops: Operations, threadId: string, cancel?: Cancel, budget?: RetainedBudget): Promise<{ ok: true; family: BranchFamily } | { ok: false; error: OpError }> {
+export async function readWholeFamily(ops: Operations, context: import("../../data/src").ThreadContext, cancel?: Cancel, budget?: RetainedBudget): Promise<{ ok: true; family: BranchFamily } | { ok: false; error: OpError }> {
   restart: for (let attempt = 0; ; attempt++) {
     const pages: Record<string, unknown>[] = [];
     const staging = budget?.reserve(0, () => {});
@@ -35,7 +37,7 @@ export async function readWholeFamily(ops: Operations, threadId: string, cancel?
     try {
       let cursor: string | undefined;
       for (let n = 0; n < BRANCH_PAGES; n++) {
-        const out = await ops.threadBranches({ thread_id: threadId, limit: BRANCH_PAGE, ...(cursor !== undefined && { cursor }) }, cancel ? { cancel } : undefined);
+        const out = await ops.threadBranches(context, { limit: BRANCH_PAGE, ...(cursor !== undefined && { cursor }) }, cancel ? { cancel } : undefined);
         if (!out.ok) {
           if (expired(out.error) && attempt < BRANCH_RESTARTS) continue restart;
           return { ok: false, error: out.error };
@@ -46,7 +48,7 @@ export async function readWholeFamily(ops: Operations, threadId: string, cancel?
         cursor = typeof out.value.next_cursor === "string" ? out.value.next_cursor : undefined;
         if (cursor === undefined) break;
       }
-      const family = readFamily(pages);
+      const family = { ...readFamily(pages), context };
       const revisions = new Map(family.items.map(row => [row.threadId, row.selectionRevision]));
       const inconsistent = family.items.some(row => row.parentId && revisions.has(row.parentId)
         && row.divergence?.parentSelectionRevision !== undefined
@@ -282,8 +284,9 @@ export class Branches {
   failedFor(need: LaneNeed): boolean { return this.failed.has(needKey(need)); }
   release(need: LaneNeed): void { this.queued.delete(needKey(need)); }
 
-  private history(args: HistoryWindowArgs, cancel: Cancel) {
-    return this.ops.historyWindow({ before: 0, after: 0, excerpt_chars: LANE_EXCERPT_CHARS, ...args }, { cancel });
+  private history(family: BranchFamily, args: HistoryWindowArgs, cancel: Cancel) {
+    const { thread_id, ...input } = args;
+    return this.ops.historyWindow({ owner: family.context.owner, threadId: thread_id }, { before: 0, after: 0, excerpt_chars: LANE_EXCERPT_CHARS, ...input }, { cancel });
   }
 
   private observe({ thread_id: id, revision }: HistoryWindowResult): void {
@@ -299,7 +302,7 @@ export class Branches {
     let guard: HistoryWindowResult | undefined;
     if (!paths.has(id)) {
       if (size && tip && !s?.items.some(i => i.selection?.ordinal === size - 1 && i.node_id === tip)) {
-        const out = await this.history({ thread_id: id, ordinal: size - 1, expect_node_id: tip, excerpt_chars: 0 }, cancel);
+        const out = await this.history(family, { thread_id: id, ordinal: size - 1, expect_node_id: tip, excerpt_chars: 0 }, cancel);
         if (cancel.cancelled) return false;
         if (!out.ok) return expired(out.error) ? "changed" as const : out.error;
         guard = out.value;
@@ -345,7 +348,7 @@ export class Branches {
       this.queued.delete(key); this.pending.add(key);
       const cancel = this.laneCancel;
       const args = need.kind === "node" ? { node_id: need.nodeId } : need.split !== undefined ? { node_id: need.split, after: 1 } : { ordinal: need.start };
-      void this.history({ thread_id: need.threadId, ...args }, cancel).then(async out => {
+      void this.history(family, { thread_id: need.threadId, ...args }, cancel).then(async out => {
         if (cancel.cancelled) return;
         const fail = () => { this.failed.add(key); this.lanes.touch(); };
         if (out.ok && out.value.thread_id === need.threadId) {
@@ -364,7 +367,7 @@ export class Branches {
     const anchor = this.lanes.nodeAt(id, from - 1);
     const cancel = this.laneCancel;
     this.opening.value = new Set([key]); this.openFailed.value = new Set();
-    const out = await this.history({ thread_id: id, ...(anchor ? { ordinal: from - 1, expect_node_id: anchor, after: count } : { ordinal: from, after: count - 1 }) }, cancel);
+    const out = await this.history(family, { thread_id: id, ...(anchor ? { ordinal: from - 1, expect_node_id: anchor, after: count } : { ordinal: from, after: count - 1 }) }, cancel);
     if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
     const result = out.ok && out.value.thread_id === id ? await this.admit(family, id, cancel, out.value) : false;
     if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
@@ -395,7 +398,7 @@ export class Branches {
         const from = positions[i++]!;
         let to = from;
         while (positions[i] === to + 1 && to - from + 1 < LANE_PAGE) to = positions[i++]!;
-        const out = await this.history({ thread_id: threadId, ordinal: from, after: to - from }, cancel);
+        const out = await this.history(family, { thread_id: threadId, ordinal: from, after: to - from }, cancel);
         if (!out.ok) return expired(out.error) ? undefined : { error: out.error };
         if (await this.admit(family, threadId, cancel, out.value, paths) !== true) return;
         if (!stage(out.value)) return { error: busy };
@@ -403,7 +406,7 @@ export class Branches {
     }
     let point: number | undefined;
     if (target && family.items.some(i => i.threadId === target.threadId)) {
-      const out = await this.history({ thread_id: target.threadId, node_id: target.nodeId }, cancel);
+      const out = await this.history(family, { thread_id: target.threadId, node_id: target.nodeId }, cancel);
       if (cancel.cancelled) return;
       let selected: HistoryWindowResult;
       if (out.ok) {
@@ -482,7 +485,7 @@ export class Branches {
     try {
       do {
         flight.dirty = false;
-        const out = await readWholeFamily(this.ops, threadId, flight.cancel, this.budget);
+        const out = await readWholeFamily(this.ops, this.ops.threadContext(threadId), flight.cancel, this.budget);
         if (this.flight !== flight) return;
         if (!out.ok) this.familyState.value = { threadId, loading: false, error: out.error };
         else {
@@ -628,7 +631,7 @@ export class Branches {
     if (cancel !== this.previewCancel || !this.visible(previewOwner, token)) { cancel.cancel(); return; }
     this.rewind.value = { kind: "previewing" };
     if (cancel !== this.previewCancel || !this.visible(previewOwner, token)) { cancel.cancel(); return; }
-    const out = await this.ops.threadRewindPreview({ thread_id: target.threadId, node_id: target.nodeId }, { cancel });
+    const out = await this.ops.threadRewindPreview(this.ops.threadContext(target.threadId), { node_id: target.nodeId }, { cancel });
     if (cancel !== this.previewCancel || cancel.cancelled || !this.visible(previewOwner, token)) return;
     this.rewind.value = out.ok ? { kind: "ready", facts: readRewind(out.value), target } : { kind: "refused", error: out.error };
   }

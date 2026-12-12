@@ -1,3 +1,4 @@
+import { fixtureSource, fixtureReadSession, fixtureThread } from "./read-session";
 import { describe, expect, it } from "vitest";
 import { Link } from "../src/link";
 import { Cancel, memoryReadIssue, Operations, type ArchiveResult } from "../src/operations";
@@ -11,7 +12,7 @@ function setup() {
   let n = 0, receipt = 0;
   const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);
   t.onCall = call => { if (mutations.has(call.command) && call.operation_id === undefined) t.announce(call.id, `i1:fixture-${++receipt}`); };
-  return { t, ops: new Operations(link, () => `uuid-${++n}`, () => true) };
+  return { t, ops: new Operations(link, () => `uuid-${++n}`, () => true, undefined, fixtureReadSession) };
 }
 
 describe("Operations", () => {
@@ -25,7 +26,7 @@ describe("Operations", () => {
       ["running", { items: [], total: 1, next_cursor: "next" }, { ok: false, error: { kind: "invalid_response" } }],
     ] as const) {
       const sent = t.request("thread.list", () => true);
-      const pending = ops.childCount("parent", "only", state, { selectedInstance: "i1" });
+      const pending = ops.childCount(fixtureThread("parent"), "only", state, { selectedInstance: "i1" });
       const call = await sent;
       expect(call.selected_instance).toBe("i1");
       expect(call.args).toEqual({ parent: "parent", archived: "only", count_only: true, ...(state && { state }) });
@@ -52,7 +53,7 @@ describe("Operations", () => {
       const args = packet.args as { thread_id: string; dry_run?: boolean };
       return packet.selected_instance === "i1" && args.thread_id === "trim-target" && args.dry_run === true;
     });
-    const pending = ops.previewThreadTrim("trim-target", "i1", new Cancel());
+    const pending = ops.previewThreadTrim(fixtureThread("trim-target"), "i1", new Cancel());
     const facts = { thread_id: "trim-target", before_node_id: null, dry_run: true,
       preview_marker: marker, gc_job_id: null, source_nodes: 2, source_node_ids: ["node-a", "node-b"],
       source_time_span: { first: "2026-11-01T00:00:00Z", last: "2026-11-02T00:00:00Z" }, releasable_payload_bytes: 321, replacements: { summaries: 1, spills: 1 },
@@ -99,18 +100,18 @@ describe("Operations", () => {
     const identity = { artifact_id: "report", thread_id: "a", created_at: at, updated_at: at };
     const latest = { version: 2, title: "Report", uri: "/fixture/report.md", mime: "text/markdown", created_at: at };
     const row = { ...identity, latest };
-    const list = ops.artifactList("a", "opaque");
+    const list = ops.artifactList(fixtureThread("a"), "opaque");
     expect(t.calls()[0]).toMatchObject({ command: "artifact.list", args: { thread_id: "a", cursor: "opaque", limit: 32 } });
     expect(t.calls()[0]!.operation_id).toBeUndefined();
     t.ok(t.calls()[0]!.id, { items: [row], next_cursor: null });
-    await expect(list).resolves.toEqual({ ok: true, ownerOperationId: "op", value: { items: [row], limit: 32, filters: { thread_id: "a" } } });
-    const duplicate = ops.artifactList("a");
+    await expect(list).resolves.toEqual({ ok: true, source: { ...fixtureSource, thread: fixtureThread("a") }, ownerOperationId: "op", value: { items: [row], limit: 32, filters: { thread_id: "a" } } });
+    const duplicate = ops.artifactList(fixtureThread("a"));
     t.ok(t.calls()[1]!.id, { items: [row, row] });
     await expect(duplicate).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
-    const history = ops.artifactHistory("a", "report");
+    const history = ops.artifactHistory(fixtureThread("a"), "report");
     t.ok(t.calls()[2]!.id, { ...row, thread_id: "b", versions: { items: [] } });
     await expect(history).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
-    const selected = ops.artifactVersion("a", "report", 1);
+    const selected = ops.artifactVersion(fixtureThread("a"), "report", 1);
     expect(t.calls()[3]).toMatchObject({ command: "artifact.get", args: { artifact_id: "report", version: 1 } });
     t.ok(t.calls()[3]!.id, { ...identity, version: latest });
     await expect(selected).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
@@ -156,18 +157,18 @@ describe("Operations", () => {
     expect(t.calls()[0]).toMatchObject({ command: "thread.list", args: { limit: 5, archived: "only", query: "q" } });
     expect(t.calls()[0]!.operation_id).toBeUndefined();
     t.ok(t.calls()[0]!.id, { items: [summary("a")], next_cursor: "c1" });
-    expect(await p).toEqual({ ok: true, ownerOperationId: "op", value: { items: [summary("a")], limit: 5, filters: {}, next_cursor: "c1" } });
+    expect(await p).toEqual({ ok: true, source: fixtureSource, ownerOperationId: "op", value: { items: [summary("a")], limit: 5, filters: {}, next_cursor: "c1" } });
   });
 
   it("public history capture contains toJSON and getter failures as Outcomes", async () => {
     const { t, ops } = setup();
     const toJson = { thread_id: "a", revision: 1, total: 0, items: [] as unknown[] };
     Object.defineProperty(toJson, "toJSON", { value: () => { throw new Error("secret getter text"); } });
-    const first = ops.historyWindow({ thread_id: "a" });
+    const first = ops.historyWindow(fixtureThread("a"), {  });
     t.okRaw(t.calls()[0]!.id, toJson);
     await expect(first).resolves.toMatchObject({ ok: true });
 
-    const second = ops.historyWindow({ thread_id: "a" });
+    const second = ops.historyWindow(fixtureThread("a"), {  });
     const raw = { thread_id: "a", revision: 1, total: 0, items: [] as unknown[] } as { thread_id: string; revision: number; total: number; items: unknown[]; revision_text?: string };
     Object.defineProperty(raw, "revision_text", { get: () => { throw new Error("private getter text"); }, enumerable: true });
     t.okRaw(t.calls()[1]!.id, raw);
@@ -179,7 +180,7 @@ describe("Operations", () => {
     const item = { node_id: "n", kind: "assistant_response", selection: {} as { ordinal?: number }, provenance: { message: { expect_reply: false, reply_to: "prior" } }, items: [{ kind: "text", item_identity: "body", text_complete: true, text: "short" }] };
     Object.defineProperty(item.selection, "ordinal", { enumerable: true, get: () => { ordinalReads++; return 0; } });
     Object.defineProperty(item.items[0], "text", { enumerable: true, get: () => { textReads++; return textReads <= 2 ? externalText : "x".repeat(20000); }, set: (value: string) => { externalText = value; } });
-    const pending = ops.historyWindow({ thread_id: "a" }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
+    const pending = ops.historyWindow(fixtureThread("a"), {  }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
     const out = await pending; expect(out.ok).toBe(true); expect(textReads).toBe(1); expect(ordinalReads).toBe(1);
     if (out.ok) { const result = out.value.items[0]!; expect(result.items?.[0]).toMatchObject({ text: "short" }); item.items[0]!.text = "caller mutation"; expect(result.items?.[0]).toMatchObject({ text: "short" }); expect(Object.isFrozen(result)).toBe(true); expect(Object.isFrozen(result.provenance?.message)).toBe(true); expect(() => { result.node_id = "changed"; }).toThrow(); expect(() => { if(result.provenance?.message && "reply_to" in result.provenance.message) result.provenance.message.reply_to = "changed"; }).toThrow(); }
   });
@@ -188,14 +189,14 @@ describe("Operations", () => {
     const { t, ops } = setup(); let reads = 0;
     const item = { node_id: "n", kind: "assistant_response", selection: { ordinal: 0 }, items: [{ kind: "text", item_identity: "body", text_complete: true, text: "short" }] };
     Object.defineProperty(item.items[0], "text", { enumerable: true, get: () => { reads++; return "x".repeat(20000); } });
-    const pending = ops.historyWindow({ thread_id: "a" }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
+    const pending = ops.historyWindow(fixtureThread("a"), {  }); t.okRaw(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [item] });
     await expect(pending).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response", message: "invalid-input" } }); expect(reads).toBe(1);
   });
 
   it("public Work capture never invokes metadata toJSON", async () => {
     const { t, ops } = setup(); let calls = 0; const metadata = { value: "kept" };
     Object.defineProperty(metadata, "toJSON", { enumerable: false, get: () => { calls++; throw new Error("must not run"); } });
-    const pending = ops.threadWork("selected");
+    const pending = ops.threadWork(fixtureThread("selected"));
     t.okRaw(t.calls("status")[0]!.id, { limit: 200, filters: { all: false, state: ["starting", "running", "stopping", "accepted", "held"], thread_id: "selected" },
       items: [{ kind: "run", id: "r", thread_id: "selected", state: "live", metadata }] });
     const out = await pending; expect(out.ok).toBe(true); expect(calls).toBe(0);
@@ -203,11 +204,11 @@ describe("Operations", () => {
 
   it("message.get reads held_by for the exact message in the source Thread", async () => {
     const { t, ops } = setup();
-    const pending = ops.messageGet("own-1", "thread-1");
+    const pending = ops.messageGet("own-1", fixtureThread("thread-1"));
     expect(t.calls()[0]).toMatchObject({ command: "message.get", args: { message_id: "own-1", source_thread_id: "thread-1" } });
     t.ok(t.calls()[0]!.id, { message_id: "own-1", thread_id: "thread-1", delivery_status: "pending", held_by: { kind: "foreground_shell", execution_id: "exec-1" } });
     await expect(pending).resolves.toMatchObject({ ok: true, value: { message_id: "own-1", thread_id: "thread-1", held_by: { kind: "foreground_shell", execution_id: "exec-1" } } });
-    const mismatch = ops.messageGet("own-1", "thread-1");
+    const mismatch = ops.messageGet("own-1", fixtureThread("thread-1"));
     t.ok(t.calls()[1]!.id, { message_id: "other", thread_id: "thread-1", delivery_status: "pending" });
     await expect(mismatch).resolves.toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
@@ -225,8 +226,8 @@ describe("Operations", () => {
     const t = new FakeTransport();
     const link = new Link(t);
     link.start(); t.open();
-    const ops = new Operations(link, () => "unsupported-owner");
-    const result = await ops.historyWindow({ thread_id: "a", before: 0, after: 0 });
+    const ops = new Operations(link, () => "unsupported-owner", undefined, undefined, fixtureReadSession);
+    const result = await ops.historyWindow(fixtureThread("a"), { before: 0, after: 0 });
     expect(result).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
     expect(t.calls("history.window")).toHaveLength(0);
     link.stop();
@@ -241,7 +242,7 @@ describe("Operations", () => {
     ["a pair with an empty ID", [{ message_id: "", blocking_message_id: "question" }], false],
   ])("thread get decodes pending_replies.awaiting_own_ask given %s", async (_case, awaiting, ok) => {
     const { t, ops } = setup();
-    const read = ops.threadGet("a");
+    const read = ops.threadGet(fixtureThread("a"));
     const pending_replies = { owed_by: { count: 1, exact: true }, asked_by: { count: 0, exact: true }, ...(awaiting !== undefined && { awaiting_own_ask: awaiting }) };
     t.ok(t.calls("thread.get")[0]!.id, details("a", { pending_replies }));
     const outcome = await read;
@@ -257,7 +258,7 @@ describe("Operations", () => {
     [{ node_id: "answer", turn_id: null }, false],
   ])("thread get validates the optional saved answer Turn ID: %j", async (last_end_message, ok) => {
     const { t, ops } = setup();
-    const read = ops.threadGet("a");
+    const read = ops.threadGet(fixtureThread("a"));
     t.ok(t.calls("thread.get")[0]!.id, details("a", { last_end_message }));
     expect(await read).toMatchObject(ok
       ? { ok: true, value: { last_end_message } }
@@ -266,8 +267,8 @@ describe("Operations", () => {
 
   it("thread get and current positional history read", async () => {
     const { t, ops } = setup();
-    const g = ops.threadGet("a");
-    const h = ops.historyWindow({ thread_id: "a", before: 0, after: 0 });
+    const g = ops.threadGet(fixtureThread("a"));
+    const h = ops.historyWindow(fixtureThread("a"), { before: 0, after: 0 });
     expect(t.calls().map((c) => [c.command, c.args])).toEqual([
       ["thread.get", { thread_id: "a" }],
       ["history.window", { thread_id: "a", before: 0, after: 0 }],
@@ -287,13 +288,13 @@ describe("Operations", () => {
     ];
     for (const node of cases) {
       const { t, ops } = setup();
-      const pending = ops.historyWindow({ thread_id: "a", before: 0, after: 0 });
+      const pending = ops.historyWindow(fixtureThread("a"), { before: 0, after: 0 });
       t.ok(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [node] });
       expect((await pending).ok).toBe(true);
     }
     for (const reason of ["pruned", "source_budget", "opaque"] as const) {
       const { t, ops } = setup();
-      const pending = ops.historyWindow({ thread_id: "a", before: 0, after: 0 });
+      const pending = ops.historyWindow(fixtureThread("a"), { before: 0, after: 0 });
       t.ok(t.calls()[0]!.id, { thread_id: "a", revision: 1, total: 1, items: [{ node_id: "n1", selection: { ordinal: 0 }, items: null, items_unavailable_reason: reason }] });
       expect((await pending).ok).toBe(false);
     }
@@ -301,19 +302,19 @@ describe("Operations", () => {
 
   it("owner errors carry code, message and hint", async () => {
     const { t, ops } = setup();
-    const p = ops.threadGet("zzz");
+    const p = ops.threadGet(fixtureThread("zzz"));
     t.push({
       t: "result",
       id: t.calls()[0]!.id,
       response: { protocol_version: 5, operation_id: "o", ok: false, error: { code: "not_found", message: "no", hint: "list" } },
     });
-    expect(await p).toEqual({ ok: false, ownerOperationId: "o", error: { kind: "owner", code: "not_found", message: "no", hint: "list" } });
+    expect(await p).toEqual({ ok: false, source: { ...fixtureSource, thread: fixtureThread("zzz") }, ownerOperationId: "o", error: { kind: "owner", code: "not_found", message: "no", hint: "list" } });
   });
 
   it("rejects undecodable results loudly instead of passing them on", async () => {
     const { t, ops } = setup();
     const a = ops.threadList();
-    const b = ops.threadGet("a");
+    const b = ops.threadGet(fixtureThread("a"));
     const c = ops.runStop("r");
     t.ok(t.calls()[0]!.id, { items: [{ title: "no id" }] });
     t.ok(t.calls()[1]!.id, "string");
@@ -394,7 +395,7 @@ describe("Operations", () => {
     t.ok(cmds[3]!.id, { items: [{ thread_id: "a", title: "A", state: "idle", tags: ["x", 3] }] });
     await flush();
     expect(await tag).toMatchObject({ ok: true, value: { changed: ["a"] } });
-    expect(await tags).toEqual({ ok: true, ownerOperationId: "op", value: { items: ["x", "y"], limit: 200, filters: {}, next_cursor: "n" } });
+    expect(await tags).toEqual({ ok: true, source: fixtureSource, ownerOperationId: "op", value: { items: ["x", "y"], limit: 200, filters: {}, next_cursor: "n" } });
     expect(await cwds).toMatchObject({ ok: false });
     expect(await list).toMatchObject({ ok: false });
   });
@@ -436,7 +437,7 @@ describe("Operations", () => {
 describe("Operations added for the presentation", () => {
   it.each(["/recorded/project", undefined])("history.read preserves the optional node cwd: %s", async cwd => {
     const { t, ops } = setup();
-    const body = ops.historyGet({ node_id: "n" });
+    const body = ops.historyGet(fixtureThread("thread"), { node_id: "n" });
     t.ok(t.calls("history.read")[0]!.id, {
       node_id: "n", kind: "assistant_response", text: "full",
       ...(cwd === undefined ? {} : { cwd }),
@@ -449,20 +450,20 @@ describe("Operations added for the presentation", () => {
 
   it("history.read, shell.list and shell.read decode what the owner returns", async () => {
     const { t, ops } = setup();
-    const body = ops.historyGet({ node_id: "n" });
+    const body = ops.historyGet(fixtureThread("thread"), { node_id: "n" });
     t.ok(t.calls("history.read")[0]!.id, { node_id: "n", kind: "user", text: "full" });
     expect(await body).toMatchObject({ ok: true, value: { text: "full" } });
-    const list = ops.shellList({ thread_id: "a", limit: 5 });
+    const list = ops.shellList(fixtureThread("a"), { limit: 5 });
     t.ok(t.calls("shell.list")[0]!.id, { items: [{ execution_id: "e", state: "exited", exit_code: 0 }, { execution_id: "f", state: "running", foreground: true }], next_cursor: null });
     expect(await list).toMatchObject({ ok: true, value: { items: [{ execution_id: "e" }, { execution_id: "f", foreground: true }] } });
-    const read = ops.shellRead({ execution_id: "e" });
+    const read = ops.shellRead(fixtureThread("thread"), { execution_id: "e" });
     t.ok(t.calls("shell.read")[0]!.id, { execution_id: "e", text: "out", output_complete: true });
     expect(await read).toMatchObject({ ok: true, value: { text: "out" } });
   });
 
   it.each([[4, 7, true], [5, 7, false], [4, 8, false]])("maps only valid UTF-8 stderr boundaries (%s..%s)", async (start, end, valid) => {
     const { t, ops } = setup();
-    const read = ops.shellRead({ execution_id: "e", segments: true });
+    const read = ops.shellRead(fixtureThread("thread"), { execution_id: "e", segments: true });
     t.ok(t.calls("shell.read")[0]!.id, { execution_id: "e", text: "\u{1f4a5}\u65e5", segments: [
       { stream: "stderr", start_byte: start, end_byte: end },
     ] });
@@ -482,10 +483,10 @@ describe("Operations added for the presentation", () => {
 
   it("an undecodable shell entry is a loud invalid_response", async () => {
     const { t, ops } = setup();
-    const list = ops.shellList({ thread_id: "a" });
+    const list = ops.shellList(fixtureThread("a"), {  });
     t.ok(t.calls("shell.list")[0]!.id, { items: [{ nope: 1 }] });
     expect(await list).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
-    const typed = ops.shellList({ thread_id: "a" });
+    const typed = ops.shellList(fixtureThread("a"), {  });
     t.ok(t.calls("shell.list")[1]!.id, { items: [{ execution_id: "e", state: "running", foreground: "yes" }] });
     expect(await typed).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   });
@@ -494,8 +495,8 @@ describe("Operations added for the presentation", () => {
 describe("Reads for Analytics and Settings", () => {
   it("send the owner's argument names and never an operation id", async () => {
     const { t, ops } = setup();
-    void ops.usageGet({ group_by: "day", timezone: "+09:00", since: "s", until: "u", limit: 168 });
-    void ops.compactList({ thread_id: "a", limit: 50 });
+    void ops.usageGet(undefined, { group_by: "day", timezone: "+09:00", since: "s", until: "u", limit: 168 });
+    void ops.compactList(fixtureThread("a"), { limit: 50 });
     void ops.storageStatus();
     void ops.indexStatus();
     void ops.memoryStatus();
@@ -586,7 +587,7 @@ describe("Reads for Analytics and Settings", () => {
 describe("Reads and mutations for Branches and Threads", () => {
   it("a rewind preview is a dry run with no operation id; the real rewind carries one", async () => {
     const { t, ops } = setup();
-    void ops.threadRewindPreview({ thread_id: "a", node_id: "n" });
+    void ops.threadRewindPreview(fixtureThread("a"), { node_id: "n" });
     void ops.threadRewind({ thread_id: "a", node_id: "n" });
     void ops.threadFork({ thread_id: "a", node_id: "n" });
     void ops.threadUnarchive(["a"], { descendants: true });
@@ -603,7 +604,7 @@ describe("Reads and mutations for Branches and Threads", () => {
   });
   it("branches sends the owner's argument names", async () => {
     const { t, ops } = setup();
-    void ops.threadBranches({ thread_id: "a", limit: 200, cursor: "c" });
+    void ops.threadBranches(fixtureThread("a"), { limit: 200, cursor: "c" });
     expect(t.calls()[0]).toMatchObject({ command: "thread.branches", args: { thread_id: "a", limit: 200, cursor: "c" } });
     expect(t.calls()[0]!.operation_id).toBeUndefined();
   });
@@ -614,9 +615,9 @@ describe('302 optional notification across public history routes',()=>{
  for(const route of ['get','window'] as const){
   it(`admits five variants and quarantines only invalid notification on history.${route}`,async()=>{
    for(const notification of [...valid,undefined,null,{kind:'future'},{kind:'turn_started',extra:'PRIVATE'}]){
-    const t=new FakeTransport();const link=new Link(t);link.start();t.open();const ops=new Operations(link,()=> 'notification-case', () => true);
+    const t=new FakeTransport();const link=new Link(t);link.start();t.open();const ops=new Operations(link,()=> 'notification-case', () => true, undefined, fixtureReadSession);
     const rawNode={node_id:'canonical',kind:'event',text:'body remains',selection:{ordinal:0},provenance:{sender:{kind:'system'},message:{expect_reply:false},independent:'kept',...(notification===undefined?{}:{notification})}};
-    const pending=route==='get'?ops.historyGet({node_id:'canonical'}):ops.historyWindow({thread_id:'thread'});
+    const pending=route==='get'?ops.historyGet(fixtureThread("thread"), {node_id:'canonical'}):ops.historyWindow(fixtureThread('thread'), {  });
     const response=route==='get'?rawNode:{thread_id:'thread',revision:'r',total:1,items:[rawNode]};
     t.ok(t.calls()[0]!.id,JSON.parse(JSON.stringify(response)));
     const out=await pending;expect(out.ok).toBe(true);
@@ -635,7 +636,7 @@ describe('302 optional notification across public history routes',()=>{
 
 
 it('scoped work decoder rejects the whole foreign batch before model admission',async()=>{
- const {t,ops}=setup();const pending=ops.threadWork('selected');
+ const {t,ops}=setup();const pending=ops.threadWork(fixtureThread('selected'));
  const call=t.calls('status')[0]!;
  t.ok(call.id,{items:[{kind:'run',id:'current',thread_id:'selected',state:'live'},
   {kind:'attempt',id:'foreign',thread_id:'other',state:'completed',response_nodes:[{node_id:'private-foreign'}]}]});
@@ -643,7 +644,7 @@ it('scoped work decoder rejects the whole foreign batch before model admission',
  expect(JSON.stringify(out)).not.toContain('private-foreign');expect(t.calls()).toHaveLength(1);
 });
 it('scoped work decoder preserves valid operation multiplicity without inferring retired fields',async()=>{
- const {t,ops}=setup();const pending=ops.threadWork('selected');
+ const {t,ops}=setup();const pending=ops.threadWork(fixtureThread('selected'));
  const items=[{kind:'shell',id:'operation-a',thread_id:'selected',state:'running',execution_id:'execution-a'},
   {kind:'shell',id:'operation-b',thread_id:'selected',state:'running',execution_id:'execution-b'}];
  t.ok(t.calls('status')[0]!.id,{items});expect(await pending).toMatchObject({ok:true, ownerOperationId: "op",value:{items}});
@@ -652,13 +653,13 @@ it.each([
  ['omitted',undefined,true],['storage','storage',true],['invariant','invariant',true],['null',null,true],
  ['an unknown value','disk',false],['a non-string',1,false],
 ])('thread work decodes a Run row stop_settlement_failure given %s',async(_case,failure,ok)=>{
- const {t,ops}=setup();const pending=ops.threadWork('selected');
+ const {t,ops}=setup();const pending=ops.threadWork(fixtureThread('selected'));
  const items=[{kind:'run',id:'run-s',thread_id:'selected',state:'stopping',...(failure!==undefined&&{stop_settlement_failure:failure})}];
  t.ok(t.calls('status')[0]!.id,{items});const out=await pending;
  if(ok)expect(out).toMatchObject({ok:true,value:{items}});else expect(out).toMatchObject({ok:false,error:{kind:'invalid_response'}});
 });
 it('scoped work decoder keeps missing public thread identity rejected',async()=>{
- const {t,ops}=setup();const pending=ops.threadWork('selected');
+ const {t,ops}=setup();const pending=ops.threadWork(fixtureThread('selected'));
  t.ok(t.calls('status')[0]!.id,{items:[{kind:'run',id:'missing-scope',state:'live'}]});
  expect(await pending).toMatchObject({ok:false,error:{kind:'invalid_response'}});
 });
@@ -684,7 +685,7 @@ it("sends Core v0.16 shell and interrupt commands with their typed protocol targ
 it("rejects a malformed pinned family before a positional read can use it", async () => {
   const { t, ops } = setup();
   for (const row of [{ thread_id: "a" }, { thread_id: "a", selection_revision: 3, divergence: { node_id: "n" } }]) {
-    const family = ops.threadBranches({ thread_id: "a" });
+    const family = ops.threadBranches(fixtureThread("a"), {  });
     t.okRaw(t.calls().at(-1)!.id, { items: [row], limit: 200, filters: { thread_id: "a" } });
     expect(await family).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   }
@@ -700,7 +701,7 @@ it("requires pinned page metadata and all three reply exactness flags", async ()
     t.okRaw(t.calls().at(-1)!.id, raw);
     expect(await list).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   }
-  const compact = ops.compactList({ thread_id: "a", limit: 50 });
+  const compact = ops.compactList(fixtureThread("a"), { limit: 50 });
   t.okRaw(t.calls().at(-1)!.id, { items: [], more: false, period: {}, coverage: {} });
   expect(await compact).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
 });

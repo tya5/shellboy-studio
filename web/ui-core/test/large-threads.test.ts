@@ -1,3 +1,4 @@
+import { fixtureThread } from "../../data/test/read-session";
 import { signal } from "@preact/signals-core";
 import { expect, it, vi } from "vitest";
 import { summary } from "../../data/test/harness";
@@ -6,7 +7,7 @@ import { LargeThreadReview } from "../src/large-threads";
 import { fixtureModel } from "./fixture";
 
 const size = { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
-const measurement = (id: string) => ({ promise: Promise.resolve({ ok: true, value: { ...size, total: id.length } } as const), stop: () => undefined });
+const measurement = (context: ReturnType<typeof fixtureThread>) => ({ promise: Promise.resolve({ ok: true, value: { ...size, total: context.threadId.length } } as const), stop: () => undefined });
 
 const page = (ids: string[], next_cursor?: string) => ({ ok: true, value: { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) } } as const);
 
@@ -22,12 +23,12 @@ it.each([false, true])("stops without starting a successor (cancellation refused
     return { promise: held, stop };
   });
   const threadList: Operations["threadList"] = async () => page(["first", "second"]);
-  const review = new LargeThreadReview({ threadSize, threadList }, signal(0), "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadSize, threadList }, signal(0), "owner", "epoch", () => true);
   await review.refresh();
   expect(threadSize).not.toHaveBeenCalled();
   const attempt = review.measure(true);
   await dispatch;
-  expect(threadSize).toHaveBeenCalledWith("first", "owner", "epoch", expect.anything());
+  expect(threadSize).toHaveBeenCalledWith(fixtureThread("first"), "owner", "epoch", expect.anything());
   review.stop();
   await review.measure(true);
   expect(stop).toHaveBeenCalledOnce();
@@ -51,7 +52,7 @@ it.each([false, true])("has one continuation for Measure all and Show more (stop
     return page(["third"]);
   });
   const threadSize = vi.fn<Operations["threadSize"]>(measurement);
-  const review = new LargeThreadReview({ threadSize, threadList }, signal(0), "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadSize, threadList }, signal(0), "owner", "epoch", () => true);
   await review.refresh();
   review.select("first", true);
   const all = review.measure(true);
@@ -61,10 +62,10 @@ it.each([false, true])("has one continuation for Measure all and Show more (stop
   await all;
   if (stopping) {
     expect(review.cursor.value).toBe("third");
-    expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["first"]);
+    expect(threadSize.mock.calls.map(([context]) => context.threadId)).toEqual(["first"]);
     await review.more();
     expect(review.selected.value.has("first")).toBe(true);
-  } else expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["first", "second", "third"]);
+  } else expect(threadSize.mock.calls.map(([context]) => context.threadId)).toEqual(["first", "second", "third"]);
   expect([...review.rows.value.keys()]).toEqual(["first", "second", "third"]);
   expect(review.complete.value).toBe(!stopping);
   expect(review.cursor.value).toBeUndefined();
@@ -76,7 +77,7 @@ it("correlates Stop to the exact wire operation and awaits its cancelled result"
   const { t, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
   const sizeRequest = t.request("thread.size", () => true);
   const stopRequest = t.request("operation.cancel", () => true);
-  const attempt = model.ops.threadSize("lead", "i1", "epoch", new Cancel());
+  const attempt = model.ops.threadSize(model.data.threadContext("lead"), "i1", "epoch", new Cancel());
   const size = await sizeRequest;
   const stopping = attempt.stop();
   const stop = await stopRequest;
@@ -92,7 +93,7 @@ it("correlates Stop to the exact wire operation and awaits its cancelled result"
 it("marks a missed deletion on resync without reading until Refresh, then restores sizes only for re-admitted IDs", async () => {
   const { t, data, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
   const threadSize = vi.fn<Operations["threadSize"]>(measurement);
-  const review = new LargeThreadReview({ threadList: model.ops.threadList.bind(model.ops), threadSize }, data.listHint, "i1", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList: model.ops.threadList.bind(model.ops), threadSize }, data.listHint, "i1", "epoch", () => true);
   const matches = (cursor?: string) => (call: { args?: unknown }) => {
     const args = call.args as { archived?: string; order?: string; cursor?: string };
     return args.archived === "include" && args.order === "created" && args.cursor === cursor;
@@ -127,7 +128,7 @@ it("marks a missed deletion on resync without reading until Refresh, then restor
   t.ok((await second).id, page(["retained"]).value);
   await more;
   expect([...review.sizes.value.keys()]).toEqual(["retained"]);
-  expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["gone", "retained"]);
+  expect(threadSize.mock.calls.map(([context]) => context.threadId)).toEqual(["gone", "retained"]);
   review.retire();
   model.dispose();
 });
@@ -135,7 +136,7 @@ it("marks a missed deletion on resync without reading until Refresh, then restor
 it("distinguishes an unavailable first page from a successful empty list", async () => {
   const threadList = vi.fn<Operations["threadList"]>();
   threadList.mockResolvedValueOnce({ ok: false, error: { kind: "owner", code: "io_failed", message: "List refused" } }).mockResolvedValueOnce(page([]));
-  const review = new LargeThreadReview({ threadSize: measurement, threadList }, signal(0), "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadSize: measurement, threadList }, signal(0), "owner", "epoch", () => true);
   await review.refresh();
   expect(review.listError.value).toBe("List refused");
   expect(review.complete.value).toBe(false);
@@ -147,12 +148,12 @@ it("distinguishes an unavailable first page from a successful empty list", async
 it("holds the same owner's slot after losing a sent measurement receipt", async () => {
   const { t, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
   const request = t.request("thread.size", () => true);
-  const attempt = model.ops.threadSize("lead", "i1", "epoch", new Cancel());
+  const attempt = model.ops.threadSize(model.data.threadContext("lead"), "i1", "epoch", new Cancel());
   await request;
   t.drop();
-  expect(await attempt.promise).toMatchObject({ ok: false, error: { kind: "connection_lost" } });
+  expect(await attempt.promise).toMatchObject({ ok: false, error: { kind: "cancelled" }, source: { thread: model.data.threadContext("lead") } });
   t.open();
-  expect(await model.ops.threadSize("second", "i1", "epoch", new Cancel()).promise).toMatchObject({ ok: false, error: { kind: "busy" } });
+  expect(await model.ops.threadSize(model.data.threadContext("second"), "i1", "epoch", new Cancel()).promise).toMatchObject({ ok: false, error: { kind: "busy" } });
   expect(t.calls("thread.size")).toHaveLength(1);
   model.dispose();
 });
@@ -165,7 +166,7 @@ it("restores later selection only on accepted membership and clears missing inte
     .mockResolvedValueOnce(page(["later"]))
     .mockResolvedValueOnce(page(["later", "omitted"]));
   const threadSize = vi.fn<Operations["threadSize"]>(measurement);
-  const review = new LargeThreadReview({ threadList, threadSize }, signal(0), "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList, threadSize }, signal(0), "owner", "epoch", () => true);
   await review.refresh(); await review.more();
   for (const id of ["later", "deleted", "omitted"]) review.select(id, true);
   await review.refresh();
@@ -176,7 +177,7 @@ it("restores later selection only on accepted membership and clears missing inte
   await review.more();
   expect([...review.selected.value]).toEqual(["later"]);
   await review.measure(false);
-  expect(threadSize.mock.calls.map(([id]) => id)).toEqual(["later"]);
+  expect(threadSize.mock.calls.map(([context]) => context.threadId)).toEqual(["later"]);
   await review.refresh();
   expect([...review.selected.value]).toEqual(["later"]);
   review.retire();
@@ -186,7 +187,7 @@ it("does not let a held page undo an exact Archive or removal", async () => {
   let publish!: (value: ReturnType<typeof page>) => void;
   const held = new Promise<ReturnType<typeof page>>(resolve => { publish = resolve; });
   const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["archive", "deleted"], "next")).mockReturnValueOnce(held);
-  const review = new LargeThreadReview({ threadList, threadSize: measurement }, signal(0), "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList, threadSize: measurement }, signal(0), "owner", "epoch", () => true);
   await review.refresh(); review.select("deleted", true);
   await review.measure(false);
   expect(review.sizes.value.has("deleted")).toBe(true);
@@ -216,7 +217,7 @@ it("does not treat an overtaken final page as authoritative absence", async () =
     .mockResolvedValueOnce(page(["selected"], "next")).mockReturnValueOnce(held)
     .mockResolvedValueOnce(page(["head"], "next")).mockResolvedValueOnce(page(["selected"]))
     .mockResolvedValueOnce(page(["head"])).mockResolvedValueOnce(page(["selected"]));
-  const review = new LargeThreadReview({ threadList, threadSize: measurement }, hint, "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList, threadSize: measurement }, hint, "owner", "epoch", () => true);
   await review.refresh(); review.select("selected", true);
   // Refresh starts a new sequence where the selected ID is not on the head.
   const refresh = review.refresh(); hint.value++; publish(page(["head"])); await refresh;
@@ -231,10 +232,10 @@ it("does not treat an overtaken final page as authoritative absence", async () =
 it("hands Consult only scoped observations and explicit unknowns without acquiring facts", async () => {
   const hint = signal(0);
   const threadList = vi.fn<Operations["threadList"]>().mockResolvedValueOnce(page(["known", "unknown", "unreadable"], "next"));
-  const threadSize = vi.fn<Operations["threadSize"]>(id => id === "known" ? measurement(id) : {
+  const threadSize = vi.fn<Operations["threadSize"]>(id => id.threadId === "known" ? measurement(id) : {
     promise: Promise.resolve({ ok: false, error: { kind: "owner", code: "io_failed", message: "Unavailable" } }), stop() {},
   });
-  const review = new LargeThreadReview({ threadList, threadSize }, hint, "owner", "epoch", () => true);
+  const review = new LargeThreadReview({ threadContext: fixtureThread, threadList, threadSize }, hint, "owner", "epoch", () => true);
   await review.refresh();
   review.select("known", true); review.select("unreadable", true); await review.measure(false);
   hint.value++;

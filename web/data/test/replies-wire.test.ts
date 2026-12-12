@@ -11,11 +11,11 @@ it("qualifies the owed page by the recipient and preserves the saved CLI sender"
   transport.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const row = { message_id: "m", asked_by: null, created_at: "2026-01-01T00:00:00Z",
     sender: { kind: "external_cli", label: "tool" }, recipient: { kind: "thread", thread_id: "t" }, excerpt: "Review" };
-  const read = data.operations.messageList({ owed_by: "t" }, undefined, { context: data.threadContext("t") });
+  const read = data.operations.messageList({ side: "owed_by", thread: data.threadContext("t") });
   await flush(); transport.ok(transport.calls("message.list").at(-1)!.id, { items: [row] });
   expect(await read).toEqual({ ok: true, value: { items: [row], limit: 16, filters: { owed_by_thread_id: "t", asked_by_thread_id: null } }, ownerOperationId: "op",
     source: { owner: data.ownerContext, thread: data.threadContext("t"), availability: "connected", generation: expect.any(Number) } });
-  const wrong = data.operations.messageList({ owed_by: "other" });
+  const wrong = data.operations.messageList({ side: "owed_by", thread: data.threadContext("other") });
   await flush(); transport.ok(transport.calls("message.list").at(-1)!.id, { items: [row] });
   expect(await wrong).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
   data.stop();
@@ -27,7 +27,7 @@ it("pages only the requested direction and ignores a late continuation after swi
   data.start(); t.open();
   t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const pages = new ReplyPages(data);
-  pages.observe("first");
+  pages.observe(data.threadContext("first"));
   await flush();
   const [owed, asked] = t.calls("message.list");
   expect(owed!.args).toEqual({ owed_by_thread_id: "first", limit: 16 });
@@ -40,7 +40,7 @@ it("pages only the requested direction and ignores a late continuation after swi
   await flush();
   const continuation = t.calls("message.list").at(-1)!;
   expect(continuation.args).toEqual({ owed_by_thread_id: "first", limit: 16, cursor: "next" });
-  pages.observe("second");
+  pages.observe(data.threadContext("second"));
   t.ok(continuation.id, { items: [{ ...row, message_id: "late" }] });
   await flush();
   expect(pages.owed_by.value.items).toEqual([]);
@@ -51,7 +51,7 @@ it("pages only the requested direction and ignores a late continuation after swi
 it("refreshes every loaded reply page after a change hint without dropping the prefix", async () => {
   const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
-  const pages = new ReplyPages(data); const stop = pages.observe("thread"); await flush();
+  const pages = new ReplyPages(data); const stop = pages.observe(data.threadContext("thread")); await flush();
   const initial = t.calls("message.list");
   const item = (id: string) => pendingReply(id, "sender", { kind: "thread", thread_id: "thread" }, id);
   t.ok(initial[0]!.id, { items: Array.from({ length: 16 }, (_, i) => item(`r${i}`)), next_cursor: "page-2" });
@@ -77,7 +77,7 @@ it("refreshes every loaded reply page after a change hint without dropping the p
 it("retains reply rows and allows More after a failed hint, until Core expires the cursor", async () => {
   const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
-  const pages = new ReplyPages(data); const stop = pages.observe("thread"); await flush();
+  const pages = new ReplyPages(data); const stop = pages.observe(data.threadContext("thread")); await flush();
   const calls = t.calls("message.list"); const item = pendingReply("kept", "sender", { kind: "thread", thread_id: "thread" }, "kept");
   t.ok(calls[0]!.id, { items: [item], next_cursor: "retained" });
   t.ok(calls[1]!.id, { items: [] }); await flush();
@@ -109,7 +109,7 @@ it("retains reply rows and allows More after a failed hint, until Core expires t
 it("keeps a next cursor on an empty page and reads its continuation", async () => {
   const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
-  const pages = new ReplyPages(data); pages.observe("thread"); await flush();
+  const pages = new ReplyPages(data); pages.observe(data.threadContext("thread")); await flush();
   const [owed, asked] = t.calls("message.list");
   const filters = { owed_by_thread_id: "thread" };
   t.ok(owed!.id, { items: [], limit: 16, filters, next_cursor: "still-more" });

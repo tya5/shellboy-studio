@@ -1,3 +1,4 @@
+import { fixtureReadSession } from "../../../data/test/read-session";
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { render, type ComponentChildren } from "preact";
@@ -24,7 +25,7 @@ const mount = (node: ComponentChildren) => {
 function commandSink() {
   const link = new Link({ start() {}, stop() {}, send() { throw new Error("Command sink does not open a transport"); } });
   const call = vi.spyOn(link, "call").mockImplementation(() => ({ promise: new Promise<CallReply>(() => {}), cancel() {} }));
-  return { call, ops: new Operations(link, () => "fixture") };
+  return { call, ops: new Operations(link, () => "fixture", undefined, undefined, fixtureReadSession) };
 }
 
 const accepted: CallReply = { ok: true, response: { ok: true, protocol_version: 92, operation_id: "exact-delete" } };

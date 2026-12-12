@@ -1,4 +1,4 @@
-import type { AttachmentDetails, ShellboyData } from "../../data/src";
+import type { AttachmentDetails, ShellboyData, ThreadContext } from "../../data/src";
 import { PageRun } from "../../data/src/page-run";
 
 export class AttachmentSection {
@@ -10,9 +10,9 @@ export class AttachmentSection {
     this.state = this.pages.state;
   }
 
-  observe(threadId: string): () => void {
-    return this.pages.observe(threadId, async (cursor, cancel, lease) => {
-      const out = await this.data.operations.attachmentList(threadId, cursor, { cancel, retain: { scope: threadId, lease } });
+  observe(thread: ThreadContext): () => void {
+    return this.pages.observe(thread, async (cursor, cancel, lease) => {
+      const out = await this.data.operations.attachmentList(thread, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
   }

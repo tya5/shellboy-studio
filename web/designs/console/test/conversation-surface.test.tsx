@@ -93,7 +93,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "info", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "settings", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
           {tab === "settings" && !collapsed && <ThreadSettingsPanel model={model} details={accepted} destination={destination}
-            instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
+            instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected, threadContext: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {

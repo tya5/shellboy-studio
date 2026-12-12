@@ -1,3 +1,4 @@
+import type { ThreadContext } from "./owner-context";
 import { PageRun } from "./page-run";
 import type { ArtifactSummary, ArtifactVersionStamp } from "./protocol";
 import type { ShellboyData } from "./store";
@@ -11,16 +12,16 @@ export class ArtifactObservation {
     this.history = new PageRun(data, row => row.version, "Invalid artifact version continuation");
   }
 
-  observeList(thread: string): () => void {
+  observeList(thread: ThreadContext): () => void {
     return this.list.observe(thread, async (cursor, cancel, lease) => {
-      const out = await this.data.operations.artifactList(thread, cursor, { cancel, retain: { scope: thread, lease } });
+      const out = await this.data.operations.artifactList(thread, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
   }
 
-  observeHistory(thread: string, artifact: string): () => void {
+  observeHistory(thread: ThreadContext, artifact: string): () => void {
     return this.history.observe(thread, async (cursor, cancel, lease) => {
-      const out = await this.data.operations.artifactHistory(thread, artifact, cursor, { cancel, retain: { scope: thread, lease } });
+      const out = await this.data.operations.artifactHistory(thread, artifact, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       if (!out.ok) return out;
       const { versions: page, ...header } = out.value;
       return { ok: true, value: { page, header } };

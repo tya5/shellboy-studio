@@ -67,7 +67,7 @@ export class InstructionLayers {
   private flight?: Cancel;
   private release?: () => void;
   private operation?: object;
-  constructor(private readonly ops: Pick<Operations, 'instructionLayers' | 'writeInstruction'>, private readonly budget: RetainedBudget) {
+  constructor(private readonly ops: Pick<Operations, 'instructionLayers' | 'writeInstruction' | 'threadContext'>, private readonly budget: RetainedBudget) {
     this.retained = new RetainedMap(budget, undefined, true);
   }
 
@@ -128,7 +128,7 @@ export class InstructionLayers {
     const releaseOnCancel = cancel.add(() => staging.release());
     try {
       do {
-        const result = await this.ops.instructionLayers(demand.thread, cursor, { selectedInstance: demand.instance, cancel });
+        const result = await this.ops.instructionLayers(demand.thread === undefined ? undefined : this.ops.threadContext(demand.thread), cursor, { selectedInstance: demand.instance, cancel });
         if (cancel.cancelled) return;
         if (!result.ok) { publish({ error: result.error }); return; }
         for (const row of result.value.rows) {

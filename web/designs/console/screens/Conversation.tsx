@@ -557,16 +557,17 @@ export function StepView({ model, step, display, openPolicy = CANONICAL_CASES.to
     return model.watchOutput(step.executionId);
   }, [model, open, step.executionId, display.detailPolicy]);
   const readable = display.detailPolicy === "actual-safe-typed" || display.detailPolicy === "existing-shell-output";
+  const threadContext = model.handle.value?.context;
   const needCommand = step.commandTruncated || !step.command;
   const fullCommand = full?.id === step.executionId ? full.command : undefined;
   useEffect(() => {
-    if (!open || !readable || !needCommand || fullCommand) return;
+    if (!open || !readable || !needCommand || fullCommand || !threadContext) return;
     const cancel = new Cancel();
-    void model.ops.shellCommand(step.executionId, { cancel }).then(out => {
+    void model.ops.shellCommand(threadContext, step.executionId, { cancel }).then(out => {
       if (out.ok && !cancel.cancelled) setFull({ id: step.executionId, command: out.value });
     });
     return () => cancel.cancel();
-  }, [model, open, readable, needCommand, fullCommand, step.executionId]);
+  }, [model, open, readable, needCommand, fullCommand, step.executionId, threadContext]);
   // History links carry no exit code; the shell.list fact merged into the step does.
   const merged:WorkElementDisplay=display.state&&display.state.source==="wire"&&step.exitCode!==undefined&&step.status!==undefined?{...display,state:{...display.state,executionStatus:step.status,exitCode:step.exitCode}}:display;
   const formatted=formatWorkElementDisplay(merged);
@@ -1123,7 +1124,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const threadId = model.handle.value?.threadId;
   const activeAttachments = supportsAttachments && !panelCollapsed && model.panelTab.value === "possessions";
   useEffect(() => activeAttachments && owner.state === "connected" && threadId
-    ? model.attachmentSection.observe(threadId) : undefined, [model, activeAttachments, owner, threadId]);
+    ? model.attachmentSection.observe(model.data.threadContext(threadId)) : undefined, [model, activeAttachments, owner, threadId]);
   const selectedTab = !(supportsAttachments || supportsArtifacts) && model.panelTab.value === "possessions" ? "work" : model.panelTab.value;
   const replyCount = (side: "owed_by" | "asked_by") => {
     return formatCount(model.replyPages.presentation(side).count);
@@ -1156,9 +1157,9 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const artifactsShown = supportsArtifacts && (phone || panelVisible) && !panelCollapsed && model.panelTab.value === "possessions";
   const artifactPlatform = useArtifactReveal(artifactsShown, owner);
   useEffect(() => artifactsShown && owner.state === "connected" && threadId
-    ? model.artifacts.observeList(threadId) : undefined, [model, artifactsShown, owner, threadId]);
+    ? model.artifacts.observeList(model.data.threadContext(threadId)) : undefined, [model, artifactsShown, owner, threadId]);
   useEffect(() => artifactsShown && owner.state === "connected" && threadId && artifactId
-    ? model.artifacts.observeHistory(threadId, artifactId) : undefined, [model, artifactsShown, owner, threadId, artifactId]);
+    ? model.artifacts.observeHistory(model.data.threadContext(threadId), artifactId) : undefined, [model, artifactsShown, owner, threadId, artifactId]);
   const usageThread = panelVisible && !panelCollapsed && selectedTab === "info" && !detail && owner.state === "connected" ? threadId : undefined;
   const usageKey = usageThread && owner.state === "connected" ? JSON.stringify([owner.info.instance_id, usageThread]) : undefined;
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selectedTab} tab={model.panelTab} detailInput={model.panelDetail}

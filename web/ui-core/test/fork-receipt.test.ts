@@ -1,3 +1,4 @@
+import { fixtureReadSession } from "../../data/test/read-session";
 import { RetainedBudget } from "../../data/src/retained-budget";
 // Repair assertions; unresolved baseline diagnostics are preserved at b5d1019.
 import { effect } from "@preact/signals-core";
@@ -10,7 +11,7 @@ import { Branches } from "../src/branching";
 function fixture(budget = new RetainedBudget()) {
   const t = new FakeTransport(), link = new Link(t); link.start(); t.open();
   let owner: string | undefined = "a", seq = 0;
-  const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true), budget, () => owner);
+  const b = new Branches(new Operations(link, () => `${owner}:${++seq}`, () => true, undefined, fixtureReadSession), budget, () => owner);
   b.ownerChanged(owner);
   const priorCall = t.send.bind(t);
   t.send = frame => {

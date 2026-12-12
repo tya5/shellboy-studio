@@ -139,11 +139,14 @@ and read/cache namespaces. A `ThreadContext` combines this owner reference with
 an exact Thread ID. Bind per-owner reads to the store and do not share its
 cache entries with another store; local keys are not globally unique. The
 store passes the enrolled endpoint to the transport factory (and derives the
-existing rescue path from it). Decoded reads carry endpoint, optional Thread,
-availability and read generation as `source`; this provenance is also attached
-on a retained hit, and a result from a retired generation cannot populate the
-cache. A
-Thread handle exposes its context and only accepts detail receipts qualified
+existing rescue path from it). A Thread-scoped typed read requires one `ThreadContext` and derives any wire
+Thread selector from it. Owner-wide reads use the enrolled store (with an
+explicit `undefined` scope on dual-mode reads). Each admitted read captures one
+`source` containing the binding, availability and generation. The same receipt
+guards cache admission and final settlement, including retained hits. Thread
+pagers bind once and expose the scope of the accepted page cut rather than
+stamping rows individually. A Thread handle exposes its context and only
+accepts detail receipts qualified
 against that owner and the current read epoch. Connection availability is
 separate from an empty result. `AppModel` owns selection for its bound store;
 the browser hash still names a Thread within the page's one enrolled owner.

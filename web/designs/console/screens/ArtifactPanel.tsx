@@ -223,7 +223,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
     const cancel = new Cancel();
     const request = { scope: versionScope };
     setVersionState(state => transitionArtifactVersion(state, { type: "request", request }));
-    void model.data.operations.artifactVersion(thread, artifact, selection, { cancel }).then(out => {
+    void model.data.operations.artifactVersion(model.data.threadContext(thread), artifact, selection, { cancel }).then(out => {
       if (cancel.cancelled || model.data.owner.peek() !== owner) return;
       setVersionState(state => transitionArtifactVersion(state, { type: "result", request, value: out.ok ? out.value : "refused" }));
     });

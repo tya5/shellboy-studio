@@ -15,7 +15,7 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
   model: AppModel; threadId: string; instance: string; onClose: () => void;
   getReturnFocusTarget: () => HTMLElement | null;
 }) {
-  const [review] = useState(() => new ThreadTrimReview(model.ops, instance, threadId, () =>
+  const [review] = useState(() => new ThreadTrimReview(model.ops, instance, model.data.threadContext(threadId), () =>
     model.selectedId.peek() === threadId && model.route.peek().view === "conversation" && model.guideSources.owner() === instance,
     (id, settle) => model.observeTrimAsk(instance, threadId, id, settle), exportThread));
   const [extracting, setExtracting] = useState(false);
