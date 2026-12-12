@@ -263,7 +263,7 @@ export class FakeOwnerDb {
         return { ok: true, result: { thread_id: args.thread_id, revision: this.historyRevisions[args.thread_id] ?? 1, total, items, ...(observation ? {observation} : {}) } };
       }
       case "shell.list":
-        return { ok: true, result: { items: this.shells[a.thread_id!] ?? [] } };
+        return { ok: true, result: { items: (this.shells[a.thread_id!] ?? []).map(row => ({ thread_id: a.thread_id, ...row })) } };
       case "shell.read": {
         const execution = Object.values(this.shells).flat().find(shell => shell.execution_id === a.execution_id);
         const active = execution && ["starting", "running", "stopping"].includes(String(execution.state));

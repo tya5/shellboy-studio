@@ -23,13 +23,19 @@ const readApp = (v: unknown): AppInfo | undefined => {
   return { name, title: str(o.title) ?? name, thread: str(o.thread), threadTitle: str(o.thread_title) };
 };
 
-export function decodeAppPage(value: unknown) {
+export function decodeAppPage(value: unknown, thread: string | undefined) {
   if (typeof value !== "object" || value === null) return { ok: false, reason: "Invalid Apps page" } as const;
   const { apps, next_cursor } = value as Record<string, unknown>;
   if (!Array.isArray(apps) || (next_cursor != null && str(next_cursor) === undefined)) {
     return { ok: false, reason: "Invalid Apps page or continuation" } as const;
   }
-  return { ok: true, value: { apps: apps.flatMap(app => readApp(app) ?? []), next: str(next_cursor) } as AppPage } as const;
+  const rows = [];
+  for (const app of apps) {
+    const row = readApp(app);
+    if (thread !== undefined && row?.thread !== thread) return { ok: false, reason: "Apps page contains a row outside its Thread" } as const;
+    if (row) rows.push(row);
+  }
+  return { ok: true, value: { apps: rows, next: str(next_cursor) } as AppPage } as const;
 }
 
 export type AppLaunchParam = { name: string; label: string; required: boolean } & (

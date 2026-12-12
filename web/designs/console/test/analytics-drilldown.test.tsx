@@ -14,11 +14,11 @@ describe('Analytics selected-bucket screen path', () => {
     const { model, t, db } = await fixtureModel({ route: 'analytics', section: 'overview', settle: false, nowMs: () => now });
     const answer = db.answer.bind(db);
     db.answer = call => {
-      const { group_by } = call.args as { group_by?: string };
+      const { group_by, thread_id } = call.args as { group_by?: string; thread_id?: string };
       if (call.command !== 'usage.get' || (group_by !== 'thread' && group_by !== 'model')) return answer(call);
       const keys = group_by === 'thread' ? ['lead', ...Array.from({ length: 25 }, (_, i) => `thread-${i}`)]
         : Array.from({ length: 26 }, (_, i) => `model-${i}`);
-      return { ok: true, result: { ...usagePage(keys.map((key, i) => usageItem(key, { count: 26 - i + (now === NOW ? 0 : 100), input: null, cached: null, output: null }))), group_by } };
+      return { ok: true, result: { ...usagePage(keys.map((key, i) => usageItem(key, { count: 26 - i + (now === NOW ? 0 : 100), input: null, cached: null, output: null }))), group_by, thread_id } };
     };
     const host = document.createElement('div');
     document.body.append(host);

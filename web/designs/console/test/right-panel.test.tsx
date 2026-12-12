@@ -479,7 +479,7 @@ describe('right panel purpose',()=>{
     'service.list': [{...definitions,service_id:'service',description:'Fixture service'}],
     'schedule.list': [{...definitions,schedule_id:'schedule',description:'Fixture schedule',cron:'0 9 * * *'}],
    };
-   db.answer = call => call.command === 'apps.list' ? {ok:true,result:{apps:populated ? [{name:'board',title:'Fixture board'}] : []}}
+   db.answer = call => call.command === 'apps.list' ? {ok:true,result:{apps:populated ? [{name:'board',title:'Fixture board',thread:'lead'}] : []}}
     : Object.hasOwn(pages, call.command)
     ? {ok:true,result:{thread_id:'lead',items:populated ? pages[call.command as keyof typeof pages] : [],next_cursor:populated && call.command === 'context.list' ? 'context-next' : null}}
     : answer(call);

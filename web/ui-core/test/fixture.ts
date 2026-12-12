@@ -318,7 +318,7 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
         if (a.group_by === "thread") return { ok: true, result: usagePage([usageItem("lead", { input: 3000000, cached: 2000000, output: 40000, compactions: 3, summary: [4200, 320, 500] }), usageItem("gone-thread", { input: 1000, cached: 0, output: 10 })]) };
         return { ok: true, result: usage[String(a.cursor ?? "first")] };
       case "compact.list":
-        return { ok: true, result: { ...fixtureCompaction, limit: a.limit, filters: { thread_id: a.thread_id } } };
+        return { ok: true, result: { ...fixtureCompaction, items: fixtureCompaction.items.map(row => ({ ...row, thread_id: a.thread_id })), limit: a.limit, filters: { thread_id: a.thread_id } } };
       case "storage.status":
         return { ok: true, result: fixtureStorage };
       case "index.status":

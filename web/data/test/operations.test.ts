@@ -454,7 +454,7 @@ describe("Operations added for the presentation", () => {
     t.ok(t.calls("history.read")[0]!.id, { node_id: "n", kind: "user", text: "full" });
     expect(await body).toMatchObject({ ok: true, value: { text: "full" } });
     const list = ops.shellList(fixtureThread("a"), { limit: 5 });
-    t.ok(t.calls("shell.list")[0]!.id, { items: [{ execution_id: "e", state: "exited", exit_code: 0 }, { execution_id: "f", state: "running", foreground: true }], next_cursor: null });
+    t.ok(t.calls("shell.list")[0]!.id, { items: [{ execution_id: "e", thread_id: "a", state: "exited", exit_code: 0 }, { execution_id: "f", thread_id: "a", state: "running", foreground: true }], next_cursor: null });
     expect(await list).toMatchObject({ ok: true, value: { items: [{ execution_id: "e" }, { execution_id: "f", foreground: true }] } });
     const read = ops.shellRead(fixtureThread("thread"), { execution_id: "e" });
     t.ok(t.calls("shell.read")[0]!.id, { execution_id: "e", text: "out", output_complete: true });
@@ -479,6 +479,66 @@ describe("Operations added for the presentation", () => {
     expect(t.announcedIds.get(call.id)).toBe("i1:fixture-1");
     t.ok(call.id, details("a"));
     expect(await made).toMatchObject({ ok: true, value: { thread_id: "a" }, operationId: "i1:fixture-1" });
+  });
+
+  it("refuses a wrong identity on exact Thread detail, previews, usage, and message receipts", async () => {
+    const { t, ops } = setup();
+    const context = fixtureThread("selected");
+    const message = { message_id: "m", delivery_status: "pending" };
+    const cases = [
+      ["thread.get", () => ops.threadGet(context), details("selected")],
+      ["thread.rewind", () => ops.threadRewindPreview(context, { node_id: "n" }), { dry_run: true }],
+      ["thread.delete_preview", () => ops.threadDeletePreview(context), { selection: {}, blockers: {} }],
+      ["usage.get", () => ops.usageGet(context, { group_by: "day" }), { items: [] }],
+      ["message.get", () => ops.messageReceipt(context, "m"), message],
+      ["message.get", () => ops.messageGet("m", context), message],
+    ] as const;
+    for (const [command, read, fact] of cases) {
+      for (const thread_id of ["other", "selected"]) {
+        const sent = t.request(command, () => true);
+        const pending = read();
+        t.okRaw((await sent).id, { ...fact, thread_id });
+        expect(await pending, command).toMatchObject(thread_id === "selected"
+          ? { ok: true } : { ok: false, error: { kind: "invalid_response" } });
+      }
+    }
+  });
+
+  it("checks the Thread reported by a History window or family, not a member's identity", async () => {
+    const { t, ops } = setup();
+    const context = fixtureThread("selected");
+    for (const thread_id of ["other", "selected"]) {
+      const sentWindow = t.request("history.window", () => true);
+      const window = ops.historyWindow(context, {});
+      t.okRaw((await sentWindow).id, { thread_id, revision: 1, total: 0, items: [] });
+      const sentFamily = t.request("thread.branches", () => true);
+      const family = ops.threadBranches(context, {});
+      t.okRaw((await sentFamily).id, { thread_id, root_thread_id: "ancestor", limit: 200, filters: { thread_id: "selected" },
+        items: [{ thread_id: "ancestor", selection_revision: 1 }] });
+      for (const result of [await window, await family]) expect(result).toMatchObject(thread_id === "selected"
+        ? { ok: true } : { ok: false, error: { kind: "invalid_response" } });
+    }
+  });
+
+  it("checks returned child parent and shell, compaction, and app rows before accepting their page", async () => {
+    const { t, ops } = setup();
+    const context = fixtureThread("selected");
+    for (const thread_id of ["other", "selected"]) {
+      const metadata = { limit: 5, filters: { thread_id: "selected" } };
+      const cases = [
+        ["thread.list", () => ops.childList(context, {}), { limit: 5, filters: {}, items: [summary("child", { parent_thread_id: thread_id })] }],
+        ["shell.list", () => ops.shellList(context, {}), { ...metadata, items: [{ thread_id, execution_id: "exec", state: "running" }] }],
+        ["compact.list", () => ops.compactList(context, { limit: 5 }), { ...metadata, items: [{ thread_id }], more: false, coverage: {}, period: {} }],
+        ["apps.list", () => ops.appsList(context), { apps: [{ name: "app", thread: thread_id }] }],
+      ] as const;
+      for (const [command, read, fact] of cases) {
+        const sent = t.request(command, () => true);
+        const pending = read();
+        t.okRaw((await sent).id, fact);
+        expect(await pending, command).toMatchObject(thread_id === "selected"
+          ? { ok: true } : { ok: false, error: { kind: "invalid_response" } });
+      }
+    }
   });
 
   it.each(["shellPlacement", "shellCommand"] as const)("%s requires shell.get to identify the selected Thread and execution", async projection => {
