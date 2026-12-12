@@ -1,5 +1,5 @@
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
-import type { OwnerAvailability, OwnerContext, OwnerReadProvenance, ReadProvenance, ThreadContext, ThreadReadProvenance } from "./owner-context";
+import { ownsThread, type OwnerAvailability, type OwnerContext, type OwnerReadProvenance, type ReadProvenance, type ThreadContext, type ThreadReadProvenance } from "./owner-context";
 import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
 import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
 import { decodeAppLaunchSpec, decodeAppPage, type AppLaunchSpec, type AppPage } from "./app-catalogue";
@@ -677,7 +677,7 @@ export class Operations {
   private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: ThreadContext | undefined): Promise<ReadOutcome<T>>;
   private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: ThreadContext | undefined): Promise<ReadOutcome<T>> {
     const { retain, ...options } = read ?? {};
-    if (scope && scope.owner !== this.session.owner) return Promise.resolve(this.foreignRead());
+    if (scope && !ownsThread(this.session.owner, scope)) return Promise.resolve(this.foreignRead());
     const source = this.readReceipt(scope);
     const settle = (out: Outcome<T>) => this.settle(source, out);
     if (retain && this.cache) {
@@ -758,7 +758,7 @@ export class Operations {
   measurementBlocked(instance: string): boolean { return this.link.measurementBlocked(instance); }
 
   threadSize(context: ThreadContext, selectedInstance: string, epoch: string, lifetime: Cancel): { promise: Promise<ThreadReadOutcome<ThreadSize | null>>; stop(): void | Promise<Outcome<Record<string, unknown>>> } {
-    if (context.owner !== this.session.owner) return { promise: Promise.resolve(this.foreignRead()), stop: () => {} };
+    if (!ownsThread(this.session.owner, context)) return { promise: Promise.resolve(this.foreignRead()), stop: () => {} };
     const threadId = context.threadId;
     const source = this.readReceipt(context);
     const operationId = `${epoch}:${this.newId()}`;
@@ -898,6 +898,7 @@ export class Operations {
     return this.mutate(command, args, outcomeDecoder(decodeRecord), { dispatch });
   }
   historyWindow(context: ThreadContext, input: Omit<HistoryWindowArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryWindowInput>> {
+    if (!ownsThread(this.session.owner, context)) return Promise.resolve(this.foreignRead());
     const args = { ...input, thread_id: context.threadId };
     if (!this.historyWindowSupported?.()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });
     return this.read<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), read, context);

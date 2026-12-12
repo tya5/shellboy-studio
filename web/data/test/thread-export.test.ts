@@ -1,8 +1,9 @@
 import { fixtureThread } from "./read-session";
 import { expect, it, vi } from "vitest";
-import { exportThread } from "../src/thread-export";
+import { ThreadExporter } from "../src/thread-export";
 
 const target = { instance: "selected", epoch: "current", thread: fixtureThread("exact-thread") };
+const { exportThread } = new ThreadExporter(target.thread.owner);
 const wire = { instance: "selected", epoch: "current", thread_id: "exact-thread" };
 const respond = (body: BodyInit) => new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
 

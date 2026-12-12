@@ -1,7 +1,7 @@
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { SectionRow } from "../system/components/Section";
-import { artifactContent, artifactRevealPlatform, revealArtifact, Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactVersion } from "../../../data/src";
+import { artifactRevealPlatform, Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "../system/components/Button";
@@ -58,9 +58,9 @@ function fileArtifact(uri: string, platform: ArtifactRevealPlatform): boolean {
 
 type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
 
-function useRevealAction(owner: AppModel["data"]["owner"]["value"], target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
+function useRevealAction(files: ArtifactFiles, owner: AppModel["data"]["owner"]["value"], target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
   const scheduler = useContext(SchedulerContext);
-  const scope = useMemo(() => ({}), [owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
+  const scope = useMemo(() => ({}), [files, owner, target?.thread.owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
   const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
   const timer = useRef<() => void>();
   const abortRef = useRef<AbortController>();
@@ -79,7 +79,7 @@ function useRevealAction(owner: AppModel["data"]["owner"]["value"], target: Arti
     timer.current?.();
     read.value = transitionArtifactRead(read.peek(), { type: "request", request });
     let error: ArtifactRevealError | undefined;
-    try { error = await revealArtifact(target, abort.signal); }
+    try { error = await files.revealArtifact(target, abort.signal); }
     catch { error = "reveal_failed"; }
     if (abort.signal.aborted) return;
     read.value = transitionArtifactRead(read.peek(), { type: "result", request, value: error ?? "revealed" });
@@ -103,7 +103,7 @@ type ArtifactListProps = { model: AppModel; platform: ArtifactRevealPlatform | u
 function ArtifactRow({ model, platform, onSelect, row }: ArtifactListProps & { row: ArtifactSummary }) {
   const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
   const localPlatform = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
-  const { status, reveal } = useRevealAction(model.data.owner.value, target, localPlatform);
+  const { status, reveal } = useRevealAction(model.data.artifactFiles, model.data.owner.value, target, localPlatform);
   const opener = model.panelOpener.value.possessions;
   return <ArtifactRowView view={{ row, platform: localPlatform, status, t: model.t.value, lang: model.lang.value,
     selected: opener?.kind === "artifact" && opener.id === row.artifact_id }} onReveal={() => void reveal()}
@@ -164,8 +164,8 @@ export function artifactAction(version: ArtifactVersion, desktop: boolean) {
 
 type PreviewContent = { kind: "image" | "text"; value: string } | "unavailable";
 
-async function readPreview(target: ArtifactContentTarget, mime: string, signal: AbortSignal): Promise<PreviewContent> {
-  const response = await artifactContent(target, "preview", signal);
+async function readPreview(files: ArtifactFiles, target: ArtifactContentTarget, mime: string, signal: AbortSignal): Promise<PreviewContent> {
+  const response = await files.artifactContent(target, "preview", signal);
   if (response.status !== 200) return "unavailable";
   if (!mime.startsWith("image/")) return { kind: "text", value: await response.text() };
   const bytes = await response.blob();
@@ -179,7 +179,7 @@ async function readPreview(target: ArtifactContentTarget, mime: string, signal: 
   return { kind: "image", value };
 }
 
-function usePreview(scope: object, target: ArtifactContentTarget | undefined, mime: string | undefined) {
+function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContentTarget | undefined, mime: string | undefined) {
   const state = useSignal<ArtifactRead<PreviewContent>>(undefined);
   useLayoutEffect(() => {
     if (!target || !mime) return;
@@ -189,7 +189,7 @@ function usePreview(scope: object, target: ArtifactContentTarget | undefined, mi
     const publish = (value: PreviewContent) => {
       state.value = transitionArtifactRead(state.peek(), { type: "result", request, value });
     };
-    void readPreview(target, mime, abort.signal).then(publish, () => publish("unavailable"));
+    void readPreview(files, target, mime, abort.signal).then(publish, () => publish("unavailable"));
     return () => {
       state.value = transitionArtifactRead(state.peek(), { type: "clear", request });
       abort.abort();
@@ -234,10 +234,10 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
   const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
   const localPlatform = version && platform && fileArtifact(version.uri, platform) ? platform : undefined;
-  const reveal = useRevealAction(owner, target, localPlatform);
+  const reveal = useRevealAction(model.data.artifactFiles, owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;
   const contentScope = useMemo(() => ({}), [model, owner, thread, artifact, version?.version, action?.kind, mime]);
-  const preview = usePreview(contentScope, owner.state === "connected" ? target : undefined, mime);
+  const preview = usePreview(model.data.artifactFiles, contentScope, owner.state === "connected" ? target : undefined, mime);
   const [open, setOpen] = useState<ArtifactRead<boolean>>();
   const intent = (event: DetailIntent) => {
     switch (event.type) {
@@ -251,7 +251,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
         const publish = (value: boolean) => {
           setOpen(state => transitionArtifactRead(state, { type: "result", request, value }));
         };
-        void artifactContent(target, "open").then(res => publish(res.status === 200), () => publish(false));
+        void model.data.artifactFiles.artifactContent(target, "open").then(res => publish(res.status === 200), () => publish(false));
       }
     }
   };
