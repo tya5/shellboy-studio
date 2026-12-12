@@ -55,6 +55,14 @@ struct Opened {
     /// A static page: only `ENTRY`, with no app API and no neighbouring files.
     page: bool,
     viewer: Option<viewer_file::Grant>,
+    embedded: Option<Embedded>,
+}
+
+#[derive(Clone)]
+struct Embedded {
+    instance: String,
+    name: String,
+    latest: Latest,
 }
 
 impl Opened {
@@ -70,6 +78,10 @@ type Fail = (&'static str, String);
 #[derive(Debug)]
 pub(crate) enum OpenIntent {
     Ordinary,
+    Embedded {
+        instance: String,
+        thread: String,
+    },
     PortableOpen {
         instance: String,
         folder_key: String,
@@ -82,7 +94,7 @@ pub(crate) enum OpenIntent {
 
 impl OpenIntent {
     pub(crate) fn is_portable(&self) -> bool {
-        !matches!(self, Self::Ordinary)
+        matches!(self, Self::PortableOpen { .. } | Self::PortableFocus { .. })
     }
 }
 
@@ -168,7 +180,7 @@ impl<O: Owner> Apps<O> {
         self.owner_value_at(command, None).await
     }
 
-    async fn owner_value_at(
+    pub(super) async fn owner_value_at(
         &self,
         command: Command,
         instance: Option<&str>,
@@ -335,7 +347,9 @@ impl<O: Owner> Apps<O> {
         intent: &OpenIntent,
     ) -> Result<Value, LaunchFail> {
         let selected = match intent {
-            OpenIntent::PortableOpen { instance, .. } => Some(instance.clone()),
+            OpenIntent::PortableOpen { instance, .. } | OpenIntent::Embedded { instance, .. } => {
+                Some(instance.clone())
+            }
             OpenIntent::Ordinary => self.viewer_instance(),
             _ => None,
         };
@@ -347,6 +361,22 @@ impl<O: Owner> Apps<O> {
             .await
             .map_err(owner_fail)?,
             OpenIntent::Ordinary => self.latest(name).await?,
+            OpenIntent::Embedded { instance, thread } => {
+                let latest = catalog::latest(
+                    &|command| self.owner_value_at(command, Some(instance)),
+                    name,
+                )
+                .await
+                .map_err(owner_fail)?;
+                if latest.thread != *thread || !matches!(latest.kind(), Some(Kind::App(_))) {
+                    return Err((
+                        "app_scope",
+                        "App is not installed in the selected Thread".into(),
+                    )
+                        .into());
+                }
+                latest
+            }
             OpenIntent::PortableOpen {
                 instance,
                 folder_key,
@@ -394,6 +424,9 @@ impl<O: Owner> Apps<O> {
             })?
             .unwrap_or_default();
         let declarations = self.launch_declarations(&latest).await?;
+        if matches!(intent, OpenIntent::Embedded { .. }) && declarations.viewer_file {
+            return Err(("app_scope", "File viewers must open in Apps".into()).into());
+        }
         launch_params::validate(&declarations.params, &params).map_err(|(message, field)| {
             LaunchFail(
                 "invalid_params",
@@ -444,6 +477,14 @@ impl<O: Owner> Apps<O> {
                     version: latest.version,
                     page,
                     viewer,
+                    embedded: match intent {
+                        OpenIntent::Embedded { instance, .. } => Some(Embedded {
+                            instance: instance.clone(),
+                            name: name.to_owned(),
+                            latest: latest.clone(),
+                        }),
+                        _ => None,
+                    },
                 },
             ));
         }
@@ -460,6 +501,40 @@ impl<O: Owner> Apps<O> {
                 json!({"ok": false, "error": {"code": code, "message": message}})
             }
         }
+    }
+
+    pub(crate) async fn call_embedded(
+        self: &Arc<Self>,
+        name: &str,
+        session: &str,
+        instance: &str,
+        op: &str,
+        args: Value,
+    ) -> Value {
+        let refused = || json!({"ok": false, "error": {"code": "app_scope", "message": "Embedded App is no longer current"}});
+        let opened =
+            self.sessions
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .find(|(id, opened)| {
+                    id == session
+                        && opened.embedded.as_ref().is_some_and(|binding| {
+                            binding.instance == instance && binding.name == name
+                        })
+                })
+                .map(|(_, opened)| opened.clone());
+        let Some(binding) = opened.and_then(|opened| opened.embedded) else {
+            return refused();
+        };
+        if self.viewer_instance().as_deref() != Some(instance) {
+            return refused();
+        }
+        let Ok(host) = self.host_at(name, &binding.latest).await else {
+            return refused();
+        };
+        host.call_scoped(op, args, &binding.latest, Some(instance))
+            .await
     }
 
     /// One local file of an opened artifact version.
@@ -497,11 +572,15 @@ impl<O: Owner> Apps<O> {
             .clone()
             .try_acquire_owned()
             .map_err(|_| ReadFail::Status(StatusCode::SERVICE_UNAVAILABLE))?;
-        let selected = artifact_content::resolve(
+        let selected = artifact_content::resolve_at(
             self.owner.as_ref(),
             &opened.thread,
             &opened.artifact,
             opened.version,
+            opened
+                .embedded
+                .as_ref()
+                .map(|binding| binding.instance.as_str()),
         )
         .await
         .ok_or(ReadFail::Status(StatusCode::NOT_FOUND))?;
@@ -680,6 +759,19 @@ mod tests {
         assert!(apps.owner.replaced.load(Ordering::SeqCst));
         assert_eq!(code, "owner_failed");
         assert!(details.is_none());
+    }
+
+    #[tokio::test]
+    async fn embedded_app_refuses_a_registration_in_another_thread() {
+        let apps = apps(SelectedOwner::default());
+        let intent = OpenIntent::Embedded {
+            instance: "owner-a".into(),
+            thread: "different-thread".into(),
+        };
+        let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent).await else {
+            panic!("an App bound to a different Thread was admitted");
+        };
+        assert_eq!(code, "app_scope");
     }
 
     #[tokio::test]

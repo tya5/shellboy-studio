@@ -59,7 +59,8 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         ))}
       </ButtonGroup></> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.layout.id} label={t("layout.setting")}
-        control={<Button variant="ghost" onClick={() => setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
+        control={<Button variant="ghost" onClick={() => context.layoutFiles ? context.layoutFiles.reset() : setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
+      {searchable && context.layoutFiles ? <LayoutFileChoices context={context} /> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
         description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
         control={<Switch label={t("settings.externalImages")} describedBy="appearance-image-description"
@@ -89,5 +90,19 @@ function ThemeFiles({ context }: { context: DesignContext }) {
       {file.status === "ready" ? <Button variant="ghost" aria-pressed={applied === file.id} disabled={themes.verifying.value}
         onClick={() => void themes.select(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
     </div>)}
+  </div>;
+}
+
+function LayoutFileChoices({context}: {context: DesignContext}) {
+  const files = context.layoutFiles!;
+  const t = context.model.t.value;
+  const catalogue = files.catalogue.value;
+  const selected = files.selected.value;
+  useEffect(() => { void files.refresh(); return files.closeCatalogue; }, [files]);
+  return <div role="group" aria-label={t("layout.files")}>
+    {catalogue === undefined ? <p role="status">{t("common.loading")}</p> : catalogue === false ? <p role="status">{t("layout.reason.read")}</p> :
+      <ButtonGroup label={t("layout.files")}>
+        {catalogue.map(file => <Button key={file.id} variant="ghost" aria-pressed={file.id === selected} disabled={files.busy.value} disabledReason={t("common.loadingRows")} onClick={() => void files.select(file.id, file.revision)}>{file.id}</Button>)}
+      </ButtonGroup>}
   </div>;
 }

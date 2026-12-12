@@ -21,3 +21,7 @@ For a rejected Console layout (#435), show the bounded rejection reason above
 all configurable regions. This client-owned banner can offer a single ghost
 Button for **Use default design** because clearing the layout is an in-place
 recovery action, not navigation. Do not use it to edit or preview a layout.
+
+Inside a CompactApp slot (#439), use an ordinary status notice for a failed App
+launch. Do not escalate a valid layout with an unavailable App to a shell-wide
+rejection banner.

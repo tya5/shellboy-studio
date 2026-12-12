@@ -40,3 +40,6 @@ do not use it as a status mark, warning, or fact about a later Turn.
 In full Appearance settings (#435), the Layout row uses a named ghost Button
 to restore the built-in layout without changing theme or other preferences. Do not place layout
 editing controls here in phase 1.
+
+Keep the built-in layout reset next to the layout file catalogue (#439) and
+available even when the catalogue or selected file cannot be read.

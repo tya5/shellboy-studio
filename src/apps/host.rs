@@ -323,10 +323,10 @@ impl<O: Owner> AppHost<O> {
             .to_owned()
     }
 
-    async fn owner_call(&self, command: Value) -> Result<Value, Value> {
+    async fn owner_call(&self, command: Value, instance: Option<&str>) -> Result<Value, Value> {
         let parsed: Command = serde_json::from_value(command)
             .map_err(|e| json!({"code":"invalid_args","message":e.to_string()}))?;
-        self.apps.owner_value(parsed).await
+        self.apps.owner_value_at(parsed, instance).await
     }
 
     async fn data_read(&self, args: &Value) -> Result<Value, ApiFail> {
@@ -559,7 +559,12 @@ impl<O: Owner> AppHost<O> {
     }
 
     /// Resolve the requested Core service within the app's owning Thread, then forward the request.
-    async fn backend_call(&self, args: &Value, latest: &Latest) -> Result<Value, ApiFail> {
+    async fn backend_call(
+        &self,
+        args: &Value,
+        latest: &Latest,
+        instance: Option<&str>,
+    ) -> Result<Value, ApiFail> {
         let service_name = args
             .get("service_name")
             .and_then(Value::as_str)
@@ -576,11 +581,14 @@ impl<O: Owner> AppHost<O> {
         // Core accepts any Thread for this endpoint read; AppHost supplies only the artifact owner.
         let endpoint = self
             .apps
-            .owner_value(Command::ServiceEndpoint(ServiceEndpointArgs {
-                service_id: None,
-                thread_id: Some(latest.thread.clone()),
-                name: Some(service_name.to_owned()),
-            }))
+            .owner_value_at(
+                Command::ServiceEndpoint(ServiceEndpointArgs {
+                    service_id: None,
+                    thread_id: Some(latest.thread.clone()),
+                    name: Some(service_name.to_owned()),
+                }),
+                instance,
+            )
             .await
             .map_err(super::backend::endpoint_error)?;
         let endpoint = serde_json::from_value(endpoint).map_err(|_| {
@@ -597,6 +605,7 @@ impl<O: Owner> AppHost<O> {
         op: &str,
         args: Value,
         latest: &Latest,
+        instance: Option<&str>,
     ) -> Result<Value, Value> {
         let fail = |(code, message): ApiFail| json!({"code": code, "message": message});
         match op {
@@ -608,7 +617,10 @@ impl<O: Owner> AppHost<O> {
             "data.list" => self.data_list(&args).await.map_err(fail),
             "events.wait" => self.events_wait(&args, latest).await.map_err(fail),
             "data.wait" => self.data_wait(&args).await.map_err(fail),
-            "call" => self.backend_call(&args, latest).await.map_err(fail),
+            "call" => self
+                .backend_call(&args, latest, instance)
+                .await
+                .map_err(fail),
             "thread.send" => {
                 let thread = self.bound(&args, latest);
                 let text = args.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -616,13 +628,16 @@ impl<O: Owner> AppHost<O> {
                 if let Some(deliver) = args.get("deliver") {
                     send["deliver"] = deliver.clone();
                 }
-                self.owner_call(json!({"command": "message.send", "args": send}))
+                self.owner_call(json!({"command": "message.send", "args": send}), instance)
                     .await
             }
             "thread.get" => {
                 let thread = self.bound(&args, latest);
-                self.owner_call(json!({"command": "thread.get", "args": {"thread_id": thread}}))
-                    .await
+                self.owner_call(
+                    json!({"command": "thread.get", "args": {"thread_id": thread}}),
+                    instance,
+                )
+                .await
             }
             "thread.messages" => {
                 let thread = self.bound(&args, latest);
@@ -632,7 +647,7 @@ impl<O: Owner> AppHost<O> {
                         read[key] = v.clone();
                     }
                 }
-                self.owner_call(json!({"command": "history.list", "args": read}))
+                self.owner_call(json!({"command": "history.list", "args": read}), instance)
                     .await
             }
             "threads.list" => {
@@ -642,7 +657,7 @@ impl<O: Owner> AppHost<O> {
                         read[key] = v.clone();
                     }
                 }
-                self.owner_call(json!({"command": "thread.list", "args": read}))
+                self.owner_call(json!({"command": "thread.list", "args": read}), instance)
                     .await
             }
             _ => Err(json!({"code": "unknown_call", "message": format!("No call named {op}")})),
@@ -653,7 +668,17 @@ impl<O: Owner> AppHost<O> {
 impl<O: Owner> AppHost<O> {
     /// One API call from the app's page, already forwarded by the parent frame.
     pub async fn call(self: &Arc<Self>, op: &str, args: Value, latest: &Latest) -> Value {
-        match self.dispatch(op, args, latest).await {
+        self.call_scoped(op, args, latest, None).await
+    }
+
+    pub(super) async fn call_scoped(
+        self: &Arc<Self>,
+        op: &str,
+        args: Value,
+        latest: &Latest,
+        instance: Option<&str>,
+    ) -> Value {
+        match self.dispatch(op, args, latest, instance).await {
             Ok(result) => json!({"ok": true, "result": result}),
             Err(error) => json!({"ok": false, "error": error}),
         }

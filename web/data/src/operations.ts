@@ -1082,6 +1082,12 @@ export class Operations {
   appsCall(name: string, op: string, args: unknown, read?: ReadOptions, session?: string): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
     return this.read("apps.call", { name, op, args, ...(session ? { session } : {}) }, outcomeDecoder(decodeRecord), read, undefined);
   }
+  openLayoutApp(context: ThreadContext, name: string, params: Readonly<Record<string, string>>, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
+    return this.read("apps.open", { name, params, embedded_thread: context.threadId }, outcomeDecoder(decodeRecord), read, context);
+  }
+  callLayoutApp(context: ThreadContext, name: string, session: string, op: string, args: unknown, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
+    return this.read("apps.call", { name, op, args, embedded_session: session }, outcomeDecoder(decodeRecord), read, context);
+  }
   async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
     if (!found.ok) return { ...found, operationId };

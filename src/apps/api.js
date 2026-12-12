@@ -16,9 +16,19 @@
     const r = e.reason;
     fail("promise", r && r.message ? r.message : r, r && r.stack ? r.stack.split("\n")[1] : undefined);
   });
+  let themeKeys = [];
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data || e.data.shellboy !== true) return;
-    if (e.data.type === "theme" && typeof e.data.theme === "string") document.documentElement.dataset.ds = e.data.theme;
+    if (e.data.type !== "theme" || typeof e.data.theme !== "string") return;
+    const root = document.documentElement;
+    root.dataset.ds = e.data.theme;
+    for (const key of themeKeys) root.style.removeProperty(`--${key}`);
+    themeKeys = [];
+    for (const [key, value] of Object.entries(e.data.tokens || {})) {
+      if (!/^[a-z][a-z0-9-]*$/.test(key) || typeof value !== "string") continue;
+      root.style.setProperty(`--${key}`, value);
+      themeKeys.push(key);
+    }
   });
 
   // The page has an opaque origin and no session of its own: every call goes through the parent frame.

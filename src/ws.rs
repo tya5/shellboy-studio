@@ -614,6 +614,13 @@ fn handle_frame<O: Owner>(
             };
             let portable_app = command == "apps.link.resolve"
                 || open.as_ref().is_some_and(|open| open.intent.is_portable());
+            let embedded_app = matches!(
+                open.as_ref().map(|open| &open.intent),
+                Some(crate::apps::OpenIntent::Embedded { .. })
+            ) || (command == "apps.call"
+                && args
+                    .as_ref()
+                    .is_some_and(|args| args.get("embedded_session").is_some()));
             let viewer_read = command == "apps.call"
                 && args
                     .as_ref()
@@ -674,7 +681,8 @@ fn handle_frame<O: Owner>(
                             .is_some_and(|value| !value.is_empty())
                     })
                 });
-            let selected_required = viewer_read
+            let selected_required = embedded_app
+                || viewer_read
                 || portable_app
                 || docs
                 || picker_write
@@ -688,7 +696,8 @@ fn handle_frame<O: Owner>(
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
-                    || !(viewer_read
+                    || !(embedded_app
+                        || viewer_read
                         || portable_app
                         || docs
                         || instruction
@@ -1145,9 +1154,16 @@ fn decode_app_open(args: Option<Value>, selected: Option<&str>) -> Result<AppOpe
     let name = nonempty(args.remove("name").ok_or_else(malformed)?)?;
     let folder_key = args.remove("folder_key");
     let focus_only = args.remove("focus_only");
-    let intent = match (selected, folder_key, focus_only) {
-        (None, None, None) => OpenIntent::Ordinary,
-        (Some(instance), Some(key), focus) if !instance.is_empty() => {
+    let thread = args.remove("embedded_thread");
+    let intent = match (selected, folder_key, focus_only, thread) {
+        (None, None, None, None) => OpenIntent::Ordinary,
+        (Some(instance), None, None, Some(thread)) if !instance.is_empty() => {
+            OpenIntent::Embedded {
+                instance: instance.to_owned(),
+                thread: nonempty(thread)?,
+            }
+        }
+        (Some(instance), Some(key), focus, None) if !instance.is_empty() => {
             let instance = instance.to_owned();
             let folder_key = nonempty(key)?;
             match focus {
@@ -1213,6 +1229,7 @@ fn apps_call<O: Owner>(
                         apps.retire_viewer(&text("name"), &text("session"), selected_instance.as_deref().unwrap_or_default());
                         Ok(json!({"ok": true}))
                     }
+                    op if args.as_ref().is_some_and(|args| args.get("embedded_session").is_some()) => Ok(apps.call_embedded(&text("name"), &text("embedded_session"), selected_instance.as_deref().unwrap_or_default(), op, inner).await),
                     op => Ok(apps.call(&text("name"), op, inner).await),
                 }
             }

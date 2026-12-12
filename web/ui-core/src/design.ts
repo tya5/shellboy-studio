@@ -28,6 +28,7 @@ export type ThemeCatalogue =
 
 export interface CustomThemes {
   catalogue: ReadonlySignal<ThemeCatalogue>;
+  frameTheme?: ReadonlySignal<{theme: string; tokens?: Readonly<Record<string, string>>}>;
   appliedId: ReadonlySignal<string | undefined>;
   rejection: ReadonlySignal<string | undefined>;
   verifying: ReadonlySignal<boolean>;
@@ -37,6 +38,18 @@ export interface CustomThemes {
   selectBuiltin(theme: string): void;
 }
 
+export interface LayoutFiles {
+  catalogue: ReadonlySignal<undefined | false | readonly {id: string; revision: string | null}[]>;
+  source: ReadonlySignal<string | undefined>;
+  selected: ReadonlySignal<string | undefined>;
+  rejection: ReadonlySignal<import("./layout").LayoutRejection | undefined>;
+  busy: ReadonlySignal<boolean>;
+  refresh(): Promise<void>;
+  closeCatalogue(): void;
+  select(id: string, revision: string | null): Promise<void>;
+  reset(): void;
+}
+
 export interface DesignContext {
   scheduler?: DesignScheduler;
   model: AppModel;
@@ -44,6 +57,7 @@ export interface DesignContext {
   designs: readonly DesignManifest[];
   prefs: ReadonlySignal<Prefs>;
   customThemes?: CustomThemes;
+  layoutFiles?: LayoutFiles;
   /** Stored per browser. A theme switch needs no reload. */
   setPrefs(change: Partial<Prefs>): void;
   /** Change the bridge-owned instruction preference, not browser settings. */

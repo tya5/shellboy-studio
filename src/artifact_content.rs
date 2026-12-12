@@ -171,16 +171,33 @@ pub(crate) async fn resolve<O: Owner>(
     artifact: &str,
     version: i64,
 ) -> Option<ArtifactSelected> {
-    let value = read(
-        owner,
-        Command::ArtifactGet(ArtifactGetArgs {
-            artifact_id: artifact.into(),
-            version: Some(version),
-            cursor: None,
-            limit: None,
-        }),
-    )
-    .await?;
+    resolve_at(owner, thread, artifact, version, None).await
+}
+
+pub(crate) async fn resolve_at<O: Owner>(
+    owner: &O,
+    thread: &str,
+    artifact: &str,
+    version: i64,
+    instance: Option<&str>,
+) -> Option<ArtifactSelected> {
+    let command = Command::ArtifactGet(ArtifactGetArgs {
+        artifact_id: artifact.into(),
+        version: Some(version),
+        cursor: None,
+        limit: None,
+    });
+    let value = if let Some(instance) = instance {
+        let reply = owner
+            .call_selected(instance, command, None, None)
+            .await
+            .ok()?;
+        (reply.ok && reply.protocol_version == PROTOCOL_VERSION)
+            .then_some(reply.result)
+            .flatten()?
+    } else {
+        read(owner, command).await?
+    };
     let selected: ArtifactSelected = serde_json::from_value(value).ok()?;
     (selected.thread_id == thread
         && selected.artifact_id == artifact

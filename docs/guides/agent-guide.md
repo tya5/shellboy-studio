@@ -130,6 +130,42 @@ bundled copy). This is a bridge API, not an owner picker
 or a way to open another owner's history or send it messages. Do not enroll or
 revoke on the person's behalf, handle their bearer, or retry a revoked grant.
 
+## Write a Studio layout
+
+Write `$SHELLBOY_DATA_DIR/studio/layouts/<name>.json`. Use a slug of up to 32
+lowercase letters, digits or hyphens, starting with a letter or digit. Keep the
+file within 32 KiB of UTF-8; the catalogue scans at most 64 directory entries.
+The person opens **Settings > Appearance > Layout files** and selects it.
+Writing never applies a layout. A rejected file falls back to the default; **Use
+default design** clears the selection without affecting the theme.
+
+Version 1 has five named regions. Keep the default parts once in their shown
+regions. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
+are reserved. There are at most 64 nodes and two levels of containers. Append
+at most two `app` parts total after the built-in sidebar or footer parts. Use
+an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
+declared string launch values. Use `compact` or `regular` for height. There are
+no owner URLs, permissions, CSS, free positioning, or file-viewer slots.
+
+For example, pin a usage monitor below the scrollable Thread list (replace the
+example Thread ID with the ID of the App's owning Thread):
+
+```json
+{
+  "version": 1,
+  "regions": {
+    "leftSidebar": [
+      {"part":"thread-tools"}, {"part":"thread-list"},
+      {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
+    ],
+    "rightSidebar": [{"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]}],
+    "main": [{"part":"route-content"}],
+    "header": [{"part":"route-header"}],
+    "footer": [{"part":"connection-status"}]
+  }
+}
+```
+
 ## Show an image in your reply
 
 Write a PNG, JPEG, GIF, or WebP file, then include its path in Markdown, for example:

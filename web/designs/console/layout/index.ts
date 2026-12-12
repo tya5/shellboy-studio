@@ -1,4 +1,4 @@
-import { parseLayout, validateLayout, type LayoutNode, type LayoutPart, type LayoutRejection, type StudioLayout } from "../../../ui-core/src/layout";
+import { parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutRejection, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
 const sidebar = ["thread-tools", "thread-list"] as const;
@@ -7,11 +7,11 @@ export type SidebarPart = typeof sidebar[number];
 export type InspectorTabPart = typeof inspector[number];
 
 type ConsoleLayout = Readonly<{
-  leftSidebar: readonly SidebarPart[];
+  leftSidebar: readonly (SidebarPart | LayoutApp)[];
   rightSidebar: readonly InspectorTabPart[];
   main: readonly "route-content"[];
   header: readonly "route-header"[];
-  footer: readonly "connection-status"[];
+  footer: readonly ("connection-status" | LayoutApp)[];
 }>;
 
 /** A region with exclusive parts requires one renderer admission per part, in input order. */
@@ -26,14 +26,23 @@ function admit<T extends LayoutPart>(nodes: readonly LayoutNode[], supported: re
   return Object.freeze(parts);
 }
 
+function admitApps<T extends LayoutPart>(nodes: readonly LayoutNode[], required: readonly T[]): readonly (T | LayoutApp)[] | undefined {
+  const fixed = admit(nodes.slice(0, required.length), required);
+  const apps = nodes.slice(required.length);
+  if (!fixed || apps.length > 2 || !apps.every((node): node is LayoutApp => "name" in node)) return;
+  if (new Set(apps.map(app => app.name)).size !== apps.length) return;
+  return Object.freeze([...fixed, ...apps.map(node => Object.freeze({ ...node, params: Object.freeze({...node.params}) }))]);
+}
+
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
   const tabs = regions.rightSidebar[0];
   if (regions.rightSidebar.length !== 1 || !tabs || !("container" in tabs) || tabs.container !== "tabs") return;
-  const leftSidebar = admit(regions.leftSidebar, sidebar);
+  const leftSidebar = admitApps(regions.leftSidebar, sidebar);
   const rightSidebar = admit(tabs.children, inspector);
   const main = admit(regions.main, ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
-  const footer = admit(regions.footer, ["connection-status"]);
+  const footer = admitApps(regions.footer, ["connection-status"]);
+  if ((leftSidebar?.filter(node => typeof node !== "string").length ?? 0) + (footer?.filter(node => typeof node !== "string").length ?? 0) > 2) return;
   if (leftSidebar && rightSidebar && main && header && footer) return Object.freeze({ leftSidebar, rightSidebar, main, header, footer });
 }
 

@@ -1,4 +1,5 @@
 import { OwnerSwitch } from "../ui-core/src/owner-switch";
+import { createLayoutFiles } from "./layout-files";
 import { handOffDownload } from "../data/src/file-links";
 import type { PageFileEffects } from "../data/src/thread-export";
 import { parseStandaloneLaunch } from "../ui-core/src/app-launch-route";
@@ -126,6 +127,8 @@ async function main(): Promise<void> {
   }
   const themes = customThemes(document.documentElement, prefs, setPrefs);
   effect(() => { if (data.connection.value === "open") void themes.restore(); });
+  const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => setPrefs({ layoutFile, layout: undefined }), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).layoutRejection(source));
+  effect(() => { if (data.connection.value === "open") void layoutFiles.restore(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
     scheduler: model.scheduler,
@@ -137,6 +140,7 @@ async function main(): Promise<void> {
     teamSession: { confirmed: teamOidc, signOut },
     setPrefs,
     customThemes: themes,
+    layoutFiles,
     async submitToken(token) {
       const ok = await exchangeToken(token.trim());
       if (ok) {
