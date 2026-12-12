@@ -78,3 +78,17 @@ it('keeps the saved reading offset through a transient layout clamp until the re
   x.rect(x.b, 10);
   expect(x.anchor.correction(x.box, x.context)).toBe(15);
 });
+
+it('preserves the reading point across the exact preview-to-saved handoff', () => {
+  const x = rig(), parent = x.box.querySelector('.conversation-items')!;
+  parent.innerHTML = '<div data-item-key="preview" data-anchor-local data-handoff-attempt="attempt">preview</div>';
+  x.rect(parent.firstElementChild!, -10);
+  x.anchor.capture(x.box, { ...x.context, previewText: () => 'preview' });
+  parent.innerHTML = '<div data-item-key="answer" data-node="n2">preview continued</div>';
+  const saved = parent.firstElementChild!;
+  const accepted = { ...x.context, revision: 8, assistantAttempts: new Map([['n2', 'attempt']]), savedText: () => 'preview continued' };
+  x.rect(saved, 40);
+  x.anchor.capture(x.box, accepted, true);
+  expect(x.anchor.correction(x.box, accepted)).toBe(50);
+  expect(x.anchor.correction(x.box, { ...accepted, capability: {} })).toBeUndefined();
+});
