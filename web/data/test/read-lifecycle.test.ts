@@ -222,21 +222,22 @@ it.each([
   expect(life.state.cut?.value).toEqual([3]);
 });
 
-it("edits an accepted image and its lease together, but leaves a pending reconcile alone", async () => {
-  const machine = new ReadLifecycle<Rows>(() => {});
-  const original = lease(), replacement = lease();
-  await machine.request("hint", async () => ({ ...accepted([1], 2, "edge"), edits: new Map([["row", original]]) }),
-    { newScope: true, available: true });
-  expect(machine.summaryImage(() => ({ revise: () => [2], edits: new Map([["row", replacement]]) }))).toBe(true);
-  expect(machine.state.cut).toMatchObject({ value: [2], depth: 2, cursor: "edge", complete: false });
-  expect(original.close).toHaveBeenCalledOnce();
-  expect(replacement.close).not.toHaveBeenCalled();
+it("publishes an image without losing its continuation or a pending reconcile", async () => {
+  const published: Rows[] = [];
+  const machine = new ReadLifecycle<Rows>(state => { if (state.cut) published.push(state.cut.value); });
+  await machine.request("hint", async () => accepted([1], 2, "edge"), { newScope: true, available: true });
+  expect(machine.summaryImage(() => ({ value: [2], edits: new Map([["row", lease()]]) }))).toBe(true);
+  expect(published.at(-1)).toEqual([2]);
+  await expect(machine.request("more", async (_cancel, continuation) => {
+    expect(continuation?.cursor).toBe("edge");
+    return accepted([2, 3]);
+  })).resolves.toEqual([2, 3]);
 
   let settle!: (result: ReadResult<Rows>) => void;
   const reconcile = machine.request("reconcile", () => new Promise(resolve => { settle = resolve; }));
-  expect(machine.summaryImage(() => ({ revise: () => [3] }))).toBe(false);
-  expect(machine.state.cut?.value).toEqual([2]);
+  expect(machine.summaryImage(() => ({ value: [9] }))).toBe(false);
+  expect(published.at(-1)).toEqual([2, 3]);
   settle(accepted([4]));
   await reconcile;
-  expect(machine.state.cut?.value).toEqual([4]);
+  expect(published.at(-1)).toEqual([4]);
 });
