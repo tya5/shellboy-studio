@@ -1,7 +1,6 @@
-import { SidebarParts, type SidebarSlots } from "../layout/sidebar-parts";
+import type { SidebarSlots } from "../layout/sidebar-parts";
+import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
 import { RemoteConversation } from "./OwnerSwitch";
-import { ShellPriority } from "./ShellPriority";
-import { LayoutAppHost } from "./LayoutApp";
 import { defaultConsoleLayout } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
@@ -12,7 +11,7 @@ import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, tran
 import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
-import { Fragment, type ComponentChildren, type ComponentType } from "preact";
+import { type ComponentChildren, type ComponentType } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
 import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
@@ -456,8 +455,6 @@ function AppSurface({ context }: { context: DesignContext }) {
       </div>,
   };
 
-  const sidebarApps = layout.leftSidebar.filter(part => typeof part !== "string");
-  const footerApps = layout.footer.filter(part => typeof part !== "string");
   const sidebarAppsHidden = !narrow && !!context.prefs.value.navCollapsed;
 
   const normal = () => (
@@ -469,16 +466,16 @@ function AppSurface({ context }: { context: DesignContext }) {
           destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
           selection={remote ? undefined : threadSelection.start()}
           appsHidden={sidebarAppsHidden}
-          apps={!remote && sidebarApps.length ? sidebarApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />) : null}
+          apps={sidebarAppSlots(layout, context)}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
-          <SidebarParts parts={layout.leftSidebar} slots={sidebarSlots} context={context} close={closeDrawer} />
+          <ConsoleRegion name="leftSidebar" layout={layout} slots={sidebarSlots} context={context} close={closeDrawer} />
         </AppSidebar>
         <div class="main">
-          {layout.header.map(part => <Fragment key={part}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
             <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
             {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
-          </header>}</Fragment>)}
+          </header>}</ConsoleRegion>
           {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <>
           {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
           <div class="alerts">
@@ -496,15 +493,14 @@ function AppSurface({ context }: { context: DesignContext }) {
           {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
-          <ShellPriority slots={footerApps.length ? footerApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />) : null}>
-          {layout.main.map(part => <section key={part} class="view" aria-label={title}>
+          <ConsoleRegion name="main" layout={layout} context={context} footer={statusFooter}>
+          <section class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorTabs={layout.rightSidebar} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
-          </section>)}
-          {layout.footer.includes("connection-status") ? statusFooter : null}
-          </ShellPriority>
+          </section>
+          </ConsoleRegion>
           <nav class="tabbar" aria-label={t("nav.views")}>
             <NavItem {...inboxNav} />
             <NavItem {...conversationNav} />

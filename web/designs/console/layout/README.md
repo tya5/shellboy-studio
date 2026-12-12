@@ -9,8 +9,7 @@ read and validated again on each browser load. There is no editor or watcher.
 - Use the five required region names: `leftSidebar`, `rightSidebar`, `main`,
   `header`, and `footer`. Each contains an ordered array of nodes.
 - A leaf is `{ "part": "..." }`; a container is `{ "container": "...",
-  "children": [...] }`. `tabs`, `horizontal`, and `vertical` are schema
-  vocabulary. The Console implements the inspector tabs in phase 1. List containers are reserved. Installed `app` leaves can follow the fixed sidebar or footer parts. The host owns their compact and regular heights, and validates the exact owning Thread before mounting the same sandboxed frame used in Apps.
+  "children": [...] }`. `tabs`, `horizontal`, and `vertical` compose the left sidebar, right sidebar and main. Installed `app` leaves can be placed in those regions or follow the fixed footer part. The host owns their compact and regular heights, and validates the exact owning Thread before mounting the same sandboxed frame used in Apps.
 - The Console requires each shell part exactly once in its supported region,
   with the sidebar placement rules below. Reorder the sidebar leaves or inspector tabs by changing
   their list order. Stable tab IDs keep actions and focus independent of order.
@@ -44,3 +43,13 @@ Use the existing ThreadGroup sidebar disclosure (Apple HIG list section
 headers and WAI-ARIA APG Disclosure) and existing qualified Thread rows. No
 merged list or ordering across owners. Register composition in the catalogue,
 not in App.tsx. N-upstream enrollment is #444.
+
+## Containers (#445)
+
+The region catalogue admits the complete tree before mounting anything. Left
+sidebar, right sidebar and main support horizontal, vertical and tabs nodes
+with up to two container levels, including App leaves. Required parts remain
+unique. The default file keeps its existing sidebar and inspector controls.
+The shell owns sizing and scrolling: horizontal children share available width
+and stack in authored order on narrow frames; tabs retain keyboard navigation
+and never become stacks. Layouts cannot set sizes or resize handles.

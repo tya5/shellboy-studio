@@ -26,11 +26,12 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, onToggle, renderList, renderDetail }: {
+  onSelect, onCloseDetail, onToggle, renderList, renderDetail, compose }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
   panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void; onToggle: () => void;
+  compose?: (tabs: ComponentChildren, leaf: (id: string, visible: boolean) => ComponentChildren) => ComponentChildren;
   renderList: (id: string, visible: boolean) => ComponentChildren;
   renderDetail: (tab: PanelTabItem, detail: RightPanelDetail, close: () => void) => ComponentChildren;
 }) {
@@ -74,7 +75,7 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   };
   const closeDetail = () => dispatchPanel({ type: "back" });
   const select = (id: string) => dispatchPanel({ type: "select", tab: id as RightPanelTab });
-  return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
+  const defaultTabs = <>
     <PanelTabs label={t("panel.title")} items={tabs} selected={selected} rail={panelCollapsed} placement={phone ? "sheet" : "dock"} onSheetActiveLabel={onSheetActiveLabel} onSelect={select} />
     <div class="panel-pages">
       {tabs.map(tab => {
@@ -86,6 +87,13 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
         </PanelPage>;
       })}
     </div>
+  </>;
+  const leaf = (id: string, visible: boolean) => {
+    const item = tabs.find(item => item.id === id);
+    return visible && detail && selected === id && item ? renderDetail(item, detail, closeDetail) : renderList(id, visible);
+  };
+  return <aside id="conversation-right-panel" ref={root} class={`details${panelCollapsed ? " details-collapsed" : ""}`} aria-label={t("panel.title")} data-panel-root="" data-phone-panel={phone || undefined} data-panel-rail={panelCollapsed ? "" : undefined}>
+    {compose && !panelCollapsed ? compose(defaultTabs, leaf) : defaultTabs}
     {!phone ? <ShellFooter side="right"><ShellToggle panel expanded={!panelCollapsed} label={t(panelCollapsed ? "panel.expand" : "panel.collapse")} onClick={onToggle} /></ShellFooter> : null}
   </aside>;
 }

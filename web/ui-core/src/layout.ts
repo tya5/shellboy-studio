@@ -12,12 +12,16 @@ export type LayoutApp = { readonly part: "app"; readonly name: string; readonly 
 export type LayoutNode = LayoutApp | { readonly part: LayoutPart } | { readonly container: typeof containers[number]; readonly children: readonly LayoutNode[] };
 export type StudioLayout = { readonly version: 1; readonly regions: Readonly<Record<LayoutRegion, readonly LayoutNode[]>> };
 export type LayoutRejection = "size" | "json" | "version" | "format" | "bounds" | "unsupported" | "read" | "changed";
+export type ConsolePart = Exclude<LayoutPart, "app" | "owner-picker">;
+export type ConsoleNode<P extends ConsolePart = ConsolePart> = P | LayoutApp | {
+  readonly container: typeof containers[number]; readonly children: readonly ConsoleNode<P>[];
+};
 /** The admitted arrangement, not a document to validate in the renderer. */
 export type ConsoleLayout = Readonly<{
   design: "console";
-  leftSidebar: readonly (RequiredSidebarPart | Exclude<OptionalSidebarPart, "owner-picker"> | LayoutApp)[];
-  rightSidebar: readonly ("decisions" | "activity" | "thread")[];
-  main: readonly "route-content"[];
+  leftSidebar: readonly ConsoleNode<RequiredSidebarPart | Exclude<OptionalSidebarPart, "owner-picker">>[];
+  rightSidebar: readonly ConsoleNode<"decisions" | "activity" | "thread">[];
+  main: readonly ConsoleNode<"route-content">[];
   header: readonly "route-header"[];
   footer: readonly ("connection-status" | LayoutApp)[];
 }>;

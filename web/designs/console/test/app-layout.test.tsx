@@ -180,3 +180,44 @@ it("offers the built-in and named layouts as choices and keeps reset when discov
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
   }
 });
+
+
+it("mounts nested containers in Console and navigates a mixed tab group by keyboard", async () => {
+  const fixture = await publicConversationFixture({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}]});
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
+  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
+  const context = {model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
+  const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
+  const rightTabs = defaultLayout.regions.rightSidebar[0]!;
+  const regions = {...defaultLayout.regions,
+    leftSidebar: [{container: "horizontal", children: defaultLayout.regions.leftSidebar}],
+    rightSidebar: [{container: "vertical", children: [rightTabs, app("side-monitor")]}],
+    main: [{container: "tabs", children: [{container: "horizontal", children: [{part: "route-content"}]}, app("main-monitor")]}],
+  };
+  expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...regions,
+    main: [...regions.main, {part: "route-content"}],
+  }}))).toEqual({ok: false, reason: "unsupported"});
+  const revision = "b".repeat(64);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({version: 1, regions}), {headers: {etag: `"${revision}"`}})));
+  try {
+    await act(async () => render(<App context={context} />, host));
+    await act(() => layoutFiles.select("work", revision));
+    expect(host.querySelector(".side .layout-horizontal input")).not.toBeNull();
+    expect(host.querySelector(".details .layout-vertical [role=tablist]")).not.toBeNull();
+    const main = host.querySelector(".main-region")!;
+    const appTab = [...main.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(tab => tab.textContent === "main-monitor")!;
+    const selected = () => main.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
+    const route = () => main.querySelector(".layout-horizontal .view");
+    expect(route()).not.toBeNull();
+    await act(async () => { selected().focus(); selected().dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true})); });
+    expect(selected().textContent).toBe("main-monitor");
+    expect(document.activeElement?.textContent).toBe("main-monitor");
+    expect(route()?.closest('[role="tabpanel"]')?.hasAttribute("hidden")).toBe(true);
+    expect(document.getElementById(appTab.getAttribute("aria-controls")!)?.hasAttribute("hidden")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+    await act(async () => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop();
+  }
+});

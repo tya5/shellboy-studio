@@ -1,4 +1,4 @@
-import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
+import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type ConsoleNode, type ConsolePart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
 const inspector = ["decisions", "activity", "thread"] as const;
@@ -23,30 +23,48 @@ function admitApps<T extends LayoutPart>(nodes: readonly LayoutNode[], required:
   return Object.freeze([...fixed, ...apps.map(node => Object.freeze({ ...node, params: Object.freeze({...node.params}) }))]);
 }
 
-function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"] | undefined {
-  const firstApp = nodes.findIndex(node => "name" in node);
-  const fixed = nodes.slice(0, firstApp < 0 ? nodes.length : firstApp);
-  const supported = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part =>
-    fixed.some(node => "part" in node && node.part === part))];
-  const sidebar = admitApps(nodes, supported);
-  if (!sidebar) return;
-  // Older files placed the local list explicitly and had no remote list leaf.
-  const hasRemote = sidebar.includes("remote-thread-list");
-  const admitted: ConsoleLayout["leftSidebar"][number][] = sidebar.includes("awaiting") ? [] : ["awaiting"];
-  for (const part of sidebar) {
-    if (part === "owner-picker") continue; // Row selection replaces the retired picker.
-    admitted.push(part);
-    if (part === "thread-list" && !hasRemote) admitted.push("remote-thread-list");
+function admitTree<P extends ConsolePart>(nodes: readonly LayoutNode[], allowed: readonly P[], required: readonly P[], sidebar = false): readonly ConsoleNode<P>[] | undefined {
+  const seen = new Set<P>();
+  let ownerPicker = false;
+  function visit(input: readonly LayoutNode[]): readonly ConsoleNode<P>[] | undefined {
+    const result: ConsoleNode<P>[] = [];
+    for (const node of input) {
+      if ("container" in node) {
+        const children = visit(node.children);
+        if (!children) return;
+        if (children.length) result.push(Object.freeze({ container: node.container, children }));
+      } else if ("name" in node) result.push(Object.freeze({ ...node, params: Object.freeze({ ...node.params }) }));
+      else if (sidebar && node.part === "owner-picker" && !ownerPicker) ownerPicker = true;
+      else {
+        const part = allowed.find(part => part === node.part);
+        if (!part || seen.has(part)) return;
+        seen.add(part);
+        result.push(part);
+      }
+    }
+    return Object.freeze(result);
   }
-  return Object.freeze(admitted);
+  const tree = visit(nodes);
+  if (tree && required.every(part => seen.has(part))) return tree;
+}
+
+function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"] | undefined {
+  const sidebar = admitTree(nodes, [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part => part !== "owner-picker")], REQUIRED_SIDEBAR_PARTS, true);
+  if (!sidebar) return;
+  type Node = ConsoleLayout["leftSidebar"][number];
+  const contains = (tree: readonly Node[], part: string): boolean => tree.some(node => node === part || typeof node !== "string" && "container" in node && contains(node.children, part));
+  const addRemote = (tree: readonly Node[]): readonly Node[] => Object.freeze(tree.flatMap((node): Node[] => {
+    if (node === "thread-list") return [node, "remote-thread-list"];
+    return [typeof node !== "string" && "container" in node ? Object.freeze({ ...node, children: addRemote(node.children) }) : node];
+  }));
+  const placed = contains(sidebar, "remote-thread-list") ? sidebar : addRemote(sidebar);
+  return contains(sidebar, "awaiting") ? placed : Object.freeze(["awaiting", ...placed]);
 }
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
-  const tabs = regions.rightSidebar[0];
-  if (regions.rightSidebar.length !== 1 || !tabs || !("container" in tabs) || tabs.container !== "tabs") return;
   const leftSidebar = admitSidebar(regions.leftSidebar);
-  const rightSidebar = admit(tabs.children, inspector);
-  const main = admit(regions.main, ["route-content"]);
+  const rightSidebar = admitTree(regions.rightSidebar, inspector, inspector);
+  const main = admitTree(regions.main, ["route-content"], ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
   const footer = admitApps(regions.footer, ["connection-status"]);
   if (leftSidebar && rightSidebar && main && header && footer) return Object.freeze({ design: "console", leftSidebar, rightSidebar, main, header, footer });

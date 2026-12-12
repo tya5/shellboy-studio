@@ -1,5 +1,5 @@
 import { batch } from "@preact/signals-core";
-import { Fragment, type ComponentChildren } from "preact";
+import { type ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import type { OwnerContext } from "../../../data/src";
 import type { DesignContext } from "../../../ui-core/src";
@@ -8,6 +8,8 @@ import { AwaitingPlacement } from "../screens/Awaiting";
 import { RemoteThreadList } from "../screens/OwnerSwitch";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { OwnerThreadSelection } from "./owner-thread-selection";
+
+import { Region, layoutApp } from "./region";
 
 type PartProps = { context: DesignContext; close(): void };
 export type SidebarSlots = Record<RequiredSidebarPart, () => ComponentChildren>;
@@ -60,9 +62,10 @@ const catalogue = {
 };
 
 export function SidebarParts({parts, ...props}: SidebarProps & { parts: ConsoleLayout["leftSidebar"] }) {
-  return <>{parts.map(part => {
-    if (typeof part !== "string") return null;
-    const Part = catalogue[part];
-    return <Fragment key={part}><Part {...props} /></Fragment>;
-  })}</>;
+  const t = props.context.model.t.value;
+  return <Region nodes={parts} t={t} label={part => part === "awaiting" ? t("sidebar.needsYou") : part === "remote-thread-list" ? t("threads.title") : t("threads.title")}
+    app={spec => layoutApp(props.context, spec)} render={part => {
+      const Part = catalogue[part];
+      return <Part {...props} />;
+    }} />;
 }
