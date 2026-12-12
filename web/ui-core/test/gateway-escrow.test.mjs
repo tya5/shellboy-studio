@@ -77,7 +77,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
     expect(appResult).toMatchObject({ ok: true, result: { message_id: "written-once" } });
     manual.advance(await scheduled);
     await when(() => data.owner.value.state === "connected" && data.connection.value === "open" && replaced);
-    const read = await data.operations.threadGet("t");
+    const read = await data.operations.threadGet(data.threadContext("t"));
     expect(read.ok).toBe(true);
     expect(model.sendState.peek()).toMatchObject({ kind: "unconfirmed", text: "This was applied once" });
     expect(model.pendingOwnMessage.peek().receiptId).toBeUndefined();
