@@ -87,7 +87,7 @@ describe("limited Branches compare contracts", () => {
     await c.refresh(root, family()); expect(c.state.value.sides.every(s => s.error === "pathChanged" && !s.pages.length)).toBe(true);
     expect(calls).toHaveLength(4);
   });
-  it("wrong-side anchor response and unsafe ordinal stop before excerpt RPC", async () => {
+  it("unsafe anchor ordinal stops before excerpt RPC", async () => {
     const { c, calls, handle, normal } = fixture();
     handle((kind, args) => { const out = normal(kind, args); out.value.items[0].selection.ordinal = Number.MAX_SAFE_INTEGER + 1; return out; });
     await c.refresh(root, family()); expect(calls).toHaveLength(2); expect(c.state.value.sides.every(x => x.error === "anchorUnavailable")).toBe(true);

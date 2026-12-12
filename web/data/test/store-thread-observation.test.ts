@@ -86,9 +86,9 @@ describe("Thread observation transitions", () => {
     expect(advancesLiveEpoch("owner_restarted")).toBe(true);
   });
 
-  it("qualifies an owned History window by handle, owner, live epoch, hint and returned Thread", () => {
+  it("preserves the typed History result until the handle, owner, live epoch or hint retires it", () => {
     const state = opened();
-    const receipt = { thread: "a", ownerEpoch: 2, liveEpoch: 4, hint: state.readHint };
+    const receipt = { ownerEpoch: 2, liveEpoch: 4, hint: state.readHint };
     const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
     const response = { ...HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] }), source: { ...fixtureSource, thread: fixtureThread("a") } };
     expect(response.ok).toBe(true);
@@ -100,6 +100,7 @@ describe("Thread observation transitions", () => {
     expect(hinted.historyTick).toBe(state.historyTick);
     expect(transitionObservation(hinted, "historyNotification").historyTick).toBe(1);
     expect(settleWindow(hinted, receipt, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
-    expect(settleWindow(state, { ...receipt, thread: "b" }, now, response)).toMatchObject({ ok: false, error: { kind: "cancelled" } });
+    const malformed = { ok: false, error: { kind: "invalid_response", message: "fixture" }, source: response.source } as const;
+    expect(settleWindow(state, receipt, now, malformed)).toBe(malformed);
   });
 });

@@ -99,7 +99,7 @@ export class BranchCompare {
         return;
       }
       const p = point.value; const node = p.items[0]; const ordinal = node?.selection?.ordinal;
-      if (!revision(p.revision) || !compareInteger(p.total) || p.thread_id !== context.threadId || p.items.length !== 1 || node?.node_id !== anchor || !compareInteger(ordinal) || ordinal >= p.total) { this.update(i, { error: "anchorUnavailable" }); return; }
+      if (!revision(p.revision) || !compareInteger(p.total) || p.items.length !== 1 || node?.node_id !== anchor || !compareInteger(ordinal) || ordinal >= p.total) { this.update(i, { error: "anchorUnavailable" }); return; }
       this.update(i, { anchor, ordinal, revision: p.revision, total: p.total });
       await this.window(i, token, ordinal, anchor, p.revision);
     }, token)));
@@ -114,7 +114,7 @@ export class BranchCompare {
       return;
     }
     const p: HistoryWindowResult = out.value;
-    if (p.revision !== rev || p.total !== side.total || !compareInteger(p.total) || p.items.length > 50 || !p.items.length || p.thread_id !== side.item.threadId || p.items[0]?.node_id !== expected || p.items.some((x, n) => !compareInteger(x.selection?.ordinal) || x.selection!.ordinal !== ordinal + n || typeof x.node_id !== "string" || (x.excerpt ? [...x.excerpt].length : 0) > 256)) { this.update(index, { error: "pathChanged" }); return; }
+    if (p.revision !== rev || p.total !== side.total || !compareInteger(p.total) || p.items.length > 50 || !p.items.length || p.items[0]?.node_id !== expected || p.items.some((x, n) => !compareInteger(x.selection?.ordinal) || x.selection!.ordinal !== ordinal + n || typeof x.node_id !== "string" || (x.excerpt ? [...x.excerpt].length : 0) > 256)) { this.update(index, { error: "pathChanged" }); return; }
     const last = p.items.at(-1)!.selection!.ordinal!;
     if (last >= p.total || side.pages.length > 0 && p.items.length < 2 && last + 1 < p.total) { this.update(index, { error: "pathChanged" }); return; }
     this.update(index, { pages: [...side.pages, p.items].slice(-4), total: p.total, ...(last + 1 < p.total ? { next: last } : { next: undefined }), error: undefined });
