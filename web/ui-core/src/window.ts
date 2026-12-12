@@ -1,4 +1,4 @@
-import { keepProvisionalNode, ViewportPlanner } from "./viewport-planner";
+import { planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
@@ -44,9 +44,9 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
   readonly outstandingReplyId?: string;
-  readonly selectedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: boolean }>;
-  readonly savedReply?: Readonly<{ reply_id: string; position: import("../../data/src/protocol").ReplyPosition; writing: false }>;
-  readonly placedRange?: WindowAcceptedSnapshot["range"];
+  readonly observedReply?: NonNullable<NonNullable<HistoryWindowResult["placement"]>["live"]>;
+  readonly savedReply?: WindowAcceptedSnapshot["observedReply"];
+  readonly replyRows?: readonly PlannedReplyRow[];
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
   readonly generation: number; readonly epoch: number; readonly disposed: boolean;
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
@@ -628,29 +628,21 @@ export class ConversationWindow {
     const placement = page ? next : held;
     const sameOwner = prior.epoch === selection.epoch && (!next || prior.placement?.instance_id === next.instance_id || prior.placement === undefined);
     const sameSelection = sameOwner && prior.revision === selection.revision;
-    const previousReply = sameSelection ? prior.selectedReply : undefined;
+    const previousReply = sameSelection ? prior.observedReply : undefined;
     const previousSaved = sameSelection ? prior.savedReply : undefined;
     const terminal = next?.terminal;
     const live = next?.live;
-    const provisional = live && live.reply_id !== terminal?.reply_id ? { ...live, writing: true }
+    const observedReply = live && live.reply_id !== terminal?.reply_id ? live
       : terminal && terminal.reply_id === previousReply?.reply_id ? undefined : previousReply;
-    const selectedReply = keepProvisionalNode(provisional && { ...provisional, nodeId: provisional.reply_id }, selection.rows);
     const savedReply = terminal?.state === 'saved' && terminal.position
-      ? { reply_id: terminal.reply_id, position: terminal.position, writing: false as const }
+      ? { reply_id: terminal.reply_id, position: terminal.position }
       : terminal && terminal.reply_id === previousSaved?.reply_id ? undefined : previousSaved;
     // A path revision invalidates positions, not the obligation to settle a reply.
     const outstanding = sameOwner ? prior.outstandingReplyId : undefined;
     const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
       ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
-    // Core can reserve preceding, success-only notices beyond the saved tail.
-    // Include the exact reply edge, not any invented rows in the gap.
-    const livePosition = selectedReply?.position;
-    const edge = livePosition?.ordinal;
-    const placedRange = (placement && this.following.peek() && livePosition?.revision === selection.revision
-      && edge !== undefined && edge >= selection.total
-      && (selection.total === 0 || selection.range?.last === selection.total - 1))
-      ? { first: selection.range?.first ?? 0, last: edge } : selection.range;
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, placedRange, outstandingReplyId, selectedReply, savedReply, disposed: false };
+    const replyRows = planReplyRows(selection, savedReply, observedReply, !!placement && this.following.peek());
+    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {

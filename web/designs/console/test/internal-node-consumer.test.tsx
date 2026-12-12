@@ -36,10 +36,12 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
     expect(heading, category).toBeDefined();
     heading!.click();
   });
-  for(const node of nodes.slice(0,2)){
-   expect(host.querySelector(`.conversation-row[data-node="${node.node_id}"]`)).toBeNull();
-   expect(host.textContent).not.toContain(node.items![0]!.kind==='text'?node.items![0]!.text:'');
-  }
+  const event = host.querySelector('[data-node="internal-event"].conversation-row')!;
+  expect(event.closest('[data-work-group]')).not.toBeNull();
+  expect(event.querySelector('.msg, .message-markdown, .message-sender')).toBeNull();
+  expect(event.querySelector('.work-element-row__content')?.textContent).toContain('11f469e1-794b-4f27-9170-7ff2240e04f7');
+  expect(host.querySelector('.conversation-row[data-node="internal-context"]')).toBeNull();
+  expect(host.textContent).not.toContain('Synthetic developer context; not conversation prose');
   const human=host.querySelector('[data-node="human-mentions-event"]')!;
   expect(human.closest('[data-work-group]')).toBeNull();expect(human.querySelector('.message-sender')?.textContent).toContain(f.model.t.value('convo.you'));
   expect(human.querySelector('.message-markdown')?.textContent).toContain('Please explain Shellboy event/context. Keep this human text.');
