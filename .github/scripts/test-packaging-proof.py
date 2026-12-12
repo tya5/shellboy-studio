@@ -17,7 +17,7 @@ REPO = "tya5/shellboy-studio"
 
 
 class DraftReleaseTests(unittest.TestCase):
-    def test_missing_bundle_tag_prevents_draft_command(self):
+    def test_draft_requires_verified_bundle_tags_and_ready_tagged_notes(self):
         workflow = Path(__file__).resolve().parents[1] / "workflows" / "release.yml"
         draft = workflow.read_text().split("      - name: Create a draft release", 1)[1]
         script = "\n".join(line[10:] for line in draft.split("        run: |\n", 1)[1].splitlines())
@@ -25,21 +25,60 @@ class DraftReleaseTests(unittest.TestCase):
         bash = (Path(os.environ["ProgramFiles"]) / "Git" / "bin" / "bash.exe"
                 if sys.platform == "win32" else Path("/bin/bash"))
         self.assertTrue(bash.is_file(), f"Release test requires Bash at {bash}")
-        stub = 'gh() { printf "%s\\n" "$@"; while IFS= read -r line; do printf "%s\\n" "$line"; done; }\n'
-        for core, services in [("", "v0.5.1"), ("v0.23.0", ""), ("v0.23.0", "v0.5.1")]:
-            with self.subTest(core=core, services=services):
-                env = dict(os.environ, CORE_TAG=core, SERVICES_TAG=services,
-                           RELEASE_TAG="v0.9.1", GITHUB_REPOSITORY=REPO)
-                result = subprocess.run([str(bash), "--noprofile", "--norc", "-e", "-c", stub + script], env=env,
-                                        capture_output=True, text=True)
-                if core and services:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.splitlines().count("create"), 1)
-                    self.assertIn("Shellboy Studio v0.9.1", result.stdout)
-                    self.assertIn(f"Shellboy Core {core} and Shellboy Services {services}", result.stdout)
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(result.stdout, "")
+        stub = r'''gh() {
+          touch gh-called
+          test "$1 $2 $3" = 'release create v0.9.1' &&
+          [[ " $* " == *" --draft --verify-tag "* ]] &&
+          test "${@: -2:1}" = --notes-file && cat "${@: -1}" > captured-body
+        }
+        '''
+        approved = "# Release v0.9.1\n\n$(not a command) and `Markdown`\n\nNotes about draft replies."
+        cases = [
+            ("", "v0.5.1", approved, "Missing verified Core tag"),
+            ("v0.23.0", "", approved, "Missing verified Services tag"),
+            ("v0.23.0", "v0.5.1", None, "is missing from verified tag"),
+            ("v0.23.0", "v0.5.1", " \n", "is empty at tag"),
+            ("v0.23.0", "v0.5.1", "# Notes\n\nDraft. Pins not confirmed.\n", "held draft"),
+            ("v0.23.0", "v0.5.1", "# Held draft\n", "held draft"),
+            ("v0.23.0", "v0.5.1", approved, None),
+        ]
+        with tempfile.TemporaryDirectory(prefix="studio-release-body-") as tmp:
+            root = Path(tmp)
+            source = root / "release-tag"
+            source.mkdir()
+            notes = source / "docs/release-v0.9.1.md"
+            notes.parent.mkdir()
+            (root / "dist").mkdir()
+            (root / "dist/fixture.zip").touch()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", source, *args], text=True).strip()
+
+            git("init", "-q")
+            for core, services, text, error in cases:
+                with self.subTest(error=error):
+                    if text is None:
+                        notes.unlink(missing_ok=True)
+                    else:
+                        notes.write_bytes(text.encode())
+                    git("add", "-A")
+                    git("-c", "user.name=Release Fixture", "-c", "user.email=fixture@example.invalid",
+                        "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "Fixture source")
+                    env = dict(os.environ, SOURCE_SHA=git("rev-parse", "HEAD"), CORE_TAG=core,
+                               SERVICES_TAG=services, RELEASE_TAG="v0.9.1", GITHUB_REPOSITORY=REPO)
+                    notes.write_bytes(b"Not from the verified commit.\n")
+                    result = subprocess.run([str(bash), "--noprofile", "--norc", "-e", "-c", stub + script],
+                                            cwd=root, env=env, capture_output=True, text=True)
+                    if error:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(error, result.stderr)
+                        self.assertFalse((root / "gh-called").exists())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        body = (root / "captured-body").read_bytes()
+                        provenance = f"Desktop bundles include Shellboy Core {core} and Shellboy Services {services}."
+                        self.assertTrue(body.startswith((approved + "\n\n" + provenance).encode()))
+                        self.assertIn(b"Desktop packages checked on real devices:", body)
 
 
 class ProofTests(unittest.TestCase):

@@ -289,13 +289,30 @@ jobs:
           cat SHA256SUMS
       - name: Create a draft release (the owner publishes it by hand)
         env:
+          SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
           CORE_TAG: ${{ needs.guard.outputs.core_tag }}
           SERVICES_TAG: ${{ needs.guard.outputs.services_tag }}
         run: |
           : "${CORE_TAG:?Missing verified Core tag}"
           : "${SERVICES_TAG:?Missing verified Services tag}"
-          gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "Shellboy Studio $RELEASE_TAG" --notes-file - <<NOTES
+          notes_path="docs/release-$RELEASE_TAG.md"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          if ! git -C release-tag show "$SOURCE_SHA:$notes_path" > "$body"; then
+            echo "Cannot create release draft: $notes_path is missing from verified tag $RELEASE_TAG." >&2
+            exit 1
+          fi
+          if ! grep -q '[^[:space:]]' "$body"; then
+            echo "Cannot create release draft: $notes_path is empty at tag $RELEASE_TAG." >&2
+            exit 1
+          fi
+          # Studio marks held notes with a status line, not mentions of drafts in feature copy.
+          if grep -Eiq '^[#*[:blank:]]*(draft[.:]|held draft([.:*[:blank:]]|$))' "$body"; then
+            echo "Cannot create release draft: $notes_path at tag $RELEASE_TAG is still marked as a held draft." >&2
+            exit 1
+          fi
+          printf '\n\n' >> "$body"
+          cat >> "$body" <<NOTES
           Desktop bundles include Shellboy Core $CORE_TAG and Shellboy Services $SERVICES_TAG.
 
           Desktop first launch (Core is included, no separate install):
@@ -310,3 +327,5 @@ jobs:
 
           Desktop packages checked on real devices: not recorded (before publishing, list each package checked, the OS/device and scope; mark the others as not checked).
           NOTES
+          gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Shellboy Studio $RELEASE_TAG" --notes-file "$body"
