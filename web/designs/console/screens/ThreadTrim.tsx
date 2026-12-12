@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import type { GuideSource, ThreadTrimPreview } from "../../../data/src";
-import { exportThread } from "../../../data/src/thread-export";
 import { guideDestinationKey, writableGuideDestination } from "../../../ui-core/src/guide-sources";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { ThreadTrimReview, type TrimReviewState, type TrimExtractionState, type TrimConfirmation, type TrimExportView } from "../../../ui-core/src/thread-trim";
@@ -17,7 +16,7 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
 }) {
   const [review] = useState(() => new ThreadTrimReview(model.ops, instance, model.data.threadContext(threadId), () =>
     model.selectedId.peek() === threadId && model.route.peek().view === "conversation" && model.guideSources.owner() === instance,
-    (id, settle) => model.observeTrimAsk(instance, threadId, id, settle), exportThread));
+    (id, settle) => model.observeTrimAsk(instance, threadId, id, settle), model.data.threadExporter.exportThread));
   const [extracting, setExtracting] = useState(false);
   const ready = review.view.value.kind === "ready";
   useLayoutEffect(() => { if (!ready) setExtracting(false); }, [ready]);

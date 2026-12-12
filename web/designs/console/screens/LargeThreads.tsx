@@ -4,7 +4,6 @@ import { formatBytes, type AppModel, type Translate } from "../../../ui-core/src
 import { ThreadActions } from "../../../ui-core/src/branching";
 import { LargeThreadReview, type LargeThreadRow } from "../../../ui-core/src/large-threads";
 import { ThreadExportReview } from "../../../ui-core/src/thread-export-review";
-import { exportThread } from "../../../data/src/thread-export";
 import { Check } from "../system/components/Check";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
@@ -58,7 +57,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
           if (out) review.settleArchive(id, out);
         });
       },
-      export: id => void exportReview.start(exportThread, { instance, epoch, thread: model.data.threadContext(id) },
+      export: id => void exportReview.start(model.data.threadExporter.exportThread, { instance, epoch, thread: model.data.threadContext(id) },
         () => current() && review.rows.peek().has(id), outcome => { if (outcome === "notFound") missing(id, t("thread.trimExport.notFound")); }),
       startDelete: row => {
         if (!current() || !actions.startSelection()) return false;

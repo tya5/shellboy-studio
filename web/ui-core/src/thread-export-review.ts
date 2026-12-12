@@ -1,5 +1,5 @@
 import { signal } from "@preact/signals-core";
-import type { exportThread, ThreadExportOutcome } from "../../data/src/thread-export";
+import type { ThreadExporter, ThreadExportOutcome } from "../../data/src/thread-export";
 
 type Attempt = { kind: "pending"; abort: AbortController } | { kind: ThreadExportOutcome };
 
@@ -14,7 +14,7 @@ export class ThreadExportReview {
     if (prior?.kind === "pending") prior.abort.abort();
   }
 
-  async start(exporter: typeof exportThread, target: Parameters<typeof exportThread>[0], current: () => boolean, onAccepted?: (kind: ThreadExportOutcome) => void): Promise<void> {
+  async start(exporter: ThreadExporter["exportThread"], target: Parameters<ThreadExporter["exportThread"]>[0], current: () => boolean, onAccepted?: (kind: ThreadExportOutcome) => void): Promise<void> {
     if (!current() || this.state.peek()?.kind === "pending") return;
     const attempt: Attempt = { kind: "pending", abort: new AbortController() };
     this.state.value = attempt;

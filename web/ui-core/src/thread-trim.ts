@@ -1,5 +1,5 @@
 import { ThreadExportReview } from "./thread-export-review";
-import type { exportThread } from "../../data/src/thread-export";
+import type { ThreadExporter } from "../../data/src/thread-export";
 import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, type GuideSource, type OpError, type Operations, type OwnerView, type ThreadTrimPreview } from "../../data/src";
 
@@ -43,7 +43,7 @@ export class ThreadTrimReview {
   constructor(private readonly ops: Pick<Operations, "previewThreadTrim" | "confirmThreadTrim" | "askThread">, private readonly instance: string,
               private readonly context: import("../../data/src").ThreadContext, private readonly isSelected: () => boolean,
               private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void,
-              private readonly exporter?: typeof exportThread) {}
+              private readonly exporter?: ThreadExporter["exportThread"]) {}
 
   private current(): boolean {
     return !this.retired && this.ownerScope.value?.selected !== false && this.isSelected();

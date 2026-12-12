@@ -19,3 +19,7 @@ interface ReadStamp {
 export type OwnerReadProvenance = ReadStamp & { readonly thread?: never };
 export type ThreadReadProvenance = ReadStamp & { readonly thread: ThreadContext };
 export type ReadProvenance = OwnerReadProvenance | ThreadReadProvenance;
+
+export function ownsThread(owner: OwnerContext, thread: ThreadContext): boolean {
+  return thread.owner === owner;
+}

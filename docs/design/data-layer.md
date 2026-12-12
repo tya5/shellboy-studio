@@ -145,7 +145,9 @@ explicit `undefined` scope on dual-mode reads). Each admitted read captures one
 `source` containing the binding, availability and generation. The same receipt
 guards cache admission and final settlement, including retained hits. Thread
 pagers bind once and expose the scope of the accepted page cut rather than
-stamping rows individually. A Thread handle exposes its context and only
+stamping rows individually. Artifact actions and export are also bound to the
+store: they reject a foreign Thread before sending anything to the same-origin
+bridge or invoking the download handoff. The context does not route HTTP. A Thread handle exposes its context and only
 accepts detail receipts qualified
 against that owner and the current read epoch. Connection availability is
 separate from an empty result. `AppModel` owns selection for its bound store;
