@@ -25,7 +25,6 @@ export interface CustomThemes {
   files: ReadonlySignal<readonly ThemeFile[]>;
   unavailable: ReadonlySignal<boolean>;
   previewId: ReadonlySignal<string | undefined>;
-  watch(): () => void;
   preview(id: string): void;
   cancel(): void;
   select(): Promise<void>;

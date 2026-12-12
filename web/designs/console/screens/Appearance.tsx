@@ -72,7 +72,7 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   const files = themes.files.value;
   const preview = themes.previewId.value;
   const selected = context.prefs.value.customTheme;
-  useEffect(() => themes.watch(), [themes]);
+  useEffect(() => themes.cancel, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
     : t(code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");

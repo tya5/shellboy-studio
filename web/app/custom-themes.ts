@@ -19,7 +19,7 @@ function catalog(value: unknown): ThemeFile[] {
   });
 }
 
-export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restoreSaved(): Promise<void> } {
+export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { connect(): () => void } {
   const files = signal<ThemeFile[]>([]);
   const unavailable = signal(false);
   const preview = signal<Ready>();
@@ -27,7 +27,9 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   const applied = signal<Ready>();
   const startup = prefs.peek().customTheme;
   let restore = startup !== undefined;
-  let publication = 0;
+  let sequence = 0;
+  let minimumSequence = 0;
+  let receipt: { sequence: number; confirmed: boolean; candidate: Ready } | undefined;
   let properties: string[] = [];
 
   effect(() => {
@@ -41,12 +43,27 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   });
 
   function cancel() {
+    receipt = undefined;
     preview.value = undefined;
     previewId.value = undefined;
   }
 
-  function publish(rows: ThemeFile[]) {
-    publication += 1;
+  function settle() {
+    const answer = receipt;
+    if (!answer || sequence < answer.sequence) return;
+    if (answer.confirmed && files.peek().some(row => sameRevision(answer.candidate, row))) {
+      applied.value = answer.candidate;
+      setPrefs({ customTheme: answer.candidate.id });
+    }
+    cancel();
+  }
+
+  function publish(value: unknown) {
+    if (!record(value) || typeof value.sequence !== "number" || !Number.isSafeInteger(value.sequence)) throw new Error("invalid publication");
+    if (value.sequence <= sequence || value.sequence < minimumSequence) return;
+    sequence = value.sequence;
+    if (value.files === null) { failed(); return; }
+    const rows = catalog(value.files);
     files.value = rows;
     unavailable.value = false;
     if (restore) {
@@ -56,62 +73,49 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     }
     const candidate = preview.peek();
     if (candidate && !rows.some(row => sameRevision(candidate, row))) cancel();
+    settle();
   }
 
   function failed() {
-    publication += 1;
     unavailable.value = true;
     cancel();
   }
 
-  async function read() {
-    const response = await fetch("/themes", { cache: "no-store" });
-    if (!response.ok) throw new Error("cannot load themes");
-    return catalog(await response.json());
-  }
-
-  async function restoreSaved() {
-    if (!restore) return;
-    const before = publication;
-    try {
-      const rows = await read();
-      if (publication === before) publish(rows);
-    } catch { /* Appearance reports the source status when it opens. */ }
-  }
-
   return {
-    files, unavailable, previewId, cancel, restoreSaved,
-    watch() {
+    files, unavailable, previewId, cancel,
+    connect() {
+      sequence = minimumSequence = 0;
       const source = new EventSource("/themes/changes");
       source.onmessage = event => {
-        try { publish(catalog(JSON.parse(event.data))); }
+        try { publish(JSON.parse(event.data)); }
         catch { failed(); }
       };
-      source.onerror = failed;
-      return () => { source.close(); cancel(); };
+      source.onerror = () => { sequence = minimumSequence = 0; failed(); };
+      return () => { source.close(); failed(); };
     },
     preview(id) {
       const row = files.peek().find(file => file.id === id);
-      if (row?.status !== "ready" || unavailable.peek()) return;
+      if (row?.status !== "ready" || unavailable.peek() || sequence < minimumSequence) return;
       restore = false;
+      receipt = undefined;
       preview.value = row;
       previewId.value = row.id;
     },
     async select() {
       const candidate = preview.peek();
       if (!candidate || unavailable.peek()) return;
-      const before = publication;
       try {
-        const rows = await read();
+        const query = new URLSearchParams({ id: candidate.id, revision: candidate.revision });
+        const response = await fetch(`/themes/verify?${query}`, { cache: "no-store" });
+        if (!response.ok) throw new Error("cannot verify theme");
+        const answer: unknown = await response.json();
         if (preview.peek() !== candidate) return;
-        if (publication === before) publish(rows);
-        const current = rows.find(row => sameRevision(candidate, row));
-        if (preview.peek() !== candidate || !current) return;
-        applied.value = candidate;
-        setPrefs({ customTheme: candidate.id });
-        cancel();
+        if (!record(answer) || typeof answer.sequence !== "number" || !Number.isSafeInteger(answer.sequence) || typeof answer.confirmed !== "boolean") throw new Error("invalid receipt");
+        minimumSequence = Math.max(minimumSequence, answer.sequence);
+        receipt = { sequence: answer.sequence, confirmed: answer.confirmed, candidate };
+        settle();
       } catch {
-        if (publication === before && preview.peek() === candidate) failed();
+        if (preview.peek() === candidate) failed();
       }
     },
   };
