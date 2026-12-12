@@ -41,22 +41,14 @@ export class OwnerSwitch {
     if (typeof result?.owner === "string" && !this.remote.peek()) this.remote.value = Object.freeze({ endpoint: result.owner });
   }
 
-  select(owner?: OwnerContext) {
-    if (this.selected.peek() === owner) return;
+  selectLocal() {
+    if (!this.selected.peek()) return;
     batch(() => {
       const session = this.session.peek();
-      if (!owner) {
-        session?.history.cool();
-        session?.sidebar?.close();
-        if (session) session.sidebar = undefined;
-      }
-      this.selected.value = owner;
-      if (!owner) return;
-      if (session) {
-        session.sidebar = session.data.trackThreadList();
-        session.history.resume();
-      } else if (!this.signInNeeded.peek()) this.start(owner);
-      else this.refresh();
+      session?.history.cool();
+      session?.sidebar?.close();
+      if (session) session.sidebar = undefined;
+      this.selected.value = undefined;
     });
   }
 
@@ -79,11 +71,13 @@ export class OwnerSwitch {
     });
   }
 
-  refreshList(owner: OwnerContext) {
+  async refreshSection(owner: OwnerContext): Promise<void> {
     if (this.remote.peek() !== owner) return;
     const session = this.session.peek();
-    if (!session) this.enableAwaiting(owner);
-    else if (session.data.ownerContext === owner) void session.data.refreshThreadList();
+    if (!session) { this.enableAwaiting(owner); return; }
+    if (session.data.ownerContext !== owner) return;
+    const refreshHistory = this.selected.peek() === owner && this.thread.peek()?.owner === owner;
+    await Promise.all([session.data.refreshThreadList(), refreshHistory ? session.history.refresh() : undefined]);
   }
 
   openAwaiting(thread: ThreadContext): boolean {
@@ -105,14 +99,6 @@ export class OwnerSwitch {
     session?.history.deny();
     session?.data.retireReadOwner();
     session?.sidebar?.close();
-  }
-
-  refresh() {
-    const session = this.session.peek(), owner = this.selected.peek();
-    if (!owner) return;
-    if (!session) { this.signInNeeded.value = false; this.start(owner); return; }
-    void session.data.refreshThreadList();
-    void session.history.refresh();
   }
 
   open(thread: ThreadContext): boolean {

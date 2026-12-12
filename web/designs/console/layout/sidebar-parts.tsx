@@ -38,7 +38,7 @@ const catalogue = {
       <OwnerThreadSelection.Provider value={{ active: !owners?.selected.value, threadContext: id => data.threadContext(id),
         open: thread => {
           if (thread.owner !== owner) return;
-          batch(() => { owners?.select(); model.openThread(thread.threadId); });
+          batch(() => { owners?.selectLocal(); model.openThread(thread.threadId); });
         } }}>
         {slots["thread-list"]()}
       </OwnerThreadSelection.Provider>
