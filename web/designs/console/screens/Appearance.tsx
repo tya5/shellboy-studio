@@ -59,7 +59,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         ))}
       </ButtonGroup></> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.layout.id} label={t("layout.setting")}
-        control={<Button onClick={() => setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
+        control={<Button variant="ghost" onClick={() => setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
         description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
         control={<Switch label={t("settings.externalImages")} describedBy="appearance-image-description"
