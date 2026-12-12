@@ -10,7 +10,7 @@ read and validated again on each browser load. There is no editor or watcher.
   `header`, and `footer`. Each contains an ordered array of nodes.
 - A leaf is `{ "part": "..." }`; a container is `{ "container": "...",
   "children": [...] }`. `tabs`, `horizontal`, and `vertical` are schema
-  vocabulary. The Console implements the inspector tabs in phase 1. List containers are reserved. Up to two installed `app` leaves can follow the fixed sidebar or footer parts. The host owns their compact and regular heights, and validates the exact owning Thread before mounting the same sandboxed frame used in Apps.
+  vocabulary. The Console implements the inspector tabs in phase 1. List containers are reserved. Installed `app` leaves can follow the fixed sidebar or footer parts. The host owns their compact and regular heights, and validates the exact owning Thread before mounting the same sandboxed frame used in Apps.
 - Currently the Console requires each of its default parts exactly once in its
   supported region. Reorder the sidebar leaves or inspector tabs by changing
   their list order. Stable tab IDs keep actions and focus independent of order.

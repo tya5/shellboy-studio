@@ -8,6 +8,16 @@ export type LayoutApp = { readonly part: "app"; readonly name: string; readonly 
 export type LayoutNode = LayoutApp | { readonly part: LayoutPart } | { readonly container: typeof containers[number]; readonly children: readonly LayoutNode[] };
 export type StudioLayout = { readonly version: 1; readonly regions: Readonly<Record<LayoutRegion, readonly LayoutNode[]>> };
 export type LayoutRejection = "size" | "json" | "version" | "format" | "bounds" | "unsupported" | "read" | "changed";
+/** The admitted arrangement, not a document to validate in the renderer. */
+export type ConsoleLayout = Readonly<{
+  design: "console";
+  leftSidebar: readonly ("thread-tools" | "thread-list" | LayoutApp)[];
+  rightSidebar: readonly ("decisions" | "activity" | "thread")[];
+  main: readonly "route-content"[];
+  header: readonly "route-header"[];
+  footer: readonly ("connection-status" | LayoutApp)[];
+}>;
+export type LayoutAdmission = {ok: true; layout: ConsoleLayout} | {ok: false; reason: LayoutRejection};
 type Result<T, E> = { ok: true; value: T } | { ok: false; reason: E };
 export const MAX_LAYOUT_BYTES = 32 * 1024;
 const MAX_NODES = 64;

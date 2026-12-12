@@ -1,12 +1,12 @@
 import { batch, signal } from "@preact/signals-core";
 import type { LayoutFiles } from "../ui-core/src/design";
-import { MAX_LAYOUT_BYTES, type LayoutRejection } from "../ui-core/src/layout";
+import { MAX_LAYOUT_BYTES, type ConsoleLayout, type LayoutAdmission, type LayoutRejection } from "../ui-core/src/layout";
 import { isCustomThemeId } from "../ui-core/src/prefs";
 
 const revisionPattern = /^[a-f0-9]{64}$/;
-export function createLayoutFiles(saved: string | undefined, persist: (id: string | undefined) => void, validate: (source: string) => LayoutRejection | undefined | Promise<LayoutRejection | undefined>): LayoutFiles & { restore(): Promise<void> } {
+export function createLayoutFiles(saved: string | undefined, persist: (id: string | undefined) => void, admit: (source: string) => LayoutAdmission | Promise<LayoutAdmission>): LayoutFiles & { restore(): Promise<void> } {
   const catalogue = signal<LayoutFiles["catalogue"]["value"]>(undefined);
-  const source = signal<string>();
+  const arrangement = signal<ConsoleLayout>();
   const selected = signal<string>();
   const rejection = signal<LayoutRejection>();
   const busy = signal(false);
@@ -18,7 +18,7 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     read?.abort();
     const request = read = new AbortController();
     busy.value = true;
-    let next: string | undefined;
+    let next: ConsoleLayout | undefined;
     let reason: LayoutRejection | undefined;
     try {
       if (revision === null || !isCustomThemeId(id)) reason = "read";
@@ -31,9 +31,14 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
           const bytes = await response.arrayBuffer();
           if (bytes.byteLength > MAX_LAYOUT_BYTES) reason = "size";
           else {
-            try { next = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
+            let decoded: string | undefined;
+            try { decoded = new TextDecoder("utf-8", {fatal: true}).decode(bytes); }
             catch { reason = "json"; }
-            if (next !== undefined) reason = await validate(next);
+            if (decoded !== undefined) {
+              const result = await admit(decoded);
+              if (result.ok) next = result.layout;
+              else reason = result.reason;
+            }
           }
         }
       }
@@ -41,7 +46,7 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     if (read !== request) return;
     read = undefined;
     batch(() => {
-      source.value = reason ? undefined : next;
+      arrangement.value = next;
       rejection.value = reason;
       selected.value = reason ? undefined : id;
       if (remember) persist(reason ? undefined : id);
@@ -49,7 +54,7 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     });
   }
   return {
-    catalogue, source, selected, rejection, busy, closeCatalogue,
+    catalogue, arrangement, selected, rejection, busy, closeCatalogue,
     async refresh() {
       closeCatalogue();
       const request = scan = new AbortController();
@@ -74,7 +79,7 @@ export function createLayoutFiles(saved: string | undefined, persist: (id: strin
     reset() {
       restoreId = undefined;
       read?.abort(); read = undefined;
-      batch(() => { source.value = undefined; selected.value = undefined; rejection.value = undefined; busy.value = false; persist(undefined); });
+      batch(() => { arrangement.value = undefined; selected.value = undefined; rejection.value = undefined; busy.value = false; persist(undefined); });
     },
   };
 }

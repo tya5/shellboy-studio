@@ -14,3 +14,5 @@ export { LocationPath } from "./LocationPath";
 
 export { Inspector, InspectorGroup, InspectorRow } from "./Inspector";
 export { CompactApp } from "./CompactApp";
+
+export { NamedFileChoices } from "./NamedFileChoices";

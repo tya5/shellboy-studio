@@ -1,15 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createLayoutFiles } from "./layout-files";
-import { parseLayout } from "../ui-core/src/layout";
+import { parseLayout, type ConsoleLayout } from "../ui-core/src/layout";
 
 const revision = "b".repeat(64);
 const document = JSON.stringify({version: 1, regions: {leftSidebar: [], rightSidebar: [], main: [], header: [], footer: []}});
+const admitted: ConsoleLayout = {design: "console", leftSidebar: ["thread-list", "thread-tools"], rightSidebar: ["thread", "activity", "decisions"], main: ["route-content"], header: ["route-header"], footer: ["connection-status"]};
 const reply = (source: string, current = revision) => new Response(source, {headers: {etag: `"${current}"`}});
 const app = (saved?: string) => {
   const persist = vi.fn();
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  return {files: createLayoutFiles(saved, persist, source => { const result = parseLayout(source); return result.ok ? undefined : result.reason; }), persist, fetch};
+  return {files: createLayoutFiles(saved, persist, source => { const result = parseLayout(source); return result.ok ? {ok: true, layout: admitted} : result; }), persist, fetch};
 };
 afterEach(() => vi.unstubAllGlobals());
 
@@ -18,15 +19,15 @@ it("lists without applying and publishes only a verified explicit selection", as
   fetch.mockResolvedValueOnce(Response.json({work: revision}));
   await files.refresh();
   expect(files.catalogue.value).toEqual([{id: "work", revision}]);
-  expect(files.source.value).toBeUndefined();
+  expect(files.arrangement.value).toBeUndefined();
   expect(persist).not.toHaveBeenCalled();
   fetch.mockResolvedValueOnce(reply(document));
   await files.select("work", revision);
-  expect(files.source.value).toBe(document);
+  expect(files.arrangement.value).toBe(admitted);
   expect(persist).toHaveBeenLastCalledWith("work");
   fetch.mockResolvedValueOnce(reply(document, "a".repeat(64)));
   await files.select("work", revision);
-  expect(files.source.value).toBeUndefined();
+  expect(files.arrangement.value).toBeUndefined();
   expect(files.rejection.value).toBe("changed");
 });
 
@@ -42,5 +43,5 @@ it("rejects an invalid saved file on restore and cannot publish a reply after re
   respond(reply(document));
   await selection;
   expect(files.rejection.value).toBeUndefined();
-  expect(files.source.value).toBeUndefined();
+  expect(files.arrangement.value).toBeUndefined();
 });

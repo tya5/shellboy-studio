@@ -2,12 +2,16 @@
 import "@preact/signals";
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { domPublication } from "../../../test-support/dom-publication";
 import { render } from "../../../test/mounted-render";
 import { loadPrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import defaultLayout from "../layout/default.json";
+import { createLayoutFiles } from "../../../app/layout-files";
+import { admitConsoleLayout } from "../layout";
 import { App } from "../screens/App";
+import { AppearanceChoices } from "../screens/Appearance";
 import { publicConversationFixture } from "./conversation-fixture";
 
 const custom = { ...defaultLayout, regions: { ...defaultLayout.regions,
@@ -18,8 +22,17 @@ const custom = { ...defaultLayout, regions: { ...defaultLayout.regions,
 it.each(["console", "light", "terminal"])("uses one layout binding and keeps the theme on whole-file rejection and reset (%s)", async theme => {
   const fixture = await publicConversationFixture({nodes:[{node_id:"launch", kind:"user", excerpt:"Review the launch checklist"}]});
   const host = document.body.appendChild(document.createElement("div"));
-  const prefs = signal(loadPrefs({ read: () => JSON.stringify({theme, layout: JSON.stringify(custom)}), write() {} }, DESIGNS));
-  const settings = { model: fixture.model, prefs, designs: DESIGNS, setPrefs: (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; }, submitToken: async () => false };
+  const prefs = signal(loadPrefs({ read: () => JSON.stringify({theme}), write() {} }, DESIGNS));
+  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
+  const layoutFiles = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
+  const settings = { model: fixture.model, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false };
+  const revision = "a".repeat(64);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const apply = (source: unknown) => {
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify(source), {headers: {etag: `"${revision}"`}}));
+    return layoutFiles.select("work", revision);
+  };
   const t = fixture.model.t.value;
   const defaultTabs = [t("panel.tab.decisions"), t("panel.tab.work"), t("panel.tab.thread")];
   const tabNames = () => [...host.querySelectorAll(`[role="tablist"][aria-label="${t("panel.title")}"] [role="tab"]`)]
@@ -34,11 +47,13 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     .find(button => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === t("layout.reset"));
   try {
     await act(async () => render(<App context={settings} />, host));
+    expect(tabNames()).toEqual(defaultTabs);
+    await act(() => apply(custom));
     expect(tabNames()).toEqual([t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
     expect(searchPrecedesThreads()).toBe(false);
     expect(resetInStatus()).toBeUndefined();
     const unsupported = {...custom, regions: {...custom.regions, footer: [{part: "app"}]}};
-    act(() => settings.setPrefs({layout: JSON.stringify(unsupported)}));
+    await act(() => apply(unsupported));
     expect(tabNames()).toEqual(defaultTabs);
     expect(searchPrecedesThreads()).toBe(true);
     const reset = resetInStatus();
@@ -47,8 +62,56 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     expect(resetInStatus()).toBeUndefined();
     expect(tabNames()).toEqual(defaultTabs);
     expect(searchPrecedesThreads()).toBe(true);
-    expect(prefs.value).toMatchObject({theme, design: "console", layout: undefined});
+    expect(prefs.value).toMatchObject({theme, design: "console", layoutFile: undefined});
   } finally {
+    vi.unstubAllGlobals();
     act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop();
+  }
+});
+
+
+it("admits three Apps without changing the required shell parts", () => {
+  const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
+  const regions = {...defaultLayout.regions, leftSidebar: [...defaultLayout.regions.leftSidebar, app("one"), app("two"), app("three")]};
+  const result = admitConsoleLayout(JSON.stringify({version: 1, regions}));
+  expect(result.ok && result.layout.leftSidebar).toEqual(["thread-tools", "thread-list", app("one"), app("two"), app("three")]);
+});
+
+it("offers the built-in and named layouts as choices and keeps reset when discovery fails", async () => {
+  const fixture = await publicConversationFixture({nodes: []});
+  const host = document.body.appendChild(document.createElement("div"));
+  const prefs = signal(loadPrefs({read: () => JSON.stringify({theme: "light"}), write() {}}, DESIGNS));
+  const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
+  const files = createLayoutFiles(undefined, layoutFile => setPrefs({layoutFile}), admitConsoleLayout);
+  const context = {model: fixture.model, prefs, setPrefs, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
+  const t = fixture.model.t.value;
+  const revision = "c".repeat(64);
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({work: revision}));
+  vi.stubGlobal("fetch", fetch);
+  const buttons = (root: ParentNode, name: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === name);
+  const inCatalogue = (name: string) => {
+    const group = host.querySelector(`[role="group"][aria-label="${t("layout.files")}"]`);
+    return group ? buttons(group, name) : undefined;
+  };
+  const afterPublication = async (published: () => boolean, trigger: () => void) => {
+    const observer = domPublication(host, published);
+    try { act(trigger); await observer.promise; } finally { observer.dispose(); }
+  };
+  try {
+    await afterPublication(() => !!inCatalogue("work"), () => render(<AppearanceChoices context={context} searchable />, host));
+    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
+    expect(inCatalogue("work")?.getAttribute("aria-pressed")).toBe("false");
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify(custom), {headers: {etag: `"${revision}"`}}));
+    await afterPublication(() => inCatalogue("work")?.getAttribute("aria-pressed") === "true", () => inCatalogue("work")!.click());
+    expect(inCatalogue("work")?.getAttribute("aria-pressed")).toBe("true");
+    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("false");
+    fetch.mockResolvedValueOnce(new Response(null, {status: 503}));
+    await act(() => files.refresh());
+    expect(inCatalogue("work")).toBeUndefined();
+    act(() => buttons(host, t("layout.reset"))!.click());
+    expect(inCatalogue(t("layout.defaultChoice"))?.getAttribute("aria-pressed")).toBe("true");
+    expect(prefs.value).toMatchObject({theme: "light", layoutFile: undefined});
+  } finally {
+    act(() => render(null, host)); host.remove(); fixture.model.dispose(); fixture.data.stop(); vi.unstubAllGlobals();
   }
 });

@@ -10,7 +10,7 @@ import { readFrameMessage, sendAppFrame } from "./app-frame-relay";
 type Mounted = { owner: object; spec: LayoutApp; title: string; url: string; session: string; params: object };
 const MAX_CALLS = 8;
 
-export function LayoutAppHost({ context, spec, hidden }: { context: DesignContext; spec: LayoutApp; hidden?: boolean }) {
+export function LayoutAppHost({ context, spec }: { context: DesignContext; spec: LayoutApp }) {
   const { model } = context;
   const t = model.t.value;
   const owner = model.data.owner.value;
@@ -66,7 +66,7 @@ export function LayoutAppHost({ context, spec, hidden }: { context: DesignContex
   }, [mounted, instance, model, owner, spec, thread]);
   useEffect(() => { if (frame.current) sendAppFrame(frame.current, {type: "theme", ...theme}); }, [theme]);
 
-  return <CompactApp label={spec.name} height={spec.height} hidden={hidden}>
+  return <CompactApp label={spec.name} height={spec.height}>
     {mounted ? <AppFrame title={mounted.title} url={mounted.url} hidden={false} frameRef={frame} />
       : <Notice tone={!instance || current ? "wait" : undefined}>{t(!instance || current ? "layout.appUnavailable" : "common.loading")}</Notice>}
   </CompactApp>;

@@ -127,7 +127,7 @@ async function main(): Promise<void> {
   }
   const themes = customThemes(document.documentElement, prefs, setPrefs);
   effect(() => { if (data.connection.value === "open") void themes.restore(); });
-  const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => setPrefs({ layoutFile, layout: undefined }), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).layoutRejection(source));
+  const layoutFiles = createLayoutFiles(prefs.peek().layoutFile, layoutFile => setPrefs({ layoutFile }), async source => (await (DESIGNS.find(design => design.name === prefs.peek().design) ?? DESIGNS[0]!).load()).admitLayout(source));
   effect(() => { if (data.connection.value === "open") void layoutFiles.restore(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {

@@ -1,6 +1,5 @@
 //! The bridge owns bounded file access, not Console layout semantics.
 use crate::{
-    artifact_content::open_regular,
     owner::Owner,
     server::{AppState, authorized},
 };
@@ -13,7 +12,8 @@ use axum::{
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    io::{self, Read},
+    path::Path,
 };
 
 const MAX_BYTES: u64 = 32 * 1024;
@@ -26,41 +26,25 @@ fn slug(id: &str) -> bool {
         && id.bytes().all(|c| first(c) || c == b'-')
 }
 
-async fn directory(data: &Path) -> std::io::Result<Option<PathBuf>> {
-    let expected = tokio::fs::canonicalize(data)
-        .await?
-        .join("studio")
-        .join("layouts");
-    match tokio::fs::canonicalize(&expected).await {
-        Ok(path) if path == expected => Ok(Some(path)),
-        Ok(_) => Err(std::io::ErrorKind::PermissionDenied.into()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err),
-    }
-}
+mod directory;
+use directory::Directory;
 
-async fn read(dir: &Path, id: &str) -> Result<Vec<u8>, StatusCode> {
-    let path = dir.join(format!("{id}.json"));
-    match tokio::fs::symlink_metadata(&path).await {
-        Ok(meta) if meta.is_file() => {
-            if meta.len() > MAX_BYTES {
-                return Err(StatusCode::PAYLOAD_TOO_LARGE);
-            }
+fn read(dir: &Directory, id: &str) -> Result<Vec<u8>, StatusCode> {
+    let file = dir.file(&format!("{id}.json")).map_err(|err| {
+        if err.kind() == io::ErrorKind::NotFound {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::UNPROCESSABLE_ENTITY
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return Err(StatusCode::NOT_FOUND);
-        }
-        _ => return Err(StatusCode::UNPROCESSABLE_ENTITY),
-    }
-    if tokio::fs::canonicalize(&path).await.ok().as_ref() != Some(&path) {
-        return Err(StatusCode::UNPROCESSABLE_ENTITY);
-    }
-    let file = open_regular(&path, Some(dir))
-        .await
+    })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    file.read_bounded(MAX_BYTES)
-        .await
-        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    Ok(bytes)
 }
 
 fn revision(bytes: &[u8]) -> String {
@@ -70,29 +54,25 @@ fn revision(bytes: &[u8]) -> String {
         .collect()
 }
 
-async fn catalogue(data: &Path) -> std::io::Result<BTreeMap<String, Option<String>>> {
-    let Some(dir) = directory(data).await? else {
+fn catalogue(data: &Path) -> io::Result<BTreeMap<String, Option<String>>> {
+    let Some(dir) = Directory::open(data)? else {
         return Ok(BTreeMap::new());
     };
-    let mut entries = tokio::fs::read_dir(&dir).await?;
     let mut ids = BTreeMap::new();
-    let mut count = 0;
-    while let Some(entry) = entries.next_entry().await? {
-        count += 1;
-        if count > MAX_ENTRIES {
-            return Err(std::io::Error::other("layout directory limit"));
-        }
-        let name = entry.file_name();
-        if let Some(id) = name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".json"))
-            .filter(|id| slug(id))
-        {
-            let rev = read(&dir, id).await.ok().map(|bytes| revision(&bytes));
+    for name in dir.names(MAX_ENTRIES)? {
+        if let Some(id) = name.strip_suffix(".json").filter(|id| slug(id)) {
+            let rev = read(&dir, id).ok().map(|bytes| revision(&bytes));
             ids.insert(id.to_owned(), rev);
         }
     }
     Ok(ids)
+}
+
+fn selected(data: &Path, id: &str) -> Result<Vec<u8>, StatusCode> {
+    let dir = Directory::open(data)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    read(&dir, id)
 }
 
 pub(crate) async fn list<O: Owner>(
@@ -102,12 +82,18 @@ pub(crate) async fn list<O: Owner>(
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(_permit) = state.global.try_acquire() else {
+    let Ok(permit) = state.global.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    match catalogue(&state.config.data_dir).await {
-        Ok(ids) => ([(header::CACHE_CONTROL, "no-store")], Json(ids)).into_response(),
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    let data = state.config.data_dir.clone();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        catalogue(&data)
+    })
+    .await
+    {
+        Ok(Ok(ids)) => ([(header::CACHE_CONTROL, "no-store")], Json(ids)).into_response(),
+        _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
@@ -122,16 +108,17 @@ pub(crate) async fn file<O: Owner>(
     if !slug(&id) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Ok(_permit) = state.global.try_acquire() else {
+    let Ok(permit) = state.global.clone().try_acquire_owned() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let dir = match directory(&state.config.data_dir).await {
-        Ok(Some(dir)) => dir,
-        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
-        Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
-    };
-    match read(&dir, &id).await {
-        Ok(bytes) => {
+    let data = state.config.data_dir.clone();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        selected(&data, &id)
+    })
+    .await
+    {
+        Ok(Ok(bytes)) => {
             let rev = format!("\"{}\"", revision(&bytes));
             (
                 [
@@ -144,29 +131,65 @@ pub(crate) async fn file<O: Owner>(
             )
                 .into_response()
         }
-        Err(status) => status.into_response(),
+        Ok(Err(status)) => status.into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let root =
+                Self(std::env::temp_dir().join(format!("studio-layouts-{}", uuid::Uuid::new_v4())));
+            std::fs::create_dir(&root.0).unwrap();
+            root
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn layout_files_open_only_named_regular_children() {
+        use std::os::unix::fs::symlink;
+        let root = Fixture::new();
+        let path = root.0.join("studio/layouts");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("work.json"), b"regular").unwrap();
+        symlink("work.json", path.join("alias.json")).unwrap();
+        assert_eq!(
+            selected(&root.0, "alias"),
+            Err(StatusCode::UNPROCESSABLE_ENTITY)
+        );
+        assert_eq!(
+            catalogue(&root.0).unwrap(),
+            BTreeMap::from([
+                ("alias".into(), None),
+                ("work".into(), Some(revision(b"regular"))),
+            ])
+        );
+        let pinned = Directory::open(&root.0).unwrap().unwrap();
+        std::fs::rename(&path, root.0.join("relocated")).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("work.json"), b"replacement").unwrap();
+        assert_eq!(read(&pinned, "work").unwrap(), b"regular");
+        assert_eq!(selected(&root.0, "work").unwrap(), b"replacement");
+    }
 
     #[tokio::test]
     async fn layout_files_catalogues_only_slug_names_and_reads_the_current_bounded_file() {
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let root =
-            Fixture(std::env::temp_dir().join(format!("studio-layouts-{}", uuid::Uuid::new_v4())));
-        tokio::fs::create_dir(&root.0).await.unwrap();
+        let root = Fixture::new();
         let dir = root.0.join("studio/layouts");
-        assert!(catalogue(&root.0).await.unwrap().is_empty());
+        assert!(catalogue(&root.0).unwrap().is_empty());
         tokio::fs::create_dir_all(&dir).await.unwrap();
-        let dir = directory(&root.0).await.unwrap().unwrap();
         tokio::fs::write(dir.join("work.json"), b"{}")
             .await
             .unwrap();
@@ -174,19 +197,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            catalogue(&root.0).await.unwrap(),
+            catalogue(&root.0).unwrap(),
             BTreeMap::from([("work".into(), Some(revision(b"{}")))])
         );
         tokio::fs::write(dir.join("work.json"), vec![b' '; MAX_BYTES as usize + 1])
             .await
             .unwrap();
-        assert_eq!(read(&dir, "work").await, Err(StatusCode::PAYLOAD_TOO_LARGE));
-        assert_eq!(read(&dir, "missing").await, Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            selected(&root.0, "work"),
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        );
+        assert_eq!(selected(&root.0, "missing"), Err(StatusCode::NOT_FOUND));
         for i in 0..MAX_ENTRIES {
             tokio::fs::create_dir(dir.join(format!("entry-{i}")))
                 .await
                 .unwrap();
         }
-        assert!(catalogue(&root.0).await.is_err());
+        assert!(catalogue(&root.0).is_err());
     }
 }

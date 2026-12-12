@@ -1,4 +1,4 @@
-import { resolveConsoleLayout } from "./layout";
+export { admitConsoleLayout as admitLayout } from "./layout";
 // Console design entry: loaded only through the registry.
 import "@preact/signals"; // components re-render on the signals they read
 import { render } from "preact";
@@ -25,5 +25,3 @@ export function mountStandalone(target: HTMLElement, context: DesignContext, lau
     <StandaloneApp context={context} launch={launch} />
   </OverlayHost></SchedulerContext.Provider>, target);
 }
-
-export const layoutRejection = (source: string) => resolveConsoleLayout(source).rejection;
