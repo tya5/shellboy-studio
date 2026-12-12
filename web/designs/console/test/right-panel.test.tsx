@@ -204,11 +204,11 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
  } finally { act(() => render(null, host)); }
 });
 
-it('opens and answers a Decisions request outside the loaded human Inbox page', async () => {
+it.each(['pending', 'replied', 'different-recipient', 'retired'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
  const target = pendingReply('outside-human', 'lead', { kind: 'name', name: 'human' }, 'The exact older question');
  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'other', { kind: 'name', name: 'human' }, `Newer question ${i}`));
  const f = await setupExposedPanel({ realPending: true, configure(db) { db.replies = [...newer, target]; } });
- const match = (call: {args: unknown}) => (call.args as {message_id?: string}).message_id === target.message_id;
+ const match = (call: {args?: unknown}) => (call.args as {message_id?: string} | undefined)?.message_id === target.message_id;
  try {
   await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click(); await settle(f.t, f.db); });
   await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="outside-human"] button')!.click());
@@ -220,14 +220,30 @@ it('opens and answers a Decisions request outside the loaded human Inbox page', 
   expect(f.host.querySelector('.qlist')?.textContent).toContain('Newer question 15');
   expect(f.host.querySelector('.qlist')?.textContent).not.toContain(target.excerpt);
   expect(f.host.querySelector('.inbox textarea')).toBeNull();
+  if (outcome === 'retired') {
+   await act(() => f.model.navigate({ view: 'inbox' }));
+   expect(f.t.cancels()).toContain(receipt.id);
+   await act(async () => f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: 'pending' } }));
+   await act(() => f.model.applyRoute({ view: 'inbox', messageId: target.message_id }));
+   expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.partial'));
+   expect(f.host.querySelector('.inbox textarea')).toBeNull();
+   return;
+  }
   const admitted = signalArrival(() => {
    const exact = f.model.pending.exact?.value;
    return exact && ("item" in exact || exact.status !== "loading") ? exact : undefined;
   });
   await act(async () => {
-   f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: 'pending' } });
-   expect(await admitted.promise).toMatchObject({ item: { id: target.message_id } });
+   f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied',
+    named_recipient: outcome === 'different-recipient' ? 'someone-else' : 'human', expect_reply: true,
+    reply: outcome === 'replied' ? { state: 'replied', node_id: 'earlier-answer' } : { state: 'pending' } });
+   await admitted.promise;
   });
+  if (outcome !== 'pending') {
+   expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.requestUnavailable'));
+   expect(f.host.querySelector('.inbox textarea')).toBeNull();
+   return;
+  }
   expect(f.host.querySelector('.inbox .question-card-text')?.textContent).toBe(target.excerpt);
 
   const answer = f.t.request('message.reply', match);
