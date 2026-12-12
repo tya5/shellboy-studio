@@ -11,8 +11,23 @@ export type ViewportCut = {
   readonly windowed?: boolean;
 };
 
+export function coversSelectedTail(cut: { readonly total: number; readonly range?: { readonly last: number } }): boolean {
+  return cut.total === 0 || cut.range?.last === cut.total - 1;
+}
+
+/** Merge exact positions into the existing saved order. Positions are not rows. */
+export function orderTailEntries<T>(saved: readonly T[], additions: readonly { readonly entry: T; readonly ordinal: number }[], ordinalOf: (entry: T) => number | undefined): T[] {
+  const entries = [...saved];
+  const added = new Map(additions.map(slot => [slot.entry, slot.ordinal]));
+  for (const { entry, ordinal } of additions) {
+    const index = entries.findIndex(current => (added.get(current) ?? ordinalOf(current) ?? Infinity) > ordinal);
+    entries.splice(index === -1 ? entries.length : index, 0, entry);
+  }
+  return entries;
+}
+
 type ReplyFact = NonNullable<import("../../data/src/protocol").HistoryWindowPlacement["live"]>;
-export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean }>;
+export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean; edge: boolean }>;
 
 /** Select reply slots within this owner-qualified cut, before building any rows. */
 export function planReplyRows(cut: {
@@ -20,7 +35,7 @@ export function planReplyRows(cut: {
   readonly range: Readonly<{ first: number; last: number }> | undefined;
   readonly total: number;
   readonly revision: number | undefined;
-}, saved: ReplyFact | undefined, live: ReplyFact | undefined, followLiveEdge: boolean): readonly PlannedReplyRow[] {
+}, saved: ReplyFact | undefined, live: ReplyFact | undefined): readonly PlannedReplyRow[] {
   const result: PlannedReplyRow[] = [];
   const include = (fact: ReplyFact | undefined, writing: boolean) => {
     if (!fact?.reply_id || fact.position.revision !== cut.revision || cut.rows.some(row => row.node_id === fact.reply_id)) return;
@@ -28,9 +43,9 @@ export function planReplyRows(cut: {
     const inside = cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last;
     // Core can reserve predecessors not yet in History. Admit only the reply,
     // not the positions between the saved tail and the reserved ordinal.
-    const followedEdge = writing && followLiveEdge && ordinal >= cut.total
-      && (cut.total === 0 || cut.range?.last === cut.total - 1);
-    if (inside || followedEdge) result.push({ nodeId: fact.reply_id, ordinal, writing });
+    const edge = writing && ordinal >= cut.total
+      && coversSelectedTail(cut);
+    if (inside || edge) result.push({ nodeId: fact.reply_id, ordinal, writing, edge });
   };
   include(saved, false);
   if (live?.reply_id !== saved?.reply_id) include(live, true);

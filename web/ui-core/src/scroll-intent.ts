@@ -61,3 +61,8 @@ export function observeScroll(state: ScrollIntentState, sample: ScrollSample): {
   }
   return { state: { ...state, top, height, viewport, programTop: undefined, following, upward }, moved };
 }
+
+/** Pixels cannot reattach across an unloaded edge or while a read is unresolved. */
+export function mayFollowEdge(coverage: boolean, pendingRead: boolean, following: boolean): boolean {
+  return pendingRead ? following : coverage;
+}

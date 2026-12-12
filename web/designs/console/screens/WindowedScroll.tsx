@@ -61,6 +61,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const visible = renderAcceptedView ? undefined : win.renderRange();
   const range = accepted?.range ?? (visible && heldRange(visible, win.total, (index) => win.itemAt(index) !== undefined));
   // Non-keyed ordinal surface only; accepted views use the Window planner even before mounting.
+  const tailProgress = accepted && win.acceptedView.isCurrent(accepted) ? accepted.displayPlan?.tailProgressTurn : undefined;
   const legacy = useMemo(() => renderAcceptedView ? undefined : new ScrollIntent(), [win, !!renderAcceptedView]);
   const writer = useRef(new CurrentScrollSync());
   useLayoutEffect(() => () => { writer.current.dispose(); headingAnchor.current.clear(); }, []);
@@ -408,9 +409,10 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
       <div class="vspace">{renderAcceptedView ? <conversationViewport.Provider value={viewport}>{renderAcceptedView(accepted!)}</conversationViewport.Provider> : parts}</div>
       {renderAcceptedView ? <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" /> : null}
       {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
+      {tailProgress ? <div key={tailProgress} data-tail-progress={tailProgress} class="caption muted" role="status">{t("convo.turnWorking")}</div> : null}
       {statusLine}
       {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
-      {total === 0 && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
+      {total === 0 && !tailProgress && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
     </div>
       {!win.following.value ? (
         <div class="jump-newest">

@@ -1,3 +1,4 @@
+import { mayFollowEdge } from "./scroll-intent";
 import { planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
@@ -316,8 +317,7 @@ export class ConversationWindow {
   /** Semantic evidence only: an unloaded edge cannot reattach the viewport. */
   viewportMayFollow(ref: WindowAcceptedSnapshot): boolean {
     if (this.jumping || this.total === 0) return true;
-    if (this.tailCancel || this.verifying || this.tailAgain) return this.following.peek();
-    return ref.range?.last === this.total - 1;
+    return mayFollowEdge(ref.range?.last === this.total - 1, !!this.tailCancel || this.verifying || this.tailAgain, this.following.peek());
   }
 
   /** Tell what shows. Cancels reads that left the margin now; requests what entered it after a pause. */
@@ -347,7 +347,7 @@ export class ConversationWindow {
     // Missing tail evidence is not a user detach and cannot create follow intent.
     const pendingTail = !!this.tailCancel || this.verifying || this.tailAgain;
     const managed = viewport?.previousFollowing !== undefined;
-    const follow = managed ? atBottom : atBottom && (pendingTail ? wasFollowing : now.last === this.total - 1);
+    const follow = managed ? atBottom : atBottom && mayFollowEdge(now.last === this.total - 1, pendingTail, wasFollowing);
     if (follow !== wasFollowing) {
       if (!managed) this.viewportPlanner.submit(follow ? "reattach" : "detach");
       if (follow && this.newer.peek()) void this.readTail();
@@ -545,9 +545,14 @@ export class ConversationWindow {
   }
 
   private prepareCaptured(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, input: ConversationSemanticInput, reason: PublicationReason, replacement = false, retained?: ConversationDisplayPlan): PreparedConversationPublication | undefined {
+    const terminal = snapshot.placement?.terminal;
+    const exactReply = snapshot.ownerPlacement ? Object.freeze({
+      arriving: snapshot.replyRows?.find(row => row.writing)?.nodeId,
+      saved: terminal?.state === 'saved' ? terminal.reply_id : undefined,
+    }) : undefined;
     const displayPlan = composeConversationDisplayPlan({ generation: snapshot.generation, revision: snapshot.revision,
       capability, rows: snapshot.rows, canonicalProjection: input.canonicalProjection, projection: input.projection,
-      userDecision: input.decision, scope: input.scope, coverage: input.coverage }, retained).plan;
+      userDecision: input.decision, scope: input.scope, coverage: input.coverage, tailProgressTurn: input.tailProgressTurn, exactReply }, retained).plan;
     const binding = this.currentThread;
     if (!binding) return undefined;
     const lease = {
@@ -641,7 +646,8 @@ export class ConversationWindow {
     const outstanding = sameOwner ? prior.outstandingReplyId : undefined;
     const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
       ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
-    const replyRows = planReplyRows(selection, savedReply, observedReply, !!placement && this.following.peek());
+    const showEdge = !!placement && this.following.peek();
+    const replyRows = planReplyRows(selection, savedReply, observedReply).filter(row => !row.edge || showEdge);
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, disposed: false };
   }
 
