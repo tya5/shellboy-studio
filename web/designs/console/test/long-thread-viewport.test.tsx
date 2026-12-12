@@ -5,27 +5,12 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedWindowContent } from '../screens/Conversation';
-import { ViewportGeometry } from '../screens/viewportGeometry';
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
 import { fixtureModel } from '../../../ui-core/test/fixture';
 import { settle } from '../../../data/test/harness';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-
-it('keeps unmeasured row estimates independent and transfers measured heights by key', () => {
-  const g = new ViewportGeometry(['a', 'b', 'c'], 44);
-  expect(g.offset(3)).toBe(132);
-  expect(g.measure('outside', 200)).toBe(false);
-  expect(g.measure('b', 80)).toBe(true);
-  expect(g.offset(3)).toBe(168);
-  expect(g.measure('a', 40)).toBe(true);
-  expect(g.offset(2)).toBe(120);
-  expect(g.offset(3)).toBe(164);
-  expect(g.measure('a', 40)).toBe(false);
-  const next = new ViewportGeometry(['b', 'c'], 44, g);
-  expect(next.offset(2)).toBe(124);
-});
 
 it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i messages', async count => {
   const nodes = Array.from({length: count}, (_, i) => ({ node_id: `node-${i}`, kind: 'user' as const, excerpt: `Message ${i}` }));

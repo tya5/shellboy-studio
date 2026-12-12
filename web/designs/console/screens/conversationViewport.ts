@@ -1,5 +1,5 @@
 import { createContext } from "preact";
-import type { ViewportGeometry } from "./viewportGeometry";
+import type { ViewportGeometry } from "../../../ui-core/src/viewport-geometry";
 
 export interface MountedViewport {
   geometry: ViewportGeometry;
