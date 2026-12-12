@@ -416,15 +416,22 @@ try {
         'the visible preview must not be a saved answer');
       console.log('stream: provisional answer visible while completion held');
     }
+    if (scenario === 'scroll') {
+      // Keep completion held until Jump has taken effect. Releasing it earlier
+      // can move the button between hit-testing and the native pointer events.
+      enter('scroll: activate Jump to the newest');
+      await click(await scrollDom(hitTarget, 'Jump to the newest'));
+      enter('scroll: observe return to the newest');
+      await scrollDom(() => {
+        const view = document.querySelector('.convo .scroll');
+        const jump = [...document.querySelectorAll('button')].some(button =>
+          (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'Jump to the newest');
+        return !!view && !jump && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
+      });
+    }
     if (scenario !== 'idle') {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
-    }
-    if (scenario === 'scroll') {
-      // Away from the tail, History hints do not demand the newest window.
-      // Jump first; the exact send/History receipt is already armed.
-      enter('scroll: activate Jump to the newest');
-      await click(await scrollDom(hitTarget, 'Jump to the newest'));
     }
     enter(`${scenario}: receive saved History`);
     const saved = await savedPath(receipt);
