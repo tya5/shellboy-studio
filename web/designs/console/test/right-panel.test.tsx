@@ -1,3 +1,4 @@
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { activityTab, ConversationUsageSection, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
 import { SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
@@ -424,7 +425,7 @@ describe('right panel purpose',()=>{
    }
    await pump(() => f.model.setPanelTab('thread'));
    expect(group().textContent).toContain('Workspace summary');
-   const more=[...group().querySelectorAll('button')].find(button=>button.textContent===t('contextCommands.more'))!;
+   const more=[...group().querySelectorAll('button')].find(button=>buttonAccessibleName(button) === t('contextCommands.more'))!;
    await pump(()=>more.click());
    const opener=[...group().querySelectorAll('button')].find(button=>button.textContent?.trim()==='Project notes')!;
    await pump(()=>opener.click());
@@ -538,7 +539,7 @@ describe('right panel purpose',()=>{
     expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionRefused'));
     await pump(() => start.click());
     expect(f.t.calls('service.start')).toHaveLength(0);
-    const more = [...activityGroup(f.host, f.model.t.value('contextCommands.heading')).querySelectorAll('button')].find(button => button.textContent === f.model.t.value('contextCommands.more'))!;
+    const more = [...activityGroup(f.host, f.model.t.value('contextCommands.heading')).querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('contextCommands.more'))!;
     expect(more.disabled).toBe(false);
     await pump(() => more.click());
     const refresh = held.get('context.list')!;
@@ -590,7 +591,7 @@ describe('right panel purpose',()=>{
     expect(group().textContent).toContain('Saved notes');
    } else {
     expect(group().textContent).not.toContain(t('contextCommands.empty'));
-    const more = [...group().querySelectorAll('button')].find(button => button.textContent === t('contextCommands.more'))!;
+    const more = [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('contextCommands.more'))!;
     await pump(() => more.click());
     expect(group().textContent).toContain(t('common.loading'));
     await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
@@ -806,7 +807,7 @@ describe('right panel purpose',()=>{
    expect(tab().getAttribute('aria-label')).toBe(`${heading} ${combinedCount()}+`);
    expect(panel().textContent).toContain('Original request');
    expect(panel().querySelector('h3 [role=status]')?.textContent).toContain(f.model.t.value('panel.partial'));
-   expect([...panel().querySelectorAll('button')].some(button => button.textContent === f.model.t.value('panel.attachmentsMore'))).toBe(true);
+   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.attachmentsMore'))).toBe(true);
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
@@ -1083,7 +1084,7 @@ describe('right panel purpose',()=>{
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/readme.txt');
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
-   const more=[...page.querySelectorAll('button')].find(btn=>btn.textContent==='さらに表示')!;
+   const more=[...page.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示')!;
    await act(async()=>{more.click();await settle(f.t,f.db);});
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txtファイル','notes.txtファイル']);
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="b"] button')!.click());
@@ -1142,7 +1143,7 @@ describe('right panel purpose',()=>{
    await act(async()=>tab.click());
    await act(async()=>{await settle(f.t,f.db);});
    const panel=f.host.querySelector('#panel-page-thread')!;
-   const more=()=>[...panel.querySelectorAll('button')].find(btn=>btn.textContent==='さらに表示');
+   const more=()=>[...panel.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示');
    const openFirst=()=>panel.querySelector<HTMLButtonElement>('[data-panel-row-id="first"] button')!.click();
    const back=()=>panel.querySelector<HTMLButtonElement>('[data-panel-back]')!.click();
    await act(async()=>openFirst());

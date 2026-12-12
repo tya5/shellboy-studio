@@ -781,7 +781,7 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-      {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      {state.cursor !== undefined ? <Button variant="list-action" disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </AttachmentListView> : null}
   </div>;
 }
@@ -834,7 +834,7 @@ function ContextCommands({ model, pages = model.contextCommands, live = true, pu
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       disabled={!live} onSelect={opener => { if (live) model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true); }} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
-    {state.cursor !== undefined ? <Button disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more()}>{t("contextCommands.more")}</Button> : null}
+    {state.cursor !== undefined ? <Button variant="list-action" disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more()}>{t("contextCommands.more")}</Button> : null}
   </ContextCommandsView>;
 }
 
@@ -921,7 +921,7 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={live && model.panelOpener.value[tab]?.id === reply.message_id}
         actions={live && side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={live ? panelOperationError(model, reply.message_id) : undefined} onSelect={opener => { if (live) model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true); }} /></SectionRow>;
     })}
-    {page.cursor ? <Button disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.cursor ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
     </InspectorGroup>
   </div>;
 }
@@ -975,7 +975,7 @@ export function ConversationUsageSection({ t, usage, language, usageUnavailable,
     { key: t("series.cacheRate"), value: [usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%`, usage.cacheExcluded ? excludedUsageLabel(t, usage.cacheExcluded) : undefined].filter(Boolean).join(" · "), mono: true },
     { key: t("usage.attempts"), value: usage.attempts, mono: true },
   ] : [];
-  return <Section title={t("usage.conversation")} sub={t("usage.retained")} source={<code>usage.get</code>}>
+  return <Section inspectorHeading title={t("usage.conversation")} sub={t("usage.retained")} source={<code>usage.get</code>}>
     {rows.length ? <KeyValue rows={rows} /> : <p class="muted caption">{usageUnavailable}</p>}
     {refreshFailed ? <p role="status" class="muted caption">{t("activity.refreshFailed")}</p> : null}
   </Section>;
@@ -985,7 +985,7 @@ export function UsageSummarySection({ t, summary, language, usageUnavailable, re
   t: AppModel["t"]["value"]; summary: UsageFacts["summary"];
   language: AppModel["lang"]["value"]; usageUnavailable: string; refreshFailed?: boolean;
 }) {
-  return <Section title={t("usage.summary")} source={<code>usage.get</code>}>
+  return <Section inspectorHeading title={t("usage.summary")} source={<code>usage.get</code>}>
       {summary ? <KeyValue rows={[
         { key: t("usage.input"), value: tokenTotal(t, summary.parts.input, summary.incomplete, language), mono: true },
         { key: t("usage.cached"), value: tokenTotal(t, summary.parts.cached, summary.incomplete, language), mono: true },
@@ -1004,7 +1004,7 @@ export function RecentCompactions({ t, read, loading, dateKey, language }: {
   const compactions = compactionCut?.rows;
   const unreadable = t("common.notReadable");
   if (compactionCut?.complete && !compactions?.length && !read?.failed) return null;
-  return <Section title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
+  return <Section inspectorHeading title={t("usage.recentCompaction")} source={<code>compact.list</code>}>
       {compactions?.length ? <DataTable caption={t("ana.section.compaction")} flat columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("threadSettings.inputBeforeAfter") }]}
         rows={compactions.map(event => ({ key: event.id, cells: [event.at ? <ClockTime dateKey={dateKey} at={event.at} language={language} seconds /> : unreadable, compactionKindLabel(t, event.kind) ?? event.kind,
           <CompactionInputCell t={t} event={event} language={language} />] }))} />
@@ -1437,7 +1437,7 @@ function InspectorWork({ context }: { context: ThreadContext }) {
             leading={<StatusMark status="waiting" label={t("work.held")} word={false} />}
             onSelect={live ? () => jumpQueued(row.id) : undefined} secondary={holder ? <IconButton glyph="output.openDetails" label={t("panel.openExecution")} onClick={event => open("step", holder, event.currentTarget)} /> : undefined} />;
         })}
-        {shellPage?.cursor ? <Button variant="ghost" onClick={() => void readers?.shells.more()} disabled={shellPage.loadingMore}>{t("panel.attachmentsMore")}</Button> : null}
+        {shellPage?.cursor ? <Button variant="list-action" onClick={() => void readers?.shells.more()} disabled={shellPage.loadingMore}>{t("panel.attachmentsMore")}</Button> : null}
         {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
       </InspectorGroup>;
 }
@@ -1459,7 +1459,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
             href={formatRoute({ view: "conversation", threadId: row.thread_id })} leading={<StatusMark status={status} label={word} word={false} />}
             secondary={question ? <IconButton glyph="panel.reply_needed" label={t("panel.tab.decisions")} onClick={() => model.setPanelTab("decisions")} /> : undefined} />;
         })}
-        {action === "more" || action === "retry" ? <Button variant="ghost" onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null}
+        {action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"} onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null}
       </InspectorGroup>;
 }
 

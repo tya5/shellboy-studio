@@ -72,7 +72,7 @@ export function ThreadSettingsPanel({ model, details, cwdSupported, destination,
   const enabled = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {instructions}
-    {rows(details).map(({ section, entries }) => <Section key={section} title={t(section)}>
+    {rows(details).map(({ section, entries }) => <Section inspectorHeading key={section} title={t(section)}>
       {entries.map(row => {
         const field = row.field;
         return hasOtherEditor(field)

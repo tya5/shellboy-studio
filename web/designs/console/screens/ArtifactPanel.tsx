@@ -143,7 +143,7 @@ export function ArtifactListView({ view, onMore, children }: {
     partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} empty={{ role: "empty.panelArtifacts", title: t("artifact.empty") }}>
     {children}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.cursor !== undefined ? <Button variant="ghost" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.cursor !== undefined ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
   </PanelSection>;
 }
 
@@ -298,7 +298,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
         title={`v${item.version}`} subtitle={time(item.created_at, lang)} selected={selection === item.version}
         onSelect={() => onIntent({ type: "select", version: item.version })} />)}
       {cut.error ? <p role="alert">{t("artifact.failed")}</p> : null}
-      {cut.cursor !== undefined ? <Button variant="ghost" disabled={cut.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => onIntent({ type: "more" })}>{t("panel.attachmentsMore")}</Button> : null}
+      {cut.cursor !== undefined ? <Button variant="list-action" disabled={cut.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => onIntent({ type: "more" })}>{t("panel.attachmentsMore")}</Button> : null}
     </Disclosure> : null}
   </>;
 }

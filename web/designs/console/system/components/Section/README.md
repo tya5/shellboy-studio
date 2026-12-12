@@ -32,7 +32,7 @@ An inspector that removes a focused row action may supply the section heading as
 
 Use `hideHeading` only when the surrounding pane already shows the card title in its own heading (Settings Instructions on phones, #387). Keep the card label and content insets; ordinary cards and Thread Instructions retain their headings.
 
-Conversation inspector groups reuse this rounded section card. `inspectorHeading` makes the existing title and count secondary without changing the card or heading semantics. Use flat fact rows within it, not dividers or a card per row. See Studio #420.
+Conversation inspector groups reuse this rounded section card. `inspectorHeading` makes the existing title and count secondary without changing the card or heading semantics. Use it for every card in Decisions, Activity, and Thread, including outputs, usage, and Thread-scoped Settings. Keep the accepted count next to the caption when there is one. Use flat fact rows within it, not dividers or a card per row. See Studio #420.
 
 Use `disclosure` when the card title is the native disclosure trigger (HTML `details`/`summary`). This replaces the static heading; use a normal Section for named heading actions, counts, or a fixed heading.
 

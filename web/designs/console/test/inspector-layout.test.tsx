@@ -1,3 +1,4 @@
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 // @vitest-environment happy-dom
 
 import { render } from "preact";
@@ -81,7 +82,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
       const first = host.querySelector('[data-panel-row-id="exec-other"]');
-      const more = [...host.querySelectorAll("button")].find(button => button.textContent === f.model.t.value("panel.attachmentsMore"));
+      const more = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === f.model.t.value("panel.attachmentsMore"));
       expect(more).toBeDefined();
       expect(host.textContent).not.toContain("B continued execution");
       await act(async () => { more?.click(); await settle(f.t, f.db); });
