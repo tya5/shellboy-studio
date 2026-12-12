@@ -36,6 +36,7 @@ pub mod process;
 pub mod release_notice;
 pub mod seam;
 pub mod server;
+mod themes;
 pub mod ws_limits {
     pub use crate::ws::{SESSION_IN_FLIGHT, SESSION_QUEUE};
 }

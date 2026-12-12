@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { allTokenFiles } from "../system/gen-tokens.mjs";
+import { allTokenFiles, themeSchema } from "../system/gen-tokens.mjs";
 
 const here = join(import.meta.dirname, "..");
 const system = join(here, "system");
@@ -80,6 +80,7 @@ describe("accent-following approved brand", () => {
 
 describe("one source of tokens", () => {
   it("the token files are what tokens.json generates", () => {
+    expect(readFileSync(new URL("../system/theme-schema.json", import.meta.url), "utf8")).toBe(themeSchema(tokens));
     for (const f of allTokenFiles(tokens)) expect(fileFor(f.id)).toBe(f.css);
   });
   it("themes change only values, never the set of names", () => {

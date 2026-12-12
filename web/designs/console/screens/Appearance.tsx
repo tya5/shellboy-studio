@@ -1,3 +1,4 @@
+import { useEffect } from "preact/hooks";
 import { settingSearch } from "./setting-search";
 import { LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -29,11 +30,12 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         <h4 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h4>
         <ButtonGroup label={t(APPEARANCE.theme.label)}>
           {current?.themes.map((theme) => (
-            <Button key={theme.name} aria-pressed={prefs.value.theme === theme.name} onClick={() => setPrefs({ theme: theme.name })}>
+            <Button key={theme.name} aria-pressed={!prefs.value.customTheme && !context.customThemes?.previewId.value && prefs.value.theme === theme.name} onClick={() => { context.customThemes?.cancel(); setPrefs({ theme: theme.name, customTheme: undefined }); }}>
               {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
             </Button>
           ))}
         </ButtonGroup>
+        {context.customThemes && current?.name === "console" ? <ThemeFiles context={context} /> : null}
       </> : null}
       {designs.length > 1 ? (
         <>
@@ -62,4 +64,32 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           onChange={externalImages => setPrefs({ externalImages })} />} /> : null}
     </>
   );
+}
+
+function ThemeFiles({ context }: { context: DesignContext }) {
+  const themes = context.customThemes!;
+  const t = context.model.t.value;
+  const files = themes.files.value;
+  const preview = themes.previewId.value;
+  const selected = context.prefs.value.customTheme;
+  useEffect(() => {
+    void themes.refresh();
+    return () => themes.cancel();
+  }, [themes]);
+  const reason = (code: string) => code.startsWith("contrast:")
+    ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
+    : t(code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
+  return <div role="group" aria-label={t("settings.themeFiles")}>
+    <Button variant="ghost" onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
+    {themes.unavailable.value ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
+    {!themes.unavailable.value && selected && !files.some(file => file.id === selected) ? <div role="status">{t("settings.themeMissing", { name: selected })}</div> : null}
+    {files.map(file => <div key={file.id}>
+      {file.status === "ready" ? <Button variant="ghost" aria-pressed={(preview ?? selected) === file.id} disabled={themes.unavailable.value}
+        onClick={() => themes.preview(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
+    </div>)}
+    {preview ? <>
+      <Button variant="ghost" disabled={themes.unavailable.value} onClick={() => themes.select()}>{t("settings.themeUse")}</Button>
+      <Button variant="ghost" onClick={() => themes.cancel()}>{t("settings.themeCancel")}</Button>
+    </> : null}
+  </div>;
 }

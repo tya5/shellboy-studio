@@ -26,6 +26,25 @@ conversations or API credentials into app files, logs, screenshots or Git.
 Studio talks to Core; apps must use their documented APIs,
 not the Core database or data-directory internals.
 
+## Write a Studio theme
+
+Write `$SHELLBOY_DATA_DIR/studio/themes/<name>.json` (lowercase letters, digits
+or hyphens, starting with a letter or digit, at most 32 characters). Example:
+
+```json
+{"version":1,"tokens":{"accent":"#50cdfa","font-sans":"mono","size-title":25,"type-title":{"weight":650,"lineHeight":1.3},"space-8":9,"size-control":34,"radius":5}}
+```
+
+Use token names without `--`. Omitted tokens use Console values. Use `#RRGGBB`
+for colors (`#RRGGBBAA` for `scrim`), `sans`, `mono`, or `system` for local font
+stacks, and numbers without units for sizes, spacing, radii and other numeric
+tokens. A type role takes `weight` and `lineHeight`; `size-<role>` sets its pixel
+size. `shadow-popover` takes `x`, `y`, `blur`, `spread` and `color` (`#RRGGBBAA`).
+The shipped Console token catalogue defines the supported names. Studio rejects
+unknown keys, low text contrast, and out-of-range values as a whole. Do not put
+CSS, assets, layout or code in the file. The person previews and selects it in
+Appearance; writing the file does not apply it.
+
 ## Show a page to the person
 
 After making or updating an app, or when the person asks to see something the app shows, put a Markdown link in your ordinary reply. Use `shellboy-app:NAME?key=value`, where `NAME` is the registered app folder basename (not the title or Thread name). Percent-encode the name and values; use `&` to combine fields. For example:
