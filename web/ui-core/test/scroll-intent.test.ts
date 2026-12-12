@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, scrollTarget, type ScrollGesture, type ScrollSample } from "../src/scroll-intent";
+import { mayFollowEdge, initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, scrollTarget, type ScrollGesture, type ScrollSample } from "../src/scroll-intent";
 
 const sample = (scrollTop: number, scrollHeight = 1050, clientHeight = 100): ScrollSample => ({ scrollTop, scrollHeight, clientHeight });
 const upward: ScrollGesture = { kind: "upward", upward: true };
@@ -56,4 +56,14 @@ it.each([true, false])("detaches for Home, not the resize clamp (clamp observed 
     expect(state.following).toBe(true);
   }
   expect(observeScroll(state, sample(0, 1050, 200)).state.following).toBe(false);
+});
+
+
+it.each([
+  [false, false, true, false],
+  [false, true, true, true],
+  [true, true, false, false],
+  [true, false, false, true],
+])('qualifies follow from coverage=%s, pending=%s, following=%s', (coverage, pending, following, expected) => {
+  expect(mayFollowEdge(coverage, pending, following)).toBe(expected);
 });

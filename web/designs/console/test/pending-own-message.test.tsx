@@ -1,3 +1,4 @@
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 // @vitest-environment happy-dom
 import '@preact/signals';
@@ -1501,4 +1502,111 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
      }
    }
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it('keeps one Turn progress cue across tool work and the next positioned attempt', async () => {
+ const thread = 't', turn = 'turn', firstReply = 'first-reply', nextReply = 'next-reply';
+ type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
+ const isWork = (call: { command: string; args?: unknown }) => call.command === 'status'
+   && (call.args as { thread_id?: string }).thread_id === thread;
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window' && !isWork(call), configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const active = { kind: 'turn', id: turn, turn_id: turn, thread_id: thread, state: 'running' };
+ const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
+ const savedToolCall: HistoryItem = { node_id: firstReply, kind: 'assistant_response', selection: { ordinal: 1 },
+   items: [{ kind: 'tool_call', item_identity: 'call', execution_ids: [] }] };
+ const answer: HistoryItem = { node_id: nextReply, kind: 'assistant_response', selection: { ordinal: 2 },
+   items: [{ kind: 'text', item_identity: 'answer', text: 'answer', text_complete: true }] };
+ const cue = () => host.querySelectorAll(`[data-tail-progress="${turn}"]`);
+ const writing = (id: string) => host.querySelector(`[data-reply-id="${id}"][data-live-overlay]`);
+ const read = (terminal?: string, anchor?: string) => f.t.request('history.window', call => {
+   const args = call.args as WindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement === true
+     && args.terminal_reply_id === terminal && args.expect_node_id === anchor && args.node_id === undefined;
+ });
+ const publish = async (revision: number, items: HistoryItem[], live?: string, terminal?: string, anchor?: string) => {
+   const tail = read(terminal);
+   const anchorRead = anchor ? read(terminal, anchor) : undefined;
+   const work = f.t.request('status', isWork);
+   const settled = domPublication(host, () => {
+     if (live) return !!writing(live) && cue().length === 1;
+     if (revision === 2) return !writing(firstReply) && !!host.querySelector(`[data-node="${firstReply}"]`);
+     return !!host.querySelector(`[data-node="${nextReply}"] .message-markdown`) && !writing(nextReply) && cue().length === 0;
+   });
+   try {
+     await act(async () => {
+       if (revision === 1) {
+         f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+       } else {
+         f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+       }
+       f.t.ok((await work).id, { items: revision === 4 ? [] : [active], next_cursor: null });
+       if (anchorRead) {
+         const call = await anchorRead;
+         const ordinal = (call.args as WindowArgs).ordinal!;
+         f.t.ok(call.id, { thread_id: thread, total: items.length, revision, items: items.slice(ordinal), placement: { instance_id: 'i1', read_sequence: revision } });
+       }
+       f.t.ok((await tail).id, { thread_id: thread, total: items.length, revision, items, placement: {
+         instance_id: 'i1', read_sequence: revision,
+         ...(live ? { live: { reply_id: live, position: { ordinal: items.length, revision } } } : {}),
+         ...(terminal && !live ? { terminal: { reply_id: terminal, state: 'saved', position: { ordinal: items.length - 1, revision } } } : {}),
+       } });
+     });
+     await settled.promise;
+   } finally { settled.dispose(); }
+ };
+ try {
+   await publish(1, [input], firstReply);
+   expect(cue()).toHaveLength(1);
+   expect(writing(firstReply)).not.toBeNull();
+   await publish(2, [input, savedToolCall], undefined, firstReply, input.node_id);
+   expect(writing(firstReply)).toBeNull();
+   expect(host.querySelector('[data-live-overlay]')).toBeNull();
+   expect(cue()).toHaveLength(1);
+   await publish(3, [input, savedToolCall], nextReply, undefined, savedToolCall.node_id);
+   expect(writing(nextReply)).not.toBeNull();
+   expect(cue()).toHaveLength(1);
+   await publish(4, [input, savedToolCall, answer], undefined, nextReply, savedToolCall.node_id);
+   expect(writing(nextReply)).toBeNull();
+   expect(host.querySelector(`[data-node="${nextReply}"]`)).not.toBeNull();
+   expect(cue()).toHaveLength(0);
+ } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+
+it('shows active Turn progress at the selected tail without exact attempt placement', async () => {
+ const thread = 't', turn = 'working-turn';
+ const isWork = (call: { command: string; args?: unknown }) => call.command === 'status'
+   && (call.args as { thread_id?: string }).thread_id === thread;
+ const f = await fixtureModel({ capabilities: ['history.window'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window' && !isWork(call), configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const visible = () => host.querySelector(`[data-tail-progress="${turn}"]`);
+ const published = domPublication(host, () => !!visible() && !!host.querySelector('[data-node="selected-tail"]'));
+ const work = f.t.request('status', isWork);
+ const tail = f.t.request('history.window', call => {
+   const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement !== true && args.node_id === undefined;
+ });
+ try {
+   await act(async () => {
+     f.model.applyRoute({ view: 'conversation', threadId: thread });
+     render(<App context={context}/>, host);
+     f.t.ok((await work).id, { items: [{ kind: 'turn', id: turn, turn_id: turn, thread_id: thread, state: 'running' }], next_cursor: null });
+     f.t.ok((await tail).id, { thread_id: thread, revision: 1, total: 1, items: [{ node_id: 'selected-tail', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'body', text: 'input', text_complete: true }] }] });
+   });
+   await published.promise;
+   expect(host.querySelectorAll('[data-tail-progress]')).toHaveLength(1);
+   expect(host.querySelector('[data-node="selected-tail"]')!.compareDocumentPosition(visible()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   expect(host.querySelector('[data-live-overlay]')).toBeNull();
+ } finally {
+   published.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop();
+ }
 });
