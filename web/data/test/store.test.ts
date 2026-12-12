@@ -26,6 +26,40 @@ async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   return { t, data, db };
 }
 
+it("keeps accepted sidebar child totals during a held refresh and partial failure", async () => {
+  const { data, t, db } = await setup();
+  respondAsOwner(t, db);
+  const key = childPageKey("parent", "exclude");
+  const totals = () => data.childTotals.value.get(key);
+  const count = (state?: string) => t.request("thread.list", call => {
+    const args = call.args as { parent?: string; state?: string; count_only?: boolean };
+    return args.parent === "parent" && args.count_only === true && args.state === state;
+  });
+  const first = count(), firstRunning = count("running");
+  const ready = signalArrival(() => totals()?.count === 3 && totals()?.running === 2 ? true : undefined);
+  const sidebar = data.trackThreadList();
+  const demand = data.trackChildTotals(data.threadContext("parent"), "exclude");
+  let observe = () => {};
+  const updated = signalArrival(() => totals()?.running === 0 ? true : undefined);
+  try {
+    t.ok((await first).id, { items: [], total: 3 });
+    t.ok((await firstRunning).id, { items: [], total: 2 });
+    await ready.promise;
+    const published: (readonly [number | undefined, number | undefined])[] = [];
+    observe = effect(() => { const value = totals(); published.push([value?.count, value?.running]); });
+    const held = count(), nextRunning = count("running");
+    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+    const request = await held;
+    expect(totals()).toMatchObject({ count: 3, running: 2 });
+    t.push({ t: "result", id: request.id, ok: false, error: { code: "unavailable", message: "fixture refusal" } });
+    const running = await nextRunning;
+    expect(totals()).toMatchObject({ count: 3, running: 2 });
+    t.ok(running.id, { items: [], total: 0 });
+    await updated.promise;
+    expect(published).toEqual([[3, 2], [3, 0]]);
+  } finally { observe(); ready.dispose(); updated.dispose(); demand.close(); sidebar.close(); data.stop(); }
+});
+
 type IndexBand = "main" | "archive" | "pinned";
 const indexBand = (band: IndexBand) => (call: ReturnType<FakeTransport["calls"]>[number]) => {
   const args = call.args as { order?: string; archived?: string; tags?: string[]; parent?: string };
