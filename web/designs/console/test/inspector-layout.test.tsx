@@ -48,9 +48,13 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       db.work[id] = [{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
       db.shells[id] = [{ execution_id: `exec-${id}`, state: "running", description: `${label} execution` }];
     }
+    db.work.other!.push({ kind: "shell", id: "exec-continued", execution_id: "exec-continued", thread_id: "other", run_id: "run-other", state: "running" });
     const answer = db.answer.bind(db);
     db.answer = call => {
-      const { thread_id: id } = call.args as { thread_id?: string };
+      const { thread_id: id, cursor } = call.args as { thread_id?: string; cursor?: string };
+      if (call.command === "shell.list" && id === "other") return { ok: true, result: cursor === "shell-cut"
+        ? { items: [{ execution_id: "exec-continued", state: "running", description: "B continued execution" }] }
+        : { items: db.shells.other, next_cursor: "shell-cut" } };
       const label = id === "other" ? "B" : "A";
       if (call.command === "attachment.list") return { ok: true, result: { items: [{ attachment_id: `attachment-${id}`, source_node_id: `node-${id}`, thread_id: id, path: `/fixture/${label}-attachment.txt`, kind: "file", delivery_status: "applied", selected: true, managed: false }] } };
       if (call.command === "context.list") return { ok: true, result: { thread_id: id, items: [{ name: `${label} context command`, command: "echo context", timeout_ms: 500 }] } };
@@ -75,6 +79,16 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     expect(host.textContent).toContain(bFact);
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
+    if (part === "work") {
+      const first = host.querySelector('[data-panel-row-id="exec-other"]');
+      const more = [...host.querySelectorAll("button")].find(button => button.textContent === f.model.t.value("panel.attachmentsMore"));
+      expect(more).toBeDefined();
+      expect(host.textContent).not.toContain("B continued execution");
+      await act(async () => { more?.click(); await settle(f.t, f.db); });
+      expect(host.textContent).toContain("B continued execution");
+      expect(host.textContent).not.toContain(aFact);
+      expect(host.querySelector('[data-panel-row-id="exec-other"]')).toBe(first);
+    }
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
