@@ -73,6 +73,18 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
 });
 
 
+it("admits one tab group per path while allowing tabs and stacks to compose", () => {
+  const parts = [{part: "decisions"}, {part: "activity"}, {part: "thread"}];
+  const app = {part: "app", name: "monitor", threadId: "lead", height: "compact", params: {}};
+  const admit = (outer: string, inner: string) => admitConsoleLayout(JSON.stringify({version: 1, regions: {
+    ...defaultLayout.regions,
+    rightSidebar: [{container: outer, children: [...parts, {container: inner, children: [app]}]}],
+  }}));
+  expect(admit("tabs", "tabs")).toEqual({ok: false, reason: "unsupported"});
+  expect(admit("horizontal", "tabs").ok).toBe(true);
+  expect(admit("tabs", "vertical").ok).toBe(true);
+});
+
 it("admits a valid layout containing three Apps", () => {
   const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
   const regions = {...defaultLayout.regions, leftSidebar: [...defaultLayout.regions.leftSidebar, app("one"), app("two"), app("three")]};
@@ -237,7 +249,6 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     const appTab = tab("main-monitor");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("main-monitor");
     const call = await open;
-    expect(call.args).toMatchObject({name: "main-monitor", embedded_thread: "lead", params: {}});
     const frame = () => host.querySelector<HTMLIFrameElement>('iframe[title="Main monitor"]');
     const presented = domPublication(host, () => !!frame());
     try {

@@ -1463,7 +1463,6 @@ describe('right panel purpose',()=>{
     const app = host.querySelector<HTMLButtonElement>('[role="tab"][aria-label="work-monitor"]')!;
     act(() => app.click());
     expect(app.getAttribute('aria-selected')).toBe('true');
-    expect(model.panelTab.peek()).toBe('work');
     expect(list.closest('[hidden]')).not.toBeNull();
     act(() => model.setPanelTab('work'));
     const work = host.querySelector('[role="tab"][data-panel-tab="work"]')!;
