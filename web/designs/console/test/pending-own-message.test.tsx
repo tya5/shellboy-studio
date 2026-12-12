@@ -1488,7 +1488,6 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    const published = f.model.longReader.peek()!.acceptedView.peek();
    expect(published.placement?.live?.reply_id).toBe(reply);
    expect(published.placement?.terminal).toBeUndefined();
-   expect(published.replyRows?.some(slot => slot.nodeId === reply)).toBe(false);
    observeOrder(false, 2 + reserved);
    if (reserved) {
      await act(async () => {
@@ -1496,9 +1495,13 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
        disclosure.open = true;
        disclosure.dispatchEvent(new Event('toggle'));
      });
-     const predecessor = row('attachment-notice');
-     expect(predecessor?.querySelector('.work-element-row__content')?.textContent).toBe(f.model.t.value('work.eventTextPartial', { text: predecessorText }));
-     expect(predecessor!.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+     expect(host.querySelector('.conversation-row[data-node="attachment-notice"]')).toBeNull();
+     expect(host.textContent).not.toContain(predecessorText);
+     for (const typed of [first, during]) {
+       const detail = host.querySelector(`.conversation-row[data-node="${typed.node_id}"]`)!;
+       expect(detail.closest('details')).toBe(groups()[0]);
+       expect(detail.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+     }
    }
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });

@@ -48,7 +48,6 @@ function issueNotification(value: NotificationDescriptor | undefined): IssuedNot
     : Object.freeze({ ...value });
 }
 export interface WorkDisplayMetadata {
-  readonly eventText?: Readonly<{ text: string; complete: boolean }>;
   readonly notification?: IssuedNotification;
   readonly outputLimit?: SavedOutputLimit;
   readonly descriptor?: ToolDescriptor;
@@ -414,12 +413,11 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
       const shells = associatedDisplayShells(node, ids);
       const extension = item && (item.kind === "tool_call" || item.kind === "tool_result") && item.descriptor && item.detail_availability
         ? { descriptor: Object.freeze({ ...item.descriptor }), detailAvailability: item.detail_availability } : {};
+      // Generic event text is not a public notification descriptor.
       const notification = issueNotification(node.provenance?.notification);
-      const eventText = node.kind === "event" && !notification && item?.kind === "text" && item.text.trim()
-        ? Object.freeze({ text: item.text, complete: item.text_complete }) : undefined;
       const savedLimit = node.provenance?.output_limit;
       const outputLimit = savedLimit ? Object.freeze({ stop: savedLimit.stop, ...(Object.hasOwn(savedLimit, "sent_max_tokens") ? { sent_max_tokens: savedLimit.sent_max_tokens } : {}), ...(savedLimit.source ? { source: savedLimit.source } : {}), ...(savedLimit.connection ? { connection: savedLimit.connection } : {}) }) : undefined;
-      issueDisplayMetadata(value, Object.freeze({ ...extension, ...(notification ? { notification } : {}), ...(eventText ? { eventText } : {}), ...(outputLimit ? { outputLimit } : {}), scopeKey: JSON.stringify(value.keyScope ?? []),
+      issueDisplayMetadata(value, Object.freeze({ ...extension, ...(notification ? { notification } : {}), ...(outputLimit ? { outputLimit } : {}), scopeKey: JSON.stringify(value.keyScope ?? []),
         ...(node.kind ? { nodeKind: node.kind } : {}), ...(node.provenance?.created_at ? { createdAt: node.provenance.created_at } : {}), shells: Object.freeze(shells) }));
       return value;
     };
