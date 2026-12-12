@@ -168,7 +168,7 @@ describe("components name roles, never values", () => {
     expect(css).toMatch(/container:app \/ inline-size/);
     expect(css).toMatch(/@container app \(max-width:899px\)/);
     expect(css).not.toMatch(/@media[^{]*width/);
-    expect(css).toContain(".convo > .conversation-status{padding-inline:var(--space-24)}");
+    expect(css).toContain(".conversation-column-chrome > .conversation-status{padding-inline:var(--space-24)}");
     const narrow = css.slice(css.lastIndexOf("@container app (max-width:899px)"));
     expect(narrow).toMatch(/\.tabbar\{display:grid\}/);
     expect(css).toMatch(/\.btn\{min-height:var\(--size-touch\)\}/);

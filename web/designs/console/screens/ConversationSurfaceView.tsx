@@ -40,29 +40,29 @@ export function useConversationPanel({ t, placement, admittedThread, requestedTh
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
 
-export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, status, unconfirmed, composer,
+export function ConversationSurfaceView({ t, root, admitted, diagnostic, createThread, history, historyFallback, status, unconfirmed, composer,
   panel, panelView, panelCollapsed, panelWidth, resizePanel, sheetLabel, focusSheetClose,
   shellStop, closeShellStop, returnShellFocus, confirmShellStop }: {
   t: AppModel["t"]["value"]; root?: Ref<HTMLDivElement>; admitted: boolean; diagnostic?: Reader["diagnostic"]["value"];
-  createThread(): void; history?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
+  createThread(): void; history?: ComponentChildren; historyFallback?: ComponentChildren; status: ComponentChildren; unconfirmed?: ComponentChildren; composer?: ComponentChildren;
   panel?: ComponentChildren; panelView: ConversationPanel; panelCollapsed: boolean; panelWidth?: number | undefined; resizePanel?: ((width: number) => void) | undefined;
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
-  const emptyExtent = useShellExtent<HTMLButtonElement>("leading");
-  const dockExtent = useShellExtent<HTMLDivElement>("block");
-  const footerExtent = useShellExtent<HTMLDivElement>("block");
+  const chromeExtent = useShellExtent<HTMLDivElement>("block");
   return <>
     <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
-        data-reason={diagnostic.reason} data-generation={diagnostic.generation}
-        data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
-      {admitted ? history : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
-        <Button variant="primary" buttonRef={emptyExtent} onClick={createThread}>{t("action.new")}</Button>
-      </EmptyState>}
-      {status}
-      {admitted ? <>{unconfirmed}<div class="dock" ref={dockExtent}>{composer}</div></> : null}
-      {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer" ref={footerExtent}><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
+        data-reason={diagnostic.reason} data-generation={diagnostic.generation} data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
+      {admitted ? history : null}
+      <div class="conversation-column-chrome" ref={chromeExtent}>
+        {admitted ? historyFallback : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
+          <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
+        </EmptyState>}
+        {status}
+        {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
+        {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
+      </div>
     </div>
     {panelView.kind === "docked" && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
