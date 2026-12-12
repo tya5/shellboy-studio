@@ -1,3 +1,4 @@
+import { ViewportPlanner } from "../../../ui-core/src/viewport-planner";
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
@@ -256,8 +257,8 @@ it("keeps an unresolved Work member from opening the windowed group until the us
     const accepted = snapshot.displayPlan!;
     const group = accepted.workGroups[0]!;
     const plan = { ...accepted, workGroups: [{ ...group, memberKeys: [...group.memberKeys, "unresolved-member"] }] };
-    act(() => render(<conversationViewport.Provider value={{ top: 0, following: true, fallback: 40, focusedKey: undefined,
-      range: geometry => [0, geometry.keys.length], commit: noop, mount: noop }}>
+    act(() => render(<conversationViewport.Provider value={{ planner: new ViewportPlanner(), scope: accepted.capability, publication: snapshot,
+      fallback: 40, focusedKey: undefined, commit: noop, mount: noop }}>
       <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={plan} />
     </conversationViewport.Provider>, host));
     const heading = () => host.querySelector<HTMLDetailsElement>("details[data-windowed-work]")!;

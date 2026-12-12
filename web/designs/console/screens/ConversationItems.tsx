@@ -1,6 +1,6 @@
-import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useLayoutEffect, useMemo } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
-import { ViewportGeometry } from "../../../ui-core/src/viewport-geometry";
+import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
 import { canonicalSavedItemKey } from "../../../ui-core/src/conversation-items";
 import type { PendingOwnMessage } from '../../../ui-core/src/model';
@@ -146,40 +146,26 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     }
     return result;
   }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent]);
-  const prior = useRef<ViewportGeometry>();
-  const committedGeometry = useRef<ViewportGeometry>();
-  const geometry = useMemo(() => {
-    if (!viewport || !indexed) return undefined;
-    const next = new ViewportGeometry(slots.map(slot => slot.key), viewport.fallback, prior.current);
-    prior.current = next;
-    return next;
-  }, [slots, indexed, viewport?.fallback]);
+  const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
+  const cut = useMemo<ViewportCut | undefined>(() => !viewport || !indexed ? undefined : ({
+    keys: slots.map(slot => slot.key), scope: viewport.scope, measurementContext: viewport.scope,
+    estimate: viewport.fallback, windowed: acceptedCount > 8,
+  }), [slots, !!indexed, viewport?.scope, viewport?.publication, viewport?.fallback, acceptedCount]);
+  const plan = cut && viewport?.planner.project(cut);
   const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : (slot.item?.placedReply?.nodeId ?? slot.item?.source.nodeId)), [slots]);
   const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
-  let top = viewport?.top ?? 0;
-  const old = committedGeometry.current;
-  if (geometry && old && old !== geometry && !viewport?.following) {
-    const from = old.locate(top), key = old.keys[from];
-    const to = key === undefined ? undefined : geometry.indexOf(key);
-    if (to !== undefined) top += geometry.offset(to) - old.offset(from);
-  }
-  const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
-  const [first, end] = geometry && viewport ? viewport.range(geometry, top, acceptedCount) : [0, slots.length];
-  const [, invalidateRange] = useState(0);
+  const [first, end] = plan?.range ?? [0, slots.length];
   const activeControl = viewport?.focusedKey && document.activeElement instanceof HTMLElement
     && document.activeElement.closest<HTMLElement>("[data-viewport-key]")?.dataset.viewportKey === viewport.focusedKey
     ? document.activeElement : undefined;
   useLayoutEffect(() => {
     // A keyed DOM move can blur its control in a browser. Never override real focus elsewhere.
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
-    committedGeometry.current = geometry;
-    if (!geometry || !viewport) return;
-    viewport.commit({ geometry, acceptedCount, ordinals, nodeIds, spacers, reconcile: ([nextFirst, nextEnd]) => {
-      if (nextFirst !== first || nextEnd !== end) invalidateRange(value => value + 1);
-    } });
+    if (!cut || !viewport) return;
+    viewport.commit({ cut, ordinals, nodeIds, spacers });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {
@@ -198,7 +184,8 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     const measure = (key: string) => mountedRefs.get(key);
     const shown = Array.from({ length: end - first }, (_, offset) => first + offset);
     // Keep at most one extra slot, in its original keyed wrapper and DOM order.
-    const focused = viewport?.focusedKey === undefined ? undefined : geometry?.indexOf(viewport.focusedKey);
+    const focusedIndex = viewport?.focusedKey === undefined ? -1 : cut?.keys.indexOf(viewport.focusedKey) ?? -1;
+    const focused = focusedIndex < 0 ? undefined : focusedIndex;
     if (focused !== undefined && focused < first) shown.unshift(focused);
     if (focused !== undefined && focused >= end) shown.push(focused);
     // Keep the disclosure heading with any mounted member. Its original
@@ -209,10 +196,10 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     }));
     shown.push(...headings);
     shown.sort((a, b) => a - b);
-    const spacer = (from: number, to: number) => geometry && from < to ? <div key={`viewport:${from}:${to}`} aria-hidden="true"
+    const spacer = (from: number, to: number) => plan && from < to ? <div key={`viewport:${from}:${to}`} aria-hidden="true"
       ref={node => {
         if (!node) return;
-        node.style.height = `${geometry.offset(to) - geometry.offset(from)}px`;
+        node.style.height = `${plan.offsets[to]! - plan.offsets[from]!}px`;
         spacers.push({ from, to, node });
       }} /> : null;
     const renderSlice = (from: number, to: number): ComponentChildren[] => {

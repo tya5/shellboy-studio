@@ -1,20 +1,18 @@
 import { createContext } from "preact";
-import type { ViewportGeometry } from "../../../ui-core/src/viewport-geometry";
+import type { ViewportCut, ViewportPlanner } from "../../../ui-core/src/viewport-planner";
 
 export interface MountedViewport {
-  geometry: ViewportGeometry;
-  reconcile: (range: readonly [number, number]) => void;
-  acceptedCount: number;
-  nodeIds: readonly (string | undefined)[];
-  ordinals: readonly (number | undefined)[];
-  spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
+  readonly cut: ViewportCut;
+  readonly nodeIds: readonly (string | undefined)[];
+  readonly ordinals: readonly (number | undefined)[];
+  readonly spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
 }
 export interface ConversationViewport {
-  top: number;
-  range: (geometry: ViewportGeometry, top: number, acceptedCount: number) => readonly [number, number];
-  following: boolean;
-  fallback: number;
-  focusedKey: string | undefined;
+  readonly planner: ViewportPlanner;
+  readonly scope: object;
+  readonly publication: object;
+  readonly fallback: number;
+  readonly focusedKey: string | undefined;
   commit: (viewport: MountedViewport | undefined) => void;
   mount: (key: string, element: HTMLElement | null) => void;
 }
