@@ -569,14 +569,15 @@ export class AppModel {
     this.listHandle = this.data.trackThreadList();
     this.disposers.push(effect(() => this.syncOpenThread()));
     this.trackSidebarRead();
-    const replyThread = computed(() => this.route.value.view === "conversation" && this.details.value?.pending_replies
-      ? this.details.value.thread_id : undefined);
-    this.disposers.push(effect(() => {
-      const thread = replyThread.value;
+    // Pending-reply detail admits the first lease; transient detail changes do not release it.
+    const replyHandle = computed(() => {
       const handle = this.handle.value;
-      const owner = this.data.owner.value;
-      if (this.data.connection.value === "open" && handle && thread === handle.threadId && owner.state === "connected")
-        return untracked(() => handle.panelReads.replies.observe(handle.context));
+      if (!handle || this.route.value.view !== "conversation") return;
+      return this.details.value?.pending_replies || handle.panelReads.replies.owed_by.peek().loaded || handle.panelReads.replies.asked_by.peek().loaded ? handle : undefined;
+    });
+    this.disposers.push(effect(() => {
+      const handle = replyHandle.value;
+      if (handle) return untracked(() => handle.panelReads.replies.observe(handle.context));
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));

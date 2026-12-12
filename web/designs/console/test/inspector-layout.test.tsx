@@ -206,7 +206,7 @@ it("offers a named Requests continuation without admitting a card until it has a
     await published(host, more);
     expect(card()).toBeNull();
     const continuation = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === `${label}: ${more}`);
-    expect(continuation).toBeDefined();
+    expect(continuation?.textContent).toContain(`${label}: ${more}`);
     act(() => continuation?.click());
     await published(host, "B continued duty");
     expect(card()?.textContent).toContain("B continued duty");

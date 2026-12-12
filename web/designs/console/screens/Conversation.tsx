@@ -760,9 +760,9 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
     {!publication?.attachments && publication?.attachmentContinuation?.error ? <Notice tone="bad">{t("panel.attachmentsFailed")}</Notice> : null}
     {!publication?.artifacts && publication?.artifactContinuation?.error ? <Notice tone="bad">{t("activity.listReadFailed")}</Notice> : null}
     {!publication?.artifacts && publication?.artifactContinuation?.cursor ? <Button variant="list-action" label={`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}
-      disabled={publication.artifactContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      disabled={publication.artifactContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void artifacts.list.more()}>{`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}</Button> : null}
     {!publication?.attachments && publication?.attachmentContinuation?.cursor ? <Button variant="list-action" label={`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}
-      disabled={publication.attachmentContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      disabled={publication.attachmentContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}</Button> : null}
     {publication?.artifacts ? <ArtifactList model={model} page={publication.artifacts} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
     {publication?.attachments ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
@@ -916,7 +916,7 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
   if (!card) {
     const page = decisions.unloaded[side];
     return page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`} disabled={page.loadingMore}
-      disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null;
+      disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null;
   }
   const { page, rows, count, coverage } = card;
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
@@ -1292,9 +1292,9 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
   const facts = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
   const owed = pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined;
   const sent = pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined;
-  const connected = model.data.owner.value.state === "connected";
+  const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
   const humanPartial = !connected || !model.pending.complete?.value || childPartial;
-  const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed" : model.pending.loading?.value ? "common.loading" : "panel.partial";
+  const humanCoverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : !humanPartial ? undefined : model.pending.error?.value ? "activity.listReadFailed" : model.pending.loading?.value ? "common.loading" : "panel.partial";
   const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const directionalCard = (side: string, page: typeof owed, rows: typeof owedRows) => {
@@ -1344,9 +1344,11 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
 function projectInspectorThread(model: AppModel, membership: CardMembership, handle?: InspectorHandle) {
   const caps = model.data.capabilities.value;
   const readers = handle?.panelReads;
-  const attachments = caps.includes(CAPABILITY_ATTACHMENT_PAGE) ? readers?.attachments.state.value : undefined;
-  const artifacts = caps.includes(CAPABILITY_ARTIFACTS) ? readers?.artifacts.list.state.value : undefined;
-  const readable = model.data.owner.value.state === "connected";
+  const readable = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
+  const attachmentPage = readers?.attachments.state.value;
+  const artifactPage = readers?.artifacts.list.state.value;
+  const attachments = caps.includes(CAPABILITY_ATTACHMENT_PAGE) || !readable && attachmentPage?.loaded ? attachmentPage : undefined;
+  const artifacts = caps.includes(CAPABILITY_ARTIFACTS) || !readable && artifactPage?.loaded ? artifactPage : undefined;
   const admitted = <T extends { items: readonly unknown[]; loaded?: boolean; complete?: boolean; loading: boolean; error?: unknown }>(id: string, page: T | undefined) =>
     membership(id, !!page?.items.length, readable && !!page?.loaded && !!page.complete && !page.loading && !page.error) ? page : undefined;
   const commands = readers?.commands.state.value;
@@ -1413,8 +1415,7 @@ function InspectorThreadRequests({ context }: { context: ThreadContext }) {
   const model = runtime?.model;
   const live = runtime?.actions === context;
   const pages = handle?.panelReads.replies;
-  const ready = model?.data.owner.value.state === "connected";
-  useEffect(() => ready ? pages?.observe(context) : undefined, [ready, pages, context]);
+  useEffect(() => pages?.observe(context), [pages, context]);
   if (!runtime || !model || !pages) return null;
   const decisions = runtime.publication?.decisions;
   if (!decisions) return null;
@@ -1473,7 +1474,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const action = runtime.publication?.activity.childAction;
   const continueChildren = action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"}
     label={!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : undefined}
-    onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
+    onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
   if (!card) return continueChildren;
   const { rows: childRows, questions, count, coverage } = card;
   return <InspectorGroup label={t("panel.directChildren")} count={count} headingStatus={coverage ? t(coverage) : undefined}>
@@ -1503,11 +1504,13 @@ function InspectorOutputs({ context }: { context: ThreadContext }) {
   const detail = model?.panelDetail.value;
   const artifactId = live && detail?.kind === "artifact" ? detail.id : undefined;
   const opened = useInspectorDemand(context, !!runtime?.shown);
-  const reads = opened && owner?.state === "connected" && model?.data.ownerContext === context.owner;
-  useEffect(() => reads && supportsAttachments && attachments ? attachments.observe(context) : undefined, [reads, supportsAttachments, attachments, context]);
-  useEffect(() => reads && supportsArtifacts && artifacts ? artifacts.observeList(context) : undefined, [reads, supportsArtifacts, artifacts, context]);
+  const attachmentDemand = useInspectorDemand(context, opened && !!supportsAttachments);
+  const artifactDemand = useInspectorDemand(context, opened && !!supportsArtifacts);
+  const reads = opened && owner?.state === "connected";
+  useEffect(() => attachmentDemand ? attachments?.observe(context) : undefined, [attachmentDemand, attachments, context]);
+  useEffect(() => artifactDemand ? artifacts?.observeList(context) : undefined, [artifactDemand, artifacts, context]);
   useEffect(() => reads && supportsArtifacts && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [reads, supportsArtifacts, artifacts, context, artifactId]);
-  if (!runtime || !model || !attachments || !artifacts || !(supportsArtifacts || supportsAttachments)) return null;
+  if (!runtime || !model || !attachments || !artifacts) return null;
   return <PanelPossessions model={model} platform={live ? runtime.artifactPlatform : undefined} attachments={attachments} artifacts={artifacts} live={live} context={context} publication={runtime.publication?.thread.outputs} />;
 }
 
@@ -1556,7 +1559,7 @@ function InspectorAutomation({ context }: { context: ThreadContext }) {
         : resource?.loading || resource?.error ? <p key={kind} role="status" class="caption muted">{t(kind === "service" ? "service.heading" : "schedule.heading")}: {t(resource.loading ? "common.loading" : "activity.listReadFailed")}</p> : null;
     })}
     {card.commands ? <ContextCommands model={model} pages={commands} live={live} context={context} publication={card.commands} /> : <>
-      {card.commandContinuation?.error || card.commandContinuation?.loadingMore ? <p role="status" class="caption muted">{t(card.commandContinuation.loadingMore ? "common.loading" : card.commandContinuation.loaded ? "activity.refreshFailed" : "activity.listReadFailed")}</p> : null}
+      {card.commandContinuation?.error || card.commandContinuation?.loading ? <p role="status" class="caption muted">{t("contextCommands.heading")}: {t(card.commandContinuation.loading ? "common.loading" : card.commandContinuation.loaded ? "activity.refreshFailed" : "activity.listReadFailed")}</p> : null}
       {card.commandContinuation?.cursor !== undefined ? <Button variant="list-action" disabled={card.commandContinuation.loadingMore}
         disabledReason={t("common.loadingRows")} onClick={() => commands.more()}>{t("contextCommands.more")}</Button> : null}
     </>}
