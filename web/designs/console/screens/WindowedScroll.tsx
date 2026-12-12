@@ -208,7 +208,12 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
                 const plan = current && planner.result.peek();
                 if (current && plan) for (const { from, to, node } of current.spacers) node.style.height = `${plan.offsets[to]! - plan.offsets[from]!}px`;
                 // This is the only writer. Merely reading the final position must not arm an echo.
-                const target = current ? plan?.nativeTarget : planner.correctionTarget(correction);
+                // Spacer writes can move the reading anchor or clamp the native offset.
+                // Resolve the DOM correction against that geometry, not the pre-write sample.
+                const committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
+                const target = committedReading === undefined
+                  ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
+                  : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading });
                 const bounded = target === undefined ? undefined : scrollTarget(box, target === "end" ? box.scrollHeight : target);
                 const before = box.scrollTop;
                 if (bounded !== undefined) box.scrollTop = bounded;
