@@ -202,7 +202,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
                   : planner.observeUnbound(box, observation.mayFollow);
                 if (moved) {
                   win.pathChanged.value = false;
-                  if (previousFollowing && !planner.following) readingAnchor.current.capture(box, context);
+                  if (!planner.following) readingAnchor.current.capture(box, context);
                 }
                 if (!context?.isCurrent()) return;
                 const plan = current && planner.result.peek();
@@ -232,7 +232,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
               origin.current = start;
             },
             capture: () => {
-              readingAnchor.current.capture(box, context);
+              readingAnchor.current.capture(box, context, !!accepted && !planner.following && !heading && !request);
             },
           };
         },
@@ -386,11 +386,15 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           const mayFollow = win.viewportMayFollow(win.acceptedView.peek());
           const moved = current ? planner.accept(current.cut, { observation: { kind: "native", sample: b, origin: start, mayFollow } })
             : planner.observeUnbound(b, mayFollow);
-          if (moved) win.pathChanged.value = false;
+          if (moved) {
+            win.pathChanged.value = false;
+            readingAnchor.current.capture(b, readingContext(accepted, () => win.acceptedView.isCurrent(accepted)));
+          }
           tellWindow(b, start, planner.following, previous);
-        } else if (legacy) tellWindow(b, start, legacy.scroll(b, () => { win.pathChanged.value = false; }));
-        const context = accepted ? readingContext(accepted, () => win.acceptedView.isCurrent(accepted)) : undefined;
-        readingAnchor.current.capture(b, context);
+        } else if (legacy) {
+          tellWindow(b, start, legacy.scroll(b, () => { win.pathChanged.value = false; }));
+          readingAnchor.current.capture(b);
+        }
       })}
     >
       {win.pathChanged.value ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => { win.pathChanged.value = false; }}>{t("common.close")}</Button>}>{t("convo.pathChanged")}</Notice> : null}

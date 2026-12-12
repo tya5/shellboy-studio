@@ -65,3 +65,16 @@ it.each([
   x.rect(saved, 50);
   expect(x.anchor.correction(x.box, { ...x.context, revision: 8, assistantAttempts: new Map([['n2', attempt]]), savedText: () => text })).toBe(delta);
 });
+
+it('keeps the saved reading offset through a transient layout clamp until the reader moves', () => {
+  const x = rig();
+  x.anchor.capture(x.box, x.context);
+  x.rect(x.a, -90);
+  x.rect(x.b, -45); // The scroll surface temporarily clamps past the reading row.
+  x.anchor.capture(x.box, x.context, true);
+  x.rect(x.b, -5);
+  expect(x.anchor.correction(x.box, x.context)).toBe(-25);
+  x.anchor.capture(x.box, x.context); // Real reader movement establishes a new offset.
+  x.rect(x.b, 10);
+  expect(x.anchor.correction(x.box, x.context)).toBe(15);
+});
