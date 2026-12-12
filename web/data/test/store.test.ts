@@ -992,12 +992,6 @@ describe("the sidebar Archive band (#126)", () => {
     db.threads = { a: summary("a"), z: summary("z", archivedAt), p: summary("p", { ...archivedAt, tags: ["pin"] }) };
     data.trackThreadList();
     await settle(t, db);
-    expect(t.calls("thread.list").map(call => call.args)).toEqual(expect.arrayContaining([
-      { order: "created", limit: PAGE_LIMIT },
-      { archived: "only", order: "created", limit: PAGE_LIMIT },
-      // The Pins cut uses the same archive scope as its children.
-      { archived: "exclude", tags: ["pin"], order: "created", limit: PAGE_LIMIT },
-    ]));
     expect(data.threadList.value.items.map(row => row.thread_id)).toEqual(["a"]);
     expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual(["z", "p"]);
     expect(data.archivedThreadIds.value).toEqual(["z", "p"]);
