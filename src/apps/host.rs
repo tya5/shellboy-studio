@@ -455,20 +455,13 @@ impl<O: Owner> AppHost<O> {
             .watch(guard, thread.into_iter().collect(), list)
             .map_err(|e| ("invalid_args", e))?;
         let (pending, _) = self.apps.hub.take(guard);
-        if !resumed && pending.threads.is_empty() && !pending.list && !pending.resync {
+        if !resumed && pending.threads.is_empty() && !pending.resync {
             let _ = tokio::time::timeout(WAIT, guard.wake.notified()).await;
         }
         let (more, _) = self.apps.hub.take(guard);
         let threads: Vec<String> = pending.threads.into_iter().chain(more.threads).collect();
-        let changed = resumed
-            || !threads.is_empty()
-            || pending.list
-            || more.list
-            || pending.resync
-            || more.resync;
-        Ok(
-            json!({"changed": changed, "threads": threads, "list": pending.list || more.list || (resumed && list)}),
-        )
+        let changed = resumed || !threads.is_empty() || pending.resync || more.resync;
+        Ok(json!({"changed": changed, "threads": threads, "list": resumed && list}))
     }
 
     /// One look at `data/`. Moves the version only if something changed.

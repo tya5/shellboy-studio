@@ -35,7 +35,7 @@ pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWait
         change_cursor,
         thread_ids: Vec::new(),
         timeout_ms,
-        include_output: false,
+        include_output: true,
         #[cfg(feature = "next-shellboy")]
         include_text: true,
         #[cfg(feature = "next-shellboy")]

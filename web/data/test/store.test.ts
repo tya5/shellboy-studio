@@ -52,7 +52,7 @@ it("keeps accepted sidebar child totals during a held refresh and partial failur
       if (value?.running === undefined) lostRunning = true;
     });
     const held = count(), nextRunning = count("running");
-    t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+    t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
     const request = await held;
     expect(totals()).toMatchObject({ count: 3, running: 2 });
     t.push({ t: "result", id: request.id, error: { code: "unavailable", message: "fixture refusal" } });
@@ -469,7 +469,7 @@ describe("resync, restart and loss", () => {
       expect(page()).toMatchObject({ action: "more", nextCursor: "more-children" });
 
       const refresh = first();
-      t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+      t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
       const current = await refresh;
       const refusal = signalArrival(() => page()?.error);
       try { t.ownerError(current.id, "io_failed"); await refusal.promise; }
@@ -614,7 +614,7 @@ describe("resync, restart and loss", () => {
       const scans = () => t.calls("status").filter(call => (call.args as { limit?: number }).limit === 200).length;
       const prior = scans();
       db.threads.lead = summary("lead", { title: "Live again", state: "running", activity: "running" });
-      t.push({ t: "changed", list: true, thread_ids: [], config_changed: false });
+      t.push({ t: "changed", list: false, index_changed: true, thread_ids: [], config_changed: false });
       expect(data.threadRows.value.get("lead")?.title).toBe("Quiet");
       await settle(t, db);
       expect(data.threadList.value.items.find(row => row.thread_id === "lead")?.title).toBe("Live again");
@@ -1315,7 +1315,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     try {
       const held = await first;
       const next = t.request("thread.list", main);
-      for (let i = 0; i < 3; i++) t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+      for (let i = 0; i < 3; i++) t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
       expect(t.calls("thread.list").filter(main)).toHaveLength(1);
       t.ok(held.id, { items: [summary("obsolete")] });
       const followUp = await next;
@@ -1337,7 +1337,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     const observe = effect(() => {
       if (!hinted && data.listThreadIds.value.includes("before-hint")) {
         hinted = true;
-        t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+        t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
       }
     });
     const sidebar = data.trackThreadList();
@@ -1382,7 +1382,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const held = await continuation;
       const restart = reserveIndex(t, band);
       const extension = reserveIndex(t, band, "fresh-cursor");
-      t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
+      t.push({ t: "changed", list: false, index_changed: true, config_changed: false, thread_ids: [] });
       expect(ids.value).toEqual(["first"]);
       expect(view.value).toMatchObject({ action: "more", actionBusy: true });
       expect(t.cancels()).not.toContain(held.id);
@@ -1614,7 +1614,7 @@ describe("pinned set", () => {
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS + 1);
     delete db.threads.p0;
-    t.push({ t: "changed", config_changed: false, thread_ids: [], list: true });
+    t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, index_changed: true });
     for (let round = 0; round < 4; round++) await settle(t, db).catch(() => undefined);
     expect(data.pinnedThreadIds.value).toHaveLength(MAX_LIST_ROWS);
   }, 15000);
@@ -1769,7 +1769,7 @@ describe("pinned set", () => {
       const [heldArchive, heldPinned] = await Promise.all([archive, pinned]);
       const nextArchive = reserveIndex(t, "archive");
       const nextPinned = reserveIndex(t, "pinned");
-      t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+      t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
       expect(t.calls("thread.list").filter(indexBand("archive"))).toEqual([heldArchive]);
       expect(t.calls("thread.list").filter(indexBand("pinned"))).toEqual([heldPinned]);
       for (const held of [heldArchive, heldPinned]) {
@@ -1798,7 +1798,7 @@ describe("pinned set", () => {
     expect(data.threadRows.value.get("inbox")?.title).toBe("Needs a reply");
     expect(data.activePartial.value).toBe(false);
     db.replies = [];
-    t.push({ t: "changed", config_changed: false, thread_ids: [], list: true });
+    t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, index_changed: true });
     await settle(t, db);
     expect(inbox.items.value).toEqual([]);
     expect(data.threadRows.value.has("inbox")).toBe(false);
@@ -1894,8 +1894,9 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     });
     const reads = () => t.calls("thread.list").filter(call => exact(call) || indexBand("main")(call)).length;
     const before = reads();
+    const listHint = data.listHint.peek();
     const image = (from: string, to: string, activity: string) => t.push({
-      t: "changed", thread_ids: ["lead"], list: true, config_changed: false,
+      t: "changed", thread_ids: ["lead"], list: false, config_changed: false,
       summaries: { from, to, changes: [{ thread_id: "lead", summary: { ...idle, activity } }] },
     });
     const running = sidebar("running");
@@ -1905,6 +1906,7 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     await running.promise;
     expect(publications).toEqual(["idle", "running"]);
     expect(reads()).toBe(before);
+    expect(data.listHint.peek()).toBe(listHint);
     t.ok(child.id, { items: [] });
     t.ok((await replanChild).id, { items: [] });
     holdMain = true;

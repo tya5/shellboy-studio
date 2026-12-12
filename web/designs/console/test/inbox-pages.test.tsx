@@ -55,7 +55,7 @@ it("a hint re-reads the loaded pages, stays on them and keeps a half-written ans
     const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
     act(() => { box.value = "half-written"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     const before = humanReads(t.calls()).length;
-    await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
+    await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
     const reread = humanReads(t.calls()).slice(before).map(c => (c.args as { cursor?: string }).cursor);
     expect(reread[0]).toBeUndefined();
     expect(reread.slice(1).some(cursor => typeof cursor === "string")).toBe(true);
@@ -86,7 +86,7 @@ it("names a question's Thread that is outside the sidebar list, also during a se
     expect(rows(el)[0]?.textContent).toContain("Archived planning thread");
     expect(rows(el)[0]?.textContent).not.toContain("outside");
     model.data.setListFilter({ query: "nothing matches" });
-    await act(async () => { await settle(t, db); t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
+    await act(async () => { await settle(t, db); t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
     expect(rows(el)[0]?.textContent).toContain("Archived planning thread");
   } finally { model.dispose(); }
 });
@@ -161,7 +161,7 @@ it("retains human rows when the recipients directory omits You", async () => {
     expect(rows(el)).toHaveLength(2);
     expect(badge(el)).toBe("2");
     humanInDirectory = false;
-    await act(async () => { t.push({ t: "changed", thread_ids: [], list: true, config_changed: false }); await settle(t, db); });
+    await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
     expect(region(el, "You")).toBeDefined();
     expect(rows(el)).toHaveLength(2);
     expect(countShown(region(el, "You")!, "2")).toBe(false);

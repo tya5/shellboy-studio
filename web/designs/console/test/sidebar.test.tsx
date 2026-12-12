@@ -525,9 +525,11 @@ it("keeps the owner's created order on status hints and inserts a new Thread at 
     expect(order()).toEqual(["other", "lead", "child"]);
     f.db.threads = { new: summary("new", { cwd: "/alpha" }), ...f.db.threads };
     f.db.details.new = details("new", { cwd: "/alpha" });
+    const priorReads = f.t.calls("thread.list").length;
     await act(() => hint("new"));
     expect(order()).toEqual(["new", "other", "lead", "child"]);
-    expect(f.t.calls("thread.list").at(-1)?.args).toMatchObject({ order: "created" });
+    expect(f.t.calls("thread.list").slice(priorReads).map(call => call.args))
+      .toContainEqual({ order: "created", limit: 50 });
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -663,7 +665,7 @@ it("reads owner catalogs only while the filter menu is open, independently of fi
   const prefs=signal(loadPrefs({read:()=>null,write(){}},DESIGNS));
   const trigger=()=>host.querySelector<HTMLButtonElement>('.side-search [aria-haspopup="menu"]')!;
   const menu=()=>document.querySelector('[role="menu"]');
-  const hints=async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:[],list:true});await settle(f.t,f.db);};
+  const hints=async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:[],list:false,index_changed:true});await settle(f.t,f.db);};
   try {
     await act(async()=>{render(<App context={{model:f.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>false}}/>,host);await settle(f.t,f.db);});
     expect(f.t.calls("thread.cwds")).toHaveLength(0);
@@ -1244,7 +1246,7 @@ it("P1-P3: shares the accepted row with its menu without changing membership", a
     const group = () => treeItem(link())?.querySelector(':scope > [role="group"]');
     expect(group()?.getAttribute("aria-label")).toBe("t-target");
     const readOffset = f.t.calls("thread.list").length;
-    f.db.threads.target = summary("target", { archived_at: "2026-12-02T00:00:00Z", parent_thread_id: "other", activity: "running", title: "Renamed target", has_children: false });
+    f.db.threads.target = { ...f.db.threads.target!, activity: "running", title: "Renamed target" };
     await act(async () => { f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["target"] }); await settle(f.t, f.db); });
     expect(f.t.calls("thread.list").slice(readOffset).map(call => call.args)).toEqual([{ thread_ids: ["target"] }]);
     expect(link()).not.toBeNull();

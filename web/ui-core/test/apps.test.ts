@@ -160,7 +160,7 @@ describe("AppsModel over the fake transport", () => {
     const { t, db, model } = await fixtureModel({ route: "apps" });
     // Hold only catalog replies; the sidebar also requalifies on a list-only hint.
     t.onCall = call => { if (call.command === "apps.list") db.answered.add(call.id); };
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await settle(t, db);
     const globalRebuild = t.calls("apps.list").at(-1)!;
     model.applyRoute({ view: "conversation", threadId: "lead" });
@@ -192,7 +192,7 @@ describe("AppsModel over the fake transport", () => {
     await flush();
     void model.apps.more();
     await flush();
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await flush();
     expect(t.calls("apps.list")).toHaveLength(2);
     const pending = t.calls("apps.list").at(-1)!;
@@ -305,7 +305,7 @@ describe("AppsModel over the fake transport", () => {
     await flush();
     const firstPage = t.calls("apps.list").at(-1)!;
     expect(firstPage.args).toEqual({ cursor: "opaque-first" });
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await flush();
     expect(t.calls("apps.list")).toHaveLength(2);
     t.ok(firstPage.id, { apps: [{ name: "a1" }, { name: "a0" }], next_cursor: "opaque-later" });
@@ -346,9 +346,9 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "apps" });
     await flush();
     const current = t.calls("apps.list").at(-1)!;
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await flush();
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await flush();
     expect(t.calls("apps.list")).toHaveLength(1);
     t.ok(current.id, { apps: [{ name: "first" }] });
@@ -370,7 +370,7 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "apps", appName: "board", appQuery: "note=named" });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await settle(t, db);
     expect(t.calls("apps.open")).toHaveLength(1);
     model.dispose();
@@ -389,7 +389,7 @@ describe("AppsModel over the fake transport", () => {
     await settle(t, db);
     expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["original"]);
     model.applyRoute({ view: "inbox" });
-    t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     model.applyRoute({ view: "apps" });
     await settle(t, db);
     expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["replacement"]);

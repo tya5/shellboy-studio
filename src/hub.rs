@@ -20,6 +20,7 @@ pub const MAX_SESSIONS: usize = 64;
 pub const MAX_WATCH: usize = 64;
 const MAX_PENDING_THREADS: usize = 256;
 const MAX_PENDING_PLACEMENTS: usize = 256;
+const MAX_PENDING_OUTPUT: usize = 256;
 const MAX_ID_BYTES: usize = 128;
 
 /// What a session has not been told yet.
@@ -29,11 +30,11 @@ pub struct Pending {
     pub locations: bool,
     pub resync: bool,
     pub threads: BTreeSet<String>,
-    pub list: bool,
     pub config_changed: bool,
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
+    pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
         BTreeMap<(String, String), shellboy_protocol::event_reply::EventShellPlacementChange>,
@@ -47,6 +48,7 @@ impl Pending {
 
 #[derive(Default)]
 pub struct EventUpdate {
+    pub output: Vec<shellboy_protocol::event_reply::EventOutput>,
     pub shell_placements: Vec<shellboy_protocol::event_reply::EventShellPlacementChange>,
     pub reset: bool,
     pub resync: bool,
@@ -252,9 +254,10 @@ impl Hub {
                     session.wake.notify_one();
                 }
             }
-            if !list {
-                session.pending.list = false;
-            }
+            session
+                .pending
+                .output
+                .retain(|(thread, _), _| watch.contains(thread));
         }
         Ok(())
     }
@@ -262,7 +265,7 @@ impl Hub {
     fn supersede_with_resync(session: &mut Session) {
         session.pending.resync = true;
         session.pending.threads.clear();
-        session.pending.list = false;
+        session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
@@ -286,18 +289,20 @@ impl Hub {
             if session.pending.resync {
                 continue;
             }
-            session.pending.summaries = None;
             let mut touched = false;
             for id in thread_ids.clone() {
                 if session.watch.contains(id) || session.list {
                     touched |= Self::mark_thread_dirty(session, id);
                 }
-                if session.list && !session.pending.list {
-                    session.pending.list = true;
-                    touched = true;
-                }
             }
-            if touched {
+            if touched
+                || (session.pending.summaries.is_some()
+                    && thread_ids
+                        .clone()
+                        .into_iter()
+                        .any(|id| session.watch.contains(id) || session.list))
+            {
+                session.pending.summaries = None;
                 session.wake.notify_one();
             }
         }
@@ -363,10 +368,37 @@ impl Hub {
         });
         if announce {
             for session in inner.sessions.values_mut() {
+                Self::supersede_with_resync(session);
                 session.pending.owner = Some(OwnerEvent::Unreachable);
                 session.wake.notify_one();
             }
         }
+    }
+
+    fn coalesce_summaries(
+        pending: &Pending,
+        incoming: Option<&SummaryPage>,
+    ) -> Option<SummaryPage> {
+        let incoming = incoming?;
+        let (from, previous) = match &pending.summaries {
+            Some(page) if page.to == incoming.from => (&page.from, page.changes.as_slice()),
+            None if pending.threads.is_empty() => (&incoming.from, &[][..]),
+            _ => return None,
+        };
+        let mut by_thread = BTreeMap::new();
+        for change in previous.iter().chain(&incoming.changes) {
+            by_thread.insert(&change.thread_id, change);
+            if by_thread.len() > shellboy::protocol::MAX_EVENT_CHANGES {
+                return None;
+            }
+        }
+        let mut changes: Vec<_> = by_thread.into_values().cloned().collect();
+        changes.sort_unstable_by_key(|change| change.seq);
+        Some(SummaryPage {
+            from: from.clone(),
+            to: incoming.to.clone(),
+            changes,
+        })
     }
 
     /// Publish a single owner reply, including its slot replacement, before any tab can drain it.
@@ -379,6 +411,7 @@ impl Hub {
         EventUpdate {
             reset,
             resync,
+            output,
             config_changed,
             index_changed,
             retention_changed,
@@ -422,23 +455,14 @@ impl Hub {
                 touched = true;
             }
             if !resync && !session.pending.resync {
-                if thread_ids.clone().into_iter().next().is_some() {
-                    session.pending.summaries = if session.list
-                        && !session.pending.list
-                        && session.pending.threads.is_empty()
-                    {
-                        summaries.clone()
-                    } else {
-                        None
-                    };
+                if session.list && thread_ids.clone().into_iter().next().is_some() {
+                    session.pending.summaries =
+                        Self::coalesce_summaries(&session.pending, summaries.as_ref());
+                    touched = true;
                 }
                 for id in thread_ids.clone() {
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
-                    }
-                    if session.list && !session.pending.list {
-                        session.pending.list = true;
-                        touched = true;
                     }
                 }
                 for end in ends
@@ -471,6 +495,30 @@ impl Hub {
                         .pending
                         .shell_placements
                         .insert(key, placement.clone());
+                    touched = true;
+                }
+            }
+            if !resync && !session.pending.resync {
+                for fact in output
+                    .iter()
+                    .filter(|fact| session.watch.contains(&fact.thread_id))
+                {
+                    let key = (fact.thread_id.clone(), fact.execution_id.clone());
+                    if !session.pending.output.contains_key(&key)
+                        && session.pending.output.len() == MAX_PENDING_OUTPUT
+                    {
+                        Self::supersede_with_resync(session);
+                        touched = true;
+                        break;
+                    }
+                    let newest = session
+                        .pending
+                        .output
+                        .entry(key)
+                        .or_insert_with(|| fact.clone());
+                    if fact.seq > newest.seq {
+                        *newest = fact.clone();
+                    }
                     touched = true;
                 }
             }
@@ -510,6 +558,7 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.shell_placements.clear();
+            session.pending.output.clear();
             session.live_seen.clear();
             session.live_dirty.clear();
         }
@@ -614,13 +663,11 @@ mod tests {
         }
         let (pa, _) = hub.take(&a);
         assert_eq!(pa.threads, BTreeSet::from(["t1".to_owned()]));
-        assert!(!pa.list);
         let (pb, _) = hub.take(&b);
         assert_eq!(
             pb.threads,
             BTreeSet::from(["t1".to_owned(), "t2".to_owned()])
         );
-        assert!(pb.list);
         assert!(hub.take(&a).0.is_empty());
     }
 
@@ -638,7 +685,54 @@ mod tests {
         );
         let pending = hub.take(&list_tab).0;
         assert_eq!(pending.threads, BTreeSet::from(["unwatched".to_owned()]));
-        assert!(pending.list);
+    }
+
+    #[test]
+    fn contiguous_summary_pages_keep_latest_fact_for_each_thread() {
+        use shellboy_protocol::event_reply::EventChange;
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec![], true).unwrap();
+        let image = |id: &str, seq: u64| -> EventChange {
+            serde_json::from_value(serde_json::json!({"thread_id":id,"seq":seq,"summary":{
+                "thread_id":id,"title":"Committed","state":"running","activity":"running",
+                "cwd":"/","excerpt":"","updated_at":"now","has_children":false,
+                "awaiting_replies":0,"awaiting_named_count":0,"awaiting_thread_count":0,
+                "awaiting_replies_count_exact":true,"awaiting_named_count_exact":true,
+                "awaiting_thread_count_exact":true
+            }}))
+            .unwrap()
+        };
+        let offer = |from: &str, to: &str, changes: Vec<EventChange>| {
+            let ids: Vec<_> = changes.iter().map(|c| c.thread_id.clone()).collect();
+            hub.apply_events(
+                None,
+                ids.iter().map(String::as_str),
+                None,
+                vec![],
+                EventUpdate {
+                    summaries: Some(SummaryPage {
+                        from: from.into(),
+                        to: to.into(),
+                        changes,
+                    }),
+                    ..EventUpdate::default()
+                },
+            );
+        };
+        offer("before", "middle", vec![image("a", 1), image("b", 2)]);
+        let mut hint = image("a", 3);
+        hint.summary = None;
+        offer("middle", "after", vec![hint.clone(), image("c", 4)]);
+        let pending = hub.take(&tab).0;
+        let page = pending.summaries.unwrap();
+        assert_eq!((page.from.as_str(), page.to.as_str()), ("before", "after"));
+        assert_eq!(page.changes, vec![image("b", 2), hint, image("c", 4)]);
+        offer("first", "second", vec![image("a", 5)]);
+        offer("gap", "last", vec![image("b", 6)]);
+        let pending = hub.take(&tab).0;
+        assert!(pending.summaries.is_none());
+        assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
     }
 
     #[test]
@@ -659,7 +753,6 @@ mod tests {
         let pending = hub.take(&list_tab).0;
         assert!(pending.resync);
         assert!(pending.threads.is_empty());
-        assert!(!pending.list);
     }
 
     #[test]
@@ -691,7 +784,7 @@ mod tests {
             },
         );
         let (p, owner) = hub.take(&a);
-        assert!(p.resync && p.threads.is_empty() && !p.list);
+        assert!(p.resync && p.threads.is_empty());
         assert_eq!(p.owner, Some(OwnerEvent::Unreachable));
         assert_eq!(owner, OwnerState::Unreachable);
     }
@@ -781,7 +874,6 @@ mod tests {
         hub.watch(&a, vec!["t2".into()], false).unwrap();
         let (p, _) = hub.take(&a);
         assert_eq!(p.threads, BTreeSet::from(["t2".to_owned()]));
-        assert!(!p.list);
     }
 
     #[test]

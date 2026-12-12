@@ -1080,18 +1080,20 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
-        const imageOffered = f.list && f.summaries !== undefined;
+        const imageOffered = f.summaries !== undefined;
         const images = imageOffered && !f.config_changed && !f.index_changed && !f.retention_changed
           ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
         const admitted = (target: ListPages) => images?.entries.has(target) === true;
-        const listOnly = f.list && !f.thread_ids.length;
+        const globalMembership = f.index_changed === true || f.retention_changed === true;
+        const unknownMembership = f.thread_ids.some(id => !images?.joined.has(id));
+        const listOnly = globalMembership && !f.thread_ids.length;
         if (listOnly) {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
           this.retireActiveWalk();
           this.activePartialSig.value = true;
         }
-        if (f.list || f.thread_ids.length) {
+        if (globalMembership || unknownMembership) {
           const hadWalk = this.activeWalk !== undefined;
           this.refreshCoreWork();
           if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
@@ -1101,25 +1103,31 @@ export class ShellboyData {
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
         if (f.config_changed) this.configChanged.value++;
         let replaceMain = false, replaceArchive = false;
-        if (f.list) {
-          this.listCacheWatch?.();
-          this.listHint.value++;
-          for (const target of this.indexEntries()) if (!admitted(target)) target.hint.value++;
+        if (globalMembership || f.thread_ids.length) {
+          if (globalMembership || unknownMembership || (imageOffered && this.indexEntries().some(target => !admitted(target)))) {
+            this.listCacheWatch?.();
+          }
+          if (globalMembership || unknownMembership) this.listHint.value++;
+          if (globalMembership || imageOffered) {
+            for (const target of this.indexEntries()) if (!admitted(target)) target.hint.value++;
+          }
           if (!this.listRefs) this.markListsStale();
           else {
-            if (!admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", imageOffered || listOnly || !this.listPages.state.peek().loaded);
+            if ((globalMembership || imageOffered) && !admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", imageOffered || listOnly || !this.listPages.state.peek().loaded);
             if (this.bandFilter()) {
-              if (!admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", imageOffered || listOnly);
-              if (!admitted(this.pinnedPages) && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
+              if ((globalMembership || imageOffered) && !admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", imageOffered || listOnly);
+              if ((globalMembership || imageOffered) && !admitted(this.pinnedPages) && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
             }
-            for (const pages of this.childPages.values()) if (!admitted(pages)) this.requestHintedIndex(this.indexKey(pages));
-            this.refreshChildTotals();
+            if (globalMembership || imageOffered) {
+              for (const pages of this.childPages.values()) if (!admitted(pages)) this.requestHintedIndex(this.indexKey(pages));
+              this.refreshChildTotals();
+            }
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
           // Image offers reconcile each index separately. Exact reads for independent row consumers still run.
-          const rows = f.thread_ids.filter(id => (f.list && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
-          if (rows.length) void this.refreshThreadRows(rows, f.list,
+          const rows = f.thread_ids.filter(id => (this.listRefs > 0 && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
+          if (rows.length) void this.refreshThreadRows(rows, this.listRefs > 0,
             replaceMain || admitted(this.listPages), replaceArchive || admitted(this.archivePages), false, imageOffered); }
         for (const id of f.thread_ids) {
           this.invalidateThreadReads(id);
@@ -1974,8 +1982,39 @@ export class ShellboyData {
     });
     // Archiving, unarchiving, a new parent or a changed filter field can move a Thread into or out of the Archive band.
     const archiveMayChange = shapeChanged || filterMembershipMayChange || ids.some(id => before.get(id)?.archived_at !== after.get(id)?.archived_at);
-    if (listChanged && !mainReplaced && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) void this.requestList(shapeChanged);
-    if (listChanged && !archiveReplaced && archiveMayChange) this.ensureBandDemand("archive");
+    if (listChanged && this.listRefs > 0) {
+      const changedParents = new Set<string>();
+      let pinMembership = false;
+      for (const id of ids) {
+        const old = before.get(id), row = after.get(id);
+        if (old?.parent_thread_id !== row?.parent_thread_id || old?.archived_at !== row?.archived_at) {
+          if (old?.parent_thread_id) changedParents.add(old.parent_thread_id);
+          if (row?.parent_thread_id) changedParents.add(row.parent_thread_id);
+        }
+        if (old?.has_children !== row?.has_children) changedParents.add(id);
+        if (old?.tags?.includes("pin") !== row?.tags?.includes("pin") ||
+            (old?.tags?.includes("pin") && old.archived_at !== row?.archived_at)) pinMembership = true;
+      }
+      if (changedParents.size) {
+        for (const pages of this.childPages.values()) if (pages.parent && changedParents.has(pages.parent.threadId)) {
+          pages.hint.value++;
+          this.requestHintedIndex(this.indexKey(pages));
+        }
+        this.refreshChildTotals();
+      }
+      if (pinMembership && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) {
+        this.pinnedPages.hint.value++;
+        this.ensureBandDemand("pinned");
+      }
+    }
+    if (listChanged && !mainReplaced && (shapeChanged || filterMembershipMayChange) && this.listRefs > 0) {
+      this.listPages.hint.value++;
+      void this.requestList(shapeChanged);
+    }
+    if (listChanged && !archiveReplaced && archiveMayChange) {
+      this.archivePages.hint.value++;
+      this.ensureBandDemand("archive");
+    }
     return admitted && out.value.next_cursor === undefined;
   }
 
