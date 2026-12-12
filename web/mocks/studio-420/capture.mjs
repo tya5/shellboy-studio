@@ -31,29 +31,32 @@ try {
           render.id = `panel-page-${view}`;
           render.setAttribute('aria-labelledby', `panel-tab-${view}`);
           // The interpolated values are fixed synthetic fixture literals, never owner text.
-          const childChip = document.querySelector('#mock420-marks .children-chip').outerHTML;
-          const section = (name, content, count) => `<section class="mock420-section"><h3>${name}${count === 2 ? childChip : ''}</h3>${content}</section>`;
-          const link = label => `<a class="nav-link mock420-link" href="#">${label}</a>`;
+          const section = (name, content, count) => `<section class="mock420-section"><div data-mock-group="${name}" ${count ? `data-count="${count}"` : ''}></div><div class="mock420-rows">${content}</div></section>`;
+          const link = (label, touch = true) => `<a class="nav-link ${touch ? 'mock420-link' : ''}" href="#">${label}</a>`;
           const mark = name => document.querySelector(`#mock420-marks [data-status="${name}"]`).outerHTML;
-          const row = (title, meta, state = '', code = false) => `<div class="mock420-row"><div class="mock420-line"><strong>${title}</strong>${state}</div>${meta ? `<${code ? 'code' : 'small'}>${meta}</${code ? 'code' : 'small'}>` : ''}</div>`;
-          const disclosure = (label, contents, open = false) => `<details ${open ? 'open' : ''}><summary>${label}</summary><div class="mock420-details">${contents}</div></details>`;
+          const icon = name => document.querySelector(`#mock420-marks [data-mock-icon="${name}"]`).innerHTML;
+          const row = (leading, title, meta, action = '') => `<div class="mock420-row"><span class="mock420-leading">${leading}</span><div class="mock420-fact"><div class="mock420-title">${title}</div>${meta ? `<div class="mock420-meta">${meta}</div>` : ''}${action}</div></div>`;
+          const disclosure = (glyph, label, contents, open = false) => `<details ${open ? 'open' : ''}><summary><span class="mock420-summary">${icon(glyph)} ${label}</span></summary><div class="mock420-details">${contents}</div></details>`;
           if (view === 'decisions') render.innerHTML = [
-            section('For you', `<div class="mock420-row"><strong>${ask}</strong><small>Child thread / ${children[0].title}</small>${link('Open in Inbox')}</div>`),
-            section('Thread requests', '<small>None</small>'),
+            section('For you', row(mark('awaiting'), ask, `Child thread / ${children[0].title}`, link('Open in Inbox'))),
+            section('Thread requests', '<div class="mock420-meta">None</div>'),
           ].join('');
           if (view === 'activity') render.innerHTML = [
-            section('Work', row('Run search tests', shell, mark('running'), true) + link('Open execution') +
-              row('Queued message', `Held by: ${link('Run search tests')}`, mark('waiting')) + link('Jump to message')),
+            section('Work', row(mark('running'), 'Run search tests', `Running · <code>${shell}</code>`, link('Open execution')) +
+              row(mark('waiting'), 'Queued message', `Held by: ${link('Run search tests', false)}`, link('Jump to message'))),
             section('Direct children',
-              row(children[0].title, '', mark('awaiting')) + link('Decisions') +
-              row(children[1].title, children[1].excerpt, mark('error')), 2),
+              row(mark('awaiting'), children[0].title, 'Awaiting you', link('Decisions')) +
+              row(mark('error'), children[1].title, `Failed · ${children[1].excerpt}`), 2),
           ].join('');
           if (view === 'thread') render.innerHTML = [
-            section('Outputs & attachments', row(pages['artifact.list'][0].latest.title, 'Artifact / v1') + row('query-samples.txt', 'Input attachment / Applied')),
-            section('Usage', disclosure('Usage & compactions', '<dl><dt>Conversation</dt><dd>Unavailable</dd><dt>Summary</dt><dd>Unavailable</dd><dt>Recent compactions</dt><dd>None</dd></dl>')),
-            section('Settings', disclosure('Thread settings', '<p>Instructions / General / Connections / Compaction</p>') + disclosure('Automation', `<dl><dt>${pages['service.list'][0].name}</dt><dd>Stopped</dd><dt>${pages['schedule.list'][0].description}</dt><dd>On</dd><dt>${pages['context.list'][0].name}</dt><dd>Command</dd></dl>`, true)),
+            section('Outputs & attachments', row(icon('artifact.text'), pages['artifact.list'][0].latest.title, 'Artifact / v1') + row(icon('panel.attachment'), 'query-samples.txt', 'Input attachment / Applied')),
+            section('Usage', disclosure('panel.information', 'Usage & compactions', '<dl><dt>Conversation</dt><dd>Unavailable</dd><dt>Summary</dt><dd>Unavailable</dd><dt>Recent compactions</dt><dd>None</dd></dl>')),
+            section('Settings', disclosure('settings.applicationPanel', 'Thread settings', '<p>Instructions / General / Connections / Compaction</p>') + disclosure('work.command', 'Automation', `<dl><dt>${pages['service.list'][0].name}</dt><dd>Stopped</dd><dt>${pages['schedule.list'][0].description}</dt><dd>On</dd><dt>${pages['context.list'][0].name}</dt><dd>Command</dd></dl>`, true)),
           ].join('');
           root.replaceChildren(strip, render);
+          for (const group of render.querySelectorAll('[data-mock-group]')) {
+            window.mock420Group(group, group.dataset.mockGroup, group.dataset.count && Number(group.dataset.count));
+          }
           const sheetHeading = root.closest('dialog')?.querySelector('h2');
           window.mock420Tabs(strip, view, root.closest('dialog') ? 'sheet' : 'dock', sheetHeading);
         }, { view });
@@ -63,6 +66,21 @@ try {
       if (view !== 'before' && await panel.getByRole('tab').count() !== 3) throw Error('Shared three-tab panel did not mount');
       const pageScope = view === 'before' ? panel : panel.getByRole('tabpanel');
       if (view !== 'before') {
+        const typography = await pageScope.evaluate(el => {
+          const label = el.querySelector('.group-label');
+          const item = el.querySelector('.mock420-title');
+          const ls = getComputedStyle(label), ts = getComputedStyle(item);
+          return { pass: parseFloat(ls.fontSize) < parseFloat(ts.fontSize) && ls.color !== ts.color && ts.fontWeight === '500', label: [ls.fontSize, ls.fontWeight, ls.color], title: [ts.fontSize, ts.fontWeight, ts.color] };
+        });
+        if (!typography.pass) throw Error(`Group label is not distinct from content: ${size}/${view} ${JSON.stringify(typography)}`);
+        const overlap = await panel.locator('[role=tab]').evaluateAll(tabs => tabs.some(tab => {
+          const label = tab.querySelector('.panel-tab-label');
+          const badge = tab.querySelector('.panel-tab-count-slot .panel-tab-count');
+          if (!label || !badge || !label.getClientRects().length || !badge.getClientRects().length) return false;
+          const a = label.getBoundingClientRect(), b = badge.getBoundingClientRect();
+          return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        }));
+        if (overlap) throw Error(`Tab badge overlaps label: ${size}/${view}`);
         const end = await pageScope.locator('section').last().boundingBox();
         if (!end || end.y + end.height > height + 1) throw Error(`Last section clipped: ${size}/${view} ${JSON.stringify(end)}`);
       }

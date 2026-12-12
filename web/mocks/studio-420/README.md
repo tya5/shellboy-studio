@@ -12,3 +12,9 @@ Round 2 applies the [shared scannable-panel rule](https://github.com/tya5/shellb
 Pattern references: [APG Tabs](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/), [APG Modal Dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/), and Studio's existing PanelTabs and WorkSheet contracts. The after captures reuse the real PanelTabs and StatusMark components, the direct-child count chip, and the shared text-link treatment. Flat rows, a short source token, and collapsed detail replace explanatory chrome. The markup stages visible states only: the proposed jumps, tab behavior, focus, and editing are not implemented or qualified by these images.
 
 To reproduce, install the locked web dependencies, run `npm exec -- vite --host 127.0.0.1 --port 4420 --strictPort` from this directory, then run `PLAYWRIGHT_ROOT=/path/to/disposable node capture.mjs` with Chrome and `playwright-core` installed in that disposable directory. Captured viewports are 1440 x 900 and 390 x 844 CSS pixels.
+
+## Round 3
+
+The [public reference captures](https://github.com/tya5/shellboy-studio/issues/420#issuecomment-7644126700) precede the redraw. Run `PLAYWRIGHT_ROOT=/path/to/tools node capture-references.cjs` to recapture them; pass capture names to run a subset. GitHub is live markup, other references are the vendors' published images or demo footage. No installed app state is used.
+
+Fixed labels use ListDivider and the caption/500/muted group-label tokens; fact titles use body/500/foreground, followed by one muted metadata block. Existing semantic row marks lead; spacing replaces rules. The mock overrides the legacy `.details h3` rule only inside the overlay so ListDivider has its intended caption typography. The shared PanelTabs badge slot is previewed without touching the mounted product CSS. The capture asserts distinct computed label and title styles, no tab label/badge intersection, and an unclipped last section on both viewports.
