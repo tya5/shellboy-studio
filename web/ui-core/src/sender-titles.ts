@@ -92,7 +92,7 @@ export class SenderTitles {
       if (!this.valid(f)) return;
       const result = await this.ops.threadGet({ owner: this.owner, threadId: entry.id }, { cancel: f.cancel });
       if (!this.valid(f) || entry.cacheVersion !== f.cacheVersion) return;
-      if (result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string') {
+      if (result.ok) {
         this.write(entry, { state: 'ready', title: result.value.title });
       }
     }).catch(() => { /* A rejected read leaves the retained title unresolved. */ }).finally(() => {

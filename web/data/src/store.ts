@@ -917,7 +917,7 @@ export class ShellboyData {
         const observation = e.observation.peek();
         const refused = windowRefusal(observation, !closed, this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
         if (refused) return refused;
-        const receipt = { thread: threadId, ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.readHint };
+        const receipt = { ownerEpoch: this.readQualificationEpoch, liveEpoch: e.live.epoch, hint: observation.readHint };
         const owner = this.owner.peek();
         const out = await this.operations.historyWindow(e.context, args, { cancel });
         if (out.ok && args.include_placement) {

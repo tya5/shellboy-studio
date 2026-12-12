@@ -762,7 +762,7 @@ export class AppModel {
           void (async () => {
             const out = await this.ops.messageReceipt(handle.context, id, { cancel, ...(exact ? { selectedInstance: instance } : {}) });
             if (!current()) return;
-            const fact = out.ok && out.value.thread_id === handle.threadId ? out.value.receivedAsk : undefined;
+            const fact = out.ok ? out.value.receivedAsk : undefined;
             const prior = rows.peek(key);
             if (fact && (!prior || !isTerminalAsk(prior.fact))) save(key, { fact, exact: true });
             let outcome: TrimAskSettlement | undefined;
@@ -867,7 +867,7 @@ export class AppModel {
           if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
           read.pending = undefined;
           batch(() => {
-            if (out.ok && out.value.thread_id === handle.threadId) {
+            if (out.ok) {
               read.last = { kind: "qualified", tick };
               if (executionId && evidence) read.consumed.set(executionId, evidence);
               const message = out.value;

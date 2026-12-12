@@ -87,9 +87,9 @@ describe('bounded current sender title resolution',()=>{
     expect(r.resolver.values.value.get('party')).toEqual({state:'ready',title:'Current title'});
     expect(r.calls).toHaveLength(1);
   });
-  it.each(['error','mismatch'])('retains ID fallback for %s and does not retry automatically',async mode=>{
+  it('retains ID fallback after a failed read and does not retry automatically',async ()=>{
     const r=rig();r.resolver.update('owner/view',['one']);await flush();
-    if(mode==='error')r.calls[0]!.resolve({ok:false,error:{kind:'owner',code:'unsupported',message:'synthetic'}});else r.ok(0,'wrong','Not this sender');
+    r.calls[0]!.resolve({ok:false,error:{kind:'owner',code:'unsupported',message:'synthetic'}});
     await flush();for(let n=0;n<20;n++)r.resolver.update('owner/view',['one']);await flush();
     expect(r.calls).toHaveLength(1);expect(r.resolver.values.value.get('one')).toEqual({state:'unresolved'});
   });

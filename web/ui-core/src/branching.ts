@@ -312,7 +312,6 @@ export class Branches {
     let rev = paths.get(id);
     for (const w of [guard, s]) {
       if (!w) continue;
-      if (w.thread_id !== id) return false;
       this.observe(w);
       if (selectionRevision !== w.revision || (rev ?? w.revision) !== w.revision || this.seen.get(id) !== w.revision ||
           (size !== undefined && size !== w.total) ||
@@ -351,7 +350,7 @@ export class Branches {
       void this.history(family, { thread_id: need.threadId, ...args }, cancel).then(async out => {
         if (cancel.cancelled) return;
         const fail = () => { this.failed.add(key); this.lanes.touch(); };
-        if (out.ok && out.value.thread_id === need.threadId) {
+        if (out.ok) {
           await this.extend(out.value, family, cancel, fail);
         } else fail();
         if (!cancel.cancelled) { this.pending.delete(key); this.drain(); }
@@ -369,7 +368,7 @@ export class Branches {
     this.opening.value = new Set([key]); this.openFailed.value = new Set();
     const out = await this.history(family, { thread_id: id, ...(anchor ? { ordinal: from - 1, expect_node_id: anchor, after: count } : { ordinal: from, after: count - 1 }) }, cancel);
     if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
-    const result = out.ok && out.value.thread_id === id ? await this.admit(family, id, cancel, out.value) : false;
+    const result = out.ok ? await this.admit(family, id, cancel, out.value) : false;
     if (cancel.cancelled || family !== this.graphFamily.peek() || !this.graphCurrent.peek()) return;
     batch(() => {
       this.opening.value = new Set();

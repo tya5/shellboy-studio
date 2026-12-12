@@ -119,7 +119,7 @@ export function threadRefresh(s: ObservationState | undefined, history: boolean,
 
 export const advancesLiveEpoch = (reason: PreviewDiscardReason): boolean => reason !== "resync";
 
-export type WindowReceipt = { thread: string; ownerEpoch: number; liveEpoch: number; hint: number };
+export type WindowReceipt = { ownerEpoch: number; liveEpoch: number; hint: number };
 export function windowRefusal(s: ObservationState, handleOpen: boolean, supported: boolean): ReadRejection | undefined {
   if (!handleOpen || s.lifetime !== "reading") return { ok: false, error: { kind: "cancelled", message: "thread is not being read" } };
   if (!supported) return { ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } };
@@ -133,6 +133,5 @@ export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: P
     || receipt.hint !== s.readHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
     return { ok: false, error: { kind: "cancelled", message: "The selected Core changed" }, ...(out.source && { source: out.source }) };
   }
-  if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" }, source: out.source };
   return out;
 }
