@@ -552,7 +552,7 @@ export class ConversationWindow {
       saved: snapshot.promotedReply,
     }) : undefined;
     const displayPlan = composeConversationDisplayPlan({ generation: snapshot.generation, revision: snapshot.revision,
-      capability, rows: snapshot.rows, canonicalProjection: input.canonicalProjection, projection: input.projection,
+      capability, rows: snapshot.rows, firstOrdinal: snapshot.range?.first, canonicalProjection: input.canonicalProjection, projection: input.projection,
       userDecision: input.decision, scope: input.scope, coverage: input.coverage, tailProgressTurn: input.tailProgressTurn, exactReply }, retained).plan;
     const binding = this.currentThread;
     if (!binding) return undefined;

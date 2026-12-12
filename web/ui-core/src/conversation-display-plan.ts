@@ -28,6 +28,10 @@ export interface ConversationDisplayPlanEntry {
 export interface DisplayCohortVersion { readonly accepted: readonly { readonly operationId: string; readonly phase: string; readonly messageId?: string }[]; readonly pending?: { readonly operationId: string; readonly phase: string }; }
 export interface OwnUserDecision { readonly cohortVersion: DisplayCohortVersion; readonly localRegion: OwnSendLocalRegion; }
 
+export interface AcceptedWorkGroup extends WorkGroup {
+  readonly openOlderEdge: boolean;
+}
+
 export interface ConversationDisplayPlan {
   readonly acceptedGeneration: number;
   readonly tailProgressTurn?: string;
@@ -37,7 +41,7 @@ export interface ConversationDisplayPlan {
   readonly coverage: "complete" | "unavailable";
   readonly entries: readonly ConversationDisplayPlanEntry[];
   readonly sequence: readonly ConversationSequence[];
-  readonly workGroups: readonly WorkGroup[];
+  readonly workGroups: readonly AcceptedWorkGroup[];
   readonly partitionUnknownKeys: readonly string[];
   readonly cohortKey: string;
   readonly cohortVersion: DisplayCohortVersion;
@@ -54,6 +58,7 @@ export interface AcceptedPublicationInput {
   readonly revision: number | undefined;
   readonly capability: AcceptedCapability;
   readonly rows: readonly HistoryItem[];
+  readonly firstOrdinal: number | undefined;
   readonly projection: SavedItemProjection;
   readonly canonicalProjection: SavedItemProjection;
   readonly userDecision: OwnUserDecision;
@@ -122,7 +127,10 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     const captured = work.get(item.key);
     return Object.freeze({ item, body, lifetime, ...(captured ? { work: captured } : {}) });
   });
-  return Object.freeze({ tailProgressTurn: input.tailProgressTurn, exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups: Object.freeze([...(input.projection.workGroups ?? [])]), partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
+  const workGroups = Object.freeze((input.projection.workGroups ?? []).map((group, index): AcceptedWorkGroup => Object.freeze({
+    ...group, openOlderEdge: index === 0 && (input.firstOrdinal ?? 0) > 0 && group.continuationBefore !== "closed",
+  })));
+  return Object.freeze({ tailProgressTurn: input.tailProgressTurn, exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups, partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
 }
 
 

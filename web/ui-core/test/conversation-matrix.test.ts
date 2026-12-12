@@ -4,44 +4,44 @@ import type { HistoryItem, HistorySavedItem } from "../../data/src/protocol";
 const text: HistorySavedItem = { kind: "text", item_identity: "body", text: "safe typed text", text_complete: true };
 const call: HistorySavedItem = { kind: "tool_call", item_identity: "call", execution_ids: ["execution"] };
 const reasoning: HistorySavedItem = { kind: "reasoning_unavailable", item_identity: "reason" };
-const rows: readonly { name: string; node: HistoryItem; kind: string; semantic: string }[] = [
-  { name: "01 user human", node: { kind: "user", provenance: { sender: { kind: "human" } }, items: [text] }, kind: "user", semantic: "conversation" },
-  { name: "02 user model", node: { kind: "user", provenance: { sender: { kind: "model" } }, items: [text] }, kind: "user", semantic: "conversation" },
-  { name: "03 user external_cli", node: { kind: "user", provenance: { sender: { kind: "external_cli" } }, items: [text] }, kind: "user", semantic: "conversation" },
-  { name: "04 user unknown sender", node: { kind: "user", provenance: { sender: { kind: "unknown" } }, items: [text] }, kind: "user", semantic: "conversation" },
-  { name: "05 assistant authoritative TEXT any phase", node: { kind: "assistant_response", phase: "arbitrary", items: [text] }, kind: "text", semantic: "conversation" },
-  { name: "06 assistant tool_call function_call", node: { kind: "assistant_response", items: [call] }, kind: "tool", semantic: "work" },
-  { name: "07 assistant reasoning readable contract absent", node: { kind: "assistant_response", items: [reasoning] }, kind: "reasoning_unavailable", semantic: "work" },
-  { name: "08 encrypted opaque empty reasoning", node: { kind: "reasoning_unavailable", items: [] }, kind: "reasoning_unavailable", semantic: "work" },
-  { name: "09 tool_result ordinary typed text is tool not unavailable", node: { kind: "tool_result", items: [text], executions: [{ execution_id: "execution" }] }, kind: "tool", semantic: "work" },
-  { name: "10 spill", node: { kind: "spill", items: [], spill_tools: { status: "known", truncated: false, items: [{ call_id: "call", execution_id: "execution" }] } }, kind: "tool", semantic: "work" },
-  { name: "11 summary", node: { kind: "summary", items: [text] }, kind: "summary", semantic: "conversation" },
-  { name: "12 event", node: { kind: "event", items: [text] }, kind: "record", semantic: "work" },
-  { name: "13 context context_note", node: { kind: "context_note", items: [text] }, kind: "record", semantic: "work" },
-  { name: "14 model_stream_observation observation", node: { kind: "model_stream_observation", items: [text] }, kind: "record", semantic: "work" },
-  { name: "15 message notification record", node: { kind: "message", items: [text] }, kind: "record", semantic: "work" },
-  { name: "16 interruption_details", node: { kind: "interruption_details", items: [text] }, kind: "interruption", semantic: "work" },
-  { name: "17 interruption_context", node: { kind: "interruption_context", items: [text] }, kind: "interruption", semantic: "work" },
-  { name: "18 incomplete_response", node: { kind: "incomplete_response", items: [text] }, kind: "interruption", semantic: "work" },
-  { name: "19 interrupted_wait", node: { kind: "interrupted_wait", items: [text] }, kind: "interruption", semantic: "work" },
-  { name: "20 legacy assistant without safe text authority", node: { kind: "assistant", excerpt: "private aggregate" }, kind: "record", semantic: "work" },
-  { name: "21 genuine unavailable actual reason", node: { kind: "assistant_response", items: null, items_unavailable_reason: "response_budget" }, kind: "unavailable", semantic: "work" },
-  { name: "22 unknown bookkeeping internal", node: { kind: "future-internal", items: [text] }, kind: "record", semantic: "work" },
-  { name: "23 definitively empty ordinary", node: { kind: "assistant_response", items: [] }, kind: "ordinaryEmpty", semantic: "conversation" },
+const rows: readonly { name: string; node: HistoryItem; kind: string; semantic: string; admitted: boolean }[] = [
+  { name: "01 user human", node: { kind: "user", provenance: { sender: { kind: "human" } }, items: [text] }, kind: "user", semantic: "conversation", admitted: true },
+  { name: "02 user model", node: { kind: "user", provenance: { sender: { kind: "model" } }, items: [text] }, kind: "user", semantic: "conversation", admitted: true },
+  { name: "03 user external_cli", node: { kind: "user", provenance: { sender: { kind: "external_cli" } }, items: [text] }, kind: "user", semantic: "conversation", admitted: true },
+  { name: "04 user unknown sender", node: { kind: "user", provenance: { sender: { kind: "unknown" } }, items: [text] }, kind: "user", semantic: "conversation", admitted: true },
+  { name: "05 assistant authoritative TEXT any phase", node: { kind: "assistant_response", phase: "arbitrary", items: [text] }, kind: "text", semantic: "conversation", admitted: true },
+  { name: "06 assistant tool_call function_call", node: { kind: "assistant_response", items: [call] }, kind: "tool", semantic: "work", admitted: true },
+  { name: "07 assistant reasoning readable contract absent", node: { kind: "assistant_response", items: [reasoning] }, kind: "reasoning_unavailable", semantic: "work", admitted: true },
+  { name: "08 encrypted opaque empty reasoning", node: { kind: "reasoning_unavailable", items: [] }, kind: "reasoning_unavailable", semantic: "work", admitted: true },
+  { name: "09 tool_result ordinary typed text is tool not unavailable", node: { kind: "tool_result", items: [text], executions: [{ execution_id: "execution" }] }, kind: "tool", semantic: "work", admitted: true },
+  { name: "10 spill", node: { kind: "spill", items: [], spill_tools: { status: "known", truncated: false, items: [{ call_id: "call", execution_id: "execution" }] } }, kind: "tool", semantic: "work", admitted: true },
+  { name: "11 summary", node: { kind: "summary", items: [text] }, kind: "summary", semantic: "conversation", admitted: true },
+  { name: "12 event", node: { kind: "event", items: [text] }, kind: "record", semantic: "work", admitted: false },
+  { name: "13 context context_note", node: { kind: "context_note", items: [text] }, kind: "record", semantic: "work", admitted: false },
+  { name: "14 model_stream_observation observation", node: { kind: "model_stream_observation", items: [text] }, kind: "record", semantic: "work", admitted: false },
+  { name: "15 message notification record", node: { kind: "message", items: [text] }, kind: "record", semantic: "work", admitted: false },
+  { name: "16 interruption_details", node: { kind: "interruption_details", items: [text] }, kind: "interruption", semantic: "work", admitted: true },
+  { name: "17 interruption_context", node: { kind: "interruption_context", items: [text] }, kind: "interruption", semantic: "work", admitted: true },
+  { name: "18 incomplete_response", node: { kind: "incomplete_response", items: [text] }, kind: "interruption", semantic: "work", admitted: true },
+  { name: "19 interrupted_wait", node: { kind: "interrupted_wait", items: [text] }, kind: "interruption", semantic: "work", admitted: true },
+  { name: "20 legacy assistant without safe text authority", node: { kind: "assistant", excerpt: "private aggregate" }, kind: "record", semantic: "work", admitted: true },
+  { name: "21 genuine unavailable actual reason", node: { kind: "assistant_response", items: null, items_unavailable_reason: "response_budget" }, kind: "unavailable", semantic: "work", admitted: true },
+  { name: "22 unknown bookkeeping internal", node: { kind: "future-internal", items: [text] }, kind: "record", semantic: "work", admitted: true },
+  { name: "23 definitively empty ordinary", node: { kind: "assistant_response", items: [] }, kind: "ordinaryEmpty", semantic: "conversation", admitted: true },
 ];
 describe("FINAL Section2 canonical node/item matrix", () => {
   for (const row of rows) it(`legacy crosspath ${row.name}`, async () => {
     const { materializeHistoryPresentation } = await import("../src/conversation");
     const result = materializeHistoryPresentation([{ node_id: "canonical-node", ...row.node, executions: [{ execution_id: "execution" }] }]).rows;
     if (row.semantic === "conversation") expect(result.some(entry => entry.type === "message" || entry.type === "note" && entry.kind === "ordinaryEmpty")).toBe(true);
-    else expect(result.some(entry => entry.type === "note" && entry.kind === row.kind)).toBe(!/^1[2-5]/.test(row.name));
+    else expect(result.some(entry => entry.type === "note" && entry.kind === row.kind)).toBe(row.admitted);
     expect(result.some(entry => entry.type === "steps")).toBe(true);
     expect(JSON.stringify(result)).not.toContain("private aggregate");
   });
 
   for (const row of rows) it(row.name, () => {
     const out = projectHistoryWindowItems({ keyScope: ["owner", "thread"], revision: 1, nodes: [{ node_id: "node", ...row.node }] });
-    if (/^1[2-5]/.test(row.name)) {
+    if (!row.admitted) {
       expect(out.projection.sequence).toEqual([]);
       expect(out.projection.workGroups).toEqual([]);
       return;
@@ -49,7 +49,7 @@ describe("FINAL Section2 canonical node/item matrix", () => {
     expect(out.projection.items[0]?.source.kind).toBe(row.kind);
     expect(out.projection.sequence?.[0]?.kind).toBe(row.semantic);
     if (row.semantic === "work") expect(out.projection.workGroups).toHaveLength(1);
-    if (row.kind === "interruption") expect(out.projection.workGroups?.[0]?.interrupted).toBe(true);
+    if (row.kind === "interruption") expect(out.projection.workGroups?.[0]?.heading.interrupted).toBe(1);
     if (!["tool"].includes(row.kind)) expect(out.projection.workGroups?.[0]?.toolItemKeys ?? []).toEqual([]);
     expect(JSON.stringify(out.projection)).not.toContain("private aggregate");
     if (row.kind === "unavailable") expect(out.projection.items[0]?.source).toMatchObject({ reason: "response_budget" });
@@ -164,8 +164,8 @@ it("four Work category counts exclude duplicate associated tool rows and retain 
     { node_id: "event", kind: "event", provenance: { notification: { kind: "turn_started" } }, items: [text] },
     { node_id: "problem", kind: "interrupted_wait", items: [] },
   ] });
-  expect(out.projection.workGroups?.[0]?.categoryCounts).toEqual({ Tools: 1, Reasoning: 1, Notifications: 1, Problems: 1 });
-  expect(out.projection.workGroups?.[0]?.interrupted).toBe(true);
+  expect(out.projection.workGroups?.[0]?.heading).toEqual({ tools: 1, reasoning: 1, notifications: 1, interrupted: 1, notShown: 0 });
+  expect(out.projection.workGroups?.[0]?.heading.interrupted).toBe(1);
 });
 it("row04 missing structured sender is receivedUnknown, never inferred human from role or text", async () => {
   const { classifySavedHistoryCase, projectLegacyHistoryItems } = await import("../src/conversation-items");

@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useMemo } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
 import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
-import { canonicalSavedItemKey } from "../../../ui-core/src/conversation-items";
+import { canonicalSavedItemKey, type WorkGroup } from "../../../ui-core/src/conversation-items";
 import type { PendingOwnMessage } from '../../../ui-core/src/model';
 import type { PositionedOwnSendRow } from '../../../ui-core/src/own-send-presentation';
 
@@ -16,8 +16,6 @@ export interface ConversationItem {
   readonly presentationContainer?: string;
 }
 export interface ConversationToolSummary {
-  continuationBefore?: "unknown" | "closed";
-  continuationAfter?: "unknown" | "closed";
   anchorKey: string;
   memberKeys: readonly string[];
   executionIds: readonly string[];
@@ -25,24 +23,11 @@ export interface ConversationToolSummary {
 export interface WindowedWorkGroup {
   readonly headingRef?: RefCallback<HTMLElement>;
 }
-export interface ConversationWorkGroup {
-  readonly categoryCounts?: Readonly<Record<"Tools" | "Reasoning" | "Notifications" | "Problems", number>>;
-  key: string;
-  firstMemberKey: string;
-  memberKeys: readonly string[];
-  executionIds: readonly string[];
-  toolItemKeys: readonly string[];
-  unknownToolCount: number;
-  interrupted: boolean;
-  continuationBefore?: "unknown" | "closed";
-  continuationAfter?: "unknown" | "closed";
-}
-
-interface Props {
+interface Props<Group extends WorkGroup> {
   ordinalByNode?: ReadonlyMap<string, number>;
   sequence?: readonly ({ kind: "conversation"; itemKey: string } | { kind: "work"; groupKey: string })[];
-  workGroups?: readonly ConversationWorkGroup[];
-  renderWorkGroup?: (group: ConversationWorkGroup, children: ComponentChildren, window?: WindowedWorkGroup) => ComponentChildren;
+  workGroups?: readonly Group[];
+  renderWorkGroup?: (group: Group, children: ComponentChildren, window?: WindowedWorkGroup) => ComponentChildren;
   groupOpen?: ReadonlyMap<string, boolean>;
   items: readonly ConversationItem[];
   toolSummaries?: readonly ConversationToolSummary[];
@@ -63,10 +48,10 @@ function localKey(tail: PositionedOwnSendRow): string {
 }
 
 /** Projection owns classification and membership; presentation only follows its sequence. */
-export function ConversationItems({ items, toolSummaries = [], renderItem, renderHeading, renderBefore, trailing, isItemAbsent, isItemHidden, sequence, workGroups, renderWorkGroup,localRegion, ordinalByNode, groupOpen }: Props) {
+export function ConversationItems<Group extends WorkGroup>({ items, toolSummaries = [], renderItem, renderHeading, renderBefore, trailing, isItemAbsent, isItemHidden, sequence, workGroups, renderWorkGroup,localRegion, ordinalByNode, groupOpen }: Props<Group>) {
   const normalizedSequence = sequence ?? (localRegion ? items.map(item => ({ kind: "conversation" as const, itemKey: item.key })) : undefined);
   const normalizedGroups = workGroups ?? [];
-  const normalizedRenderWorkGroup = renderWorkGroup ?? ((_group: ConversationWorkGroup, children: ComponentChildren) => children);
+  const normalizedRenderWorkGroup = renderWorkGroup ?? ((_group: Group, children: ComponentChildren) => children);
   const viewport = useContext(conversationViewport);
   const indexed = useMemo(() => {
     if (!normalizedSequence) return undefined;
@@ -117,7 +102,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     }
     return positions;
   }, [tailRows]);
-  type Slot = { key: string; item?: ConversationItem; group?: ConversationWorkGroup; container?: string; heading?: boolean; headingIndex?: number; local?: PositionedOwnSendRow };
+  type Slot = { key: string; item?: ConversationItem; group?: Group; container?: string; heading?: boolean; headingIndex?: number; local?: PositionedOwnSendRow };
   const standalone = viewport === undefined;
   const slots = useMemo(() => {
     if (!indexed || !normalizedSequence) return [];

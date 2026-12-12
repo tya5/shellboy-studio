@@ -109,11 +109,6 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
       break;
     }
     case "unknown-problem": label = "Unsupported item"; text = facts.nodeKind ? "Item details are not supported" : "The item kind was not provided"; break;
-    case "client-terminal": {
-      label = "Saved-history confirmation";
-      return undefined;
-      break;
-    }
   }
   return Object.freeze({ iconRole, typeAccessibleLabel: label, contentLabel: Object.freeze({ text, context: Object.freeze(context.map(value => Object.freeze(value))) }), state: state ? Object.freeze(state) : null, detailPolicy: detail });
 }
