@@ -1,3 +1,5 @@
+import { OwnerThreadSelection } from "../layout/owner-thread-selection";
+import { useContext } from "preact/hooks";
 import { useShellExtent } from "../system/shell-extent";
 import { ShellPriority } from "./ShellPriority";
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
@@ -84,6 +86,7 @@ export function AppSidebarOccurrence({ node, presentation, flat, selected, t, la
   node: SidebarOccurrence; presentation: ThreadPresentation; flat: boolean; selected?: string; t: Translate;
   lang: Lang; onFold(open: boolean): void;
 }) {
+  const selection = useContext(OwnerThreadSelection);
   const { occurrence, row, position } = node;
   const id = row.thread_id;
   const { summary: live, status, pending, pendingExact } = presentation;
@@ -95,10 +98,15 @@ export function AppSidebarOccurrence({ node, presentation, flat, selected, t, la
     ...(node.awaiting ? [t("sidebar.childrenAwaiting", { n: number(node.awaiting) })] : []),
     ...(running === undefined ? [] : [t("sidebar.childrenRunning", { n: number(running) })]),
   ].join(lang === "ja" ? "、" : ", ");
-  return <ThreadItem {...slots} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
+  return <ThreadItem {...slots} onSelect={event => {
+    if (selection && !selection.active && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault(); selection.open(selection.threadContext(id));
+    }
+    slots.onSelect?.(event);
+  }} sidebar treePosition={position} linkId={sidebarLinkId(occurrence)}
     href={formatRoute({ view: "conversation", threadId: id })} title={live.title}
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
-    depth={node.depth} current={id === selected} pending={pending} pendingExact={pendingExact}
+    depth={node.depth} current={id === selected && selection?.active !== false} pending={pending} pendingExact={pendingExact}
     lang={lang}
     childrenFold={!flat && row.has_children ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
       label,

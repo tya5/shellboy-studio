@@ -19,7 +19,7 @@
 .side-note{padding:var(--space-8);color:var(--muted);font:var(--type-label)}
 @container app (min-width:900px){
 .shell.nav-collapsed{grid-template-columns:var(--size-shell-rail) minmax(0,1fr)}
-.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .sidehead,.nav-collapsed .side-search,.nav-collapsed .side-list,.nav-collapsed .side-note{display:none}
+.nav-collapsed .brand-label,.nav-collapsed .nav-label,.nav-collapsed .nav-item .count,.nav-collapsed .sidehead,.nav-collapsed .side-search,.nav-collapsed .sidebar-owner-section,.nav-collapsed .side-list,.nav-collapsed .side-note{display:none}
 .nav-collapsed .nav{padding-inline:0}
 .nav-collapsed .nav-item{box-sizing:border-box;width:var(--size-shell-column);justify-content:center;padding-inline:0}
 }

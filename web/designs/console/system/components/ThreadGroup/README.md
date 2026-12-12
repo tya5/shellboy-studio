@@ -28,3 +28,6 @@ Styles: style.css in this directory
 Foldable group headings pair their chevron and label using [Icon alignment](../Icon/README.md).
 
 Sidebar band counts use the body font family at caption size, not the code font.
+
+Owner sections reuse this disclosure for one owner at a time (#442); do not
+aggregate counts across sections. Each section controls its own disclosure.

@@ -140,9 +140,10 @@ Writing never applies a layout. A rejected file falls back to the default; **Use
 default design** clears the selection without affecting the theme.
 
 Version 1 has five named regions. Keep the required parts once in their shown
-regions. To change where `owner-picker` and `awaiting` appear, place them once
-in the sidebar before any Apps. If omitted, Studio places them at the start
-of the sidebar in built-in order. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
+regions. To move `awaiting` or `remote-thread-list`, place each once in the
+sidebar before any Apps. If omitted, Awaiting goes first and the enrolled
+owner list follows the local `thread-list`. The previous `owner-picker`
+placement no longer renders: select a Thread in its owner section instead. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
 are reserved. There are at most 64 nodes and two levels of containers. Append
 `app` parts after the built-in sidebar or footer parts. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
@@ -157,8 +158,8 @@ example Thread ID with the ID of the App's owning Thread):
   "version": 1,
   "regions": {
     "leftSidebar": [
-      {"part":"owner-picker"}, {"part":"awaiting"},
-      {"part":"thread-tools"}, {"part":"thread-list"},
+      {"part":"awaiting"},
+      {"part":"thread-tools"}, {"part":"thread-list"}, {"part":"remote-thread-list"},
       {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
     ],
     "rightSidebar": [{"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]}],

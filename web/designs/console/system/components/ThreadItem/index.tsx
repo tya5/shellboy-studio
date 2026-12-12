@@ -3,7 +3,7 @@ import { formatNumber, isImeKeydown, translator, type Lang } from "../../../../.
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
-import type { ComponentChildren, ComponentProps } from "preact";
+import type { ComponentChildren, ComponentProps, JSX } from "preact";
 import { Button } from "../Button";
 import { ListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
@@ -15,7 +15,7 @@ export function ThreadItemContinuation({ depth, ...props }: ContinuationProps & 
   return <Button {...props} variant="list-action" role="treeitem" class={`thread-tree-continuation ${threadItemDepthClass(depth)}`} />;
 }
 
-export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: () => void; menu?: { label: string; entries: MenuEntry[] } }) {
+export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: JSX.MouseEventHandler<HTMLAnchorElement>; menu?: { label: string; entries: MenuEntry[] } }) {
   const extent = useShellExtent<HTMLAnchorElement>("leading", props.shellLeading ?? false);
   const lang = props.lang ?? "en";
   const pendingNumeral = props.pending > 0 ? `${formatNumber(props.pending, lang)}${props.pendingExact === false ? "+" : ""}` : undefined;
