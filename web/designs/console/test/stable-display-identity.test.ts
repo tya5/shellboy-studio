@@ -2,7 +2,7 @@ import { render } from "../../../test/mounted-render";
 // @vitest-environment happy-dom
 import { expect, it } from "vitest";
 import type { ComponentChildren } from "preact";
-import type { ConversationWorkGroup } from "../screens/ConversationItems";
+import type { WorkGroup } from "../../../ui-core/src/conversation-items";
 import { projectSavedItems, withPresentationContainers, type NormalizedSavedItem } from "../../../ui-core/src/conversation-items";
 
 const saved: NormalizedSavedItem = { nodeId: "node-1", itemIdentity: "node-1:/output/0/content/0", identityDomain: "node", windowRevision: 2, kind: "text", text: "saved", textComplete: true };
@@ -79,7 +79,7 @@ it("keeps one answer container while preserving ordered canonical children", asy
   const containers = new Map(base.items.map(item => [item.key, "answer:a1"]));
   const projection = withPresentationContainers(base, containers);
   const host = document.createElement("div");
-  render(h(ConversationItems, { items: projection.items, sequence: projection.sequence, renderItem: item => h("span", {}, item.source.kind === "text" ? item.source.text : ""), workGroups: [], renderWorkGroup: (_group: ConversationWorkGroup, children: ComponentChildren) => children }), host);
+  render(h(ConversationItems, { items: projection.items, sequence: projection.sequence, renderItem: item => h("span", {}, item.source.kind === "text" ? item.source.text : ""), workGroups: [], renderWorkGroup: (_group: WorkGroup, children: ComponentChildren) => children }), host);
   expect(host.querySelectorAll("[data-answer-container]")).toHaveLength(1);
   expect(host.querySelectorAll(".conversation-answer-child")).toHaveLength(2);
   expect(host.textContent).toContain("saved");
@@ -97,7 +97,7 @@ it("renders one stable host for nonadjacent children while preserving intervenin
     render(h(ConversationItems, {
       items: projection.items,
       sequence: [{ kind: "conversation", itemKey: base.items[0]!.key }, { kind: "work", groupKey: "work-1" }, { kind: "conversation", itemKey: base.items[1]!.key }],
-      workGroups: [{ key: "work-1", firstMemberKey: "work-1", memberKeys: [], executionIds: [], toolItemKeys: [], unknownToolCount: 0, interrupted: false }],
+      workGroups: [{ key: "work-1", firstMemberKey: "work-1", memberKeys: [], executionIds: [], toolItemKeys: [], anchorKey: "work-1", unknownToolCount: 0, heading: { tools: 0, reasoning: 0, notifications: 0, interrupted: 0, notShown: 0 } }],
       renderItem: item => h("span", {}, item.source.kind === "text" ? item.source.text : ""), renderWorkGroup: (_group, children) => h("div", { class: "intervening-work", "data-work-marker": "other-attempt-work" }, [h("span", {}, "other-attempt-work"), children]),
     }), host);
     expect(host.querySelectorAll("[data-answer-container]")).toHaveLength(1);

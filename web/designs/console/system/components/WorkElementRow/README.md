@@ -25,4 +25,4 @@ The toggle callback can receive its disclosure summary as the focus return targe
 
 The leading icon and content label follow [Icon alignment](../Icon/README.md).
 
-A Conversation Work heading counts only admitted detail rows and shows `N+` when the group may continue above the accepted cut, without a separate History read. A saved notification without a supported descriptor does not contribute a row or a count. Live Run and Turn status does not create a Work row; the Conversation viewport owns the separate Working cue.
+The accepted Conversation group publishes heading facts; Console formats them. A Conversation Work heading counts only admitted detail rows and shows `N+` when the group may continue above the accepted cut, without a separate History read. A saved notification without a supported descriptor does not contribute a row or a count. Live Run and Turn status does not create a Work row; the Conversation viewport owns the separate Working cue.

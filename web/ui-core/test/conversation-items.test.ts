@@ -127,7 +127,7 @@ it("FINAL generic tool is visible without fictional execution or detail", () => 
 });
 it("FINAL summaries claim only local membership and retain uncertain edges", () => {
   const out = projectSavedItems([tool("A", "x", "x"), text("B", "e", ""), tool("C", "y", "y"), { nodeId: "C", itemIdentity: "u", revision: "r1", kind: "unknown" }, tool("D", "z", "z")]);
-  expect(out.toolSummaries.map(s => [s.continuationBefore, s.continuationAfter])).toEqual([["unknown", "closed"], ["closed", "unknown"]]);
+  expect(out.toolSummaries.map(s => s.continuationBefore)).toEqual(["unknown", "closed"]);
   expect(out.toolSummaries.map(s => s.executionIds)).toEqual([["x"], ["y", "z"]]);
 });
 

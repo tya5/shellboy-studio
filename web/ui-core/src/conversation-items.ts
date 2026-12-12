@@ -3,9 +3,6 @@ import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnava
 /** Internal normalized contract only. Not a Core wire type or a body adapter. */
 export type WorkCategory = "Tools" | "Reasoning" | "Notifications" | "Problems";
 export const CANONICAL_CASES = {
-  terminalPending: { displayPolicy: "client-terminal", id: "terminalPending", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
-  terminalReading: { displayPolicy: "client-terminal", id: "terminalReading", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
-  terminalSettled: { displayPolicy: "client-terminal", id: "terminalSettled", normalizedKind: "record", classification: "work", headingCategory: "Problems", render: "unsupported", keyPolicy: "canonical", iconRole: "work.unsupported", openPolicy: "closed", toolPolicy: "none" },
   attachment: { id: "attachment", normalizedKind: "attachment", classification: "conversation", headingCategory: null, render: "attachment", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
   human: { id: "human", normalizedKind: "user", classification: "conversation", headingCategory: null, render: "human-message", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
   receivedModel: { id: "receivedModel", normalizedKind: "user", classification: "conversation", headingCategory: null, render: "received-model", keyPolicy: "canonical", iconRole: null, openPolicy: "closed", toolPolicy: "none" },
@@ -124,7 +121,7 @@ export interface SavedItemIdentity {
 }
 
 export interface LiveWorkIdentity {
-  readonly domain: "live" | "receipt";
+  readonly domain: "live";
   readonly namespace?: "work" | "handoff";
   /** Owned answer host, minted by the handoff ledger and never synthesized here. */
   readonly classificationCase?: CanonicalCaseId;
@@ -168,7 +165,6 @@ export interface ToolSummaryMembership {
   readonly memberKeys: readonly string[];
   readonly executionIds: readonly string[];
   readonly continuationBefore?: "unknown" | "closed";
-  readonly continuationAfter?: "unknown" | "closed";
 }
 export interface SavedItemProjection {
   readonly items: readonly ProjectedSavedItem[];
@@ -184,8 +180,7 @@ export interface WorkGroup extends ToolSummaryMembership {
   readonly firstMemberKey: string;
   readonly toolItemKeys: readonly string[];
   readonly unknownToolCount: number;
-  readonly interrupted: boolean;
-  readonly categoryCounts?: Readonly<Record<WorkCategory, number>>;
+  readonly heading: Readonly<{ tools: number; reasoning: number; notifications: number; interrupted: number; notShown: number }>;
 }
 export type ConversationSequence = { readonly kind: "conversation"; readonly itemKey: string } | { readonly kind: "work"; readonly groupKey: string };
 export function classifyConversationItem(item: NormalizedSavedItem): "conversation" | "work" {
@@ -241,16 +236,17 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
   }
   const selectedTools = new Map<string, number>();
   let members: string[] = [], toolKeys: string[] = [], ids: string[] = [];
-  let unknownTools = 0, interrupted = false;
+  let unknownTools = 0, interrupted = 0;
   let categoryCounts: Record<WorkCategory, number> = { Tools: 0, Reasoning: 0, Notifications: 0, Problems: 0 };
   let before: "unknown" | "closed" = "unknown";
-  const flush = (after: "unknown" | "closed") => {
+  const flush = () => {
     if (members.length) {
       const key = JSON.stringify(["work", toolKeys[0] ?? members[0]]);
-      groups.push(Object.freeze({ key, firstMemberKey: members[0]!, anchorKey: members[0]!, memberKeys: Object.freeze(members), executionIds: Object.freeze(ids), toolItemKeys: Object.freeze(toolKeys), unknownToolCount: unknownTools, interrupted, categoryCounts: Object.freeze(categoryCounts), continuationBefore: before, continuationAfter: after }));
+      groups.push(Object.freeze({ key, firstMemberKey: members[0]!, anchorKey: members[0]!, memberKeys: Object.freeze(members), executionIds: Object.freeze(ids), toolItemKeys: Object.freeze(toolKeys), unknownToolCount: unknownTools, continuationBefore: before,
+        heading: Object.freeze({ tools: categoryCounts.Tools, reasoning: categoryCounts.Reasoning, notifications: categoryCounts.Notifications, interrupted, notShown: categoryCounts.Problems - interrupted }) }));
       sequence.push(Object.freeze({ kind: "work", groupKey: key }));
     }
-    members = []; toolKeys = []; ids = []; unknownTools = 0; interrupted = false; categoryCounts = { Tools: 0, Reasoning: 0, Notifications: 0, Problems: 0 };
+    members = []; toolKeys = []; ids = []; unknownTools = 0; interrupted = 0; categoryCounts = { Tools: 0, Reasoning: 0, Notifications: 0, Problems: 0 };
   };
   for (const source of input) {
     if (!("domain" in source) && (!source.nodeId || !source.itemIdentity || (!decodedLegacy && source.revision === undefined && source.windowRevision === undefined && !(source.identityDomain === "node" && source.kind === "unknown" && source.itemIdentity === source.nodeId)))) throw new Error("Missing authoritative identity/proof");
@@ -265,8 +261,7 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     const classification = canonicalItemCase(source);
     // Group membership and its count use the same admitted notification rows.
     if ("displayPolicy" in classification
-      && (classification.displayPolicy === "client-terminal"
-        || classification.displayPolicy === "notification-context" && !displayMetadata.get(source)?.notification)) continue;
+      && classification.displayPolicy === "notification-context" && !displayMetadata.get(source)?.notification) continue;
     if (proven && selectedTools.has(key)) {
       const index = selectedTools.get(key)!;
       const previous = items[index]!;
@@ -297,18 +292,18 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     else copy = { ...scopedIdentity, kind: source.kind, ...(source.kind === "unavailable" && source.reason ? { reason: source.reason } : {}) } as NormalizedSavedItem;
     preserveDisplayMetadata(source, copy);
     if (selected?.placedReply || classifyConversationItem(source) === "conversation") {
-      flush("closed"); before = "closed";
+      flush(); before = "closed";
       sequence.push(Object.freeze({ kind: "conversation", itemKey: key }));
     } else {
       members.push(key);
       const category = canonicalItemCase(source).headingCategory;
       if (category) categoryCounts[category]++;
-      interrupted ||= source.kind === "interruption";
+      if (source.kind === "interruption") interrupted++;
       if (source.kind === "unknown" || source.kind === "unavailable") unknown.push(key);
     }
     items.push(Object.freeze({ key, canonicalKey, ...(selected?.placedReply ? { placedReply: selected.placedReply } : {}), classification: canonicalItemCase(source), ...(source.kind === "tool" ? { toolIdentity: proven?.type ?? "unresolved" } : {}), source: Object.freeze(copy) }));
   }
-  flush("unknown");
+  flush();
   return Object.freeze({ items: Object.freeze(items), toolSummaries: Object.freeze(groups), workGroups: Object.freeze(groups), sequence: Object.freeze(sequence), partitionUnknownKeys: Object.freeze(unknown) });
 }
 

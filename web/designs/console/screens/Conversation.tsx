@@ -1,4 +1,5 @@
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
+import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
 import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
@@ -48,7 +49,7 @@ import { createContext, type ComponentChildren, type Ref } from "preact";
 import { Cancel } from "../../../data/src/operations";
 import { useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
-import { ConversationItems, type ConversationItem, type ConversationToolSummary, type ConversationWorkGroup } from "./ConversationItems";
+import { ConversationItems, type ConversationItem, type ConversationToolSummary } from "./ConversationItems";
 import { ConversationStatusView } from "./ConversationStatusView";
 export { statusCharacter } from "./ConversationStatusView";
 import { computed, effect } from "@preact/signals-core";
@@ -199,16 +200,14 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const group = groupProjection.groupForItem.get(item.key);
     return group !== undefined && groupOpen.get(group.key) === false;
   };
-  const renderWorkGroup = (group: ConversationWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
+  const renderWorkGroup = (group: AcceptedWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
     const groupKey = group.key;
     const steps = stepsByGroup.get(groupKey) ?? [];
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
-    const exact = workGroups[0] !== group || !snapshot.range?.first || group.continuationBefore === "closed";
+    const exact = !group.openOlderEdge;
     const count = (n: number) => formatCount({ count: n, exact })!;
-    const interrupted = (groupProjection.itemsByGroup.get(groupKey) ?? []).filter(item => item.source.kind === "interruption").length;
-    const { Tools: tools = 0, Reasoning: reasoning = 0, Notifications: notifications = 0, Problems = 0 } = group.categoryCounts ?? {};
-    const notShown = Math.max(0, Problems - interrupted);
+    const { tools, reasoning, notifications, interrupted, notShown } = group.heading;
     const facts = [
       {n:tools,icon:"work.tool",label:t(exact && tools === 1 ? "tools.countOne" : "tools.count",{n:count(tools)})},
       {n:reasoning,icon:"work.reasoning",label:t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning",{n:count(reasoning)})},
