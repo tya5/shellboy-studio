@@ -45,7 +45,7 @@ it.each(["owed_by", "asked_by"] as const)("shows the compact title and body for 
   const host = document.createElement("div");
   const owed = side === "owed_by";
   try {
-    act(() => render(<SidePanelReplySection side={side} count={{ count: 0, exact: true }}
+    act(() => render(<SidePanelReplySection emptyAllowed side={side} count={{ count: 0, exact: true }}
       resource={{ value: [], loading: false }} disconnected={false} t={t}>{null}</SidePanelReplySection>, host));
     const empty = host.querySelector(".empty-compact");
     expect(empty?.querySelector(".icon-small")?.getAttribute("aria-hidden")).toBe("true");

@@ -137,7 +137,7 @@ export function ArtifactListView({ view, onMore, children }: {
   const { t, page, disconnected } = view;
   return <PanelSection label={t("artifact.band")} count={page.loaded ? page.items.length : undefined}
     resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={disconnected}
-    partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} empty={{ role: "empty.panelArtifacts", title: t("artifact.empty") }}>
+    emptyAllowed={page.emptyAllowed === true} partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} empty={{ role: "empty.panelArtifacts", title: t("artifact.empty") }}>
     {children}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
     {page.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}

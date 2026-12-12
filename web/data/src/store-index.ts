@@ -1,3 +1,4 @@
+import type { Cut } from "./read-cut";
 import type { ThreadContext } from "./owner-context";
 import type { OpError, Outcome } from "./errors";
 import type { Page, ThreadListArgs, ThreadSummary, WorkItem } from "./protocol";
@@ -12,9 +13,13 @@ export interface PagedState<T> {
   loadingMore: boolean;
   stale: boolean;
   error: OpError | undefined;
+  emptyAllowed?: boolean;
+  action?: IndexAction;
+  actionBusy?: boolean;
 }
 
 export type ChildAction = "more" | "retry" | "offline" | "busy";
+export type IndexAction = ChildAction | "refresh";
 export interface ChildPageState extends PagedState<string> {
   parent: ThreadContext;
   rows: readonly ThreadSummary[];
@@ -52,13 +57,18 @@ export function projectRows(ids: readonly string[], shape: readonly RowShape[] |
   });
 }
 
-export interface ThreadListState extends Omit<PagedState<string>, "acceptedRows" | "nextCursor"> {
-  /** Only membership and query-specific shape are retained by a cut. */
-  continuation?: { cursor: string; receipt: CutReceipt };
+export interface IndexValue {
+  items: string[];
+  boundary?: CutReceipt;
   shape?: readonly RowShape[];
   leasedRows?: ReadonlyMap<string, ThreadSummary>;
   exactRows?: ReadonlyMap<string, CutExact>;
   filter?: Readonly<ListFilter>;
+}
+
+export interface ThreadListState extends IndexValue, Omit<PagedState<string>, "acceptedRows" | "nextCursor"> {
+  continuation?: { cursor: string; receipt: CutReceipt };
+  complete?: boolean;
 }
 
 export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<ListFilter> | undefined): boolean {
@@ -66,24 +76,25 @@ export function sameListFilter(a: Readonly<ListFilter> | undefined, b: Readonly<
     && a.awaiting === b.awaiting && (a.tags ?? []).length === (b.tags ?? []).length && (a.tags ?? []).every((tag, index) => tag === b.tags?.[index]);
 }
 
-export type CutReceipt = { request: number; epoch: number; hint: number; filter: Readonly<ListFilter> };
-type CutScope = { request: number | undefined; epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
+export type CutReceipt = { epoch: number; hint: number; filter: Readonly<ListFilter> };
+type CutScope = { epoch: number; hint: number; filter: Readonly<ListFilter> | undefined; leased: boolean };
 
 function currentCut(receipt: CutReceipt, scope: CutScope): boolean {
-  return scope.leased && receipt.request === scope.request && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
+  return scope.leased && receipt.epoch === scope.epoch && sameListFilter(receipt.filter, scope.filter);
 }
 
-export function startList(previous: ThreadListState, filter: Readonly<ListFilter>, depth: number,
-  moreFor: Readonly<ListFilter> | undefined, shapeOnly: boolean, now: Pick<CutReceipt, "epoch" | "hint">) {
-  const sameScope = sameListFilter(previous.filter, filter);
-  const more = sameListFilter(moreFor, filter);
-  const boundary = previous.continuation;
-  const append = more && sameScope && boundary && boundary.receipt.epoch === now.epoch && boundary.receipt.hint === now.hint
-    && sameListFilter(boundary.receipt.filter, filter) && !previous.stale && !previous.error ? boundary.cursor : undefined;
-  const shape = shapeOnly && sameScope && previous.loaded && !more;
-  return { sameScope, moreFor: more ? moreFor : undefined, shape, append,
-    limit: append || shape || !sameScope ? 1 : depth + Number(more),
-    pending: { ...previous, loading: !append, loadingMore: !!append } };
+export function qualifiesBoundary(cut: Cut<IndexValue> | undefined, filter: Readonly<ListFilter> | undefined,
+  now: Pick<CutReceipt, "epoch" | "hint">): boolean {
+  const boundary = cut?.value.boundary;
+  return !!boundary && boundary.epoch === now.epoch && boundary.hint === now.hint && sameListFilter(boundary.filter, filter);
+}
+
+export function startList(cut: Cut<IndexValue> | undefined, filter: Readonly<ListFilter>,
+  intent: "prefix" | "shape" | "more" | "replan") {
+  const sameScope = sameListFilter(cut?.value.filter, filter);
+  const append = intent === "more" ? cut?.cursor : undefined;
+  const shape = intent === "shape" && sameScope;
+  return { sameScope, shape, append, limit: append !== undefined || shape || !sameScope ? 1 : (cut?.depth ?? 1) + Number(intent === "replan") };
 }
 
 export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
@@ -97,11 +108,7 @@ export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: Readonl
   return { kind: "page", cursor, rows: out.value.items } as const;
 }
 
-export function failList(previous: ThreadListState, error?: OpError): ThreadListState {
-  return { ...previous, loading: false, loadingMore: false, stale: previous.loaded, error };
-}
-
-export function settleCut(previous: ThreadListState, receipt: CutReceipt, freshRows: ReadonlyMap<string, ThreadSummary>,
+export function settleCut(previous: IndexValue, receipt: CutReceipt, freshRows: ReadonlyMap<string, ThreadSummary>,
   mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false, exact = new Map<string, CutExact>()) {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
@@ -115,9 +122,8 @@ export function settleCut(previous: ThreadListState, receipt: CutReceipt, freshR
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
   for (const id of fresh) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
-  const continuation = mode === "shape" ? previous.continuation : cursor === undefined ? undefined : { cursor, receipt };
-  const state: ThreadListState = { filter: receipt.filter, items, continuation, loaded: true,
-    loading: false, loadingMore: false, stale: false, error: undefined, shape, leasedRows, exactRows };
+  const boundary = mode === "shape" ? previous.boundary : cursor === undefined ? undefined : receipt;
+  const state: IndexValue = { filter: receipt.filter, items, boundary, shape, leasedRows, exactRows };
   return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
 }
 
@@ -125,9 +131,8 @@ export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread
 export type CutExact = { receipt: ExactReceipt; row: ThreadSummary };
 export type CutObservation = { kind: "absent" } | { kind: "refused" } | { kind: "present"; fact: CutExact };
 
-export function settleDisplayedObservation(cut: ThreadListState, id: string, observation: CutObservation): ThreadListState {
+export function settleDisplayedObservation(cut: IndexValue, id: string, observation: Exclude<CutObservation, { kind: "refused" }>): IndexValue {
   if (!cut.items.includes(id)) return cut;
-  if (observation.kind === "refused") return { ...cut, stale: cut.loaded, error: INDEX_RETENTION_REFUSAL };
   const exactRows = new Map(cut.exactRows);
   if (observation.kind === "present") {
     exactRows.set(id, observation.fact);
@@ -157,11 +162,6 @@ export function qualifiedRows(members: PendingCut) {
     rows.set(id, member.row);
   }
   return { rows, exactRows };
-}
-
-export function bandsChanged(previous: Readonly<ListFilter> | undefined, filter: Readonly<ListFilter>) {
-  return previous?.query !== filter.query || previous?.awaiting !== filter.awaiting
-    || JSON.stringify(previous?.tags ?? []) !== JSON.stringify(filter.tags ?? []);
 }
 
 export type ExactReceipt = { generation: number; sequence: number };

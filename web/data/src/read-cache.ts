@@ -1,20 +1,41 @@
+import { batch } from "@preact/signals-core";
 import type { Outcome } from "./errors";
-import { RetainedMap, retainedStringBytes, type RetainedBudget } from "./retained-budget";
+import { RetainedMap, retainedStringBytes, type RetainedBudget, type RetainedReservation } from "./retained-budget";
 import type { HintWatch } from "./store";
 
 /** The display owns these pins, not the cache key's validity. */
 export class ReadLease {
-  private readonly pins = new Map<object, () => void>();
+  private readonly pins = new Map<object, { release?: () => void; ref?: ReadRef<unknown>; dispose?: () => void; off?: () => void }>();
   closed = false;
   // A serial reader can finish its cut after a hint; the invalidated slot stays unindexed.
-  constructor(readonly settleInvalidated = false) {}
+  constructor(readonly settleInvalidated = false, readonly displayOnly = false) {}
   hold(key: object, pin: () => () => void): void {
-    if (!this.closed && !this.pins.has(key)) this.pins.set(key, pin());
+    if (!this.closed && !this.pins.has(key)) this.pins.set(key, { release: pin() });
+  }
+  holdDisplay(key: object, ref: ReadRef<unknown>, dispose: () => void): void {
+    if (!this.closed) this.pins.set(key, { ref, release: ref.pin(), dispose });
+  }
+  cool(onEvict: () => void): void {
+    for (const entry of this.pins.values()) {
+      if (!entry.ref || entry.off) continue;
+      entry.off = entry.ref.onEvict(onEvict);
+      const release = entry.release;
+      entry.release = undefined;
+      release?.();
+    }
+  }
+  warm(): void {
+    for (const entry of this.pins.values()) {
+      if (!entry.ref || !entry.off) continue;
+      entry.release = entry.ref.pin();
+      entry.off();
+      entry.off = undefined;
+    }
   }
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    for (const release of this.pins.values()) release();
+    for (const { release, off, dispose } of this.pins.values()) { off?.(); release?.(); dispose?.(); }
     this.pins.clear();
   }
 }
@@ -35,7 +56,7 @@ export interface ReadRef<T> {
 export class ReadCache {
   private readonly scopes = new Map<ReadScope, Scope>();
   private readonly values: RetainedMap<Slot, unknown>;
-  constructor(budget: RetainedBudget, private readonly watch: (scope: ReadScope, invalidate: () => void) => HintWatch | undefined) {
+  constructor(budget: RetainedBudget, private readonly watch: (scope: ReadScope, invalidate: () => void) => HintWatch | undefined, private readonly authorizeEachRead = false) {
     this.values = new RetainedMap(budget, slot => {
       this.unlink(slot);
       for (const notify of slot.listeners ?? []) notify();
@@ -44,6 +65,17 @@ export class ReadCache {
 
   async read<T>(scope: ReadScope, key: string, lease: ReadLease, load: () => Promise<Outcome<T>>, current: () => boolean = () => true): Promise<Outcome<T>> {
     if (lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+    if (this.authorizeEachRead || lease.displayOnly) {
+      // A disclosed cut has a budget lifetime, but never indexes an enrolled request.
+      const slot: Slot = { scope: { id: scope, slots: new Map() }, key, users: 0, valid: true };
+      lease.holdDisplay(slot, this.reference(slot, () => this.values.pin(slot)), () => this.values.delete(slot));
+      const out = await load();
+      if (!current() || lease.closed) return { ok: false, error: { kind: "cancelled", message: "Read retired" } };
+      if (out.ok && !this.values.set(slot, out.value, retainedStringBytes(key) + valueBytes(out.value))) {
+        return { ok: false, error: { kind: "busy", message: "Read could not be retained" } };
+      }
+      return out;
+    }
     const slot = this.slot(scope, key);
     lease.hold(slot, () => this.pin(slot));
     const hit = this.values.peek(slot);
@@ -71,10 +103,10 @@ export class ReadCache {
     if (slot && this.values.peek(slot) !== undefined) return this.reference<T>(slot);
   }
 
-  private reference<T>(slot: Slot): ReadRef<T> {
+  private reference<T>(slot: Slot, pin = () => this.pin(slot)): ReadRef<T> {
     return {
       peek: () => this.values.peek(slot) as T | undefined,
-      pin: () => this.pin(slot),
+      pin,
       onEvict: notify => {
         (slot.listeners ??= new Set()).add(notify);
         return () => slot.listeners?.delete(notify);
@@ -124,4 +156,39 @@ export class ReadCache {
 
 function valueBytes(value: unknown): number {
   return retainedStringBytes(JSON.stringify(value, (_key, part) => part instanceof Map ? [...part] : part) ?? "");
+}
+
+/** A non-indexed charge can move from a provisional receipt into an accepted cut. */
+export class ReadCharge {
+  private evicted?: () => void;
+  private unpin?: () => void;
+  private constructor(private readonly reservation: RetainedReservation) {
+    this.unpin = reservation.pin();
+  }
+
+  static acquire(budget: RetainedBudget, bytes: number): ReadCharge | undefined {
+    return batch(() => {
+      let charge: ReadCharge | undefined;
+      const reservation = budget.reserve(bytes, () => charge?.evicted?.());
+      if (reservation) charge = new ReadCharge(reservation);
+      return charge;
+    });
+  }
+
+  resize(bytes: number): boolean { return this.reservation.resize(bytes); }
+  cool(evicted: () => void): void {
+    this.evicted = evicted;
+    const release = this.unpin;
+    this.unpin = undefined;
+    release?.();
+  }
+  warm(): void {
+    this.evicted = undefined;
+    this.unpin ??= this.reservation.pin();
+  }
+  close(): void {
+    this.evicted = undefined;
+    this.unpin = undefined;
+    this.reservation.release();
+  }
 }

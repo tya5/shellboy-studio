@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { settleChildTotals, settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, failList, nextActivePage, nextListPage, rowShape, startList, type ThreadListState } from "../src/store-index";
+import { settleChildTotals, settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, nextActivePage, nextListPage, rowShape, startList, type IndexValue } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
 const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
 const filter = { query: "selected" };
-const cutReceipt = { request: 1, epoch: 2, hint: 3, filter };
-const oldBoundary = { cursor: "old-tail", receipt: cutReceipt };
-const shown: ThreadListState = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], continuation: oldBoundary, loaded: true, loading: false, loadingMore: false, stale: false, error: undefined };
+const cutReceipt = { epoch: 2, hint: 3, filter };
+const shown: IndexValue = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], boundary: cutReceipt };
+const cut = { value: shown, depth: 3, complete: false, cursor: "old-tail" };
 const scope = { ...cutReceipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
 
@@ -38,9 +38,9 @@ describe("Child total settlement", () => {
 });
 
 describe("Index value transitions", () => {
-  it("rejects late success and refusal when request, owner epoch, filter or child lease changed", () => {
+  it("rejects late success and refusal when owner epoch, filter or child lease changed", () => {
     const success = { ok: true as const, value: { items: [row("new")] } };
-    for (const changed of [{ ...scope, request: 3 }, { ...scope, epoch: 3 }, { ...scope, filter: { query: "elsewhere" } }, { ...scope, leased: false }]) {
+    for (const changed of [{ ...scope, epoch: 3 }, { ...scope, filter: { query: "elsewhere" } }, { ...scope, leased: false }]) {
       expect(nextListPage(cutReceipt, { ...changed, hint: 4 }, new Set(), success)).toEqual({ kind: "obsolete" });
       expect(nextListPage(cutReceipt, { ...changed, hint: 4 }, new Set(), { ok: false, error: refusal })).toEqual({ kind: "obsolete" });
     }
@@ -52,15 +52,14 @@ describe("Index value transitions", () => {
 
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
     const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
-    expect(startList(shown, filter, 3, undefined, true, cutReceipt)).toMatchObject({ limit: 1, shape: true });
-    expect(startList(shown, filter, 3, filter, true, { ...cutReceipt, hint: 4 })).toMatchObject({ limit: 4, shape: false });
-    expect(startList(shown, filter, 3, filter, false, cutReceipt).pending).toMatchObject({ loading: false, loadingMore: true });
-    expect(startList(shown, { query: "new" }, 3, filter, false, cutReceipt)).toMatchObject({ append: undefined, limit: 1 });
-    expect(startList(shown, filter, 3, filter, false, { ...cutReceipt, hint: 4 })).toMatchObject({ append: undefined, limit: 4 });
-    expect(settleCut(shown, cutReceipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], continuation: { cursor: "new-tail", receipt: cutReceipt } });
-    expect(settleCut(shown, cutReceipt, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], continuation: oldBoundary, shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
-    expect(settleCut(shown, cutReceipt, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], continuation: undefined });
-    expect(failList(shown, refusal)).toMatchObject({ items: ["a", "b"], continuation: oldBoundary, stale: true, error: refusal });
+    expect(startList(cut, filter, "shape")).toMatchObject({ limit: 1, shape: true });
+    expect(startList(cut, filter, "replan")).toMatchObject({ limit: 4, shape: false });
+    expect(startList(cut, filter, "more")).toMatchObject({ append: "old-tail", limit: 1 });
+    expect(startList(cut, { query: "new" }, "prefix")).toMatchObject({ append: undefined, limit: 1 });
+    expect(startList(cut, filter, "replan")).toMatchObject({ append: undefined, limit: 4 });
+    expect(settleCut(shown, cutReceipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], boundary: cutReceipt });
+    expect(settleCut(shown, cutReceipt, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], boundary: cutReceipt, shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
+    expect(settleCut(shown, cutReceipt, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], boundary: undefined });
   });
 
   it("settles leased membership separately from optional summaries and keeps unseen absence across continuations", () => {
@@ -86,7 +85,6 @@ describe("Index value transitions", () => {
     expect(projectRows(state.items, state.shape, new Map(), state.leasedRows, state.exactRows)).toEqual([fact.row]);
     const rejected = observeCut(members, "a", receipt, { kind: "refused" })!;
     expect(qualifiedRows(new Map([["a", rejected]]))).toBeUndefined();
-    expect(settleDisplayedObservation(state, "a", { kind: "refused" })).toMatchObject({ items: ["a"], stale: true, error: { kind: "busy" } });
     expect(settleDisplayedObservation(state, "a", { kind: "absent" }).items).toEqual([]);
   });
 

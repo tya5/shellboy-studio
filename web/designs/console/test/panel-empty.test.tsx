@@ -9,7 +9,7 @@ import { DefinitionListView } from "../screens/SchedulePanel";
 import { SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
 
 const t = translator("ja");
-const page = { items: [], loaded: true, complete: true, loading: false };
+const page = { items: [], loaded: true, complete: true, loading: false, emptyAllowed: true };
 const empty = { value: [], loading: false };
 
 it.each([
@@ -31,19 +31,19 @@ it.each([
   } finally { act(() => render(null, root)); }
 });
 
-it("keeps a complete accepted empty artifact list beside the refresh warning", () => {
+it.each([
+  { name: "initial failure", loaded: false, complete: false, error: { kind: "owner", code: "busy", message: "Refused" }, label: "artifact.failed" },
+  { name: "refreshing accepted empty", loaded: true, complete: true, loading: true },
+  { name: "refresh failure over accepted empty", loaded: true, complete: true, error: { kind: "owner", code: "busy", message: "Refused" }, label: "activity.refreshFailed" },
+  { name: "expired empty partial cut", loaded: true, complete: false, error: { kind: "owner", code: "cursor_expired", message: "Expired" }, label: "activity.refreshFailed" },
+  { name: "transport loss over accepted empty", loaded: true, complete: true, disconnected: true, label: "activity.refreshFailed" },
+] as const)("does not render artifact Empty during $name", scenario => {
   const root = document.createElement("div");
+  const { name: _name, ...cut } = scenario;
   try {
-    const error = { kind: "owner", code: "cursor_expired", message: "Retained cut expired" } as const;
-    const draw = (loaded: boolean, complete: boolean) => act(() => render(
-      <ArtifactListView view={{ t, page: { ...page, loaded, complete, error }, disconnected: false }} onMore={() => {}}>{null}</ArtifactListView>, root));
-    draw(false, false);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(t("artifact.failed"));
+    act(() => render(<ArtifactListView view={{ t, page: { ...page, ...cut, emptyAllowed: false },
+      disconnected: "disconnected" in scenario }} onMore={() => {}}>{null}</ArtifactListView>, root));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(scenario.label ? t(scenario.label) : undefined);
     expect(root.querySelector(".empty-compact")).toBeNull();
-    draw(true, false);
-    expect(root.querySelector(".empty-compact")).toBeNull();
-    draw(true, true);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(t("activity.refreshFailed"));
-    expect(root.querySelector(".empty-compact-what")?.textContent).toBe(t("artifact.empty"));
   } finally { act(() => render(null, root)); }
 });

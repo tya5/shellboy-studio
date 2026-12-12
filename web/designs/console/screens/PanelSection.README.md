@@ -12,7 +12,8 @@ list's content edge inside the section body. Do not put another empty state
 in the children. For Schedule or Service detail, use ScheduleDetailLayout.
 
 An initial pending read shows Loading; an initial failure shows the unavailable
-notice, not an empty state. Partial results are never shown as empty. A complete
-accepted empty result stays visible during refresh and may coexist with a
-refresh warning. Keep any retained rows visible as well. Groups that share a
+notice, not an empty state. For a paged list, pass the lifecycle
+projection as `emptyAllowed`. A complete empty cut does not render an empty
+caption during replacement, on refusal, or while disconnected. Keep retained
+rows visible. Non-paged sections provide their own empty eligibility. Groups that share a
 resource can have just one section announce the warning.

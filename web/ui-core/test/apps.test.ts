@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { fixtureReadSession } from "../../data/test/read-session";
 import { describe, expect, it } from "vitest";
 import { Cancel, Operations, ShellboyData } from "../../data/src";
@@ -114,12 +115,23 @@ describe("AppsModel over the fake transport", () => {
     model.applyRoute({ view: "apps", threadId: "lead" });
     await settle(t, db);
     expect(model.apps.list.value.apps.map((a) => a.name)).toEqual(["board", "second"]);
-    const plain = db.answer;
-    db.answer = (c) => (c.command === "apps.list" ? { ok: false, code: "owner_failed" } : plain(c));
-    model.applyRoute({ view: "conversation", threadId: "elsewhere" });
-    model.applyRoute({ view: "apps", threadId: "elsewhere" });
-    expect(model.apps.list.value).toMatchObject({ thread: "elsewhere", apps: [], loading: true });
-    await settle(t, db);
+    const held = t.request("apps.list", call => (call.args as { thread?: string }).thread === "elsewhere");
+    const publications: { thread: string | undefined; apps: string[] }[] = [];
+    const unsubscribe = model.apps.list.subscribe(list => publications.push({ thread: list.thread, apps: list.apps.map(app => app.name) }));
+    try {
+      model.applyRoute({ view: "apps", threadId: "elsewhere" });
+      const read = await held;
+      expect(model.apps.list.value).toMatchObject({ thread: "elsewhere", apps: [], loading: true });
+      expect(publications.some(list => list.thread === "elsewhere" && list.apps.some(name => name === "board" || name === "second"))).toBe(false);
+      const refused = signalArrival(() => {
+        const list = model.apps.list.value;
+        return list.thread === "elsewhere" ? list.error : undefined;
+      });
+      try {
+        t.ownerError(read.id, "owner_failed");
+        expect(await refused.promise).toMatchObject({ kind: "owner", code: "owner_failed" });
+      } finally { refused.dispose(); }
+    } finally { unsubscribe(); }
     expect(model.apps.list.value.apps).toEqual([]);
     expect(model.apps.list.value.error).toBeDefined();
   });
