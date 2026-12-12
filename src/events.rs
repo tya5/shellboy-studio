@@ -263,12 +263,7 @@ async fn observe<O, F, Read>(
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
         let summaries = from
-            .filter(|_| {
-                summary_capable
-                    && !owner_changed
-                    && !reset
-                    && changes.iter().any(|change| change.summary.is_some())
-            })
+            .filter(|_| summary_capable && !owner_changed && !reset && !changes.is_empty())
             .map(|from| crate::envelope::SummaryPage {
                 from,
                 to: result.change_cursor,
@@ -286,6 +281,7 @@ async fn observe<O, F, Read>(
                 index_changed: result.index_changed,
                 retention_changed: result.retention_changed,
                 shell_placements: result.shell_placement_changes,
+                output: result.output.unwrap_or_default(),
                 summaries,
             },
         );

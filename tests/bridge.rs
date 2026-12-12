@@ -710,7 +710,7 @@ async fn hints_reach_only_the_tabs_that_watch_and_resync_reaches_all() {
     tx.send(events("inst1", "changed", 2, &["t1", "t2"], false))
         .unwrap();
     let on_list = next_t(&mut list_tab, "changed").await;
-    assert_eq!(on_list["list"], true);
+    assert_eq!(on_list["list"], false);
     assert_eq!(
         on_list["thread_ids"],
         json!(["t1", "t2"]),
@@ -812,7 +812,11 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     let origin = format!("http://{addr}");
     let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
     next_t(&mut ws, "hello").await;
-    put(&mut ws, json!({"t":"watch","list":true})).await;
+    put(
+        &mut ws,
+        json!({"t":"watch","thread_ids":["t1"],"list":true}),
+    )
+    .await;
     // The following call is handled after the watch on the same connection.
     put(
         &mut ws,
@@ -849,6 +853,22 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     assert_eq!(
         changed["summaries"]["changes"][0]["summary"]["state"],
         "running"
+    );
+    assert_eq!(changed["list"], false);
+    let mut output = events("inst1", "changed", 10, &[], false);
+    let (welcome, response) = output.as_mut().unwrap();
+    welcome.capabilities.push("events.thread_summary".into());
+    response.result.as_mut().unwrap()["output"] = json!([
+        {"thread_id":"other", "execution_id":"hidden", "output_at":"2026-12-12T21:00:00Z", "seq":9},
+        {"thread_id":"t1", "execution_id":"visible", "output_at":"2026-12-12T21:00:01Z", "seq":10}
+    ]);
+    tx.send(output).unwrap();
+    assert_eq!(
+        next_t(&mut ws, "shell_output").await,
+        json!({
+            "t":"shell_output", "thread_id":"t1", "execution_id":"visible",
+            "output_at":"2026-12-12T21:00:01Z", "seq":10
+        })
     );
     cancel.cancel();
 }

@@ -150,7 +150,7 @@ it("retains displayed questions during same-owner list invalidation and failed r
 
 const humanCalls = (f: Awaited<ReturnType<typeof fixture>>) => f.t.calls("message.list");
 async function reread(f: Awaited<ReturnType<typeof fixture>>) {
-  f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+  f.t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
   await flush(); return humanCalls(f).at(-1)!;
 }
 it("replaces only a complete page, applies changed same-ID content and canonical order, accepts empty success", async () => {
@@ -226,7 +226,7 @@ it("coalesces hints during a page reread and keeps loadingMore specific to appen
   expect(f.inbox.loading.value).toBe(true);
   expect(f.inbox.loadingMore.value).toBe(false);
   for (let i = 0; i < 3; i++) {
-    f.t.push({ t: "changed", thread_ids: [], list: true, config_changed: false });
+    f.t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false });
     await flush();
   }
   expect(humanCalls(f)).toHaveLength(2);

@@ -149,6 +149,8 @@ export class ShellActivity {
       if (!handle || this.route.peek().view !== "conversation" || this.connection.peek() !== "connected") return;
       const frame = event.frame;
       if (frame.t === "resync") this.dirtyShellPlacements(handle, this.placementDemand.peek());
+      else if (frame.t === "shell_output" && frame.thread_id === handle.threadId && this.watchedOutputs.has(frame.execution_id))
+        void this.readOutput(frame.execution_id);
       else if (frame.t === "shell_placement" && frame.thread_id === handle.threadId)
         this.dirtyShellPlacements(handle, [frame.execution_id]);
     }));

@@ -76,10 +76,6 @@ async fn fans_out_thread_list_and_config_hints() {
         BTreeSet::from(["t1".to_owned(), "t9".to_owned()]),
         "watched Threads and changed IDs for list subscribers are marked"
     );
-    assert!(
-        pending.list,
-        "a tab showing the list is told about any change"
-    );
     assert!(pending.config_changed);
     assert!(!hub.take(&tab).0.config_changed);
     assert!(!pending.resync);

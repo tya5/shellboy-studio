@@ -305,14 +305,14 @@ pub async fn session<O: Owner>(
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
-                if (!pending.threads.is_empty() || pending.list || pending.config_changed || pending.index_changed || pending.retention_changed)
+                if (!pending.threads.is_empty() || pending.config_changed || pending.index_changed || pending.retention_changed)
                     && !send(&mut socket, &ServerFrame::Changed {
                         thread_ids: pending.threads.into_iter().collect(),
-                        list: pending.list,
+                        list: false,
                         config_changed: pending.config_changed,
                         index_changed: pending.index_changed,
                         retention_changed: pending.retention_changed,
-                        summaries: pending.summaries,
+                        summaries: pending.summaries.filter(|page| page.changes.iter().any(|change| change.summary.is_some())),
                     }).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {
@@ -322,6 +322,10 @@ pub async fn session<O: Owner>(
                 if !open { break }
                 for fact in pending.shell_placements.into_values() {
                     if !send(&mut socket, &ServerFrame::ShellPlacement { fact }).await { open = false; break }
+                }
+                if !open { break }
+                for fact in pending.output.into_values() {
+                    if !send(&mut socket, &ServerFrame::ShellOutput { fact }).await { open = false; break }
                 }
                 if !open { break }
                 for out in live {

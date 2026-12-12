@@ -67,7 +67,7 @@ pub enum OwnerEvent {
     Restarted,
 }
 
-/// One in-flight Core page. Coalescing may discard it and retain only hints.
+/// A contiguous, bounded in-flight offer. A newer hint supersedes an older image.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SummaryPage {
     pub from: String,
@@ -181,6 +181,10 @@ pub enum ServerFrame {
     ShellPlacement {
         #[serde(flatten)]
         fact: shellboy_protocol::event_reply::EventShellPlacementChange,
+    },
+    ShellOutput {
+        #[serde(flatten)]
+        fact: shellboy_protocol::event_reply::EventOutput,
     },
     Resync,
     Owner {

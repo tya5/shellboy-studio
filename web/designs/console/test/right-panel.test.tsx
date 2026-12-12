@@ -252,7 +252,7 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
   if (outcome === 'later-complete') {
    const refresh = () => {
     const next = f.t.request('message.list', call => (call.args as { to?: string } | undefined)?.to === 'human');
-    f.t.push({ t: 'changed', list: true, config_changed: false, thread_ids: [] });
+    f.t.push({ t: 'changed', list: false, index_changed: true, config_changed: false, thread_ids: [] });
     return next;
    };
    const partial = await refresh();

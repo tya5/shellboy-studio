@@ -135,6 +135,7 @@ export type ServerFrame =
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
+  | { t: "shell_output"; thread_id: string; execution_id: string; seq: number; output_at: string }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; reply_id?: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
   | { t: "live_end"; thread_id: string }
@@ -240,6 +241,9 @@ export function parseServerFrame(text: string): ParsedFrame {
       )
         return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
+    case "shell_output":
+      if (typeof v.output_at !== "string" || !v.output_at) return bad("bad fields");
+      // Same owner-scoped identity as a placement event.
     case "shell_placement":
       if (typeof v.thread_id !== "string" || !v.thread_id || typeof v.execution_id !== "string" || !v.execution_id || !Number.isSafeInteger(v.seq)) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };

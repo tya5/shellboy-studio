@@ -813,6 +813,28 @@ it("output first load is loading, unchanged refresh is silent and real changes s
   next(); stop(); model.dispose();
 });
 
+it("reads only the watched execution on an owner shell output position", async () => {
+  const { model, t } = await fixtureModel();
+  const read = (call: ReturnType<typeof t.calls>[number]) => (call.args as { execution_id?: string }).execution_id === "exec-1";
+  const initial = t.request("shell.read", read);
+  const close = model.watchOutput("exec-1");
+  try {
+    t.ok((await initial).id, { execution_id: "exec-1", text: "Before" });
+    await flush();
+    const position = { t: "shell_output" as const, execution_id: "exec-1", seq: 3, output_at: "2026-12-12T21:00:01Z" };
+    const before = t.calls("shell.read").length;
+    t.push({ ...position, thread_id: "other" });
+    t.push({ ...position, thread_id: "lead", execution_id: "unwatched" });
+    expect(t.calls("shell.read")).toHaveLength(before);
+    const next = t.request("shell.read", read);
+    t.push({ ...position, thread_id: "lead" });
+    t.ok((await next).id, { execution_id: "exec-1", text: "After" });
+    await flush();
+    expect(model.outputs.peek().get("exec-1")?.text).toBe("After");
+    expect(t.calls("shell.read")).toHaveLength(before + 1);
+  } finally { close(); model.dispose(); }
+});
+
 it("reuses owner-confirmed complete output until a cold result is evicted", async () => {
   const { model, data, t, db } = await fixtureModel();
   const budget = data.retainedBudget;
