@@ -1,66 +1,35 @@
-/** Keep an upward gesture detached until the user returns to the actual end. */
+import { ScrollIntent as NumericScrollIntent } from "../../../ui-core/src/scroll-intent";
+
+/** Bind numeric intent to the Console scroller without owning a second intent state. */
 export class ScrollIntent {
-  following = true;
-  private top = 0;
-  private programTop: number | undefined;
+  private readonly intent = new NumericScrollIntent();
+
+  get following(): boolean { return this.intent.following; }
+  set following(following: boolean) { this.intent.following = following; }
+
   program(box: HTMLElement, top: number): void {
-    const bounded = Math.min(Math.max(0, top), Math.max(0, box.scrollHeight - box.clientHeight));
-    if (box.scrollTop !== bounded) box.scrollTop = bounded;
-    this.top = box.scrollTop;
-    this.programTop = box.scrollTop;
-    this.height = box.scrollHeight;
-    this.viewport = box.clientHeight;
+    const target = this.intent.programTarget(box, top);
+    if (target !== undefined) box.scrollTop = target;
+    this.intent.recordProgram(box);
   }
-  private height: number | undefined;
-  private viewport: number | undefined;
-  private upward = false;
-  private touchY: number | undefined;
-  touchStart(y: number): void { this.touchY = y; }
-  touchMove(y: number): void {
-    if (this.touchY !== undefined && y > this.touchY) this.upward = true;
-    this.touchY = y;
-  }
-  key(key: string): void { this.upward = ["PageUp", "Home", "ArrowUp"].includes(key); }
-  wheel(deltaY: number): void { this.upward = deltaY < 0; }
-  /** The layout writer only needs to know whether it has just lost permission to pin. */
+
+  touchStart(y: number): void { this.intent.touchStart(y); }
+  touchMove(y: number): void { this.intent.touchMove(y); }
+  key(key: string): void { this.intent.key(key); }
+  wheel(deltaY: number): void { this.intent.wheel(deltaY); }
+
   detachBeforeLayout(box: HTMLElement, onUserMove?: () => void): boolean {
     return this.following && !this.observe(box, onUserMove);
   }
+
   scroll(box: HTMLElement, onUserMove?: () => void): boolean {
     return this.observe(box, onUserMove);
   }
+
   private observe(box: HTMLElement, onUserMove?: () => void): boolean {
-    const top = box.scrollTop;
-    const resized = this.height !== box.scrollHeight || this.viewport !== box.clientHeight;
-    this.height = box.scrollHeight;
-    this.viewport = box.clientHeight;
-    const limit = Math.max(0, box.scrollHeight - box.clientHeight);
-    if (limit === 0) {
-      if (this.programTop === undefined && top !== this.top) onUserMove?.();
-      this.following = true;
-      this.programTop = undefined;
-      this.top = top;
-      return true;
-    }
-    if (this.programTop !== undefined && Math.abs(top - this.programTop) < 1) {
-      this.programTop = undefined;
-      this.top = top;
-      return this.following;
-    }
-    this.programTop = undefined;
-    // Compare against the old offset clamped to today's geometry. A queued
-    // resize scroll and a pre-layout sample must agree on what actually moved.
-    const previous = Math.min(this.top, limit);
-    const clamped = this.top > limit && Math.abs(top - limit) < 1;
-    const moved = !clamped && top !== previous && (!resized || this.upward);
-    this.top = top;
-    if (moved) {
-      this.upward = false;
-      if (top < previous) this.following = false;
-      else if (!resized && limit - top <= 1) this.following = true;
-      onUserMove?.();
-    }
-    return this.following;
+    const { moved } = this.intent.observe(box);
+    if (moved) onUserMove?.();
+    return this.intent.following;
   }
 }
 
