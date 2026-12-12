@@ -8,7 +8,7 @@ import { SavedWindowContent } from '../screens/Conversation';
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { settle } from '../../../data/test/harness';
+import { flush, settle } from '../../../data/test/harness';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -84,39 +84,47 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
   document.body.append(host);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => win.acceptedView.peek().rows.length * 40);
+  const height = (node: Element) => node.hasAttribute('data-viewport-key') ? 40
+    : parseFloat((node as HTMLElement).style.height) || 0;
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return Array.from(this.querySelector('.conversation-items')?.children ?? []).reduce((sum, child) => sum + height(child), 0);
+  });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const height = this.matches('.scroll') ? 160 : 40;
     const scroll = this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0;
-    const index = win.acceptedView.peek().rows.findIndex(row => row.node_id === this.dataset.node);
-    const top = this.matches('.vspace') ? -scroll : index >= 0 ? index * 40 - scroll : 0;
-    return { top, bottom: top + height, height } as DOMRect;
+    let top = this.matches('.vspace, [data-viewport-key]') ? -scroll : 0;
+    if (this.hasAttribute('data-viewport-key')) {
+      for (let sibling = this.previousElementSibling; sibling; sibling = sibling.previousElementSibling) top += height(sibling);
+    }
+    const h = this.matches('.scroll') ? 160 : this.matches('.conversation-height-token') ? 40 : height(this);
+    return { top, bottom: top + h, height: h } as DOMRect;
   });
   try {
     await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
-    // A completed layout at the tail made no write. A real subpixel move must still detach.
     await act(async () => {
-      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -1 }));
-      box.scrollTop -= 0.5;
-      box.dispatchEvent(new Event('scroll', { bubbles: true }));
-    });
-    expect(win.following.peek()).toBe(false);
-    await act(async () => {
+      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -160 }));
       box.scrollTop = 330;
       box.dispatchEvent(new Event('scroll', { bubbles: true }));
     });
+    const jump = () => host.querySelector('.jump-newest button');
+    expect(jump()).not.toBeNull();
     const current = () => box.querySelector<HTMLElement>('[data-node="kept-28"]');
     const reading = current();
     expect(reading?.getBoundingClientRect().top).toBe(-10);
-    expect(win.acceptedView.peek().rows[0]?.node_id).toBe('kept-20');
     const earlier = host.querySelector<HTMLButtonElement>('.history-older button')!;
-    await act(async () => { earlier.click(); await settle(f.t, f.db); });
-    expect(win.acceptedView.peek().rows[0]?.node_id).toBe('kept-0');
+    const before = new Set(f.t.calls('history.window').map(call => call.id));
+    await act(async () => earlier.click());
+    const pending = f.t.calls('history.window').find(call => !before.has(call.id) && (call.args as { ordinal?: number }).ordinal === 0);
+    if (!pending) throw new Error('Load Earlier did not request the older page');
+    expect(current()).toBe(reading);
+    const page = f.db.answer(pending);
+    if (!page.ok) throw new Error('Expected an older history page');
+    await act(async () => { f.db.answered.add(pending.id); f.t.ok(pending.id, page.result); await flush(); });
+    expect(host.querySelector('.history-older button')).toBeNull();
     expect(current()).toBe(reading);
     expect(reading?.getBoundingClientRect().top).toBe(-10);
-    expect(win.following.peek()).toBe(false);
+    expect(jump()).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

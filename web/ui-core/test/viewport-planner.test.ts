@@ -143,3 +143,12 @@ it("does not report a surviving anchor as preserved when the tail or a clamp dis
   planner.update(view, { anchor: { ...anchor, viewportOffset: 20 } });
   expect(planner.result.value).toMatchObject({ following: false, offset: 170, anchor: "preserved" });
 });
+
+
+it("does not swallow subpixel upward movement after a measured position with no scroll write", () => {
+  const planner = new ViewportPlanner(), view = cut();
+  planner.accept(view, { observation: native(170) });
+  planner.update(view, { observation: { kind: "measured", sample: native(170).sample } });
+  planner.update(view, { observation: native(169.5), intent: { kind: "upward" } });
+  expect(planner.result.value).toMatchObject({ offset: 169.5, following: false });
+});
