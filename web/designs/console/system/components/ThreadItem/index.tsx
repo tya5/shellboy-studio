@@ -1,3 +1,4 @@
+import { useShellExtent } from "../../shell-extent";
 import { formatNumber, isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
@@ -14,14 +15,15 @@ export function ThreadItemContinuation({ depth, ...props }: ContinuationProps & 
   return <Button {...props} variant="list-action" role="treeitem" class={`thread-tree-continuation ${threadItemDepthClass(depth)}`} />;
 }
 
-export function ThreadItem(props: { href: string; linkId?: string; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: () => void; menu?: { label: string; entries: MenuEntry[] } }) {
+export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: () => void; menu?: { label: string; entries: MenuEntry[] } }) {
+  const extent = useShellExtent<HTMLAnchorElement>("leading", props.shellLeading ?? false);
   const lang = props.lang ?? "en";
   const pendingNumeral = props.pending > 0 ? `${formatNumber(props.pending, lang)}${props.pendingExact === false ? "+" : ""}` : undefined;
   const linkLabel = pendingNumeral
     ? [props.title, props.status ? props.statusLabel : undefined, translator(lang)("sidebar.ownQuestions", { n: pendingNumeral })].filter(Boolean).join(lang === "ja" ? "、" : ", ")
     : undefined;
   const depthClass = props.sidebar && props.depth > 0 ? ` ${threadItemDepthClass(props.depth)}` : "";
-  const link = <ListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}<a id={props.linkId} class="tree-link" data-shell-thread-row="" href={props.href} tabIndex={props.treePosition ? -1 : undefined}
+  const link = <ListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}<a id={props.linkId} class="tree-link" ref={extent} href={props.href} tabIndex={props.treePosition ? -1 : undefined}
     aria-label={linkLabel} aria-current={props.current ? "true" : undefined} onClick={props.onSelect} onKeyDown={event => {
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault(); props.childrenFold.onToggle(event.key === "ArrowRight");

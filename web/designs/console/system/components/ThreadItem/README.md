@@ -61,4 +61,4 @@ selected owner's exact direct-child totals for the current archive scope, whethe
 folded or open. Omit an unknown count and show the existing running mark only
 for a positive running total. The chip is not a count of the loaded subtree.
 
-The Thread link marks its measured leading row for the trusted App-slot shell.
+When the sidebar selects this as its leading row, the link declares its laid-out extent to the shell.

@@ -1,3 +1,4 @@
+import { useShellExtent } from "../../shell-extent";
 import type { ComponentChildren, JSX } from "preact";
 import { useContext, useLayoutEffect, useRef } from "preact/hooks";
 
@@ -11,6 +12,7 @@ const CONTROLS = "button:not(:disabled),input:not(:disabled),select:not(:disable
  * between its controls (except inside a text field, which keeps its own arrow keys).
  */
 export function PageHeader({ title, description, actions, toolbar, toolbarLabel, count, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; count?: ComponentChildren; titleAction?: ComponentChildren }) {
+  const extent = useShellExtent<HTMLDivElement>("leading");
   const phoneOpener = useContext(PhoneSectionOpener);
   const bar = useRef<HTMLDivElement>(null);
   const current = useRef(0);
@@ -45,7 +47,7 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
   } : {};
   return (
     <header class="page-header">
-      <div class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"} data-phone-section-opener={phoneOpener ? "" : undefined}>
+      <div ref={extent} class={phoneOpener ? "page-header-top secnav-toolbar" : "page-header-top"} data-phone-section-opener={phoneOpener ? "" : undefined}>
         {phoneOpener}
         <div class="page-header-copy">
           {titleAction ? <div class="page-header-item-title"><h1>{title}</h1>{titleAction}</div> : <h1>{title}</h1>}

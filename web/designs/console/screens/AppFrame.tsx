@@ -1,3 +1,4 @@
+import { useShellExtent } from "../system/shell-extent";
 import { ShellPriority } from "./ShellPriority";
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
 import type { Lang, Translate } from "../../../ui-core/src/i18n";
@@ -31,20 +32,33 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
     </div>
     <ShellPriority sidebar slots={apps} hidden={appsHidden}>
-    <div class="side-middle">
-      {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
-      <div class="sidehead">
-        <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
-        {selection}
-      </div>
-      {children}
-    </div>
+      <AppSidebarContent showDestinations={showDestinations} narrow={narrow} t={t} onClose={onClose} destinations={destinations} selection={selection}>
+        {children}
+      </AppSidebarContent>
     </ShellPriority>
     {footer}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;
   const attributes = { id: "thread-sidebar", class: "side", "aria-label": t("threads.title") };
   return narrow ? <dialog {...dialog} {...attributes}>{content}</dialog> : <aside {...attributes}>{content}</aside>;
+}
+
+function AppSidebarContent({showDestinations, narrow, t, onClose, destinations, selection, children}: Pick<ComponentProps<typeof AppSidebar>, "showDestinations" | "narrow" | "t" | "onClose" | "destinations" | "selection" | "children">) {
+  const nav = useShellExtent<HTMLElement>("leading");
+  const heading = useShellExtent<HTMLDivElement>("leading");
+  return <div class="side-middle">
+    {showDestinations ? <nav ref={nav} class="nav" aria-label={t("nav.views")}>{destinations.map(({key, ...item}) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
+    <div ref={heading} class="sidehead">
+      <h2 id="sidebar-thread-list-heading" class="group-label" tabIndex={-1}>{t("threads.title")}</h2>
+      {selection}
+    </div>
+    {children}
+  </div>;
+}
+
+export function AppSidebarTools({children}: {children: ComponentChildren}) {
+  const extent = useShellExtent<HTMLDivElement>("leading");
+  return <div class="side-search" ref={extent}>{children}</div>;
 }
 
 export function AppSidebarBand({ label, count, loading, open, onFold, t, rows, continuation }: {
@@ -65,7 +79,7 @@ export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading:
 
 export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
-type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread">;
+type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread" | "shellLeading">;
 export function AppSidebarOccurrence({ node, presentation, flat, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
   node: SidebarOccurrence; presentation: ThreadPresentation; flat: boolean; selected?: string; t: Translate;
   lang: Lang; onFold(open: boolean): void;
