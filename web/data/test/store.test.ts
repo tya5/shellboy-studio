@@ -51,7 +51,7 @@ it("keeps accepted sidebar child totals during a held refresh and partial failur
     t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
     const request = await held;
     expect(totals()).toMatchObject({ count: 3, running: 2 });
-    t.push({ t: "result", id: request.id, ok: false, error: { code: "unavailable", message: "fixture refusal" } });
+    t.push({ t: "result", id: request.id, error: { code: "unavailable", message: "fixture refusal" } });
     const running = await nextRunning;
     expect(totals()).toMatchObject({ count: 3, running: 2 });
     t.ok(running.id, { items: [], total: 0 });
