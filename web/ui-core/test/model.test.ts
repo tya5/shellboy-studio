@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 import { HistoryBodies } from "../src/history-bodies";
 import { computed, effect } from "@preact/signals-core";
@@ -815,24 +816,31 @@ it("output first load is loading, unchanged refresh is silent and real changes s
 
 it("reads only the watched execution on an owner shell output position", async () => {
   const { model, t } = await fixtureModel();
-  const read = (call: ReturnType<typeof t.calls>[number]) => (call.args as { execution_id?: string }).execution_id === "exec-1";
-  const initial = t.request("shell.read", read);
+  const execution = (call: ReturnType<typeof t.calls>[number]) => (call.args as { execution_id?: string }).execution_id;
+  const watched = (call: ReturnType<typeof t.calls>[number]) => execution(call) === "exec-1";
+  const initial = t.request("shell.read", watched);
   const close = model.watchOutput("exec-1");
+  const published = (text: string) => signalArrival(() => model.outputs.value.get("exec-1")?.text === text ? true : undefined);
+  const before = published("Before"), after = published("After");
   try {
-    t.ok((await initial).id, { execution_id: "exec-1", text: "Before" });
-    await flush();
+    const first = await initial;
+    t.ok(first.id, { execution_id: "exec-1", text: "Before" });
+    await before.promise;
     const position = { t: "shell_output" as const, execution_id: "exec-1", seq: 3, output_at: "2026-12-12T21:00:01Z" };
-    const before = t.calls("shell.read").length;
+    // Reserve before the negative inputs so an incorrectly triggered read cannot hide behind the positive request.
+    const next = t.request("shell.read", watched);
+    const start = t.sent.length;
     t.push({ ...position, thread_id: "other" });
     t.push({ ...position, thread_id: "lead", execution_id: "unwatched" });
-    expect(t.calls("shell.read")).toHaveLength(before);
-    const next = t.request("shell.read", read);
+    const tail = t.sent.length;
     t.push({ ...position, thread_id: "lead" });
-    t.ok((await next).id, { execution_id: "exec-1", text: "After" });
-    await flush();
-    expect(model.outputs.peek().get("exec-1")?.text).toBe("After");
-    expect(t.calls("shell.read")).toHaveLength(before + 1);
-  } finally { close(); model.dispose(); }
+    const positive = await next;
+    t.ok(positive.id, { execution_id: "exec-1", text: "After" });
+    await after.promise;
+    const fromNegative = t.sent.slice(start, tail).filter(frame => frame.t === "call" && frame.command === "shell.read");
+    expect(fromNegative).toEqual([]);
+    expect(t.calls("shell.read").filter(call => execution(call) === "unwatched")).toEqual([]);
+  } finally { before.dispose(); after.dispose(); close(); model.dispose(); }
 });
 
 it("reuses owner-confirmed complete output until a cold result is evicted", async () => {

@@ -6,7 +6,7 @@ import { RetainedBudget } from "../../data/src/retained-budget";
 
 import { AppsModel } from "../src/apps";
 
-import { FakeTransport, flush, settle } from "../../data/test/harness";
+import { FakeTransport, flush, respondAsOwner, settle } from "../../data/test/harness";
 import { errorReportText, formatRoute, MAX_APP_CALLS, MAX_APP_ERRORS, parseRoute, readAppMessage } from "../src";
 import { fixtureModel } from "./fixture";
 
@@ -208,16 +208,16 @@ describe("AppsModel over the fake transport", () => {
     model.dispose();
   });
   it.each(["more", "refresh"] as const)("honors %s clicked during a hint read", async action => {
-    const { t, model } = await fixtureModel({ route: "inbox" });
+    const { t, model, db } = await fixtureModel({ route: "inbox" });
+    respondAsOwner(t, db, call => call.command !== "apps.list");
     model.applyRoute({ view: "conversation", threadId: "lead" });
     model.applyRoute({ view: "apps", threadId: "lead" });
     await flush();
     t.ok(t.calls("apps.list").at(-1)!.id, { apps: [{ name: "before", thread: "lead" }], next_cursor: "old" });
     await flush();
+    const notification = t.request("apps.list", call => (call.args as { thread?: string }).thread === "lead");
     t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
-    await flush();
-    const hint = t.calls("apps.list").at(-1)!;
-    expect(t.calls("apps.list")).toHaveLength(2);
+    const hint = await notification;
     expect(model.apps.list.value.canShowMore).toBe(true);
     expect(model.apps.list.value.canRefresh).toBe(true);
     const request = action === "more" ? model.apps.more() : model.apps.refresh("lead");
@@ -232,7 +232,8 @@ describe("AppsModel over the fake transport", () => {
     model.dispose();
   });
   it("publishes a one-page Refresh before rebuilding for a queued hint", async () => {
-    const { t, model } = await fixtureModel({ route: "inbox" });
+    const { t, model, db } = await fixtureModel({ route: "inbox" });
+    respondAsOwner(t, db, call => call.command !== "apps.list");
     try {
       model.applyRoute({ view: "conversation", threadId: "lead" });
       model.applyRoute({ view: "apps", threadId: "lead" });
@@ -249,13 +250,14 @@ describe("AppsModel over the fake transport", () => {
       const refresh = model.apps.refresh("lead");
       await flush();
       const explicit = latest();
+      const queued = t.request("apps.list", call => (call.args as { thread?: string }).thread === "lead");
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
       await flush();
       t.ok(explicit.id, { apps: [{ name: "explicit", thread: "lead" }], next_cursor: "ignored" });
       await flush();
       await refresh;
       expect(model.apps.list.value.apps.map(app => app.name)).toEqual(["explicit"]);
-      const replacement = latest();
+      const replacement = await queued;
       expect(replacement.id).not.toBe(explicit.id);
       expect(replacement.args).toEqual({ thread: "lead" });
       t.ok(replacement.id, { apps: [{ name: "fresh", thread: "lead" }], next_cursor: "fresh-next" });
