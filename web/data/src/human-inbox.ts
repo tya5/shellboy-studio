@@ -21,32 +21,46 @@ export class InboxOutcomeLedger<Entry extends InboxOutcome> {
   private readonly revision = signal(0);
   private readonly entries = new Map<string, Entry>();
 
+  constructor(private readonly release?: (entry: Entry) => void) {}
+
   get full(): boolean { this.revision.value; return this.entries.size >= HUMAN_RETAINED; }
   get(id: string): Entry | undefined { this.revision.value; return this.entries.get(id); }
   held(): readonly [string, Entry][] {
     this.revision.value;
-    return [...this.entries].filter(([, entry]) => entry.uncertain);
+    return this.outcomes().filter(([, entry]) => entry.uncertain);
   }
-  admit(id: string, create: () => Entry): Entry | undefined {
+  outcomes(): readonly [string, Entry][] {
+    this.revision.value;
+    return [...this.entries];
+  }
+  admit(id: string, create: () => Entry | undefined): Entry | undefined {
     if (this.entries.has(id) || this.entries.size >= HUMAN_RETAINED) return;
     const entry = create();
+    if (!entry) return;
     this.entries.set(id, entry);
     this.changed();
     return entry;
   }
   changed(): void { this.revision.value = this.revision.peek() + 1; }
-  remove(id: string): void { if (this.entries.delete(id)) this.changed(); }
+  remove(id: string): void { if (this.drop(id)) this.changed(); }
+  private drop(id: string): boolean {
+    const entry = this.entries.get(id);
+    if (!entry) return false;
+    this.entries.delete(id);
+    this.release?.(entry);
+    return true;
+  }
   reclaim(contains: (id: string) => boolean): void {
     let removed = false;
     for (const [id, entry] of this.entries) {
-      if (entry.settled && entry.outcomeShown && !entry.uncertain && !contains(id)) removed = this.entries.delete(id) || removed;
+      if (entry.settled && entry.outcomeShown && !entry.uncertain && !contains(id)) removed = this.drop(id) || removed;
     }
     if (removed) this.changed();
   }
   /** Retired authority never survives as a recoverable action or a capacity charge. */
   retire(): boolean {
     const verifyOnOwner = [...this.entries.values()].some(entry => entry.uncertain);
-    this.entries.clear();
+    for (const id of this.entries.keys()) this.drop(id);
     this.changed();
     return verifyOnOwner;
   }

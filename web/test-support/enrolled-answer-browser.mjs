@@ -47,38 +47,76 @@ try {
   }, async ({ a, b, code, cookie, cdp, evalPage, post, snap }) => {
     const endpoint = new URL(b.origin).host;
     const connect = value => evalPage(`fetch('/enrolled-read/connect', {method:'POST',headers:{'content-type':'application/json'},body:${JSON.stringify(JSON.stringify(value))}}).then(r=>r.status)`);
-    const waitFor = check => evalPage(`new Promise(resolve => {
-      const test = () => { if (${check}) { observer.disconnect(); resolve(true); } };
-      const observer = new MutationObserver(test);
-      observer.observe(document, {childList:true, characterData:true, subtree:true, attributes:true});
-      test();
-    })`);
-    const inbox = `document.querySelector('[data-enrolled-inbox]')`;
-    const includes = text => `${inbox}?.innerText.includes(${JSON.stringify(text)})`;
-    const click = text => evalPage(`[...${inbox}.querySelectorAll('button')].find(b=>b.textContent.trim() === ${JSON.stringify(text)}).click()`);
     await cdp("Page.enable");
     await cdp("Page.navigate", {url: `${a.origin}/#token=${a.token}`});
-    const inboxLink = `document.querySelector('a[href="#/inbox"]')`;
-    await waitFor(inboxLink);
-    await evalPage(`${inboxLink}.click()`);
-    const summary = `[...document.querySelectorAll('summary')].find(s=>s.textContent === ${JSON.stringify(`Inbox on ${endpoint}`)})`;
-    await waitFor(summary);
+    // Drive named controls through Chrome's accessibility tree. Wait on rendered
+    // changes, with the fixture's outer watchdog bounding missing outcomes.
+    await evalPage(`{
+      window.renderRevision = 0;
+      new MutationObserver(() => ++window.renderRevision).observe(document, {
+        childList: true, characterData: true, subtree: true, attributes: true,
+      });
+    }`);
+    const find = (nodes, role, name) => nodes.find(node => !node.ignored && node.role?.value === role && node.name?.value === name);
+    const within = (nodes, root) => {
+      const byId = new Map(nodes.map(node => [node.nodeId, node]));
+      const children = node => node ? [node, ...(node.childIds ?? []).flatMap(id => children(byId.get(id)))] : [];
+      return children(root);
+    };
+    const inbox = nodes => within(nodes, find(nodes, "region", `Questions and answers on ${endpoint}`));
+    const tree = async () => (await cdp("Accessibility.getFullAXTree")).nodes;
+    const wait = async (name, lookup) => {
+      try {
+        for (;;) {
+          const revision = await evalPage("window.renderRevision");
+          const result = lookup(await tree());
+          if (result) return result;
+          await evalPage(`new Promise(resolve => {
+            const observer = new MutationObserver(test);
+            function test() { if (window.renderRevision !== ${revision}) { observer.disconnect(); resolve(true); } }
+            observer.observe(document, {childList:true, characterData:true, subtree:true, attributes:true});
+            test();
+          })`);
+        }
+      } catch (error) { throw new Error(`Waiting for ${name}`, { cause: error }); }
+    };
+    const disabled = node => node?.properties?.some(prop => prop.name === "disabled" && prop.value.value);
+    const use = async (node, functionDeclaration, args = []) => {
+      const { object } = await cdp("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId });
+      const result = await cdp("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration,
+        arguments: args.map(value => ({ value })), returnByValue: true });
+      assert(!result.exceptionDetails, result.exceptionDetails?.exception?.description);
+      return result.result.value;
+    };
+    const click = async (role, name, scope = inbox) => use(await wait(name, nodes => {
+      const node = find(scope(nodes), role, name);
+      return node && !disabled(node) && node;
+    }), "function () { this.click(); }");
+    const button = name => click("button", name);
+    const question = name => `${endpoint} ${name}`;
+    const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
+    const status = (text, scope = inbox) => wait(text, nodes => find(scope(nodes), "StaticText", text));
+    const editor = nodes => find(inbox(nodes), "textbox", `Answer to ${endpoint}`);
+    const enter = async text => use(await wait("answer editor", nodes => {
+      const node = editor(nodes);
+      return node && !disabled(node) && node;
+    }), "function (text) { this.value = text; this.dispatchEvent(new Event('input', { bubbles: true })); }", [text]);
+    await click("link", "Inbox", nodes => nodes);
+    await wait("enrolled Inbox disclosure", nodes => find(nodes, "DisclosureTriangle", `Inbox on ${endpoint}`));
     assert.equal(await connect(code), 204);
-    await evalPage(`${summary}.click()`);
-    await waitFor(includes("Read only"));
-    assert.equal(await evalPage(`${inbox}.querySelector('textarea') === null`), true);
+    await click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
+    await status("Read only");
+    assert.equal(editor(await tree()), undefined);
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     const answerCode = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(answerCode), 204);
-    await click("Refresh");
-    await waitFor(includes("Saved question B"));
-    assert.equal(await evalPage(includes("Saved question A")), false);
-    const questionRow = text => `[...${inbox}.querySelectorAll('button.qitem')].find(b=>b.lastElementChild?.textContent === ${JSON.stringify(text)})`;
-    await evalPage(`${questionRow("Saved question B")}.click()`);
-    await waitFor(`${inbox}.querySelector('textarea')`);
-    assert.equal(await evalPage(`${inbox}.querySelector('label').textContent`), `Answer to ${endpoint}`);
+    await button("Refresh");
+    const first = "Saved question B", second = "Saved question other B";
+    await button(question(first));
+    assert.equal(find(inbox(await tree()), "button", question("Saved question A")), undefined);
+
     // Lose the browser acknowledgement after the real relay has produced it.
-    await evalPage(`{
+    const loseAcknowledgment = () => evalPage(`{
       const original = window.fetch;
       window.fetch = async (...args) => {
         const result = await original(...args);
@@ -90,48 +128,42 @@ try {
         }
         return result;
       };
-      const editor = ${inbox}.querySelector('textarea');
-      editor.value = 'Answer from laptop';
-      editor.dispatchEvent(new Event('input', {bubbles:true}));
     }`);
-    await click("Send answer");
-    await waitFor(includes("Answer not confirmed"));
-    assert.equal(await evalPage(`window.answerWasSaved`), true);
+    await loseAcknowledgment();
+    await enter("Answer from laptop");
+    await button("Send answer");
+    await status("Answer not confirmed", nodes => outcome(nodes, first));
+    assert.equal(await evalPage("window.answerWasSaved"), true);
     const exact = b.call("message", "get", "--message", b.id.question);
     assert.equal(exact.reply.state, "replied");
     assert(exact.reply.node_id);
     assert.equal(a.call("message", "get", "--message", a.id.question).reply.state, "pending");
-    assert.equal(await evalPage(`[...${inbox}.querySelectorAll('button')].find(b=>b.textContent.trim()==='Send answer').disabled`), true);
-    await click("Refresh");
-    await waitFor(`!(${questionRow("Saved question B")}) && ${questionRow("Saved question other B")}`);
-    await evalPage(`${questionRow("Saved question other B")}.click()`);
-    await waitFor(`${inbox}.querySelector('textarea') && ${questionRow("Saved question other B")}?.getAttribute('aria-current') === 'true'`);
-    await click("Check answer");
-    await waitFor(includes(`Answered on ${endpoint}`));
+    assert(disabled(find(inbox(await tree()), "button", "Send answer")));
+    await button("Refresh");
+    await wait("saved question leaves the pending list", nodes => !find(inbox(nodes), "button", question(first)) && find(inbox(nodes), "button", question(second)));
+    await button(question(second));
+    await enter("Second answer from laptop");
+    await click("button", "Check answer", nodes => outcome(nodes, first));
+    await status(`Answered on ${endpoint}`, nodes => outcome(nodes, first));
+    await wait("the other editor keeps its unsent draft", nodes => editor(nodes)?.value?.value === "Second answer from laptop");
+    assert.equal(find(outcome(await tree(), second), "StaticText", `Answered on ${endpoint}`), undefined);
     assert.equal(b.call("message", "get", "--message", b.id.question).reply.node_id, exact.reply.node_id);
     assert.equal(b.call("message", "get", "--message", b.id.second.question).reply.state, "pending");
     await snap("studio-443-answered.png");
-    // Lose a second acknowledgement and revoke before the person checks it.
-    await evalPage(`{
-      const original = window.fetch;
-      window.fetch = async (...args) => {
-        const result = await original(...args);
-        if (args[0] === '/enrolled-read/answer') { window.fetch = original; throw new TypeError('Disposable lost acknowledgement'); }
-        return result;
-      };
-      const editor = ${inbox}.querySelector('textarea');
-      editor.value = 'Second answer from laptop';
-      editor.dispatchEvent(new Event('input', {bubbles:true}));
-    }`);
-    await click("Send answer");
-    await waitFor(includes("Answer not confirmed"));
+    await click("button", "Dismiss outcome", nodes => outcome(nodes, first));
+    await wait("dismissed saved outcome", nodes => outcome(nodes, first).length === 0);
+
+    await loseAcknowledgment();
+    await button("Send answer");
+    await status("Answer not confirmed", nodes => outcome(nodes, second));
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
-    await waitFor(`${inbox}.querySelector('button:not([disabled])')`);
-    await click("Refresh");
-    await waitFor(includes("Sign-in needed"));
-    await waitFor(includes(`Verify the answer on ${endpoint}`));
-    assert.equal(await evalPage(`${inbox}.querySelector('textarea') === null && !${inbox}.innerText.includes('Check answer')`), true);
-    console.log("1 browser scenario passed: B approval, exact saved reply, lost acknowledgment, receipt-only recovery, and revocation");
+    await button("Refresh");
+    await status("Sign-in needed");
+    await status(`Verify the answer on ${endpoint}`);
+    const revoked = await tree();
+    assert.equal(editor(revoked), undefined);
+    assert.equal(find(inbox(revoked), "button", "Check answer"), undefined);
+    console.log("1 browser scenario passed: named question outcomes, receipt-only recovery, and revocation");
   });
 } finally {
   mock.closeAllConnections();

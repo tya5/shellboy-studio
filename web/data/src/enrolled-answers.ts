@@ -2,6 +2,8 @@ import { batch, computed, effect, signal } from "@preact/signals-core";
 import type { EnrolledRequest } from "./enrolled-transport";
 import type { Outcome } from "./errors";
 import { PageRun } from "./page-run";
+import { ReadCharge } from "./read-cache";
+import { retainedStringBytes } from "./retained-budget";
 import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED, InboxOutcomeLedger, type InboxOutcome } from "./human-inbox";
 import type { ShellboyData } from "./store";
 
@@ -18,8 +20,8 @@ type Identity = { grant: string; instance: string; epoch: string };
 type QuestionId = { thread_id: string; message_id: string };
 type Question = QuestionId & { epoch: string; excerpt: string; text_answer: boolean };
 type Target = Identity & QuestionId & { attempt: string };
-type Result = "sending" | "checking" | "answered" | "stale" | "refused" | "not_sent" | "unconfirmed" | "verify_on_owner";
-type Attempt = InboxOutcome & { target: Target; pending: "sending" | "checking" | undefined };
+type Result = "sending" | "checking" | "answered" | "stale" | "refused" | "not_sent" | "unconfirmed";
+type Attempt = InboxOutcome & { target: Target; question: string; charge: ReadCharge; result: Result };
 type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: ShellboyData };
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
@@ -54,23 +56,25 @@ export class EnrolledAnswers {
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
   private readonly draftText = signal("");
-  private readonly attempts = new InboxOutcomeLedger<Attempt>();
+  private readonly attempts = new InboxOutcomeLedger<Attempt>(entry => entry.charge.close());
   private readonly verifyOnOwner = signal(false);
   private readonly readGeneration = signal(0);
   readonly owner = computed(() => this.endpoint());
   readonly state = computed(() => this.binding.value?.pages.state.value);
   readonly permission = computed(() => this.access.value);
-  readonly result = signal<Exclude<Result, "unconfirmed" | "verify_on_owner" | "sending" | "checking">>();
+  private readonly budgetRefused = signal(false);
+  readonly referenceUnavailable = computed(() => this.budgetRefused.value);
   readonly needsLocalVerification = computed(() => this.verifyOnOwner.value);
-  readonly held = computed(() => {
+  readonly outcomes = computed(() => {
     if (!this.liveScope()) return [];
-    return this.attempts.held().map(([id, attempt]) => ({ id, pending: attempt.pending, messageId: attempt.target.message_id }));
+    return this.attempts.outcomes().map(([id, attempt]) => ({ id, question: attempt.question, result: attempt.result,
+      canCheck: attempt.result === "unconfirmed", canDismiss: attempt.settled === true && !attempt.uncertain }));
   });
-  readonly busy = computed(() => this.held.value.some(action => action.pending !== undefined));
+  readonly busy = computed(() => this.outcomes.value.some(action => action.result === "sending" || action.result === "checking"));
   readonly current = computed(() => this.visibleQuestion(this.focus.value));
   readonly draft = computed(() => this.current.value ? this.draftText.value : "");
   readonly capacityReached = computed(() => this.attempts.full);
-  readonly focusedHeld = computed(() => this.held.value.some(action => action.id === this.focus.value));
+  readonly focusedHeld = computed(() => !!this.attempts.get(this.focus.value ?? "")?.uncertain);
   readonly canSend = computed(() => {
     const question = this.current.value;
     return !!question?.text_answer && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
@@ -105,7 +109,6 @@ export class EnrolledAnswers {
             this.scope.value = { owner, data, grant: header.grant, instance: header.instance };
           }
           const visible = (id: string) => cut.items.some(row => key(row) === id);
-          this.attempts.reclaim(visible);
           const focus = this.focus.peek();
           if (focus && cut.complete && !header.capped && !visible(focus)) this.clearEditor();
         });
@@ -143,7 +146,7 @@ export class EnrolledAnswers {
   pick(messageId: string): void {
     const question = this.visibleQuestion(undefined, messageId);
     if (!question || this.busy.peek() || this.focus.peek() === key(question)) return;
-    batch(() => { this.focus.value = key(question); this.draftText.value = ""; this.result.value = undefined; });
+    batch(() => { this.focus.value = key(question); this.draftText.value = ""; this.budgetRefused.value = false; });
   }
   edit(text: string): void { if (this.current.peek() && !this.busy.peek() && text.length <= TEXT_LIMIT) this.draftText.value = text; }
 
@@ -153,15 +156,26 @@ export class EnrolledAnswers {
     const { grant, instance } = scope;
     const { epoch, thread_id, message_id } = question;
     const id = key(question), text = this.draftText.peek();
-    const attempt = this.attempts.admit(id, () => ({ target: { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() }, uncertain: true, pending: "sending" }));
+    const attempt = batch(() => this.attempts.admit(id, () => {
+      // Receipt recovery outlives the pending page. Charge only its question reference.
+      const charge = ReadCharge.acquire(scope.data.retainedBudget, retainedStringBytes(question.excerpt));
+      this.budgetRefused.value = !charge;
+      return charge && { target: { grant, instance, epoch, thread_id, message_id, attempt: this.nonce() },
+        question: question.excerpt, charge, uncertain: true, result: "sending" };
+    }));
     if (attempt) await this.run(scope, id, attempt, text);
   }
   async check(id: string): Promise<void> {
     const scope = this.liveScope(), attempt = this.attempts.get(id);
-    if (!scope || !attempt?.uncertain || !attempt.settled || this.busy.peek()) return;
-    attempt.pending = "checking";
+    if (!scope || attempt?.result !== "unconfirmed" || this.busy.peek()) return;
+    attempt.result = "checking";
+    attempt.settled = false;
     this.attempts.changed();
     await this.run(scope, id, attempt);
+  }
+  dismiss(id: string): void {
+    const attempt = this.attempts.get(id);
+    if (this.liveScope() && attempt?.settled && !attempt.uncertain) batch(() => this.attempts.remove(id));
   }
 
   private liveScope(): Scope | undefined {
@@ -189,7 +203,7 @@ export class EnrolledAnswers {
   private retireScope(): void {
     this.scope.value = undefined;
     this.clearEditor();
-    this.result.value = undefined;
+    this.budgetRefused.value = false;
     if (this.attempts.retire()) this.verifyOnOwner.value = true;
   }
 
@@ -202,12 +216,12 @@ export class EnrolledAnswers {
     const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
     const denied = value === "sign_in_needed" || value === "read_only" || value === "grant_changed";
     batch(() => {
-      attempt.pending = undefined;
       attempt.settled = true;
       attempt.outcomeShown = true;
-      if (value === "answered" || !checking && (value === "stale" || value === "refused" || value === "not_sent" || denied)) {
-        attempt.uncertain = undefined;
-      }
+      attempt.result = value === "answered" ? value
+        : !checking && (value === "stale" || value === "refused" || value === "not_sent") ? value
+        : !checking && denied ? "not_sent" : "unconfirmed";
+      attempt.uncertain = attempt.result === "unconfirmed" ? true : undefined;
       this.attempts.changed();
       if (value === "sign_in_needed" || value === "read_only") {
         this.retire(value);
@@ -215,15 +229,9 @@ export class EnrolledAnswers {
       } else if (value === "grant_changed") {
         this.retireScope();
         this.binding.peek()?.pages.reread();
-      } else if (value === "answered" || !checking && value === "stale") {
-        this.result.value = value;
+      } else if (attempt.result === "answered" || attempt.result === "stale") {
         if (this.focus.peek() === id) this.clearEditor();
-        const page = this.state.peek();
-        if (page?.loaded && !page.error && !page.loading) this.attempts.reclaim(id => page.items.some(row => key(row) === id));
         void this.binding.peek()?.pages.refreshPrefix();
-      } else if (!attempt.uncertain) {
-        this.result.value = value === "refused" ? "refused" : "not_sent";
-        this.attempts.remove(id);
       }
     });
   }
