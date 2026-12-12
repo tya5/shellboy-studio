@@ -1,16 +1,20 @@
 import type { ClientFrame } from "./protocol";
 import type { Transport, TransportHandlers } from "./transport";
 
-export type EnrolledRequest = (path: string, body: object, signal?: AbortSignal) => Promise<unknown>;
+export type EnrolledRequest = ((path: string, body: object, signal?: AbortSignal) => Promise<unknown>) & {
+  watchDenial?: (notify: (owner: string) => void) => () => void;
+};
 
 export function enrolledTransport(endpoint: string, request: EnrolledRequest, denied: () => void): Transport {
   const reads = new Map<number, AbortController>();
+  let unwatchDenial: (() => void) | undefined;
   let sink: TransportHandlers | undefined;
   const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
   return {
     authorizeEachRead: true,
     start(handlers) {
       sink = handlers;
+      unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) denied(); });
       handlers.onOpen();
       // An enrolled route has no Core epoch or watch feed. Scope the store to this transport lifetime.
       handlers.onFrame({ t: "hello", bridge_version: "", owner: { state: "connected", info: {
@@ -20,6 +24,8 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     stop() {
       const handlers = sink;
       sink = undefined;
+      unwatchDenial?.();
+      unwatchDenial = undefined;
       for (const id of reads.keys()) abort(id);
       handlers?.onClose();
     },

@@ -1,3 +1,4 @@
+import { EnrolledInbox } from "./EnrolledInbox";
 import { useEffect, useLayoutEffect, useMemo } from "preact/hooks";
 import { errorMessage, formatCount, statusLabel, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
@@ -98,7 +99,10 @@ export function Inbox({ model }: { model: AppModel }) {
       default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, () => model.data.owner.peek());
     }
   };
-  return <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)} />;
+  return <>
+    <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)} />
+    {model.enrolledAnswers && <EnrolledInbox answers={model.enrolledAnswers} lang={model.lang.value} />}
+  </>;
 }
 
 export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(action: InboxIntent): void }) {

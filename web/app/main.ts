@@ -1,3 +1,5 @@
+import { EnrolledAnswers } from "../data/src/enrolled-answers";
+import type { EnrolledRequest } from "../data/src/enrolled-transport";
 import { OwnerSwitch } from "../ui-core/src/owner-switch";
 import { createLayoutFiles } from "./layout-files";
 import { handOffDownload } from "../data/src/file-links";
@@ -86,18 +88,26 @@ async function main(): Promise<void> {
     schedule: callback => void scheduler.frame(callback),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));
-  const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, async (path, body, signal) => {
+  const denials = new Set<(endpoint: string) => void>();
+  const enrolledRequest: EnrolledRequest = async (path, body, signal) => {
     try {
       const response = await fetch(`/enrolled-read/${path}`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal,
       });
       return response.ok ? await response.json() : undefined;
     } catch { return undefined; }
-  });
+  };
+  enrolledRequest.watchDenial = notify => { denials.add(notify); return () => denials.delete(notify); };
+  const owners = standalone ? undefined : new OwnerSwitch(data.retainedBudget, enrolledRequest);
+  const enrolledAnswers = owners && new EnrolledAnswers(() => owners.remote.value?.endpoint,
+    () => owners.session.value?.data, () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); },
+    enrolledRequest, endpoint => { for (const deny of denials) deny(endpoint); },
+    () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
   effect(() => { if (data.connection.value === "open") { void showAuthMode(); void owners?.discover(); } });
   const model = new AppModel({
     scheduler,
     data,
+    enrolledAnswers,
     lang: prefs.value.lang,
     unreadPreferences: {
       read: () => prefs.value.sidebarUnread ?? [],
