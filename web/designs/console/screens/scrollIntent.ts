@@ -140,7 +140,12 @@ type CanonicalAnchor = { key: string; offset: number; epoch: number; capability:
 export class ReadingAnchor {
   private canonical: CanonicalAnchor | undefined;
   private saved: { node: string; step?: string; members: string[]; offset: number } | undefined;
-  capture(box: HTMLElement, context?: ReadingContext): void {
+  capture(box: HTMLElement, context?: ReadingContext, retainSaved = false): void {
+    const anchor = this.canonical;
+    if (retainSaved && anchor?.kind === 'saved' && context?.isCurrent() && context.epoch === anchor.epoch && context.capability === anchor.capability) {
+      const nodes = context.nodes;
+      if ("has" in nodes ? nodes.has(anchor.node) : nodes.includes(anchor.node)) return;
+    }
     this.canonical = undefined;
     if (box.querySelector('.conversation-items')) {
       this.saved = undefined;
