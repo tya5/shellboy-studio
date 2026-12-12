@@ -580,7 +580,7 @@ describe('right panel purpose',()=>{
   const automation = () => namedRegion(f.host, t('panel.automation'))!;
   const card = () => namedRegion(automation(), t('contextCommands.heading'));
   const group = () => card() ?? automation();
-  const status = () => [...group().querySelectorAll('[role="status"]')].find(node => card() || node.textContent === t('activity.refreshFailed'))?.textContent;
+  const status = () => [...group().querySelectorAll('[role="status"]')].find(node => card() || node.textContent === `${t('contextCommands.heading')}: ${t('activity.refreshFailed')}`)?.textContent;
   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
   const previous = f.t.onCall;
