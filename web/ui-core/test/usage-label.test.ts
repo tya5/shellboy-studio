@@ -10,7 +10,10 @@ it("formats exact totals and preserves zero", () => {
 });
 
 it("formats incomplete totals as lower bounds without rounding up", () => {
-  const minimum = { exact: "At least 1,239", compact: "At least 1.23k" };
+  const minimum = {
+    exact: en("usage.minimum", { value: "1,239" }),
+    compact: en("usage.minimum", { value: "1.23k" }),
+  };
   expect(tokenTotal(en, exact, true, "en")).toEqual(minimum);
   expect(tokenTotal(en, { ...exact, unknown: 2 }, false, "en")).toEqual(minimum);
 });
