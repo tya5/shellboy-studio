@@ -37,6 +37,12 @@ export function planReplyRows(cut: {
   return result;
 }
 
+/** Turn progress is tail chrome, not an attempt slot or a History anchor. */
+export function planTailProgress(activeTurns: readonly string[]): string | undefined {
+  const [turn, ...others] = activeTurns;
+  return turn && others.every(id => id === turn) ? turn : undefined;
+}
+
 export type ViewportAnchor = {
   readonly key: string;
   /** Signed position relative to the visible start, not an absolute scroll offset. */

@@ -1,3 +1,4 @@
+import { planTailProgress } from "./viewport-planner";
 import type { OwnSendLocalRegion } from "./own-send-presentation";
 import { captureWorkElement, type CapturedWorkElement } from "./work-element-display";
 import type { AcceptedCapability } from './accepted-view';
@@ -35,6 +36,7 @@ export interface ConversationDisplayPlan {
   readonly capability: AcceptedCapability;
   readonly coverage: "complete" | "unavailable";
   readonly entries: readonly ConversationDisplayPlanEntry[];
+  readonly tailProgressTurn?: string;
   readonly sequence: readonly ConversationSequence[];
   readonly workGroups: readonly WorkGroup[];
   readonly partitionUnknownKeys: readonly string[];
@@ -71,11 +73,15 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   if (retained && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
     return Object.freeze({ ...retained, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
   const cut: DisplayCut = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
+  const activeTurns: string[] = [];
   const work = new Map<string, CapturedWorkElement>();
   const workContexts = new Map<string, CapturedWorkElement["metadata"]>();
   for (const item of input.projection.items) {
     const capture = captureWorkElement(item);
     if (!capture) continue;
+    const source = capture.source;
+    if (capture.classification.id === "liveActivity" && capture.metadata.nodeKind === "turn"
+      && "domain" in source && source.turnId) activeTurns.push(source.turnId);
     // Equal immutable issuer contexts share one bounded capture in this cut.
     // Receipt identity is source-owned and must never be interned by value.
     const key = JSON.stringify(capture.metadata);
@@ -120,7 +126,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
     const groupOnly = captured?.classification.displayPolicy === "notification-context" && !captured.metadata.notification;
     return Object.freeze({ item, body, lifetime, ...(groupOnly ? { groupOnly: true as const } : captured ? { work: captured } : {}) });
   });
-  return Object.freeze({ acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups: Object.freeze([...(input.projection.workGroups ?? [])]), partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
+  return Object.freeze({ tailProgressTurn: planTailProgress(activeTurns), acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups: Object.freeze([...(input.projection.workGroups ?? [])]), partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
 }
 
 
