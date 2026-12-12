@@ -763,7 +763,7 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
       disabled={publication.artifactContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void artifacts.list.more()}>{t("panel.attachmentsMore")}</Button> : null}
     {!publication?.attachments && publication?.attachmentContinuation?.cursor ? <Button variant="list-action" label={`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}
       disabled={publication.attachmentContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    {publication?.artifacts ? <ArtifactList model={model} observation={artifacts} page={publication?.artifacts} context={context} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
+    {publication?.artifacts ? <ArtifactList model={model} page={publication.artifacts} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
     {publication?.attachments ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}

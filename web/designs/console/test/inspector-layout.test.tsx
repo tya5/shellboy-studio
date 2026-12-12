@@ -199,3 +199,35 @@ it("offers a named Requests continuation without admitting a card until it has a
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
+
+
+it("publishes renewed shell metadata when accepted Work changes during a held shell page", async () => {
+  let hold = true;
+  const isBPage = (call: { command: string; args?: unknown }) => call.command === "shell.list" && (call.args as { thread_id?: string }).thread_id === "other";
+  const work = (id: string) => ({ kind: "shell", id, execution_id: id, thread_id: "other", run_id: "run-b", state: "running" });
+  const shell = (id: string, description: string) => ({ execution_id: id, thread_id: "other", state: "running", description });
+  const f = await fixtureModel({ ownerResponds: call => !(hold && isBPage(call)), configure(db) {
+    db.threads.other = summary("other", { title: "Thread B" });
+    db.details.other = details("other", { run_id: "run-b" });
+    db.work.other = [work("exec-b-old")];
+    db.shells.other = [shell("exec-b-old", "Old shell label")];
+  } });
+  const host = document.createElement("div");
+  const runtime = { model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined };
+  const context = f.data.threadContext("other");
+  const heldPage = f.t.request("shell.list", isBPage);
+  try {
+    act(() => render(<ConversationInspectorParts context={context} sections={["work"]} runtime={runtime} />, host));
+    const old = await heldPage;
+    f.db.work.other = [work("exec-b-new")];
+    f.db.shells.other = [shell("exec-b-new", "Renewed B shell label")];
+    act(() => f.t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["other"] }));
+    await published(host, "exec-b-new");
+    expect(host.textContent).not.toContain("Renewed B shell label");
+    hold = false;
+    act(() => f.t.ok(old.id, { items: [shell("exec-b-old", "Old shell label")] }));
+    await published(host, "Renewed B shell label");
+    expect(host.textContent).not.toContain("Old shell label");
+    expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});

@@ -98,9 +98,10 @@ function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealP
   return { action, feedback };
 }
 
-type ArtifactListProps = { model: AppModel; observation?: AppModel["artifacts"]; page?: AppModel["artifacts"]["list"]["state"]["value"]; context?: import("../../../data/src").ThreadContext; platform: ArtifactRevealPlatform | undefined; onSelect?: (id: string, opener: HTMLButtonElement) => void };
+type ArtifactRowProps = { model: AppModel; platform: ArtifactRevealPlatform | undefined; onSelect?: (id: string, opener: HTMLButtonElement) => void };
+type ArtifactListProps = ArtifactRowProps & { page: AppModel["artifacts"]["list"]["state"]["value"]; onMore(): void };
 
-function ArtifactRow({ model, platform, onSelect, row }: ArtifactListProps & { row: ArtifactSummary }) {
+function ArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & { row: ArtifactSummary }) {
   const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
   const localPlatform = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
   const { status, reveal } = useRevealAction(model.data.artifactFiles, model.data.owner.value, target, localPlatform);
@@ -123,12 +124,8 @@ function ArtifactRowView({ view, onReveal, onSelect }: {
 }
 
 export function ArtifactList(props: ArtifactListProps) {
-  const { model } = props;
-  const observation = props.observation ?? model.artifacts;
-  const received = props.page ?? observation.list.state.value;
-  const page = props.context && received.context && (props.context.owner !== received.context.owner || props.context.threadId !== received.context.threadId) ? { items: [], loading: true } : received;
-  return <ArtifactListView view={{ t: model.t.value, page, disconnected: model.connection.value !== "connected" }}
-    onMore={() => void observation.list.more()}>
+  const { model, page, onMore } = props;
+  return <ArtifactListView view={{ t: model.t.value, page, disconnected: model.connection.value !== "connected" }} onMore={onMore}>
     {page.items.map(row => <SectionRow key={row.artifact_id}><ArtifactRow {...props} row={row} /></SectionRow>)}
   </ArtifactListView>;
 }
