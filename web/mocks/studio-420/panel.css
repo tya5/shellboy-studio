@@ -1,0 +1,21 @@
+/* Isolated screenshot overlay, using Console tokens and the mounted dock/sheet. */
+.mock420-tabs { display:flex; padding-inline:var(--space-8); gap:var(--space-4); border-block-end:1px solid var(--line); flex:none; }
+.mock420-tabs button { min-block-size:var(--size-touch); flex:1; font:var(--type-label); color:var(--muted); background:none; border:0; border-block-end:2px solid transparent; }
+.mock420-tabs button[aria-selected=true] { color:var(--fg); border-block-end-color:var(--accent); }
+.mock420-count { background:var(--accent-bg); color:var(--fg); border-radius:var(--radius-s); padding:0 var(--space-4); margin-inline-start:var(--space-4); }
+.mock420-page { min-height:0; overflow:auto; padding:var(--space-12); display:grid; align-content:start; gap:var(--space-12); }
+.mock420-page h3, .mock420-page p { margin:0; }
+.mock420-page h3 { font:var(--type-heading); }
+.mock420-page p { font:var(--type-label); }
+.mock420-page small { color:var(--muted); font:var(--type-caption); }
+.mock420-section { display:grid; gap:var(--space-8); padding-block-end:var(--space-12); border-block-end:1px solid var(--line); }
+.mock420-section:last-child { border-block-end:0; }
+.mock420-row { display:grid; gap:var(--space-4); padding:var(--space-8); background:var(--inset); border-radius:var(--radius-s); }
+.mock420-line { display:flex; gap:var(--space-8); align-items:baseline; justify-content:space-between; }
+.mock420-line strong { font:var(--type-label); font-weight:600; overflow-wrap:anywhere; }
+.mock420-line small { flex:none; }
+.mock420-jump { text-align:start; width:100%; }
+.mock420-page .btn { justify-self:start; min-block-size:var(--size-touch); }
+.mock420-page details summary { cursor:pointer; min-block-size:var(--size-touch); align-content:center; font:var(--type-label); }
+.mock420-page details[open] summary { margin-block-end:var(--space-4); }
+.mock420-page details p + p { margin-block-start:var(--space-4); }
