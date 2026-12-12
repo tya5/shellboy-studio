@@ -19,7 +19,7 @@ export interface DesignScheduler {
   frame(callback: (timestamp: number) => void): () => void;
 }
 
-export type ThemeFile = { id: string } & ({ status: "ready"; revision: string; tokens: Readonly<Record<string, string>> } | { status: "invalid"; reason: string });
+export type ThemeFile = { id: string } & ({ status: "ready"; revision: string } | { status: "invalid"; reason: string });
 
 export type ThemeCatalogue =
   | { status: "loading" | "failed" }

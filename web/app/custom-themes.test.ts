@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { loadPrefs, type Prefs } from "../ui-core/src";
 import { customThemes } from "./custom-themes";
 
-const ready = { marine: { status: "ready", revision: "a".repeat(64), tokens: { accent: "#50cdfa", "size-control": "34px" } } };
+const ready = { marine: { status: "ready", revision: "a".repeat(64) } };
+const confirmed = { status: "confirmed", revision: ready.marine.revision, tokens: { accent: "#50cdfa", "size-control": "34px" } };
 
 function fixture(saved: Partial<Prefs> = {}) {
   const prefs = signal(loadPrefs({ read: () => JSON.stringify({ theme: "light", ...saved }), write: () => {} }, [{ name: "console", themes: [{ name: "console" }, { name: "light" }] }]));
@@ -29,7 +30,7 @@ it("applies only after exact validation and keeps the last applied theme on reje
   expect(root.dataset.ds).toBe("light");
   expect(themes.appliedId.value).toBeUndefined();
 
-  respond({ ...ready.marine, status: "confirmed" });
+  respond(confirmed);
   await selecting;
   expect(themes.appliedId.value).toBe("marine");
   expect(prefs.value).toMatchObject({ design: "console", theme: "light", customTheme: "marine" });
@@ -67,7 +68,7 @@ it("keeps a restore rejection through catalogue reads and until a successful sel
   const confirm = reserve(fetch);
   const selecting = themes.select("marine");
   expect(themes.rejection.value).toBe("missing");
-  confirm({ ...ready.marine, status: "confirmed" });
+  confirm(confirmed);
   await selecting;
   expect(themes.rejection.value).toBeUndefined();
   expect(themes.appliedId.value).toBe("marine");
@@ -80,7 +81,7 @@ it("does not apply a late custom result after selecting a built-in", async () =>
   const respond = reserve(fetch);
   const retired = themes.select("marine");
   themes.selectBuiltin("light");
-  respond({ ...ready.marine, status: "confirmed" });
+  respond(confirmed);
   await retired;
   expect(prefs.value.customTheme).toBeUndefined();
   expect(themes.appliedId.value).toBeUndefined();

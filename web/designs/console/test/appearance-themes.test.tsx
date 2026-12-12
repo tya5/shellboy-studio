@@ -33,7 +33,7 @@ it("offers built-ins, custom selection, and a file-specific rejection in Appeara
     expect(button("marine")).toBeUndefined();
     expect(host.querySelector('[role="status"]')?.textContent).toBe(t("settings.themeMissingFile"));
     act(() => { catalogue.value = { status: "complete", files: [
-      { id: "marine", status: "ready", revision: "a".repeat(64), tokens: {} },
+      { id: "marine", status: "ready", revision: "a".repeat(64) },
       { id: "washed", status: "invalid", reason: "contrast:fg/bg" },
     ] }; });
     expect([...host.querySelectorAll('[role="status"]')].some(row => row.textContent?.includes(t("settings.themeContrast", { pair: "fg/bg" })))).toBe(true);

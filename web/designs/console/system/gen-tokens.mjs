@@ -56,7 +56,7 @@ export function themeSchema(tokens) {
   rules[header.height].max = header.maximum;
   const fonts = { ...tokens.type.families, ...tokens.type.additionalLocalStacks };
   const rows = Object.entries(rules).map(([name, rule]) => `    ${JSON.stringify(name)}: ${JSON.stringify(rule)}`);
-  return `{\n  "fonts": ${JSON.stringify(fonts)},\n  "header": ${JSON.stringify(header)},\n  "contrast": ${JSON.stringify(tokens.color.contrast)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
+  return `{\n  "fonts": ${JSON.stringify(fonts)},\n  "header": ${JSON.stringify(header)},\n  "rail": ${JSON.stringify(tokens.layout.customRail)},\n  "contrast": ${JSON.stringify(tokens.color.contrast)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

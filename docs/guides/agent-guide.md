@@ -35,13 +35,18 @@ or hyphens, starting with a letter or digit, at most 32 characters). Example:
 {"version":1,"tokens":{"accent":"#50cdfa","font-sans":"mono","size-title":25,"type-title":{"weight":650,"lineHeight":1.3},"space-8":9,"size-control":34,"radius":5}}
 ```
 
+Each file is limited to 16 KiB. An Appearance catalogue read scans at most 64
+directory entries, including unrelated files and directories. Exceeding that
+work budget fails the whole catalogue read; it is not a supported theme count.
+
 Use token names without `--`. Omitted tokens use Console values. Use `#RRGGBB`
 for colors (`#RRGGBBAA` for `scrim`), `sans`, `mono`, or `system` for local font
 stacks, and numbers without units for sizes, spacing, radii and other numeric
 tokens. A type role takes `weight` and `lineHeight`; `size-<role>` sets its pixel
 size. `shadow-popover` takes `x`, `y`, `blur`, `spread` and `color` (`#RRGGBBAA`).
 For `size-header`, allow room for the touch target, top and bottom padding,
-and divider; omit it to let the shared Layout fit the controls. The shipped
+and divider; omit it to let the shared Layout fit the controls. Set
+`size-shell-rail` to at least `size-shell-column` plus the 1px divider. The shipped
 Console token catalogue defines the supported names. Studio rejects
 unknown keys, low text contrast, and out-of-range values as a whole. Do not put
 CSS, assets, layout or code in the file. The person selects it in Appearance, which validates the file again before

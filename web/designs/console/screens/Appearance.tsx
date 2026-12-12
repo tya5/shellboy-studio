@@ -76,7 +76,7 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   useEffect(() => { void themes.refresh(); return themes.closeCatalogue; }, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
-    : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
+    : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "rail_fit" ? "settings.themeRailFit" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
   return <div role="group" aria-label={t("settings.themeFiles")}>
     <Button variant="ghost" disabled={catalogue.status === "loading"} onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
     {applied && !appliedHasAction ? <div role="status">{t("settings.themeApplied", { name: applied })}</div> : null}
