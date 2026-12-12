@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main with saved-state guards (Core #614, protocol 106).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "e49032d5de6ada9c2178384eaeb94537963ce997" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "e49032d5de6ada9c2178384eaeb94537963ce997" }
+# Core v0.27.0 (IPC 111).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "c109aba0f3f29c0955b5873ee21f0b65ae7e672f" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "c109aba0f3f29c0955b5873ee21f0b65ae7e672f" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
