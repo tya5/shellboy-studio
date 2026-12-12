@@ -51,13 +51,21 @@ const publications = [
 ] as const satisfies readonly (readonly [InspectorPart, string, string])[];
 
 it.each(publications)("publishes only the exact Thread facts for standalone %s", async (part, bFact, aFact) => {
-  const f = await fixtureModel({ ownerResponds: () => true, threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
+  const [command, field] = {
+    "for-you": ["thread.list", "parent"], "direct-children": ["thread.list", "parent"],
+    "thread-requests": ["message.list", "owed_by_thread_id"], work: ["shell.list", "thread_id"],
+    outputs: ["attachment.list", "thread_id"], usage: ["usage.get", "thread_id"],
+    settings: ["thread.get", "thread_id"], automation: ["context.list", "thread_id"],
+  }[part] as [string, string];
+  const isNamedB = (call: { command: string; args?: unknown }) => call.command === command
+    && (call.args as Record<string, unknown>)[field] === "other" && !(call.args as { count_only?: boolean }).count_only && (call.args as { cursor?: string }).cursor === undefined;
+  const f = await fixtureModel({ ownerResponds: call => !isNamedB(call), threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
     for (const [id, label] of [["lead", "A"], ["other", "B"]] as const) {
       db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
       const child = `child-${id}`;
       db.threads[child] = summary(child, { title: `${label} direct child`, parent_thread_id: id });
       db.details[id] = details(id, { cwd: `/fixture/${label}-settings`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
-      db.replies.push(pendingReply(`human-${id}`, id, { kind: "name", name: "human" }, `${label} human decision`),
+      db.replies.push(pendingReply(`human-${id}`, child, { kind: "name", name: "human" }, `${label} human decision`),
         pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
       db.work[id] = [{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
       db.shells[id] = [{ execution_id: `exec-${id}`, thread_id: id, state: "running", description: `${label} execution` }];
@@ -87,17 +95,11 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     draw("lead");
     await published(host, aFact);
     expect(host.textContent).toContain(aFact);
-    const [command, field] = {
-      "for-you": ["thread.list", "parent"], "direct-children": ["thread.list", "parent"],
-      "thread-requests": ["message.list", "owed_by_thread_id"], work: ["shell.list", "thread_id"],
-      outputs: ["attachment.list", "thread_id"], usage: ["usage.get", "thread_id"],
-      settings: ["thread.get", "thread_id"], automation: ["context.list", "thread_id"],
-    }[part];
-    const reply = f.t.request(command!, call => (call.args as Record<string, unknown>)[field!] === "other"
-      && !(call.args as { count_only?: boolean }).count_only);
+    const reply = f.t.request(command, isNamedB);
     draw("other");
     expect(host.textContent).not.toContain(aFact);
     const call = await reply;
+    expect(host.textContent).not.toContain(bFact);
     const answer = f.db.answer(call);
     if (!answer.ok) throw new Error(`Fixture refused ${command}`);
     act(() => f.t.ok(call.id, answer.result));

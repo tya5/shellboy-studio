@@ -1346,13 +1346,20 @@ function projectInspectorThread(model: AppModel, membership: CardMembership, han
   const readers = handle?.panelReads;
   const attachments = caps.includes(CAPABILITY_ATTACHMENT_PAGE) ? readers?.attachments.state.value : undefined;
   const artifacts = caps.includes(CAPABILITY_ARTIFACTS) ? readers?.artifacts.list.state.value : undefined;
-  const admitted = <T extends { items: readonly unknown[]; loaded?: boolean; complete?: boolean }>(id: string, page: T | undefined) =>
-    membership(id, !!(page?.items.length || (page?.loaded && page.complete)), false) ? page : undefined;
+  const readable = model.data.owner.value.state === "connected";
+  const admitted = <T extends { items: readonly unknown[]; loaded?: boolean; complete?: boolean; loading: boolean; error?: unknown }>(id: string, page: T | undefined) =>
+    membership(id, !!page?.items.length, readable && !!page?.loaded && !!page.complete && !page.loading && !page.error) ? page : undefined;
+  const commands = readers?.commands.state.value;
+  const definition = (kind: "service" | "schedule") => {
+    const resource = handle?.definitions[kind].value;
+    return { resource, card: membership(kind, !!resource?.value?.size,
+      readable && !!resource?.value && !resource.loading && !resource.stale && !resource.error) ? resource : undefined };
+  };
   return { outputs: attachments || artifacts ? { attachments: admitted("attachments", attachments), artifacts: admitted("artifacts", artifacts),
     attachmentContinuation: attachments, artifactContinuation: artifacts } : undefined,
     settings: { details: handle?.detail.value.value },
-    automation: handle && readers ? { commands: readers.commands.state.value,
-      service: handle.definitions.service.value, schedule: handle.definitions.schedule.value } : undefined,
+    automation: { commands: admitted("commands", commands), commandContinuation: commands,
+      service: definition("service"), schedule: definition("schedule") },
   } as const;
 }
 
@@ -1542,9 +1549,18 @@ function InspectorAutomation({ context }: { context: ThreadContext }) {
   if (!model || !commands || !card) return null;
   const t = model.t.value;
   return <InspectorGroup label={t("panel.automation")} disclosure={{}}>
-    {handle && (["service", "schedule"] as const).map(kind => <SchedulePanel key={kind} model={model} kind={kind} observation={handle} publication={card[kind]} readOnly={!live}
-      open={(id, opener) => { if (live) model.openInPanel({ kind, id }, panelFocusReturn(opener), true); }} />)}
-    <ContextCommands model={model} pages={commands} live={live} context={context} publication={card.commands} />
+    {handle && (["service", "schedule"] as const).map(kind => {
+      const { card: page, resource } = card[kind];
+      return page ? <SchedulePanel key={kind} model={model} kind={kind} observation={handle} publication={page} readOnly={!live}
+        open={(id, opener) => { if (live) model.openInPanel({ kind, id }, panelFocusReturn(opener), true); }} />
+        : resource?.loading || resource?.error ? <p key={kind} role="status" class="caption muted">{t(kind === "service" ? "service.heading" : "schedule.heading")}: {t(resource.loading ? "common.loading" : "activity.listReadFailed")}</p> : null;
+    })}
+    {card.commands ? <ContextCommands model={model} pages={commands} live={live} context={context} publication={card.commands} /> : <>
+      {card.commandContinuation?.error || card.commandContinuation?.loadingMore ? <p role="status" class="caption muted">{t(card.commandContinuation.loadingMore ? "common.loading" : card.commandContinuation.loaded ? "activity.refreshFailed" : "activity.listReadFailed")}</p> : null}
+      {card.commandContinuation?.cursor !== undefined ? <Button variant="list-action" disabled={card.commandContinuation.loadingMore}
+        disabledReason={t("common.loadingRows")} onClick={() => commands.more()}>{t("contextCommands.more")}</Button> : null}
+    </>}
+
   </InspectorGroup>;
 }
 
