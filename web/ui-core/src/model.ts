@@ -934,6 +934,7 @@ export class AppModel {
       if (id && !this.activateThread(id)) return false;
       const next = applySelectionRoute(this.selection.peek(), route);
       if (next.clearFocus) this.pendingSettingFocus.value = undefined;
+      this.pending.keepHandoff?.(route.view === "inbox" ? route.messageId : undefined);
       this.selection.value = next.state;
       return true;
     });
@@ -963,6 +964,11 @@ export class AppModel {
 
   navigate(route: Route): void {
     if (this.tryRoute(route)) this.onNavigate?.(formatRoute(route));
+  }
+
+  openInboxQuestion(id: string): void {
+    this.pending.handoff?.(id);
+    this.navigate({ view: "inbox", messageId: id });
   }
 
   navigateToSettingFocus(route: Route, settingId: string): void {

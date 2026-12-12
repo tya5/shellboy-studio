@@ -3,7 +3,7 @@ import type { AnswerSchema, ReplyInput } from "./typed-answer";
 // page; a list hint re-reads the loaded pages (#105). Owned by AppModel; close cancels
 // reads/subscriptions. No polling.
 import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
-import { messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
+import { Cancel, messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
 import { PageRun } from "./page-run";
 import { REPLY_RETENTION } from "./replies";
 import type { OwnerState, PendingReply } from "./protocol";
@@ -41,6 +41,9 @@ export interface PendingAdapter {
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
+  readonly exact?: ReadonlySignal<ExactQuestion | undefined>;
+  handoff?(id: string): void;
+  keepHandoff?(id: string | undefined): void;
   answer(id: string, input: ReplyInput): Promise<Outcome<unknown>>;
   cancel?(id: string): Promise<Outcome<unknown>>;
   held?(): readonly HeldInboxAction[];
@@ -48,6 +51,8 @@ export interface PendingAdapter {
   discard?(id: string): void;
   close?(): void;
 }
+
+type ExactQuestion = { id: string; status: "loading" | "failed" | "unavailable" } | { id: string; item: PendingItem };
 
 type Connected = Extract<OwnerState, { state: "connected" }>;
 
@@ -64,6 +69,10 @@ export class HumanInbox implements PendingAdapter {
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
+  private handoffSource?: PendingItem;
+  private handoffRead?: Cancel;
+  private readonly exactSig = signal<ExactQuestion | undefined>(undefined);
+  readonly exact: ReadonlySignal<ExactQuestion | undefined> = this.exactSig;
   private hint: (() => void) | undefined;
   private closed = false;
   private stop: () => void;
@@ -114,10 +123,12 @@ export class HumanInbox implements PendingAdapter {
     });
     this.stopRows = effect(() => {
       const s = state.value;
-      if (!s.loaded || s.loading || s.error) return;
       const items = this.items.value;
       untracked(() => {
+        this.resolveHandoff(items);
+        if (!s.loaded || s.loading || s.error) return;
         const ids = new Set(items.map(i => i.id));
+        if (this.handoffSource) ids.add(this.handoffSource.id);
         for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown && !attempt.uncertain) this.attempts.delete(id);
       });
     });
@@ -130,8 +141,53 @@ export class HumanInbox implements PendingAdapter {
   private resetScope(): void {
     // Revoke actions before cancellation can run a subscriber against displayed old rows.
     ++this.scopeEpoch;
+    this.clearHandoff();
     this.pages.close();
   }
+  handoff(id: string): void {
+    this.clearHandoff();
+    if (!this.scope || this.scope !== this.currentScope()) return;
+    this.handoffSource = this.items.peek().find(item => item.id === id);
+  }
+
+  keepHandoff(id: string | undefined): void {
+    if (this.handoffSource?.id !== id) this.clearHandoff();
+  }
+
+  private clearHandoff(): void {
+    this.handoffSource = undefined;
+    this.exactSig.value = undefined;
+    this.handoffRead?.cancel();
+    this.handoffRead = undefined;
+  }
+
+  private resolveHandoff(items: readonly PendingItem[]): void {
+    const item = this.handoffSource;
+    const scope = this.scope;
+    if (!item || !scope || scope !== this.currentScope()) return;
+    if (items.some(row => row.id === item.id)) {
+      this.handoffRead?.cancel();
+      this.handoffRead = undefined;
+      this.exactSig.value = undefined;
+      return;
+    }
+    if (this.exactSig.peek()) return;
+    const cancel = new Cancel();
+    this.handoffRead = cancel;
+    this.exactSig.value = { id: item.id, status: "loading" };
+    void this.data.operations.messageReceipt(this.data.threadContext(item.threadId), item.id, { cancel }).then(out => {
+      if (this.handoffRead !== cancel || this.scope !== scope || scope !== this.currentScope()) return;
+      this.handoffRead = undefined;
+      this.exactSig.value = out.ok && out.value.named_recipient === "human" && out.value.receivedAsk?.reply_state === "pending"
+        ? { id: item.id, item } : { id: item.id, status: !out.ok && !(out.error.kind === "owner" && out.error.code === "target_unavailable") ? "failed" : "unavailable" };
+    });
+  }
+
+  private acceptedItem(id: string): PendingItem | undefined {
+    const exact = this.exactSig.peek();
+    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
+  }
+
   /** Re-read the loaded pages, or start the first one for this scope. */
   private request(): void {
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
@@ -179,7 +235,7 @@ export class HumanInbox implements PendingAdapter {
     const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
     const scope = this.scope; const epoch = this.scopeEpoch;
     const authorized = () => !this.closed && !!scope && scope === this.scope && epoch === this.scopeEpoch && scope === this.currentScope()
-      && this.pages.state.peek().items.some(row => row.message_id === id);
+      && !!this.acceptedItem(id);
     if (this.closed) return fail("human inbox is closed");
     let attempt = this.attempts.get(id);
     const check = explicit && attempt?.uncertain && attempt.operationId;
@@ -195,7 +251,7 @@ export class HumanInbox implements PendingAdapter {
     if (!attempt) {
       if (this.attempts.size >= HUMAN_RETAINED) return fail("reply outcome capacity reached; inspect previous outcomes");
       if (!authorized()) return fail("human inbox scope changed");
-      const item = this.items.peek().find(row => row.id === id);
+      const item = this.acceptedItem(id);
       if (!item || !owner) return fail("question is no longer in the displayed human inbox");
       attempt = { question: item.question, action: input === undefined ? "withdraw" : typeof input === "object" && input.action === "decline" ? "decline" : "answer", input: typeof input === "object" ? structuredClone(input) : input, owner }; this.attempts.set(id, attempt);
     }
@@ -230,10 +286,13 @@ export class HumanInbox implements PendingAdapter {
           return fail(failure);
         }
       }
+      if (out.ok && this.handoffSource?.id === id && this.scope === scope && this.scopeEpoch === epoch) {
+        this.clearHandoff();
+      }
       return out;
     });
     this.recoveryRevision.value++;
     return entry.result;
   }
-  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.stopTitles(); this.pages.close(); this.attempts.clear(); }
+  close(): void { this.closed = true; ++this.scopeEpoch; this.scope = undefined; this.stop(); this.stopSession(); this.stopRows(); this.stopTitles(); this.clearHandoff(); this.pages.close(); this.attempts.clear(); }
 }

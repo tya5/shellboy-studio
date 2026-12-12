@@ -57,7 +57,7 @@ let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,pending:configure?.pending,configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
@@ -202,6 +202,55 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
   expect([...host.querySelectorAll('[role="alert"]')].map(node => node.textContent)).toEqual([t('activity.actionRefused')]);
   expect(host.textContent).not.toContain(t('work.cancelFailed', { message: t('activity.actionRefused') }));
  } finally { act(() => render(null, host)); }
+});
+
+it('opens and answers the exact Decisions question after it leaves the first Inbox page', async () => {
+ const f = await setupExposedPanel({ realPending: true });
+ const target = f.db.replies.find(row => row.message_id === 'owed-human')!;
+ const args = (call: {args: unknown}) => call.args as {message_id?: string; to?: string; cursor?: string; text?: string};
+ try {
+  await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+  const link = f.host.querySelector<HTMLAnchorElement>('[data-panel-row-id="owed-human"] a')!;
+  expect(link.textContent).toContain(target.excerpt);
+  await act(() => link.click());
+  expect(f.host.querySelector('.question-card-text')?.textContent).toBe(target.excerpt);
+
+  const nextPage = f.t.request('message.list', call => args(call).to === 'human' && !args(call).cursor);
+  const exact = f.t.request('message.get', call => args(call).message_id === target.message_id);
+  f.t.push({ t: 'changed', list: true, config_changed: false, thread_ids: [] });
+  const page = await nextPage;
+
+  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'lead', { kind: 'name', name: 'human' }, `Newer question ${i}`));
+  await act(() => f.t.ok(page.id, { items: newer, next_cursor: 'older' }));
+  const receipt = await exact;
+
+  expect(f.host.querySelector('.qlist')?.textContent).toContain('Newer question 15');
+  expect(f.host.querySelector('.qlist')?.textContent).not.toContain(target.excerpt);
+  expect(f.host.querySelector('textarea')).toBeNull();
+  await act(() => f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: 'pending' } }));
+  expect(f.host.querySelector('.question-card-text')?.textContent).toBe(target.excerpt);
+
+  const answer = f.t.request('message.reply', call => args(call).message_id === target.message_id);
+  await act(() => {
+   const field = f.host.querySelector<HTMLTextAreaElement>('textarea')!;
+   field.value = 'Exact answer';
+   field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(() => [...f.host.querySelectorAll('button')].find(button => button.textContent?.trim() === f.model.t.value('inbox.answerResume'))!.click());
+  const reply = await answer;
+
+  expect(f.host.querySelector('.question-card-text')?.textContent).toBe(target.excerpt);
+  await act(() => f.t.ok(reply.id, { message_id: 'settled-answer', reply_to: target.message_id }));
+  expect(f.host.querySelector('textarea')).toBeNull();
+  expect(f.host.querySelector('.qlist')?.textContent).toContain('Newer question 15');
+
+  await act(() => {
+   f.model.applyRoute({ view: 'conversation', threadId: 'lead' });
+   f.model.applyRoute({ view: 'inbox', messageId: target.message_id });
+  });
+  expect(f.host.querySelector('textarea')).toBeNull();
+  expect(f.host.querySelector('.inbox [role="status"]')?.textContent).toBe(f.model.t.value('panel.partial'));
+ } finally { f.model.dispose(); }
 });
 
 describe('right panel purpose',()=>{
