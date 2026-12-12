@@ -11,6 +11,8 @@ export interface Prefs {
   design: string;
   /** Token file within the design. */
   theme: string;
+  /** Custom theme filename stem; theme remains the built-in fallback. */
+  customTheme?: string;
   lang: Lang;
   /** Allow the browser to load HTTPS images embedded in messages. Defaults on. */
   externalImages?: boolean;
@@ -81,6 +83,10 @@ function readSectionNavCollapsed(value: unknown): Prefs["sectionNavCollapsed"] {
   return Object.fromEntries(Object.entries(value).filter(([, collapsed]) => typeof collapsed === "boolean"));
 }
 
+export function isCustomThemeId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(value);
+}
+
 export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): Prefs {
   let saved: Partial<Prefs> = {};
   try {
@@ -95,7 +101,7 @@ export function loadPrefs(store: PrefStore, designs: readonly DesignChoice[]): P
   if (!theme) throw new Error(`design ${design.name} has no theme`);
   const sidebarKeys = (value: unknown, defaults: readonly string[] = []) => Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === "string" && key.length <= 4096))].slice(0, 1000) : [...defaults];
   const dismissedRelease = decodeReleaseTag(saved.dismissedRelease);
-  return { design: design.name, theme: theme.name, lang: saved.lang === "ja" ? "ja" : "en", externalImages: saved.externalImages !== false, navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
+  return { design: design.name, theme: theme.name, ...(isCustomThemeId(saved.customTheme) ? { customTheme: saved.customTheme } : {}), lang: saved.lang === "ja" ? "ja" : "en", externalImages: saved.externalImages !== false, navCollapsed: saved.navCollapsed === true, panelCollapsed: saved.panelCollapsed === true, sectionNavCollapsed: readSectionNavCollapsed(saved.sectionNavCollapsed), ...(typeof saved.sidebarWidth === "number" && Number.isFinite(saved.sidebarWidth) ? { sidebarWidth: readSidebarWidth(saved.sidebarWidth) } : {}), ...(typeof saved.rightPanelWidth === "number" && Number.isFinite(saved.rightPanelWidth) ? { rightPanelWidth: readRightPanelWidth(saved.rightPanelWidth) } : {}), sidebarClosedBands: sidebarKeys(saved.sidebarClosedBands, DEFAULT_CLOSED_SIDEBAR_BANDS), sidebarOpenParents: sidebarKeys(saved.sidebarOpenParents), sidebarUnread: readUnreadRecords(saved.sidebarUnread), ...(dismissedRelease === undefined ? {} : { dismissedRelease }), analyticsCompare: saved.analyticsCompare === true, ...(validRetainedBytes(saved.retainedDataBudgetBytes) ? { retainedDataBudgetBytes: saved.retainedDataBudgetBytes } : {}), weights: readWeights(saved.weights) };
 }
 
 export function savePrefs(store: PrefStore, prefs: Prefs): void {

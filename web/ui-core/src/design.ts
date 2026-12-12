@@ -19,11 +19,24 @@ export interface DesignScheduler {
   frame(callback: (timestamp: number) => void): () => void;
 }
 
+export type ThemeFile = { id: string } & ({ status: "ready"; tokens: Readonly<Record<string, string>> } | { status: "invalid"; reason: string });
+
+export interface CustomThemes {
+  files: ReadonlySignal<readonly ThemeFile[]>;
+  unavailable: ReadonlySignal<boolean>;
+  previewId: ReadonlySignal<string | undefined>;
+  refresh(): Promise<void>;
+  preview(id: string): void;
+  cancel(): void;
+  select(): void;
+}
+
 export interface DesignContext {
   scheduler?: DesignScheduler;
   model: AppModel;
   designs: readonly DesignManifest[];
   prefs: ReadonlySignal<Prefs>;
+  customThemes?: CustomThemes;
   /** Stored per browser. A theme switch needs no reload. */
   setPrefs(change: Partial<Prefs>): void;
   /** Change the bridge-owned instruction preference, not browser settings. */

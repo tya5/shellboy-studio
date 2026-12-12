@@ -5,6 +5,7 @@ import { browserScheduler } from "../ui-core/browser-scheduler";
 import { RetainedBudget } from "../data/src/retained-budget";
 import { showAuthMode, teamOidc } from "./auth-mode";
 import { signOut } from "./team-session";
+import { customThemes } from "./custom-themes";
 import { createUpdatePreference } from "./update-preference";
 // Entry point: session exchange, preferences, routing to the fragment, the selected design.
 // The only module that touches browser globals besides the WebSocket transport and the design.
@@ -65,7 +66,6 @@ async function main(): Promise<void> {
 
   const prefs = signal<Prefs>(loadPrefs(store, DESIGNS));
   effect(() => {
-    document.documentElement.dataset.ds = prefs.value.theme;
     document.documentElement.lang = prefs.value.lang;
   });
 
@@ -109,6 +109,14 @@ async function main(): Promise<void> {
     setInterval(() => model.tick(), TICK_MS);
   }
 
+  function setPrefs(change: Partial<Prefs>) {
+    const next = { ...prefs.value, ...change };
+    prefs.value = next;
+    model.lang.value = next.lang;
+    savePrefs(store, next);
+  }
+  const themes = customThemes(document.documentElement, prefs, setPrefs);
+  effect(() => { if (data.connection.value === "open" && (!standalone || prefs.peek().customTheme)) void themes.refresh(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
     scheduler: model.scheduler,
@@ -117,12 +125,8 @@ async function main(): Promise<void> {
     designs: DESIGNS,
     prefs,
     teamSession: { confirmed: teamOidc, signOut },
-    setPrefs(change) {
-      const next = { ...prefs.value, ...change };
-      prefs.value = next;
-      model.lang.value = next.lang;
-      savePrefs(store, next);
-    },
+    setPrefs,
+    customThemes: themes,
     async submitToken(token) {
       const ok = await exchangeToken(token.trim());
       if (ok) {
