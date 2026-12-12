@@ -1,6 +1,6 @@
 import { type BoundThread, type ThreadContext } from "./owner-context";
 import { ReadLease } from "./read-cache";
-import { signal, type ReadonlySignal } from "@preact/signals-core";
+import { batch, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -8,7 +8,7 @@ import type { Outcome, OpError } from "./errors";
 
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
-type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; refs?: number; explicit?: { intent: Intent; done: () => void } };
+type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; stopTransport?: () => void; resumable?: boolean; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; refs?: number; explicit?: { intent: Intent; done: () => void } };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
 /** A qualified Thread or an owner-wide hint source. */
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
@@ -30,11 +30,12 @@ export class PageRun<T, H = never> {
   }
 
   /** Identical reads on a Thread entry share one retained cut and one hint subscription. */
-  share(context: ThreadContext, load: Load<T, H>, observeHints = true): () => void {
+  share(context: ThreadContext, load: Load<T, H>, observeHints = true, transport: "session" | "retain-on-disconnect" = "session"): () => void {
+    const resumable = transport === "retain-on-disconnect";
     return this.data.binding.thread(context, thread => {
       let session = this.session;
-      if (!session?.refs || session.owner !== this.data.owner.peek() || session.context?.threadId !== thread.threadId) {
-        this.observeBound(thread, load, observeHints);
+      if (!session?.refs || (!session.resumable && session.owner !== this.data.owner.peek()) || session.context?.threadId !== thread.threadId) {
+        this.observeBound(thread, load, observeHints, resumable);
         session = this.session!;
         session.refs = 0;
       }
@@ -48,17 +49,43 @@ export class PageRun<T, H = never> {
     }, () => { throw new Error("Page observer requires its Thread owner"); });
   }
 
-  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, observeHints = true): () => void {
+  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, observeHints = true, resumable = false): () => void {
     this.close();
     const context = typeof hints === "function" ? undefined : hints;
-    const notify = () => {
-      if (this.session !== session) return;
+    const notify = (kind?: "owner" | "data") => {
+      if (this.session !== session || (resumable && kind === "owner")) return;
       this.hint();
     };
-    const session: Session<T, H> = { context, load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
+    const session: Session<T, H> = { context, load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false, resumable };
     session.watch = typeof hints === "function" ? hints(notify) : observeHints ? this.data.watchHints(hints.threadId, notify) : undefined;
     this.session = session;
-    void this.read();
+    if (resumable) {
+      let instance: string | null | undefined;
+      let qualified = false;
+      session.stopTransport = effect(() => {
+        const owner = this.data.owner.value;
+        const readable = this.data.connection.value === "open" && owner.state === "connected";
+        untracked(() => batch(() => {
+          if (!readable || owner.state !== "connected") {
+            qualified = false;
+            this.cancelTransport(session);
+            return;
+          }
+          if (qualified && session.owner === owner) return;
+          this.cancelTransport(session);
+          if (instance !== undefined && (instance === null || instance !== owner.info.instance_id)) {
+            for (const lease of session.displayed.splice(0)) lease.close();
+            session.cursors.clear();
+            session.pages = 1;
+            this.stateSignal.value = { context, items: [], loading: false };
+          }
+          instance = owner.info.instance_id;
+          session.owner = owner;
+          qualified = true;
+          void this.read();
+        }));
+      });
+    } else void this.read();
     return () => { if (this.session === session) this.close(); };
   }
 
@@ -68,10 +95,22 @@ export class PageRun<T, H = never> {
     this.session = undefined;
     // Publish the empty scope before cancellation callbacks can observe the old rows.
     this.stateSignal.value = { items: [], loading: false };
+    session.stopTransport?.();
     session.watch?.close();
     for (const lease of session.displayed) lease.close();
-    session.read?.cancel();
-    session.explicit?.done();
+    this.cancelTransport(session);
+  }
+
+  private cancelTransport(session: Session<T, H>): void {
+    const { read, explicit } = session;
+    session.read = undefined;
+    session.explicit = undefined;
+    session.queued = false;
+    read?.cancel();
+    explicit?.done();
+    if (this.session === session && (read || explicit)) {
+      this.stateSignal.value = { ...this.stateSignal.peek(), loading: false, loadingMore: false, refreshing: false };
+    }
   }
 
   private hint(): void {
@@ -102,7 +141,7 @@ export class PageRun<T, H = never> {
 
   private async read(intent?: Intent): Promise<void> {
     const session = this.session;
-    if (!session || this.data.owner.peek() !== session.owner) return;
+    if (!session || this.data.owner.peek() !== session.owner || (session.resumable && (this.data.connection.peek() !== "open" || session.owner.state !== "connected"))) return;
     if (session.read) return;
     const previous = this.stateSignal.peek();
     const appendCursor = intent === "more" ? previous.cursor : undefined;

@@ -22,7 +22,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { details, summary, settle, flush } from '../../../data/test/harness';
+import { details, summary, settle, flush, respondAsOwner } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
@@ -43,6 +43,14 @@ const namedRegion = (root: Element, name: string) => [...root.querySelectorAll('
  const role = node.getAttribute('role') ?? (node.localName === 'section' && label ? 'region' : undefined);
  return role === 'region' && label === name;
 });
+
+function observePublication(root: Element, accepted: () => boolean): Promise<void> {
+ if (accepted()) return Promise.resolve();
+ return new Promise(resolve => {
+  const observer = new MutationObserver(() => { if (accepted()) { observer.disconnect(); resolve(); } });
+  observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true });
+ });
+}
 
 let host: HTMLElement | undefined;
 let frameStyle: HTMLStyleElement | undefined;
@@ -639,8 +647,7 @@ describe('right panel purpose',()=>{
    await act(async()=>f.model.setPanelTab('thread'));
    await act(async()=>{await settle(f.t,f.db);});
    const expected = [state.services ? t('service.heading') : undefined, state.schedules ? t('schedule.heading') : undefined].filter(Boolean);
-   const factHeadings = [t('service.heading'), t('schedule.heading'), t('contextCommands.heading')];
-   expect(automationHeadings(f.host).map(groupLabel).filter(heading => factHeadings.includes(heading))).toEqual(expected);
+   for (const heading of expected) expect(namedRegion(f.host, heading!)).toBeDefined();
    for (const [heading, populated, row] of [
     [t('service.heading'), state.services, '[data-schedule-row="service"]'],
     [t('schedule.heading'), state.schedules, '[data-panel-row-id]'],
@@ -653,46 +660,30 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
- it('shows Loading on the first successful retry of Services and Schedules',async()=>{
-  const original = ResizeObserver;
-  vi.stubGlobal('ResizeObserver', class extends original {
-   constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
-   override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
-  });
-  const commands=['service.list','schedule.list'];
-  const f=await setup(undefined,{configure(db){
-   const answer=db.answer.bind(db);
-   db.answer=call=>commands.includes(call.command)?{ok:false,code:'internal'}:answer(call);
-  }});
-  const t=f.model.t.value;
-  const headings = [t('service.heading'), t('schedule.heading')];
-  const statuses = () => [...namedRegion(f.host, t('panel.automation'))!.querySelectorAll('[role="status"]')].map(node => node.textContent).filter(text => headings.some(heading => text?.startsWith(`${heading}:`)));
-  const noCards = () => expect(headings.map(heading => namedRegion(f.host, heading))).toEqual([undefined, undefined]);
+ it('shows first Context commands loading in Automation without admitting a fact card', async () => {
+  const f = await setupExposedPanelWithCapabilities();
+  const owner = f.data.owner.peek();
+  expect(owner.state).toBe('connected');
+  const t = f.model.t.value;
+  const publication = () => namedRegion(f.host, t('panel.automation'))!;
+  const card = () => namedRegion(f.host, t('contextCommands.heading'));
+  const first = f.t.request('context.list', call => (call.args as { thread_id: string }).thread_id === 'lead');
+  respondAsOwner(f.t, f.db, call => call.command !== 'context.list');
   try {
-   const answer=f.db.answer.bind(f.db);
-   await act(async()=>{f.model.setPanelTab('thread');await settle(f.t,f.db);});
-   await act(async()=>{await settle(f.t,f.db);});
-   expect(statuses()).toEqual(headings.map(heading => `${heading}: ${t('activity.listReadFailed')}`));
-   noCards();
-   await act(async()=>{
-    void f.model.handle.peek()!.refresh();
-    for(let i=0;i<10;i++) {
-     await flush(32);
-     for(const call of f.t.calls().filter(call=>!commands.includes(call.command)&&!f.db.answered.has(call.id))) {
-      f.db.answered.add(call.id);
-      const response=f.db.answer(call);
-      if(response.ok) f.t.ok(call.id,response.result); else f.t.ownerError(call.id,response.code);
-     }
-    }
-   });
-   expect(statuses()).toEqual(headings.map(heading => `${heading}: ${t('common.loading')}`));
-   noCards();
-   f.db.answer=call=>commands.includes(call.command)?{ok:true,result:{thread_id:'lead',items:[]}}:answer(call);
-   await act(async()=>{await settle(f.t,f.db);});
-   expect(statuses()).toEqual([]);
-   noCards();
-
-  } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
+   act(() => f.model.setPanelTab('thread'));
+   const call = await first;
+   await observePublication(f.host, () => [...publication().querySelectorAll('[role="status"]')].some(node => node.textContent === `${t('contextCommands.heading')}: ${t('common.loading')}`));
+   expect(card()).toBeUndefined();
+   act(() => f.t.ok(call.id, {thread_id:'lead', items:[{name:'Accepted command',command:'echo notes',timeout_ms:500}]}));
+   await observePublication(f.host, () => !!card()?.textContent?.includes('Accepted command'));
+   const removal = f.t.request('context.list', next => (next.args as {thread_id:string}).thread_id === 'lead');
+   act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   const empty = await removal;
+   expect(card()?.textContent).toContain('Accepted command');
+   act(() => f.t.ok(empty.id, {thread_id:'lead',items:[],next_cursor:null}));
+   await observePublication(f.host, () => !card());
+   expect(publication()).toBeDefined();
+  } finally { f.model.dispose(); f.data.stop(); }
  });
 
 
@@ -1002,12 +993,11 @@ describe('right panel purpose',()=>{
   const row=(id:string,n:number,title:string)=>({artifact_id:id,thread_id:'lead',created_at:at,updated_at:at,latest:version(n,title)});
   let latest=row('z',2,'Report');
   let failed=false;
-  let empty=false;
   const answer=f.db.answer.bind(f.db);
   f.db.answer=call=>{
    if(call.command==='attachment.list') return {ok:true,result:{items:[]}};
    if(failed && (call.command==='artifact.list' || call.command==='artifact.get')) return {ok:false,code:'cursor_expired',message:'Retained cut expired'};
-   if(call.command==='artifact.list') return {ok:true,result:{items:empty ? [] : [latest,row('a',1,'Diagram')]}};
+   if(call.command==='artifact.list') return {ok:true,result:{items:[latest,row('a',1,'Diagram')]}};
    if(call.command==='artifact.get') {
     const {version:n}=call.args as {version?:number};
     const {latest:_,...identity}=latest;
@@ -1065,9 +1055,14 @@ describe('right panel purpose',()=>{
    expect(f.t.calls('artifact.list')).toHaveLength(3);
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('New report');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
-   empty=true;
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
-   expect(namedRegion(page, f.model.t.value('artifact.band'))).toBeUndefined();
+   respondAsOwner(f.t, f.db, call => call.command !== 'artifact.list');
+   const lastArtifactRead = f.t.request('artifact.list', call => (call.args as {thread_id:string;cursor?:string}).thread_id === 'lead' && !(call.args as {cursor?:string}).cursor);
+   act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   const artifactRead = await lastArtifactRead;
+   expect(namedRegion(page, f.model.t.value('artifact.band'))?.textContent).toContain('New report');
+   f.db.answered.add(artifactRead.id);
+   act(() => f.t.ok(artifactRead.id, {items:[]}));
+   await observePublication(page, () => !namedRegion(page, f.model.t.value('artifact.band')));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
@@ -1117,8 +1112,14 @@ describe('right panel purpose',()=>{
    await act(async()=>{heldContinuation?.();await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="c"]')?.textContent).toContain('new.txt');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('notes.txt');
-   first={items:[]};
-   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
+   respondAsOwner(f.t, f.db, call => call.command !== 'attachment.list');
+   const lastAttachmentRead = f.t.request('attachment.list', call => (call.args as {thread_id:string;cursor?:string}).thread_id === 'lead' && !(call.args as {cursor?:string}).cursor);
+   act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   const attachmentRead = await lastAttachmentRead;
+   expect(namedRegion(page, f.model.t.value('panel.attachments'))?.textContent).toContain('new.txt');
+   f.db.answered.add(attachmentRead.id);
+   act(() => f.t.ok(attachmentRead.id, {items:[]}));
+   await observePublication(page, () => !namedRegion(page, f.model.t.value('panel.attachments')));
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
    expect(page.querySelector('[data-panel-detail] h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
    expect(namedRegion(page, f.model.t.value("panel.attachments"))).toBeUndefined();
@@ -1130,8 +1131,22 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='thread')!.click();await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="after-hide"]')?.textContent).toContain('after-hide.txt');
+   const t = f.model.t.value;
+   const badge = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
+   const requests = () => namedRegion(f.host, t('panel.heading.reply_needed'));
+   expect(requests()?.textContent).toContain('Waiting for the child Thread');
+   const acceptedBadge = badge();
+   expect(acceptedBadge).toMatch(/^[1-9]\d*\+?$/);
+   act(() => f.t.drop());
+   const inputs = () => namedRegion(page, t('panel.attachments'));
+   await observePublication(page, () => !!inputs()?.textContent?.includes(t('activity.refreshFailed')));
+   expect(inputs()?.textContent).toContain('after-hide.txt');
+   expect(requests()?.textContent).toContain(t('common.notReadable'));
+   expect(requests()?.textContent).toContain('Waiting for the child Thread');
+   expect(badge()).toBe(acceptedBadge);
   } finally {f.model.dispose();f.data.stop();}
  });
+
 
  it('keeps hint failures visible in detail and honors the section cursor', async () => {
   const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);

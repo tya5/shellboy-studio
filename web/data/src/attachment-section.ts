@@ -14,7 +14,7 @@ export class AttachmentSection {
     return this.pages.share(thread, async (cursor, cancel, lease) => {
       const out = await this.data.operations.attachmentList(thread, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
-    });
+    }, true, "retain-on-disconnect");
   }
 
   more(): void { this.pages.more(); }

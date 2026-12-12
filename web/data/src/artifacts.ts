@@ -17,7 +17,7 @@ export class ArtifactObservation {
     return this.list.share(thread, async (cursor, cancel, lease) => {
       const out = await this.data.operations.artifactList(thread, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
-    });
+    }, true, "retain-on-disconnect");
   }
 
   observeHistory(thread: ThreadContext, artifact: string): () => void {

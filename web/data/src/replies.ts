@@ -24,7 +24,7 @@ export class ReplyPages {
     const observeSide = (side: ReplySide) => this.runs[side].share(thread, async (cursor, cancel, lease) => {
       const out = await this.data.operations.messageList({ thread, side }, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
-    });
+    }, true, "retain-on-disconnect");
     const stopOwed = observeSide("owed_by");
     const stopAsked = observeSide("asked_by");
     return () => { stopOwed(); stopAsked(); };
