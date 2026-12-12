@@ -94,11 +94,10 @@ export function qualifiesBoundary(cut: Cut<IndexValue> | undefined, filter: Read
 }
 
 export function startList(cut: Cut<IndexValue> | undefined, filter: Readonly<ListFilter>,
-  intent: "prefix" | "shape" | "more" | "replan") {
+  intent: "prefix" | "more" | "replan") {
   const sameScope = sameListFilter(cut?.value.filter, filter);
   const append = intent === "more" ? cut?.cursor : undefined;
-  const shape = intent === "shape" && sameScope;
-  return { sameScope, shape, append, limit: append !== undefined || shape || !sameScope ? 1 : (cut?.depth ?? 1) + Number(intent === "replan") };
+  return { sameScope, append, limit: append !== undefined || !sameScope ? 1 : (cut?.depth ?? 1) + Number(intent === "replan") };
 }
 
 export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary>>) {
@@ -119,18 +118,17 @@ function pageRows(pages: readonly IndexPage[]) {
 }
 
 export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: readonly IndexPage[],
-  mode: "append" | "shape" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>()) {
+  mode: "append" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>()) {
   const fresh = pageRows(incoming);
-  const pages = mode === "append" ? [...previous.pages ?? [], ...incoming]
-    : mode === "shape" ? [...incoming, ...previous.pages?.slice(1) ?? []] : incoming;
+  const pages = mode === "append" ? [...previous.pages ?? [], ...incoming] : incoming;
   const rows = pageRows(pages);
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
   for (const id of exactRows.keys()) if (!rows.leasedRows.has(id) || fresh.leasedRows.has(id)) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
   const shape = rows.shape.map(row => exactRows.get(row.thread_id)?.shape ?? row);
-  const boundary = mode === "shape" ? previous.boundary : cursor === undefined ? undefined : receipt;
+  const boundary = cursor === undefined ? undefined : receipt;
   const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, shape, exactRows };
-  return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
+  return { state, release: mode === "append" ? "none" : "all" } as const;
 }
 
 export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread cut could not retain exact row qualification" };

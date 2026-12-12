@@ -1436,19 +1436,22 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     await more(x);
     await more(x);
     expect(x.data.threadList.value.items).toHaveLength(150);
-    const reads = () => x.t.calls("thread.list").filter(indexBand("main"));
-    const before = reads().length;
-    x.all[60] = { ...x.all[60]!, title: "moved up" };
-    x.all.unshift(summary("fresh"));
-    x.t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: true });
-    await settle(x.t, x.db);
-    expect(reads().slice(before).map(call => (call.args as { cursor?: string }).cursor)).toEqual([undefined, "50", "100"]);
-    const items = x.data.threadList.value.items;
-    expect(items[0]!.thread_id).toBe("fresh");
-    expect(items).toHaveLength(150);
-    expect(items.at(-1)?.thread_id).toBe("t148");
-    expect(items.find(row => row.thread_id === "t60")?.title).toBe("moved up");
-    expect(new Set(items.map((i) => i.thread_id)).size).toBe(items.length);
+    respondAsOwner(x.t, x.db);
+    const refreshed = signalArrival(() => x.data.threadList.value.items[0]?.thread_id === "fresh" ? x.data.threadList.value : undefined);
+    try {
+      x.all[60] = { ...x.all[60]!, title: "moved up" };
+      x.all.unshift(summary("fresh"));
+      x.t.push({ t: "changed", config_changed: false, thread_ids: ["fresh"], list: false });
+      const cut = await refreshed.promise;
+      const items = cut.items;
+      expect(items).toHaveLength(150);
+      expect(items.at(-1)?.thread_id).toBe("t148");
+      expect(items.find(row => row.thread_id === "t60")?.title).toBe("moved up");
+      expect(new Set(items.map(row => row.thread_id)).size).toBe(items.length);
+      await x.data.loadMoreThreads();
+      const extended = x.data.threadList.value.items;
+      expect(extended.slice(150).map(row => row.thread_id)).toEqual(x.all.slice(150, 200).map(row => row.thread_id));
+    } finally { refreshed.dispose(); x.data.stop(); }
   });
   it("refreshes activity and human reply facts for a changed Thread on page two", async () => {
     const x = await listed(3);

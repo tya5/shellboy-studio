@@ -1,10 +1,10 @@
 export type DisplayLease = { close(): void; cool(evicted: () => void): void; warm(): void };
-export type Replacement = "all" | "first" | "none";
+export type Replacement = "all" | "none";
 
 /** The composition chooses what was replaced; this helper only transfers leases. */
 export function transfer(old: readonly DisplayLease[], incoming: readonly DisplayLease[], replace: Replacement) {
-  const count = replace === "all" ? old.length : replace === "first" ? 1 : 0;
-  return { leases: replace === "none" ? [...old, ...incoming] : [...incoming, ...old.slice(count)], released: old.slice(0, count) };
+  return replace === "none" ? { leases: [...old, ...incoming], released: [] }
+    : { leases: [...incoming], released: old };
 }
 
 export function editLeases(previous: ReadonlyMap<string, DisplayLease>, edits: ReadonlyMap<string, DisplayLease | undefined>) {

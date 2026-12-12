@@ -455,13 +455,18 @@ impl<O: Owner> AppHost<O> {
             .watch(guard, thread.into_iter().collect(), list)
             .map_err(|e| ("invalid_args", e))?;
         let (pending, _) = self.apps.hub.take(guard);
-        if !resumed && pending.threads.is_empty() && !pending.resync {
+        let list_changed = |pending: &crate::hub::Pending| {
+            list && (pending.index_changed || pending.retention_changed)
+        };
+        if !resumed && pending.threads.is_empty() && !pending.resync && !list_changed(&pending) {
             let _ = tokio::time::timeout(WAIT, guard.wake.notified()).await;
         }
         let (more, _) = self.apps.hub.take(guard);
+        let notify_list = (resumed && list) || list_changed(&pending) || list_changed(&more);
         let threads: Vec<String> = pending.threads.into_iter().chain(more.threads).collect();
-        let changed = resumed || !threads.is_empty() || pending.resync || more.resync;
-        Ok(json!({"changed": changed, "threads": threads, "list": resumed && list}))
+        let changed =
+            resumed || notify_list || !threads.is_empty() || pending.resync || more.resync;
+        Ok(json!({"changed": changed, "threads": threads, "list": notify_list}))
     }
 
     /// One look at `data/`. Moves the version only if something changed.

@@ -6,7 +6,7 @@ import { canStart, stepMode, type Mode } from "./read-mode";
 import { cancel as retireRequest, settles, start as startRequest, supersede, type Receipt } from "./read-request";
 import { editLeases, transfer, type DisplayLease, type Replacement } from "./read-display";
 
-export type ReadIntent = "hint" | "reconcile" | "restart" | "more" | "extend" | "shape";
+export type ReadIntent = "hint" | "reconcile" | "restart" | "more" | "extend";
 export interface Accepted<C> extends Cut<C> {
   readonly token: object;
   readonly leases: readonly DisplayLease[];
@@ -100,7 +100,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         if (next.cut) effects.push({ type: "warm", leases: cutLeases(next.cut) });
       }
       if (!canStart(next.mode) || (event.request.intent === "more" && next.cut?.cursor === undefined)) { finish(event.request); break; }
-      if (next.current?.work.request.action && (event.request.intent === "hint" || event.request.intent === "shape")) {
+      if (next.current?.work.request.action && event.request.intent === "hint") {
         finish(next.hint);
         update({ hint: event.request }, false);
       } else if (event.replace && next.current) {
