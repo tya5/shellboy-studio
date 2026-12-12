@@ -21,17 +21,19 @@ export interface DesignScheduler {
 
 export type ThemeFile = { id: string } & ({ status: "ready"; revision: string; tokens: Readonly<Record<string, string>> } | { status: "invalid"; reason: string });
 
+export type ThemeCatalogue =
+  | { status: "loading" | "failed" }
+  | { status: "complete"; files: readonly ThemeFile[] };
+
 export interface CustomThemes {
-  files: ReadonlySignal<readonly ThemeFile[]>;
-  unavailable: ReadonlySignal<boolean>;
-  refresh(): Promise<void>;
+  catalogue: ReadonlySignal<ThemeCatalogue>;
+  appliedId: ReadonlySignal<string | undefined>;
   rejection: ReadonlySignal<string | undefined>;
   verifying: ReadonlySignal<boolean>;
-  verificationFailed: ReadonlySignal<boolean>;
-  previewId: ReadonlySignal<string | undefined>;
-  preview(id: string): void;
-  cancel(): void;
-  select(): Promise<void>;
+  refresh(): Promise<void>;
+  closeCatalogue(): void;
+  select(id: string): Promise<void>;
+  selectBuiltin(theme: string): void;
 }
 
 export interface DesignContext {

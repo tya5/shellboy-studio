@@ -5,7 +5,6 @@ import { loadPrefs, type Prefs } from "../ui-core/src";
 import { customThemes } from "./custom-themes";
 
 const ready = { marine: { status: "ready", revision: "a".repeat(64), tokens: { accent: "#50cdfa", "size-control": "34px" } } };
-const invalid = { marine: { status: "invalid", reason: "contrast:accent/bg" } };
 
 function fixture(saved: Partial<Prefs> = {}) {
   const prefs = signal(loadPrefs({ read: () => JSON.stringify({ theme: "light", ...saved }), write: () => {} }, [{ name: "console", themes: [{ name: "console" }, { name: "light" }] }]));
@@ -20,56 +19,71 @@ function fixture(saved: Partial<Prefs> = {}) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("reads on demand, previews without saving, and retains the applied theme on rejection", async () => {
+it("applies only after exact validation and keeps the last applied theme and the catalogue on rejection", async () => {
   const { prefs, root, themes, reply, fetch } = fixture();
   expect(fetch).not.toHaveBeenCalled();
   reply(ready);
   await themes.refresh();
+  const catalogue = themes.catalogue.value;
+  const respond = reserve(fetch, request => expect(request).toEqual({ id: "marine", revision: ready.marine.revision }));
+  const selecting = themes.select("marine");
   expect(root.dataset.ds).toBe("light");
-  themes.preview("marine");
-  expect(root.style.getPropertyValue("--size-control")).toBe("34px");
-  expect(prefs.value.customTheme).toBeUndefined();
-  reply({ ...ready.marine, status: "confirmed" });
-  await themes.select();
+  expect(themes.appliedId.value).toBeUndefined();
+
+  respond({ ...ready.marine, status: "confirmed" });
+  await selecting;
+  expect(themes.appliedId.value).toBe("marine");
   expect(prefs.value).toMatchObject({ design: "console", theme: "light", customTheme: "marine" });
-  themes.preview("marine");
-  reply({ status: "rejected", reason: "contrast:accent/bg" });
-  await themes.select();
-  expect(themes.files.value).toEqual([{ id: "marine", ...invalid.marine }]);
-  expect(themes.rejection.value).toBe("contrast:accent/bg");
+  reply({ status: "rejected", reason: "changed" });
+  await themes.select("marine");
+  expect(themes.catalogue.value).toBe(catalogue);
+  expect(themes.rejection.value).toBe("changed");
   expect(root.style.getPropertyValue("--accent")).toBe("#50cdfa");
 });
 
-it("validates a saved selection at startup and never adopts a replacement on refresh", async () => {
-  const { root, themes, reply } = fixture({ customTheme: "marine" });
+function reserve(fetch: ReturnType<typeof vi.fn>, check?: (request: unknown) => void) {
+  let respond!: (value: unknown) => void;
+  const response = new Promise(resolve => { respond = resolve; });
+  fetch.mockImplementation((url: string, request: RequestInit) => {
+    if (check && url === "/themes/verify") check(JSON.parse(String(request.body)));
+    return response;
+  });
+  return (value: unknown) => respond({ ok: true, json: async () => value });
+}
+
+it("keeps a restore rejection through catalogue reads and until a successful selection", async () => {
+  const { root, themes, reply, fetch } = fixture({ customTheme: "marine" });
   reply({ status: "rejected", reason: "missing" });
   await themes.restore();
   expect(themes.rejection.value).toBe("missing");
   expect(root.dataset.ds).toBe("light");
-  reply(ready);
-  await themes.refresh();
-  expect(root.dataset.ds).toBe("light");
+  const respond = reserve(fetch);
+  const refresh = themes.refresh();
+  expect(themes.catalogue.value.status).toBe("loading");
+  expect(themes.rejection.value).toBe("missing");
+  respond(ready);
+  await refresh;
+  expect(themes.catalogue.value.status).toBe("complete");
+  expect(themes.appliedId.value).toBeUndefined();
+  expect(themes.rejection.value).toBe("missing");
+  const confirm = reserve(fetch);
+  const selecting = themes.select("marine");
+  expect(themes.rejection.value).toBe("missing");
+  confirm({ ...ready.marine, status: "confirmed" });
+  await selecting;
+  expect(themes.rejection.value).toBeUndefined();
+  expect(themes.appliedId.value).toBe("marine");
 });
 
-it("retires a selection when the same row is previewed again", async () => {
+it("does not apply a late custom result after selecting a built-in", async () => {
   const { prefs, themes, reply, fetch } = fixture();
   reply(ready);
   await themes.refresh();
-  themes.preview("marine");
-  let respond!: (value: unknown) => void;
-  fetch.mockReturnValue(new Promise(resolve => { respond = resolve; }));
-  const retired = themes.select();
-  themes.cancel();
-  themes.preview("marine");
-  respond({ ok: true, json: async () => ({ ...ready.marine, status: "confirmed" }) });
+  const respond = reserve(fetch);
+  const retired = themes.select("marine");
+  themes.selectBuiltin("light");
+  respond({ ...ready.marine, status: "confirmed" });
   await retired;
   expect(prefs.value.customTheme).toBeUndefined();
-  expect(themes.previewId.value).toBe("marine");
-  fetch.mockRejectedValue(new Error("transport"));
-  await themes.select();
-  expect(themes.verificationFailed.value).toBe(true);
-  expect(themes.unavailable.value).toBe(false);
-  reply({ ...ready.marine, status: "confirmed" });
-  await themes.select();
-  expect(prefs.value.customTheme).toBe("marine");
+  expect(themes.appliedId.value).toBeUndefined();
 });

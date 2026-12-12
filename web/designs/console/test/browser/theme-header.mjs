@@ -6,21 +6,55 @@ import { launchChrome } from '../../../../../tools/chrome-pipe.mjs';
 const [chromeBin, profile, address] = process.argv.slice(2);
 const url = new URL(address);
 assert.equal(url.hostname, '127.0.0.1');
-const chrome = launchChrome(chromeBin, profile, () => {}, AbortSignal.timeout(30_000));
+const watchdog = AbortSignal.timeout(30_000);
+const world = 'theme-header-committed';
+const loads = new Map();
+let sessionId, context, wake, failure;
+const chrome = launchChrome(chromeBin, profile, event => {
+  if (!sessionId || event.sessionId !== sessionId) return;
+  const { method, params } = event;
+  if (method === 'Page.lifecycleEvent' && params.name === 'load') loads.set(params.loaderId, params.frameId);
+  if (method === 'Runtime.executionContextCreated' && params.context.name === world) context = params.context;
+  if (context && (method === 'Runtime.executionContextsCleared' ||
+      method === 'Runtime.executionContextDestroyed' && params.executionContextUniqueId === context.uniqueId)) {
+    failure = new Error('Theme witness document context was retired');
+  }
+  wake?.();
+}, watchdog, error => { failure = error; wake?.(); });
+async function eventValue(read) {
+  return new Promise((resolve, reject) => {
+    function check() {
+      const value = read();
+      if (!value && !failure && !watchdog.aborted) return;
+      wake = undefined;
+      watchdog.removeEventListener('abort', check);
+      if (failure || watchdog.aborted) reject(failure ?? watchdog.reason);
+      else resolve(value);
+    }
+    wake = check;
+    watchdog.addEventListener('abort', check, { once: true });
+    check();
+  });
+}
 try {
-  const { sessionId } = await chrome.attachStartupPage();
+  ({ sessionId } = await chrome.attachStartupPage());
   const call = (method, params) => chrome.call(method, params, sessionId);
   const evaluate = async (expression) => {
-    const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    const result = await call('Runtime.evaluate', { expression, uniqueContextId: context.uniqueId, awaitPromise: true, returnByValue: true });
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
     return result.result.value;
   };
   const width = (width) => call('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Page.enable');
+  await call('Runtime.enable');
+  await call('Page.setLifecycleEventsEnabled', { enabled: true });
   await width(1100);
   const loaded = await call('Page.navigate', { url: new URL('/#/settings/appearance', url).href });
   assert(!loaded.errorText, loaded.errorText);
-  await call('Page.createIsolatedWorld', { frameId: loaded.frameId, worldName: 'theme-header' });
+  assert(loaded.loaderId, 'Appearance must navigate to a new document');
+  await eventValue(() => loads.get(loaded.loaderId) === loaded.frameId);
+  const { executionContextId } = await call('Page.createIsolatedWorld', { frameId: loaded.frameId, worldName: world });
+  await eventValue(() => context?.id === executionContextId && context.auxData?.frameId === loaded.frameId && context.uniqueId);
   await evaluate(`globalThis.waitFor = predicate => new Promise(resolve => {
     const observe = new MutationObserver(check);
     function check() { const value = predicate(); if (value) { observe.disconnect(); resolve(value); } }
@@ -44,8 +78,8 @@ try {
   await width(400);
   const phone = await measure();
   assert.equal(phone.height, 48);
-  await evaluate(`button('header-fit').click(); waitFor(() => button('Use theme')).then(button => { button.click(); return true; })`);
-  await evaluate(`waitFor(() => !button('Use theme') && button('header-fit')?.getAttribute('aria-pressed') === 'true')`);
+  await evaluate(`button('header-fit').click(); true`);
+  await evaluate(`waitFor(() => button('header-fit')?.getAttribute('aria-pressed') === 'true')`);
   const customPhone = await measure();
   assert.equal(customPhone.target, 55);
   assert(customPhone.fits && customPhone.height >= 86, JSON.stringify(customPhone));

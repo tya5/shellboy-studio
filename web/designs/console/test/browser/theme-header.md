@@ -12,6 +12,6 @@ Run `node web/designs/console/test/browser/theme-header.mjs CHROME PROFILE URL`,
 using that test pair's loopback URL (the script expects the fixture bridge to
 have authentication off, not a shared or remotely reachable instance). It
 opens Appearance, checks the original 48px desktop and phone headers, then
-previews and applies the validated file through Appearance. It measures the
+selects the file through Appearance, which validates and applies it. It measures the
 actual header Settings button on the phone and the aligned desktop headers.
 No style or token is injected into the page. This witness is not part of CI.

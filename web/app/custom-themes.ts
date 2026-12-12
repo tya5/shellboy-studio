@@ -1,5 +1,5 @@
-import { computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
-import { isCustomThemeId, type CustomThemes, type Prefs, type ThemeFile } from "../ui-core/src";
+import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
+import { isCustomThemeId, type CustomThemes, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
 
 type Ready = Extract<ThemeFile, { status: "ready" }>;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -20,31 +20,30 @@ function catalog(value: unknown): ThemeFile[] {
 }
 
 export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restore(): Promise<void> } {
-  const files = signal<ThemeFile[]>([]);
-  const unavailable = signal(false);
-  type Attempt = { row: Ready; stage: "preview" | "checking" | "failed" };
-  const attempt = signal<Attempt>();
-  const previewId = computed(() => attempt.value?.row.id);
-  const verificationFailed = computed(() => attempt.value?.stage === "failed");
-  const verifying = computed(() => attempt.value?.stage === "checking");
-  const rejection = signal<string>();
+  const catalogue = signal<ThemeCatalogue>({ status: "loading" });
+  const attempt = signal<{ pending: boolean; rejection?: string }>({ pending: false });
+  const verifying = computed(() => attempt.value.pending);
+  const rejection = computed(() => attempt.value.rejection);
   const applied = signal<Ready>();
+  const active = computed(() => {
+    const settings = prefs.value;
+    const selected = applied.value;
+    return settings.design === "console" && selected?.id === settings.customTheme ? selected : undefined;
+  });
+  const appliedId = computed(() => active.value?.id);
   let restoreId = prefs.peek().customTheme;
   let scan: AbortController | undefined;
   let properties: string[] = [];
 
   effect(() => {
-    const settings = prefs.value;
-    const selected = applied.value;
-    const theme = settings.design === "console" ? (attempt.value?.row ?? (selected?.id === settings.customTheme ? selected : undefined)) : undefined;
+    const theme = active.value;
     for (const key of properties) root.style.removeProperty(`--${key}`);
-    root.dataset.ds = theme ? "console" : settings.theme;
+    root.dataset.ds = theme ? "console" : prefs.value.theme;
     properties = Object.keys(theme?.tokens ?? {});
     for (const [key, value] of Object.entries(theme?.tokens ?? {})) root.style.setProperty(`--${key}`, value);
   });
 
-  function cancel() {
-    attempt.value = undefined;
+  function closeCatalogue() {
     scan?.abort();
     scan = undefined;
   }
@@ -62,67 +61,63 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     return { row };
   }
 
+  async function apply(id: string, revision?: string) {
+    const request = { pending: true, rejection: rejection.peek() };
+    attempt.value = request;
+    try {
+      const answer = await verify(id, revision);
+      if (attempt.peek() !== request) return;
+      if (answer.row) {
+        batch(() => {
+          applied.value = answer.row;
+          if (revision !== undefined) setPrefs({ customTheme: id });
+          attempt.value = { pending: false };
+        });
+      } else {
+        attempt.value = { pending: false, rejection: answer.reason };
+      }
+    } catch {
+      if (attempt.peek() === request) attempt.value = { pending: false, rejection: "verification" };
+    }
+  }
+
   return {
-    files, unavailable, previewId, cancel, verifying, verificationFailed, rejection,
+    catalogue, appliedId, rejection, verifying, closeCatalogue,
     async refresh() {
-      cancel();
-      rejection.value = undefined;
+      closeCatalogue();
       const request = new AbortController();
       scan = request;
+      catalogue.value = { status: "loading" };
       try {
         const response = await fetch("/themes", { cache: "no-store", signal: request.signal });
         if (!response.ok) throw new Error("cannot read themes");
-        const rows = catalog(await response.json());
-        if (scan !== request) return;
-        files.value = rows;
-        unavailable.value = false;
+        const files = catalog(await response.json());
+        if (scan === request) catalogue.value = { status: "complete", files };
       } catch {
-        if (scan === request) unavailable.value = true;
+        if (scan === request) catalogue.value = { status: "failed" };
       } finally {
         if (scan === request) scan = undefined;
       }
     },
     async restore() {
       const id = restoreId;
-      if (!id) return;
       restoreId = undefined;
-      try {
-        const answer = await verify(id);
-        if (prefs.peek().customTheme !== id || applied.peek()) return;
-        if (answer.row) applied.value = answer.row;
-        else rejection.value = answer.reason;
-      } catch {
-        if (prefs.peek().customTheme === id && !applied.peek()) rejection.value = "unavailable";
-      }
+      if (id) await apply(id);
     },
-    preview(id) {
-      const row = files.peek().find(file => file.id === id);
-      if (row?.status !== "ready" || unavailable.peek() || scan) return;
+    async select(id) {
+      const list = catalogue.peek();
+      const row = list.status === "complete" ? list.files.find(file => file.id === id) : undefined;
+      if (row?.status !== "ready" || verifying.peek()) return;
       restoreId = undefined;
-      rejection.value = undefined;
-      attempt.value = { row, stage: "preview" };
+      await apply(id, row.revision);
     },
-    async select() {
-      const action = attempt.peek();
-      if (!action || action.stage === "checking" || unavailable.peek()) return;
-      const candidate = action.row;
-      const checking = { row: candidate, stage: "checking" } as const;
-      attempt.value = checking;
-      try {
-        const answer = await verify(candidate.id, candidate.revision);
-        if (attempt.peek() !== checking) return;
-        if (answer.row) {
-          applied.value = answer.row;
-          setPrefs({ customTheme: answer.row.id });
-        } else {
-          rejection.value = answer.reason;
-          files.value = files.peek().map(row => row.id === candidate.id
-            ? { id: row.id, status: "invalid", reason: answer.reason } : row);
-        }
-        cancel();
-      } catch {
-        if (attempt.peek() === checking) attempt.value = { row: candidate, stage: "failed" };
-      }
+    selectBuiltin(theme) {
+      restoreId = undefined;
+      batch(() => {
+        attempt.value = { pending: false };
+        applied.value = undefined;
+        setPrefs({ theme, customTheme: undefined });
+      });
     },
   };
 }

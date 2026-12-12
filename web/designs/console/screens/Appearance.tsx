@@ -30,7 +30,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         <h4 class="card-subheading" data-setting-id={searchable ? APPEARANCE.theme.id : undefined}>{t(APPEARANCE.theme.label)}</h4>
         <ButtonGroup label={t(APPEARANCE.theme.label)}>
           {current?.themes.map((theme) => (
-            <Button key={theme.name} aria-pressed={!prefs.value.customTheme && !context.customThemes?.previewId.value && prefs.value.theme === theme.name} onClick={() => { context.customThemes?.cancel(); setPrefs({ theme: theme.name, customTheme: undefined }); }}>
+            <Button key={theme.name} aria-pressed={!context.customThemes?.appliedId.value && prefs.value.theme === theme.name} onClick={() => { if (context.customThemes) context.customThemes.selectBuiltin(theme.name); else setPrefs({ theme: theme.name, customTheme: undefined }); }}>
               {theme.name === "auto" ? t("settings.themeAuto") : theme.title}
             </Button>
           ))}
@@ -69,26 +69,18 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
 function ThemeFiles({ context }: { context: DesignContext }) {
   const themes = context.customThemes!;
   const t = context.model.t.value;
-  const files = themes.files.value;
-  const preview = themes.previewId.value;
-  const selected = context.prefs.value.customTheme;
-  useEffect(() => { void themes.refresh(); return themes.cancel; }, [themes]);
+  const catalogue = themes.catalogue.value;
+  useEffect(() => { void themes.refresh(); return themes.closeCatalogue; }, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
-    : t(code === "unavailable" ? "settings.themeUnavailable" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
+    : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
   return <div role="group" aria-label={t("settings.themeFiles")}>
-    <Button variant="ghost" onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
-    {themes.rejection.value && !files.some(file => file.status === "invalid" && file.reason === themes.rejection.value) ? <div role="status">{reason(themes.rejection.value)}</div> : null}
-    {themes.unavailable.value ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
-    {!themes.unavailable.value && selected && !files.some(file => file.id === selected) ? <div role="status">{t("settings.themeMissing", { name: selected })}</div> : null}
-    {files.map(file => <div key={file.id}>
-      {file.status === "ready" ? <Button variant="ghost" aria-pressed={(preview ?? selected) === file.id} disabled={themes.unavailable.value}
-        onClick={() => themes.preview(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
-    </div>)}
-    {preview ? <>
-      {themes.verificationFailed.value ? <div role="status">{t("settings.themeVerificationFailed")}</div> : null}
-      <Button variant="ghost" disabled={themes.unavailable.value || themes.verifying.value} onClick={() => void themes.select()}>{t("settings.themeUse")}</Button>
-      <Button variant="ghost" onClick={() => themes.cancel()}>{t("settings.themeCancel")}</Button>
-    </> : null}
+    <Button variant="ghost" disabled={catalogue.status === "loading"} onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
+    {themes.rejection.value ? <div role="status">{reason(themes.rejection.value)}</div> : null}
+    {catalogue.status === "failed" ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
+    {catalogue.status === "complete" ? catalogue.files.map(file => <div key={file.id}>
+      {file.status === "ready" ? <Button variant="ghost" aria-pressed={themes.appliedId.value === file.id} disabled={themes.verifying.value}
+        onClick={() => void themes.select(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
+    </div>) : null}
   </div>;
 }
