@@ -97,9 +97,12 @@ function LayoutFileChoices({context}: {context: DesignContext}) {
   const t = context.model.t.value;
   const catalogue = files.catalogue.value;
   const selected = files.selected.value;
+  const selectedHasAction = (catalogue || []).some(file => file.id === selected && file.revision !== null);
   useEffect(() => { void files.refresh(); return files.closeCatalogue; }, [files]);
-  return <NamedFileChoices label={t("layout.files")} status={catalogue === undefined
-    ? <div role="status">{t("common.loading")}</div> : catalogue === false ? <div role="status">{t("layout.reason.read")}</div> : null}
+  return <NamedFileChoices label={t("layout.files")} status={<>
+    {selected && !selectedHasAction ? <div role="status">{t("layout.applied", {name: selected})}</div> : null}
+    {catalogue === undefined ? <div role="status">{t("common.loading")}</div> : catalogue === false ? <div role="status">{t("layout.reason.read")}</div> : null}
+  </>}
     choices={[
       {key: "builtin", id: t("layout.defaultChoice"), selected: selected === undefined, choose: files.reset},
       ...(catalogue || []).map(file => file.revision === null ? {id: file.id, reason: t("layout.reason.read")} :

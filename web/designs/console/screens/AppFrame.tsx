@@ -29,6 +29,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
         {narrow ? <Tooltip label={t("threads.close")}><Button variant="ghost" icon buttonRef={closeRef} label={t("threads.close")} onClick={onClose}><Icon role="settings.close" /></Button></Tooltip> : null}
       </div>
     </div>
+    <div class="shell-priority">
     <div class="side-middle">
       {showDestinations ? <nav class="nav" aria-label={t("nav.views")}>{destinations.map(({ key, ...item }) => <NavItem key={key} {...item} onSelect={narrow ? onClose : undefined} />)}</nav> : null}
       <div class="sidehead">
@@ -38,6 +39,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       {children}
     </div>
     {apps}
+    </div>
     {footer}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;
