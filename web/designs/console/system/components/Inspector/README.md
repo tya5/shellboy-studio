@@ -9,3 +9,5 @@ Styles: style.css in this directory. Header actions use Section’s existing act
 For a collapsible fact group, supply `disclosure` so Section uses the card title itself as the trigger. The row mark column is for an icon, not a word: place visible status qualifiers such as Foreground in the wrapping metadata.
 
 Only accepted facts admit a card. Complete-empty Outputs and Automation lists hide their fact cards without hiding Settings. An admitted card owns its coverage via `headingStatus` and its continuation. Before admission, the parent group owns coverage and any continuation; keep the subject visible in a frameless continuation action. Do not manufacture placeholder cards (#431).
+
+For retained paged facts, keep the continuation visible through transport loss. Use the reader’s admission state for its disabled reason; do not substitute a view-local connection check.

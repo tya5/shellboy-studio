@@ -1,3 +1,5 @@
+import { pageContinuationBlock } from "../../../data/src";
+import type { Translate } from "../../../ui-core/src/i18n";
 import { EmptyState } from "../system/components/EmptyState";
 import type { IconRole } from "../system/components/Icon";
 import type { ComponentChildren, Ref } from "preact";
@@ -9,6 +11,11 @@ export function panelReadStatus(resource: SectionRead | undefined, disconnected?
   const loaded = resource?.value !== undefined;
   if (!disconnected && !loaded && !partial && resource?.loading) return "loading";
   if (disconnected || resource?.error !== undefined) return loaded ? "refreshFailed" : "unavailable";
+}
+
+export function panelContinuation(t: Translate, page: Parameters<typeof pageContinuationBlock>[0]) {
+  const block = pageContinuationBlock(page);
+  return { disabled: block !== undefined, disabledReason: block === undefined ? undefined : t(block === "unavailable" ? "common.notReadable" : "common.loadingRows") };
 }
 
 export function PanelSection({ label, count, action, resource, disconnected, partial, loadingLabel, empty, unavailableLabel, refreshFailedLabel, headingRef, children }: {

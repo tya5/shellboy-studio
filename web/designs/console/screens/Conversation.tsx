@@ -20,7 +20,7 @@ import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationCompo
 import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
-import { PanelSection, panelReadStatus } from "./PanelSection";
+import { PanelSection, panelReadStatus, panelContinuation } from "./PanelSection";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
@@ -760,9 +760,9 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
     {!publication?.attachments && publication?.attachmentContinuation?.error ? <Notice tone="bad">{t("panel.attachmentsFailed")}</Notice> : null}
     {!publication?.artifacts && publication?.artifactContinuation?.error ? <Notice tone="bad">{t("activity.listReadFailed")}</Notice> : null}
     {!publication?.artifacts && publication?.artifactContinuation?.cursor ? <Button variant="list-action" label={`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}
-      disabled={publication.artifactContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void artifacts.list.more()}>{`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}</Button> : null}
+      {...panelContinuation(t, publication.artifactContinuation)} onClick={() => void artifacts.list.more()}>{`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}</Button> : null}
     {!publication?.attachments && publication?.attachmentContinuation?.cursor ? <Button variant="list-action" label={`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}
-      disabled={publication.attachmentContinuation.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}</Button> : null}
+      {...panelContinuation(t, publication.attachmentContinuation)} onClick={() => attachments.more()}>{`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}</Button> : null}
     {publication?.artifacts ? <ArtifactList model={model} page={publication.artifacts} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
     {publication?.attachments ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
       {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
@@ -787,7 +787,7 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-      {state.cursor !== undefined ? <Button variant="list-action" disabled={state.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
+      {state.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, state)} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
     </AttachmentListView> : null}
   </div>;
 }
@@ -915,8 +915,8 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
   const label = t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply");
   if (!card) {
     const page = decisions.unloaded[side];
-    return page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`} disabled={page.loadingMore}
-      disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null;
+    return page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`}
+      {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null;
   }
   const { page, rows, count, coverage } = card;
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
@@ -932,7 +932,7 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={live && model.panelOpener.value[tab]?.id === reply.message_id}
         actions={live && side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={live ? panelOperationError(model, reply.message_id) : undefined} onSelect={opener => { if (live) model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true); }} /></SectionRow>;
     })}
-    {page?.cursor ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
+    {page?.cursor ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
     </InspectorGroup>
   </div>;
 }
@@ -1298,7 +1298,7 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
   const owedRows = owed?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const sentRows = sent?.items.filter(row => !facts.represented.has(row.message_id)) ?? [];
   const directionalCard = (side: string, page: typeof owed, rows: typeof owedRows) => {
-    if (!membership(side, !!rows.length, connected && !!page?.complete && !page.loading && !page.error)) return undefined;
+    if (!page?.loaded || !membership(side, !!rows.length, connected && !!page.complete && !page.loading && !page.error)) return undefined;
     const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !connected ? "common.notReadable" : page?.error ? "activity.listReadFailed" : page?.loadingMore ? "common.loading" : !page?.complete ? "panel.partial" : undefined;
     return { page, rows, coverage, count: rows.length ? page?.complete ? rows.length : `${rows.length}+` : undefined } as const;
   };
@@ -1357,7 +1357,7 @@ function projectInspectorThread(model: AppModel, membership: CardMembership, han
     return { resource, card: membership(kind, !!resource?.value?.size,
       readable && !!resource?.value && !resource.loading && !resource.stale && !resource.error) ? resource : undefined };
   };
-  return { outputs: attachments || artifacts ? { attachments: admitted("attachments", attachments), artifacts: admitted("artifacts", artifacts),
+  return { outputs: attachments || artifacts ? { attachments: attachments?.loaded ? admitted("attachments", attachments) : undefined, artifacts: artifacts?.loaded ? admitted("artifacts", artifacts) : undefined,
     attachmentContinuation: attachments, artifactContinuation: artifacts } : undefined,
     settings: { details: handle?.detail.value.value },
     automation: { commands: admitted("commands", commands), commandContinuation: commands,
