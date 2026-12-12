@@ -248,7 +248,6 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
-    if (bundle === null) return null;
     if(!bundle)return <div data-work-display-unavailable="">{t("work.textUnavailable")}</div>;
     const display=formatWorkElementDisplay(bundle);
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
@@ -257,7 +256,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
   return <ConversationItems items={planItems} ordinalByNode={ordinalByNode} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups}
     isItemAbsent={item => {
       const planned = planByKey.get(item.key);
-      return planned?.membership === "empty-saved" || capturedWorkElementDisplay(item, planned?.entry.work) === null;
+      return planned?.membership === "empty-saved" || planned?.entry.groupOnly === true;
     }} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
       if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId} />;

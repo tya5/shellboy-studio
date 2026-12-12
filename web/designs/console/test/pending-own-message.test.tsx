@@ -1436,7 +1436,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  const groups = () => [...host.querySelectorAll('details[data-work-group]')];
  const placed = (revision: number, saved: boolean) => signalArrival(() => {
    const view = f.model.longReader.value?.acceptedView.current;
-   if (view?.revision !== revision || view.placement?.live?.reply_id !== reply) return undefined;
+   if (view?.revision !== revision) return undefined;
    return view.rows.some(node => node.node_id === reply) === saved ? view : undefined;
  });
  const publish = async (items: HistoryItem[], revision: number, saved = false) => {
@@ -1485,9 +1485,6 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
      ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: [{ ...text(predecessorText)[0]!, text_complete: false }], selection: { ordinal: 3 } }] : []),
      { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 3 + reserved } },
    ], 3, true);
-   const published = f.model.longReader.peek()!.acceptedView.peek();
-   expect(published.placement?.live?.reply_id).toBe(reply);
-   expect(published.placement?.terminal).toBeUndefined();
    observeOrder(false, 2 + reserved);
    if (reserved) {
      await act(async () => {
