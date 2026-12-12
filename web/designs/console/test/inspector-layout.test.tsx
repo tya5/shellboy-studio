@@ -87,8 +87,20 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     draw("lead");
     await published(host, aFact);
     expect(host.textContent).toContain(aFact);
+    const [command, field] = {
+      "for-you": ["thread.list", "parent"], "direct-children": ["thread.list", "parent"],
+      "thread-requests": ["message.list", "owed_by_thread_id"], work: ["shell.list", "thread_id"],
+      outputs: ["attachment.list", "thread_id"], usage: ["usage.get", "thread_id"],
+      settings: ["thread.get", "thread_id"], automation: ["context.list", "thread_id"],
+    }[part];
+    const reply = f.t.request(command!, call => (call.args as Record<string, unknown>)[field!] === "other"
+      && !(call.args as { count_only?: boolean }).count_only);
     draw("other");
     expect(host.textContent).not.toContain(aFact);
+    const call = await reply;
+    const answer = f.db.answer(call);
+    if (!answer.ok) throw new Error(`Fixture refused ${command}`);
+    act(() => f.t.ok(call.id, answer.result));
     await published(host, bFact);
     expect(host.textContent).toContain(bFact);
     expect(host.textContent).not.toContain(aFact);
