@@ -48,11 +48,11 @@ export type ListFilter = Pick<ThreadListArgs, "query" | "archived" | "awaiting" 
 export type RowShape = Pick<ThreadSummary, "thread_id" | "has_children" | "parent_thread_id" | "archived_at">;
 export function rowShape({ thread_id, has_children, parent_thread_id, archived_at }: ThreadSummary): RowShape { return { thread_id, has_children, parent_thread_id, archived_at }; }
 
-export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined, canonical: ReadonlyMap<string, ThreadSummary>,
+export function projectRows(ids: readonly string[], shape: readonly RowShape[] | undefined,
   leased?: ReadonlyMap<string, ThreadSummary>, exact?: ReadonlyMap<string, CutExact>): ThreadSummary[] {
   const occurrences = new Map(shape?.map(row => [row.thread_id, row]));
   return ids.flatMap(id => {
-    const row = exact?.get(id)?.row ?? canonical.get(id) ?? leased?.get(id);
+    const row = exact?.get(id)?.row ?? leased?.get(id);
     return row ? [{ ...row, has_children: false, ...occurrences.get(id) }] : [];
   });
 }
@@ -109,7 +109,7 @@ export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: Readonl
 }
 
 export function settleCut(previous: IndexValue, receipt: CutReceipt, freshRows: ReadonlyMap<string, ThreadSummary>,
-  mode: "append" | "shape" | "replace", cursor: string | undefined, leased = false, exact = new Map<string, CutExact>()) {
+  mode: "append" | "shape" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>()) {
   const fresh = [...freshRows.keys()];
   const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
   const prior = new Map(mode === "replace" ? [] : (previous.shape ?? []).map(row => [row.thread_id, row]));
@@ -118,7 +118,7 @@ export function settleCut(previous: IndexValue, receipt: CutReceipt, freshRows: 
     const row = fresh ? rowShape(fresh) : prior.get(id);
     return row ? [row] : [];
   });
-  const leasedRows = leased ? new Map([...(mode === "append" ? previous.leasedRows ?? [] : []), ...freshRows]) : undefined;
+  const leasedRows = new Map([...(mode === "replace" ? [] : previous.leasedRows ?? []), ...freshRows]);
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
   for (const id of fresh) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
@@ -164,7 +164,7 @@ export function qualifiedRows(members: PendingCut) {
   return { rows, exactRows };
 }
 
-export type ExactReceipt = { generation: number; sequence: number; fence?: { epoch: number; cursor: string } };
+export type ExactReceipt = { generation: number; sequence: number; fenceOnly?: boolean; fence?: { epoch: number; cursor: string } };
 export function admitsRow(generation: number, prior: ExactReceipt | undefined, next: ExactReceipt | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
 }
