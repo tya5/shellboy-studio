@@ -19,7 +19,6 @@ export function EnrolledInbox({ answers, lang }: { answers: EnrolledAnswers; lan
 function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; owner: string; ja: boolean }) {
   useEffect(() => answers.observe(), [answers]);
   const page = answers.state.value, permission = answers.permission.value, current = answers.current.value;
-  const result = answers.result.value;
   const busy = answers.busy.value, held = answers.focusedHeld.value;
   const captions = {
     sending: ja ? `${owner} に送信中` : `Sending to ${owner}`,
@@ -31,15 +30,16 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
     unconfirmed: ja ? "回答を確認できません" : "Answer not confirmed",
     verify_on_owner: ja ? `${owner} で回答を確認してください` : `Verify the answer on ${owner}`,
   };
+  const reference = (excerpt: string) => excerpt.trim() || (ja ? "本文のない質問" : "Question with no text");
   const refresh = ja ? "更新" : "Refresh";
-  return <div data-enrolled-inbox>
+  return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
     <Button variant="ghost" disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()}>{refresh}</Button>
     {permission === "read_only" && <Notice title={ja ? "読み取り専用" : "Read only"}>{ja ? "接続先で回答を許可してください" : `Allow answering on ${owner} to see its human requests here.`}</Notice>}
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
     {!permission && (page?.error || page?.transportReady === false) && <Notice title={ja ? "利用できません" : "Unavailable"} />}
     {!permission && page?.emptyAllowed && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
     {!permission && !page?.error && page?.transportReady !== false && page?.items.map(row =>
-      <QuestionItem key={row.message_id} title={owner} question={row.excerpt || row.message_id}
+      <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
         current={row.message_id === current?.message_id} onClick={() => answers.pick(row.message_id)} />)}
     {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {current && <QuestionCard key={current.message_id} id={`enrolled-${current.message_id}`} question={current.excerpt}
@@ -47,13 +47,15 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       textControl={{ value: answers.draft.value, edit: text => answers.edit(text), blocked: busy || held }}
       busy={!answers.canSend.value} onAnswer={() => void answers.send()} />}
-    {answers.held.value.map(action => <Notice key={action.id} tone="wait" actions={!action.pending &&
-      <Button variant="warn" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>}>
-      <div role="status">{captions[action.pending ?? "unconfirmed"]}</div>
-      <div>{action.messageId}</div>
-    </Notice>)}
+    {answers.outcomes.value.map(action => <section key={action.id} aria-label={ja ? `回答の結果: ${reference(action.question)}` : `Answer outcome: ${reference(action.question)}`}>
+      <Notice title={reference(action.question)} tone={action.result === "unconfirmed" ? "wait" : undefined} actions={action.canCheck
+        ? <Button variant="ghost" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>
+        : action.canDismiss ? <Button variant="ghost" onClick={() => answers.dismiss(action.id)}>{ja ? "閉じる" : "Dismiss outcome"}</Button> : undefined}>
+        <div>{captions[action.result]}</div>
+      </Notice>
+    </section>)}
     {answers.needsLocalVerification.value && <p role="status">{captions.verify_on_owner}</p>}
-    {answers.capacityReached.value && <p role="status">{ja ? "先に未確認の回答を確認してください" : "Check earlier answers before sending another."}</p>}
-    {result && <p role="status">{captions[result]}</p>}
-  </div>;
+    {answers.capacityReached.value && <p role="status">{ja ? "先に以前の回答結果を確認してください" : "Check or dismiss earlier outcomes before sending another answer."}</p>}
+    {answers.referenceUnavailable.value && <p role="status">{ja ? "回答の記録を保持できません。回答は送信されていません。" : "No room to retain the answer outcome. Answer not sent."}</p>}
+  </section>;
 }
