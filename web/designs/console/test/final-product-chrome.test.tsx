@@ -7,7 +7,8 @@ import {flush,settle} from '../../../data/test/harness';
 import {publicConversationFixture,CurrentSavedView} from './conversation-fixture';
 
 it('retains canonical record identity and explicit Work choice without an empty record disclosure',async()=>{
- const f=await publicConversationFixture({nodes:[{node_id:'record-node',kind:'event'}]}),host=document.createElement('div');document.body.append(host);
+ const record = {node_id:'record-node',kind:'event',provenance:{notification:{kind:'turn_started'}}} as const;
+ const f=await publicConversationFixture({nodes:[record]}),host=document.createElement('div');document.body.append(host);
  try{
   await act(async()=>render(<CurrentSavedView fixture={f}/>,host));const detail=host.querySelector('[data-internal-records]')!;
   expect(detail.tagName).toBe('DIV');expect(detail.querySelector('details,summary')).toBeNull();
@@ -15,10 +16,10 @@ it('retains canonical record identity and explicit Work choice without an empty 
   const key=detail.closest('[data-item-key]')!.getAttribute('data-item-key'),kind=line.getAttribute('title');expect(kind).toBeTruthy();expect(line.getAttribute('aria-label')).toContain(kind!);
   const group=detail.closest<HTMLDetailsElement>('[data-work-group]')!;expect(group.open).toBe(false);
   await act(async()=>{group.open=true;group.dispatchEvent(new Event('toggle'));});
-  await act(async()=>{await f.publish({nodes:[{node_id:'record-node',kind:'event'},{node_id:'independent-user',kind:'user',items:[{kind:'text',item_identity:'user-id',text:'Independent saved message',text_complete:true}]}]});});
+  await act(async()=>{await f.publish({nodes:[record,{node_id:'independent-user',kind:'user',items:[{kind:'text',item_identity:'user-id',text:'Independent saved message',text_complete:true}]}]});});
   expect(host.querySelector('[data-internal-records]')).toBe(detail);expect(detail.querySelector('.work-element-row__line')).toBe(line);expect(line.getAttribute('title')).toBe(kind);
   expect(detail.querySelector('details,summary')).toBeNull();expect(group.open).toBe(true);
-  await act(async()=>{await f.publish({nodes:[{node_id:'record-node',kind:'event'},{node_id:'tool-node',kind:'assistant_response',items:[{kind:'tool_call',item_identity:'tool-id',execution_ids:['explicit-exec']}]}]});});
+  await act(async()=>{await f.publish({nodes:[record,{node_id:'tool-node',kind:'assistant_response',items:[{kind:'tool_call',item_identity:'tool-id',execution_ids:['explicit-exec']}]}]});});
   const replaced=host.querySelector('[data-internal-records]')!;expect(replaced.closest('[data-item-key]')!.getAttribute('data-item-key')).toBe(key);
   expect(replaced.querySelector('details,summary')).toBeNull();expect(replaced.closest<HTMLDetailsElement>('[data-work-group]')!.open).toBe(false);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
