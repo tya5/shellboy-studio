@@ -37,10 +37,7 @@ it('actual shared classifier consumer: classifies internal node kinds before tex
     heading!.click();
   });
   for(const node of nodes.slice(0,2)){
-   const items=[...host.querySelectorAll(`[data-node="${node.node_id}"]`)];expect(items).toHaveLength(1);
-   expect(items[0]!.closest('[data-work-group]')).not.toBeNull();
-   expect(items[0]!.querySelector('[data-internal-records]')).not.toBeNull();
-   expect(items[0]!.querySelector('.msg, .message-markdown, .message-sender')).toBeNull();
+   expect(host.querySelector(`.conversation-row[data-node="${node.node_id}"]`)).toBeNull();
    expect(host.textContent).not.toContain(node.items![0]!.kind==='text'?node.items![0]!.text:'');
   }
   const human=host.querySelector('[data-node="human-mentions-event"]')!;
@@ -112,8 +109,7 @@ it('Core302 notification descriptors reach actual App through the issued Work bu
   // No execution output authority or fake execution-detail fetch is added.
   expect(host.querySelector('[data-execution-id="exact-notification-exec"]')).toBeNull();
   for(const suffix of ['absent','unknown','invalid']){
-   const row=host.querySelector(`[data-node="notification-${suffix}"] .work-element-row`)!;
-   expect(row.textContent).toContain('Notification details were not provided');expect(row.getAttribute('data-state-value')).toBeNull();
+   expect(host.querySelector(`.conversation-row[data-node="notification-${suffix}"]`)).toBeNull();
   }
   expect(host.textContent).not.toContain('PRIVATE-');expect(host.textContent).not.toContain('invalid-exec');
   const human=host.querySelector('[data-node="human-invalid-notification"]')!;

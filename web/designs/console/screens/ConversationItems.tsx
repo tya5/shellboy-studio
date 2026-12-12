@@ -141,7 +141,11 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
       const first = indexed.byKey.get(group.firstMemberKey);
       const headingIndex = result.length;
       result.push({ key: `heading:${group.key}`, group, container, item: first, heading: true });
-      if (open || standalone) group.memberKeys.forEach(key => result.push({ key: `item:${key}`, item: indexed.byKey.get(key), group, container, headingIndex }));
+      if (open || standalone) for (const key of group.memberKeys) {
+        const item = indexed.byKey.get(key);
+        if (item && isItemAbsent?.(item)) continue;
+        result.push({ key: `item:${key}`, item, group, container, headingIndex });
+      }
       appendLocal(position, container);
     }
     return result;

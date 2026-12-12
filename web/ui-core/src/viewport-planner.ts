@@ -11,6 +11,12 @@ export type ViewportCut = {
   readonly windowed?: boolean;
 };
 
+/** A provisional History row needs the exact node identity it will keep on save. */
+export function keepProvisionalNode<T extends { readonly nodeId: string }>(candidate: T | undefined,
+  rows: readonly { readonly node_id?: string }[]): T | undefined {
+  return candidate?.nodeId && !rows.some(row => row.node_id === candidate.nodeId) ? candidate : undefined;
+}
+
 export type ViewportAnchor = {
   readonly key: string;
   /** Signed position relative to the visible start, not an absolute scroll offset. */

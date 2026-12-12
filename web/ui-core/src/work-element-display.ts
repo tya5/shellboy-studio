@@ -22,7 +22,7 @@ export function captureWorkElement(item: ProjectedSavedItem): CapturedWorkElemen
 }
 
 /** Direct issuer path, for pre-publication composition only. */
-export function workElementDisplay(item: ProjectedSavedItem): WorkElementDisplay | undefined {
+export function workElementDisplay(item: ProjectedSavedItem): WorkElementDisplay | null | undefined {
   return capturedWorkElementDisplay(item, captureWorkElement(item));
 }
 export function workExecutionDisplay(item: ProjectedSavedItem, executionId: string): WorkElementDisplay | undefined {
@@ -30,7 +30,7 @@ export function workExecutionDisplay(item: ProjectedSavedItem, executionId: stri
 }
 
 /** Caller qualifies the containing accepted reference/capability; no proof is reissued here. */
-export function capturedWorkElementDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined): WorkElementDisplay | undefined {
+export function capturedWorkElementDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined): WorkElementDisplay | null | undefined {
   if (!capture || capture.key !== item.key || capture.source !== item.source
     || capture.classification !== item.classification || capture.metadata.scopeKey !== JSON.stringify(item.source.keyScope ?? [])) return;
   return display(item, capture);
@@ -38,9 +38,9 @@ export function capturedWorkElementDisplay(item: ProjectedSavedItem, capture: Ca
 export function capturedWorkExecutionDisplay(item: ProjectedSavedItem, capture: CapturedWorkElement | undefined, executionId: string): WorkElementDisplay | undefined {
   if (!capture?.metadata.shells.some(shell => shell.execution_id === executionId)) return;
   if (!capturedWorkElementDisplay(item, capture)) return;
-  return display(item, capture, executionId);
+  return display(item, capture, executionId) ?? undefined;
 }
-function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executionId?: string): WorkElementDisplay | undefined {
+function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executionId?: string): WorkElementDisplay | null | undefined {
   const facts = capture.metadata, c = capture.classification;
   const source = item.source;
   const context: { name: string; value: string }[] = [];
@@ -80,10 +80,14 @@ function display(item: ProjectedSavedItem, capture: CapturedWorkElement, executi
     case "notification-context": {
       label = "Notification";
       const notification = facts.notification;
-      if (!notification) {
-        text = facts.createdAt ? `Notification details were not provided (${facts.createdAt})` : "Notification details were not provided";
+      if (facts.attachmentNotice) {
+        label = "Attachment notice";
+        text = facts.attachmentNotice;
+        detail = "none";
         break;
       }
+      // A detail-less event remains a group member, not a viewport row.
+      if (!notification) return null;
       switch (notification.kind) {
         case "turn_started": text = "Turn started"; break;
         case "recovery_resumed": text = "Recovery resumed"; break;
