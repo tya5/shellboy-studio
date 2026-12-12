@@ -107,7 +107,7 @@ async function main(): Promise<void> {
     savePrefs(store, next);
   }
   const themes = customThemes(document.documentElement, prefs, setPrefs);
-  effect(() => { if (data.connection.value === "open" && (!standalone || prefs.peek().customTheme)) return themes.connect(); });
+  effect(() => { if (data.connection.value === "open") void themes.restore(); });
   const updates = createUpdatePreference(data);
   const context: DesignContext = {
     scheduler: model.scheduler,

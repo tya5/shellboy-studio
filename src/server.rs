@@ -45,7 +45,6 @@ pub struct Shared<O> {
     pub launcher: Option<crate::launcher::Control>,
     pub(crate) rescue_thread: Option<String>,
     pub release_notice: Option<tokio::sync::watch::Sender<crate::release_notice::State>>,
-    pub(crate) themes: tokio::sync::OnceCell<crate::themes::Source>,
     login_startup_requests: Arc<Mutex<()>>,
     pub(crate) enrolled: crate::enrolled::Enrolled,
 }
@@ -91,7 +90,6 @@ impl<O: Owner> Shared<O> {
             launcher: None,
             rescue_thread: None,
             release_notice: None,
-            themes: tokio::sync::OnceCell::new(),
             login_startup_requests: Arc::new(Mutex::new(())),
             enrolled: Default::default(),
         })
@@ -123,7 +121,7 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/auth", post(auth_exchange::<O>))
         .route("/auth-mode", get(auth_mode::<O>))
         .route("/themes/verify", post(crate::themes::verify::<O>))
-        .route("/themes/changes", get(crate::themes::changes::<O>))
+        .route("/themes", get(crate::themes::catalog::<O>))
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))
         .route(

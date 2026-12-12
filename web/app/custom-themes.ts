@@ -19,19 +19,18 @@ function catalog(value: unknown): ThemeFile[] {
   });
 }
 
-export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { connect(): () => void } {
+export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restore(): Promise<void> } {
   const files = signal<ThemeFile[]>([]);
   const unavailable = signal(false);
-  type Attempt = { row: Ready; stage: "preview" | "checking" | "failed" } | { row: Ready; stage: "receipt"; sequence: number; confirmed: boolean };
+  type Attempt = { row: Ready; stage: "preview" | "checking" | "failed" };
   const attempt = signal<Attempt>();
   const previewId = computed(() => attempt.value?.row.id);
   const verificationFailed = computed(() => attempt.value?.stage === "failed");
-  const verifying = computed(() => attempt.value?.stage === "checking" || attempt.value?.stage === "receipt");
+  const verifying = computed(() => attempt.value?.stage === "checking");
+  const rejection = signal<string>();
   const applied = signal<Ready>();
-  const startup = prefs.peek().customTheme;
-  let restore = startup !== undefined;
-  let sequence = 0;
-  let minimumSequence = 0;
+  let restoreId = prefs.peek().customTheme;
+  let scan: AbortController | undefined;
   let properties: string[] = [];
 
   effect(() => {
@@ -44,84 +43,86 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     for (const [key, value] of Object.entries(theme?.tokens ?? {})) root.style.setProperty(`--${key}`, value);
   });
 
-  function cancel() { attempt.value = undefined; }
-
-  function settle() {
-    const answer = attempt.peek();
-    if (answer?.stage !== "receipt" || sequence < answer.sequence) return;
-    if (answer.confirmed && files.peek().some(row => sameRevision(answer.row, row))) {
-      applied.value = answer.row;
-      setPrefs({ customTheme: answer.row.id });
-    }
-    cancel();
+  function cancel() {
+    attempt.value = undefined;
+    scan?.abort();
+    scan = undefined;
   }
 
-  function publish(value: unknown) {
-    if (!record(value) || typeof value.sequence !== "number" || !Number.isSafeInteger(value.sequence)) throw new Error("invalid publication");
-    if (value.sequence <= sequence || value.sequence < minimumSequence) return;
-    sequence = value.sequence;
-    if (value.files === null) { failed(); return; }
-    const rows = catalog(value.files);
-    files.value = rows;
-    unavailable.value = false;
-    if (restore) {
-      restore = false;
-      const row = rows.find(row => row.id === startup);
-      if (row?.status === "ready" && prefs.peek().customTheme === startup) applied.value = row;
-    }
-    const candidate = attempt.peek()?.row;
-    if (candidate && !rows.some(row => sameRevision(candidate, row))) cancel();
-    settle();
-  }
-
-  function failed() {
-    unavailable.value = true;
-    cancel();
+  async function verify(id: string, revision?: string) {
+    const response = await fetch("/themes/verify", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, revision }),
+    });
+    if (!response.ok) throw new Error("cannot verify theme");
+    const answer: unknown = await response.json();
+    if (record(answer) && answer.status === "rejected" && typeof answer.reason === "string") return { reason: answer.reason };
+    const [row] = catalog({ [id]: record(answer) && answer.status === "confirmed" ? { ...answer, status: "ready" } : null });
+    if (row?.status !== "ready" || (revision !== undefined && revision !== row.revision)) throw new Error("invalid receipt");
+    return { row };
   }
 
   return {
-    files, unavailable, previewId, cancel, verifying, verificationFailed,
-    connect() {
-      sequence = minimumSequence = 0;
-      const source = new EventSource("/themes/changes");
-      source.onmessage = event => {
-        try { publish(JSON.parse(event.data)); }
-        catch { failed(); }
-      };
-      source.onerror = () => { sequence = minimumSequence = 0; failed(); };
-      return () => { source.close(); failed(); };
+    files, unavailable, previewId, cancel, verifying, verificationFailed, rejection,
+    async refresh() {
+      cancel();
+      rejection.value = undefined;
+      const request = new AbortController();
+      scan = request;
+      try {
+        const response = await fetch("/themes", { cache: "no-store", signal: request.signal });
+        if (!response.ok) throw new Error("cannot read themes");
+        const rows = catalog(await response.json());
+        if (scan !== request) return;
+        files.value = rows;
+        unavailable.value = false;
+      } catch {
+        if (scan === request) unavailable.value = true;
+      } finally {
+        if (scan === request) scan = undefined;
+      }
+    },
+    async restore() {
+      const id = restoreId;
+      if (!id) return;
+      restoreId = undefined;
+      try {
+        const answer = await verify(id);
+        if (prefs.peek().customTheme !== id || applied.peek()) return;
+        if (answer.row) applied.value = answer.row;
+        else rejection.value = answer.reason;
+      } catch {
+        if (prefs.peek().customTheme === id && !applied.peek()) rejection.value = "unavailable";
+      }
     },
     preview(id) {
       const row = files.peek().find(file => file.id === id);
-      if (row?.status !== "ready" || unavailable.peek() || sequence < minimumSequence) return;
-      restore = false;
+      if (row?.status !== "ready" || unavailable.peek() || scan) return;
+      restoreId = undefined;
+      rejection.value = undefined;
       attempt.value = { row, stage: "preview" };
     },
     async select() {
       const action = attempt.peek();
-      if (!action || (action.stage !== "preview" && action.stage !== "failed") || unavailable.peek()) return;
+      if (!action || action.stage === "checking" || unavailable.peek()) return;
       const candidate = action.row;
       const checking = { row: candidate, stage: "checking" } as const;
       attempt.value = checking;
       try {
-        const response = await fetch("/themes/verify", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: candidate.id, revision: candidate.revision }),
-        });
-        if (!response.ok) throw new Error("cannot verify theme");
-        const answer: unknown = await response.json();
+        const answer = await verify(candidate.id, candidate.revision);
         if (attempt.peek() !== checking) return;
-        if (!record(answer) || typeof answer.sequence !== "number" || !Number.isSafeInteger(answer.sequence) || typeof answer.confirmed !== "boolean") throw new Error("invalid receipt");
-        minimumSequence = Math.max(minimumSequence, answer.sequence);
-        attempt.value = { stage: "receipt", sequence: answer.sequence, confirmed: answer.confirmed, row: candidate };
-        settle();
+        if (answer.row) {
+          applied.value = answer.row;
+          setPrefs({ customTheme: answer.row.id });
+        } else {
+          rejection.value = answer.reason;
+          files.value = files.peek().map(row => row.id === candidate.id
+            ? { id: row.id, status: "invalid", reason: answer.reason } : row);
+        }
+        cancel();
       } catch {
         if (attempt.peek() === checking) attempt.value = { row: candidate, stage: "failed" };
       }
     },
   };
-}
-
-function sameRevision(candidate: Ready, row: ThemeFile) {
-  return row.status === "ready" && row.id === candidate.id && row.revision === candidate.revision;
 }

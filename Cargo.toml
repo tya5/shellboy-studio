@@ -67,14 +67,13 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"]
 # Stream a managed image preview without buffering the file.
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 
-notify = { version = "=8.2.0", default-features = false, features = ["macos_kqueue"] }
-
 [target.'cfg(unix)'.dependencies]
 # #221: verified discovery and asymmetric ID-token validation; reuse Core's HTTP/TLS version.
 openidconnect = { version = "=4.1.0", default-features = false }
 # Existing lockfile versions for HTTP/1 streaming and WebSocket upgrades over Unix sockets.
 hyper = { version = "=1.12.0", features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
+notify = { version = "=8.2.0", default-features = false, features = ["macos_kqueue"] }
 # Nonblocking open prevents a raced FIFO from stalling a preview.
 libc = "=0.2.191"
 
