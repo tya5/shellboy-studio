@@ -805,6 +805,55 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
 }
 
 #[tokio::test]
+async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
+    let (owner, tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut ws, "hello").await;
+    put(&mut ws, json!({"t":"watch","list":true})).await;
+    // The following call is handled after the watch on the same connection.
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+    )
+    .await;
+    next_t(&mut ws, "result").await;
+    let mut baseline = events("inst1", "baseline", 5, &[], false);
+    baseline
+        .as_mut()
+        .unwrap()
+        .0
+        .capabilities
+        .push("events.thread_summary".into());
+    tx.send(baseline).unwrap();
+    next_t(&mut ws, "owner").await;
+    next_t(&mut ws, "resync").await;
+    let row = json!({
+        "thread_id":"t1", "title":"Example", "state":"running", "activity":"running",
+        "cwd":"/", "excerpt":"", "updated_at":"now", "has_children":false,
+        "awaiting_replies":0, "awaiting_named_count":0, "awaiting_thread_count":0,
+        "awaiting_replies_count_exact":true, "awaiting_named_count_exact":true,
+        "awaiting_thread_count_exact":true,
+    });
+    let mut reply = events("inst1", "changed", 9, &["t1"], false);
+    let (welcome, response) = reply.as_mut().unwrap();
+    welcome.capabilities.push("events.thread_summary".into());
+    response.result.as_mut().unwrap()["changes"][0]["summary"] = row;
+    tx.send(reply).unwrap();
+    let changed = next_t(&mut ws, "changed").await;
+    assert_eq!(changed["thread_ids"], json!(["t1"]));
+    assert_eq!(changed["summaries"]["from"], event_cursor("inst1", 5));
+    assert_eq!(changed["summaries"]["to"], event_cursor("inst1", 9));
+    assert_eq!(
+        changed["summaries"]["changes"][0]["summary"]["state"],
+        "running"
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn new_tabs_start_from_the_current_owner_state_and_hear_about_changes() {
     let (owner, tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner.clone(), false).await;

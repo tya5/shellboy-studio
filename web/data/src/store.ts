@@ -1,3 +1,4 @@
+import { acceptSummaryImage, summaryImages, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
 import { PageRun } from "./page-run";
 import { ThreadPanelReads } from "./thread-panel-reads";
@@ -7,7 +8,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
-import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextActivePage, nextListPage, observeCut, projectRows, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState, type IndexValue } from "./store-index";
+import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextActivePage, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState, type IndexValue } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -18,7 +19,7 @@ import type { DefinitionKind, ShellDefinition } from "./schedules";
 import type { HistoryWindowInput } from './history-input';
 import { Handoff, type HandoffRecord } from "./handoff";
 // The view-model: signals holding saved facts re-read through the proxy, never invented.
-// Hints (`changed`, `resync`, `owner`) are triggers only; their payloads carry no data.
+// Saved row images require explicit owner and read qualification.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
@@ -59,6 +60,7 @@ export interface Resource<T> {
 interface ListPages {
   key?: string;
   machine: ReadLifecycle<IndexValue>;
+  hint: Signal<number>;
   action: ReadonlySignal<ReturnType<typeof indexAction>>;
   readonly state: Signal<ThreadListState>;
   readonly args: (filter: ListFilter) => ListQuery;
@@ -199,6 +201,17 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
 /** The same decoded row: every field equal (a hint can change any of them, `updated_at` or not). */
 const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary): boolean =>
   a === b || (a !== undefined && JSON.stringify(a) === JSON.stringify(b));
+
+function stableSummaryPlacement(before: ThreadSummary, after: ThreadSummary, query: ListQuery, child: boolean): boolean {
+  return before.parent_thread_id === after.parent_thread_id && before.archived_at === after.archived_at
+    && (child ? before.updated_at === after.updated_at : before.created_at === after.created_at)
+    && (!query.cwd || before.cwd === after.cwd)
+    && (!query.query || (before.title === after.title && before.cwd === after.cwd && before.excerpt === after.excerpt
+      && before.excerpt_complete === after.excerpt_complete && before.title_truncated === after.title_truncated))
+    // The canonical counts are not for an arbitrary selected name.
+    && !query.awaiting
+    && (!query.tags?.length || JSON.stringify(before.tags ?? []) === JSON.stringify(after.tags ?? []));
+}
 
 const rowBytes = (row: ThreadSummary) => 192 + retainedStringBytes(row.thread_id) + retainedStringBytes(JSON.stringify(row));
 
@@ -404,7 +417,7 @@ export class ShellboyData {
   private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
-  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: { generation: number; sequence: number } }>;
+  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: ExactReceipt }>;
   private nextListRead?: "shape" | "full";
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
@@ -812,7 +825,7 @@ export class ShellboyData {
   private ensureBandDemand(key: "archive" | "pinned", startIdle = true): boolean {
     const filter = this.bandFilter();
     if (!filter || !this.canRead()) return false;
-    const demand = { filter, epoch: this.readQualificationEpoch, hint: this.listHint.peek() };
+    const demand = { filter, epoch: this.readQualificationEpoch, hint: (key === "archive" ? this.archivePages : this.pinnedPages).hint.peek() };
     const prior = this.bandDemand[key];
     if (prior?.epoch === demand.epoch && prior.hint === demand.hint && sameListFilter(prior.filter, filter)) return true;
     this.bandDemand[key] = demand;
@@ -1078,6 +1091,9 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
+        const images = f.list && !f.config_changed && !f.index_changed && !f.retention_changed
+          ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
+        const admitted = (target: ListPages) => images?.has(target) === true;
         const listOnly = f.list && !f.thread_ids.length;
         if (listOnly) {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
@@ -1098,20 +1114,22 @@ export class ShellboyData {
         if (f.list) {
           this.listCacheWatch?.();
           this.listHint.value++;
+          for (const target of this.indexEntries()) if (!admitted(target)) target.hint.value++;
           if (!this.listRefs) this.markListsStale();
           else {
-            replaceMain = this.requestHintedIndex("list", listOnly || !this.listPages.state.peek().loaded);
+            if (!admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", listOnly || !!images?.size || !this.listPages.state.peek().loaded);
             if (this.bandFilter()) {
-              replaceArchive = this.ensureBandDemand("archive", listOnly);
-              if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
+              if (!admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", listOnly);
+              if (!admitted(this.pinnedPages) && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
             }
+            for (const pages of this.childPages.values()) if (!admitted(pages)) this.requestHintedIndex(this.indexKey(pages));
             this.refreshChildTotals();
-            for (const pages of this.childPages.values()) this.requestHintedIndex(this.indexKey(pages));
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
-          const rows = f.list ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
-          if (rows.length) void this.refreshThreadRows(rows, f.list, replaceMain, replaceArchive); }
+          const rows = f.list && !images?.size ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
+          if (rows.length) void this.refreshThreadRows(rows, f.list,
+            replaceMain || admitted(this.listPages), replaceArchive || admitted(this.archivePages)); }
         for (const id of f.thread_ids) {
           this.invalidateThreadReads(id);
           const entry = this.entries.get(id);
@@ -1183,6 +1201,7 @@ export class ShellboyData {
           this.trimChange.value = {};
         });
         this.listHint.value++;
+        for (const target of this.indexEntries()) target.hint.value++;
         break;
       case "closed":
         batch(() => {
@@ -1263,7 +1282,7 @@ export class ShellboyData {
     this.admitThreadFacts(rows.map(row => [row.thread_id, row] as const));
   }
 
-  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: { generation: number; sequence: number }): boolean {
+  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: ExactReceipt): boolean {
     let complete = true;
     const changed = new Map<string, ThreadSummary | undefined>();
     for (const [id, row] of facts) {
@@ -1603,6 +1622,87 @@ export class ShellboyData {
     return [this.pinnedPages, this.listPages, this.archivePages, ...this.childPages.values()];
   }
 
+  private canUseSummaryImages(): boolean {
+    return !this.authorizeEachRead && this.canRead() && this.listRefs > 0
+      && this.capabilities.peek().includes(SUMMARY_IMAGE_CAPABILITY);
+  }
+
+  private qualifySummaryBaseline(target: ListPages, value: IndexValue, ids: Iterable<string>, epoch: number, generation: number): void {
+    if (!this.canUseSummaryImages()) return;
+    const missing = [...ids].filter(id => {
+      const exact = this.retainedRows.peek(id)?.exact;
+      return exact?.generation !== generation || exact.fence?.epoch !== epoch;
+    });
+    if (missing.length) void this.refreshActiveRows(missing, epoch, () => target.machine.state.cut?.value === value);
+  }
+
+  private applySummaryImages(raw: unknown, ids: readonly string[]): ReadonlySet<ListPages> | undefined {
+    if (!this.canUseSummaryImages() || !ids.length) return;
+    const page = summaryImages(raw, ids);
+    if (!page) return;
+    const epoch = this.readQualificationEpoch;
+    const generation = this.listFactGeneration;
+    const facts = new Map<string, ThreadSummary>();
+    for (const id of ids) {
+      const baseline = this.retainedRows.peek(id)?.exact;
+      const row = acceptSummaryImage(page, id, baseline?.generation === generation && baseline.fence?.epoch === epoch ? baseline.fence.cursor : undefined);
+      if (row) facts.set(id, row);
+    }
+    const receipt: ExactReceipt = { generation, sequence: ++this.exactReadSequence, fence: { epoch, cursor: page.to } };
+    return batch(() => {
+      const accepted = new Set<ListPages>();
+      const published = new Set<string>();
+      const pins = ids.map(id => this.retainedRows.pin(id));
+      try {
+        for (const target of this.indexEntries()) {
+          const life = target.machine.state;
+          const cut = life.cut?.value;
+          if (!cut || life.mode.attachment !== "active" || life.mode.readiness !== "ready"
+            || life.current || life.error || life.invalidated
+            || !sameListFilter(cut.filter, this.indexFilter(target.state, target.parent))) continue;
+          const query = target.args(cut.filter ?? {});
+          if (target === this.pinnedPages) query.tags = [...(query.tags ?? []), "pin"];
+          const rows = new Map<string, ThreadSummary>();
+          for (const shape of cut.shape ?? []) {
+            const row = facts.get(shape.thread_id);
+            if (!row) continue;
+            const baseline = this.retainedRows.peek(row.thread_id)?.row;
+            const before = cut.exactRows?.get(row.thread_id)?.row ?? cut.leasedRows?.get(row.thread_id) ?? baseline;
+            if (before && baseline && shape.parent_thread_id === row.parent_thread_id && shape.archived_at === row.archived_at
+              && stableSummaryPlacement(before, row, query, !!target.parent)
+              && stableSummaryPlacement(baseline, row, query, !!target.parent)) rows.set(row.thread_id, row);
+          }
+          // The batch hint is discharged only for a cut covering every changed key.
+          if (rows.size !== ids.length) continue;
+          const edits = new Map<string, ReadCharge>();
+          for (const [id, row] of rows) {
+            const hold = this.retainCutCharge(rowBytes(row));
+            if (!hold) break;
+            edits.set(id, hold);
+          }
+          if (edits.size !== rows.size) {
+            for (const charge of edits.values()) charge.close();
+            continue;
+          }
+          target.machine.dispatch({ type: "summary-image", edits, replace: value => {
+            const exactRows = new Map(value.exactRows);
+            for (const [id, row] of rows) { exactRows.set(id, { row, receipt }); published.add(id); }
+            return { ...value, exactRows, shape: value.shape?.map(shape => {
+              const row = rows.get(shape.thread_id);
+              return row ? rowShape(row) : shape;
+            }) };
+          } });
+          if (target.machine.state.cut?.value !== cut) accepted.add(target);
+        }
+        // The canonical receipt advances only for facts accepted by an entry.
+        this.admitThreadFacts([...published].map(id => [id, facts.get(id)!] as const), receipt);
+        return accepted;
+      } finally {
+        for (const release of pins) release();
+      }
+    });
+  }
+
   private applyExactToCuts(facts: readonly (readonly [string, ThreadSummary | undefined])[], receipt: ExactReceipt, epoch: number) {
     for (const cut of this.pendingCuts) {
       if (cut.epoch !== epoch || cut.generation !== receipt.generation) continue;
@@ -1641,7 +1741,7 @@ export class ShellboyData {
     const off = cancel.add(() => lease.close());
     const args = listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] });
     const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
-    const receipt = { epoch, filter, hint: this.listHint.peek() };
+    const receipt = { epoch, filter, hint: this.pinnedPages.hint.peek() };
     const pending = this.beginIndexCut(epoch, generation, cancel);
     let cursor: string | undefined, depth = 0, transferred = false;
     const seen = new Set<string>();
@@ -1650,7 +1750,7 @@ export class ShellboyData {
         if (cursor !== undefined) seen.add(cursor);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: this.listHint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
+          hint: this.pinnedPages.hint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         depth++;
@@ -1662,7 +1762,8 @@ export class ShellboyData {
       const cut = settleCut(latest?.value ?? accepted?.value ?? { items: [] }, receipt, qualified.rows, "replace", undefined, true, qualified.exactRows);
       transferred = true;
       return { kind: "accepted", value: cut.state, depth, complete: true, leases: [lease], replace: "all",
-        ...this.indexAcceptance(latest, cut.state, pending, qualified, generation) };
+        ...this.indexAcceptance(latest, cut.state, pending, qualified, generation),
+        afterNotify: () => this.qualifySummaryBaseline(this.pinnedPages, cut.state, qualified.rows.keys(), epoch, generation) };
     } finally { off(); if (!transferred) { pending.close(); lease.close(); } }
   }
 
@@ -1678,11 +1779,12 @@ export class ShellboyData {
         stale: !!cut && (life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };
       if (parent) this.publishChildLists();
     });
+    const hint = signal(0);
     const action = computed(() => {
       state.value;
-      return this.indexAction(machine.state, parent !== undefined, this.indexFilter(state, parent));
+      return this.indexAction(machine.state, parent !== undefined, this.indexFilter(state, parent), hint.value);
     });
-    return { state, machine, action, args, parent };
+    return { state, machine, action, args, parent, hint };
   }
 
   private indexAcceptance(previous: Accepted<IndexValue> | undefined, value: IndexValue,
@@ -1712,9 +1814,9 @@ export class ShellboyData {
     return this.bandFilter();
   }
 
-  private indexAction(life: ReadState<IndexValue>, child: boolean, filter: Readonly<ListFilter> | undefined) {
+  private indexAction(life: ReadState<IndexValue>, child: boolean, filter: Readonly<ListFilter> | undefined, hint: number) {
     return indexAction(life, this.canRead(), qualifiesBoundary(life.cut, filter,
-      { epoch: this.session.value.readEpoch, hint: this.listHint.value }), child);
+      { epoch: this.session.value.readEpoch, hint }), child);
   }
 
   private async readList(target: ListPages, onSent: () => void, shapeOnly = false, action?: "more" | "retry" | "refresh"): Promise<IndexValue | undefined> {
@@ -1729,7 +1831,7 @@ export class ShellboyData {
       return this.loadList(target, onSent, filter, applied, plan, cancel, cut, intent === "extend");
     }, { replace: !action, newScope: life.mode.attachment === "retired" || !sameScope, available: true, warm: !action,
       action, admits: action ? state => {
-        const projected = this.indexAction(state, !!target.parent, applied());
+        const projected = this.indexAction(state, !!target.parent, applied(), target.hint.peek());
         return !projected.busy && projected.action === action;
       } : undefined });
   }
@@ -1738,7 +1840,7 @@ export class ShellboyData {
     { sameScope, shape, append, limit }: ReturnType<typeof startList>, cancel: Cancel, accepted: Accepted<IndexValue> | undefined, extending: boolean): Promise<ReadResult<IndexValue>> {
     const main = target === this.listPages;
     const previous = accepted?.value ?? { items: [] };
-    const epoch = this.readQualificationEpoch, hint = this.listHint.peek(), generation = this.listFactGeneration;
+    const epoch = this.readQualificationEpoch, hint = target.hint.peek(), generation = this.listFactGeneration;
     const receipt = { epoch, filter, hint };
     let transferred = false;
     const pages: ReadLease[] = [];
@@ -1757,7 +1859,7 @@ export class ShellboyData {
 
         const attached = !target.parent || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
-          hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
+          hint: target.hint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
         if (page.kind === "superseded" && extending) return { kind: "replan" };
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
@@ -1775,6 +1877,7 @@ export class ShellboyData {
         cursor: shape ? accepted?.cursor : cursor, complete: shape ? latest?.complete === true : cursor === undefined,
         ...acceptance,
         afterNotify: () => {
+          this.qualifySummaryBaseline(target, cut.state, qualified.rows.keys(), epoch, generation);
           if (main && (!sameScope || !accepted)) {
             this.ensureBandDemand("archive");
             if (this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
@@ -1806,9 +1909,12 @@ export class ShellboyData {
   private async refreshThreadRows(ids: readonly string[], listChanged: boolean, mainReplaced = false, archiveReplaced = false): Promise<boolean> {
     if (!ids.length || !this.canRead()) return false;
     const epoch = this.readQualificationEpoch;
-    const exact = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
+    const exact: ExactReceipt = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
     const out = await this.operations.threadList({ thread_ids: [...new Set(ids)] });
     if (!out.ok || epoch !== this.readQualificationEpoch || exact.generation !== this.listFactGeneration) return false;
+    if (this.canUseSummaryImages() && out.value.change_cursor && out.value.next_cursor === undefined) {
+      exact.fence = { epoch, cursor: out.value.change_cursor };
+    }
     const receipts = new Map(ids.map(id => [id, this.retainedRows.peek(id)?.exact]));
     for (const cut of this.pendingCuts) if (cut.epoch === epoch && cut.generation === exact.generation) {
       for (const id of ids) {

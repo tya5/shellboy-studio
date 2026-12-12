@@ -208,6 +208,10 @@ async fn observe<O, F, Read>(
         };
         backoff = config.backoff_min;
         announced_unreachable = false;
+        let summary_capable = welcome
+            .capabilities
+            .iter()
+            .any(|cap| cap == "events.thread_summary");
         let instance = Some(welcome.instance_id.clone());
         let restarted = last_instance
             .as_deref()
@@ -227,12 +231,13 @@ async fn observe<O, F, Read>(
                 if let crate::envelope::OwnerState::Connected { info } = &mut next {
                     info.operation_epoch = Some(welcome.operation_epoch.clone());
                     if cfg!(feature = "next-shellboy") {
-                        info.capabilities.extend(
-                            welcome
-                                .capabilities
-                                .into_iter()
-                                .filter(|capability| capability == "history.window.placement"),
-                        );
+                        info.capabilities
+                            .extend(welcome.capabilities.into_iter().filter(|capability| {
+                                matches!(
+                                    capability.as_str(),
+                                    "history.window.placement" | "events.thread_summary"
+                                )
+                            }));
                     }
                 }
                 Some((next, event))
@@ -242,7 +247,7 @@ async fn observe<O, F, Read>(
         connected_now = true;
         last_instance = instance;
         last_epoch = welcome.operation_epoch;
-        cursor = Some(result.change_cursor);
+        let from = cursor.replace(result.change_cursor.clone());
         more = result.more;
         let reset = matches!(
             result.status,
@@ -257,6 +262,18 @@ async fn observe<O, F, Read>(
         }
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
+        let summaries = from
+            .filter(|_| {
+                summary_capable
+                    && !owner_changed
+                    && !reset
+                    && changes.iter().any(|change| change.summary.is_some())
+            })
+            .map(|from| crate::envelope::SummaryPage {
+                from,
+                to: result.change_cursor,
+                changes: changes.to_vec(),
+            });
         hub.apply_events(
             owner_transition,
             changes.iter().map(|change| change.thread_id.as_str()),
@@ -269,6 +286,7 @@ async fn observe<O, F, Read>(
                 index_changed: result.index_changed,
                 retention_changed: result.retention_changed,
                 shell_placements: result.shell_placement_changes,
+                summaries,
             },
         );
         if status_demand {

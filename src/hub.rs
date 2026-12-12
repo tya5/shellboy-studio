@@ -8,7 +8,7 @@
 //! - no per-message queue: every update merges into the session's `Pending`.
 //!
 //! Owner of all state: the `Hub` (dropped with the server). No task is spawned here.
-use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState};
+use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState, SummaryPage};
 use crate::live::{self, Seen};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -33,6 +33,7 @@ pub struct Pending {
     pub config_changed: bool,
     pub index_changed: bool,
     pub retention_changed: bool,
+    pub summaries: Option<SummaryPage>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
         BTreeMap<(String, String), shellboy_protocol::event_reply::EventShellPlacementChange>,
@@ -52,6 +53,7 @@ pub struct EventUpdate {
     pub config_changed: bool,
     pub index_changed: bool,
     pub retention_changed: bool,
+    pub summaries: Option<SummaryPage>,
 }
 
 struct Session {
@@ -224,9 +226,13 @@ impl Hub {
         let Inner { sessions, live, .. } = &mut *inner;
         if let Some(session) = sessions.get_mut(&guard.id) {
             session.watch = thread_ids.into_iter().collect();
+            let list_continues = session.list && list;
             session.list = list;
             let watch = &session.watch;
-            session.pending.threads.retain(|id| watch.contains(id));
+            if !list_continues {
+                session.pending.threads.retain(|id| watch.contains(id));
+                session.pending.summaries = None;
+            }
             session
                 .pending
                 .attempt_ends
@@ -257,6 +263,7 @@ impl Hub {
         session.pending.resync = true;
         session.pending.threads.clear();
         session.pending.list = false;
+        session.pending.summaries = None;
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
     }
@@ -279,6 +286,7 @@ impl Hub {
             if session.pending.resync {
                 continue;
             }
+            session.pending.summaries = None;
             let mut touched = false;
             for id in thread_ids.clone() {
                 if session.watch.contains(id) || session.list {
@@ -374,6 +382,7 @@ impl Hub {
             config_changed,
             index_changed,
             retention_changed,
+            summaries,
             shell_placements,
         }: EventUpdate,
     ) {
@@ -413,6 +422,16 @@ impl Hub {
                 touched = true;
             }
             if !resync && !session.pending.resync {
+                if thread_ids.clone().into_iter().next().is_some() {
+                    session.pending.summaries = if session.list
+                        && !session.pending.list
+                        && session.pending.threads.is_empty()
+                    {
+                        summaries.clone()
+                    } else {
+                        None
+                    };
+                }
                 for id in thread_ids.clone() {
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);

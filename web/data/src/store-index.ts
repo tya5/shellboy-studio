@@ -164,7 +164,7 @@ export function qualifiedRows(members: PendingCut) {
   return { rows, exactRows };
 }
 
-export type ExactReceipt = { generation: number; sequence: number };
+export type ExactReceipt = { generation: number; sequence: number; fence?: { epoch: number; cursor: string } };
 export function admitsRow(generation: number, prior: ExactReceipt | undefined, next: ExactReceipt | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
 }
