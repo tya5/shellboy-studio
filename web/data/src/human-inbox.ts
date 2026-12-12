@@ -75,7 +75,7 @@ export class HumanInbox implements PendingAdapter {
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
-  private handoffSource?: { item: PendingItem; initialRows: readonly PendingReply[] };
+  private handoffSource?: { item: PendingItem };
   private handoffRead?: Cancel;
   private readonly exactSig = signal<ExactQuestion | undefined>(undefined);
   readonly exact: ReadonlySignal<ExactQuestion | undefined> = this.exactSig;
@@ -90,7 +90,10 @@ export class HumanInbox implements PendingAdapter {
   private readonly recoveryRevision = signal(0);
   private attempts = new Map<string, { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; uncertain?: true; operationId?: string; result?: Promise<Outcome<unknown>>; settled?: boolean; outcomeShown?: boolean }>();
   constructor(private readonly data: ShellboyData) {
-    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation");
+    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", cut => {
+      const handoff = this.handoffSource;
+      if (handoff && cut.complete && !cut.items.some(row => row.message_id === handoff.item.id)) this.clearHandoff();
+    });
     const state = this.pages.state;
     let source: readonly PendingReply[] | undefined; let mapped: PendingItem[] = [];
     // Same rows, same array: a loading flag or a failed reread does not re-render the list.
@@ -131,8 +134,7 @@ export class HumanInbox implements PendingAdapter {
       const s = state.value;
       const items = this.items.value;
       untracked(() => {
-        if (this.handoffExcluded()) this.clearHandoff();
-        else this.resolveHandoff(items);
+        this.resolveHandoff(items);
         if (!s.loaded || s.loading || s.error) return;
         const ids = new Set(items.map(i => i.id));
         if (this.handoffSource) ids.add(this.handoffSource.item.id);
@@ -159,7 +161,7 @@ export class HumanInbox implements PendingAdapter {
       source?.context.owner === this.data.ownerContext && source.context.threadId === source.row.asked_by && source.row.message_id === id
         ? humanQuestion(source.row) : undefined);
     if (!item) return;
-    this.handoffSource = { item, initialRows: this.pages.state.peek().items };
+    this.handoffSource = { item };
     this.resolveHandoff(items);
   }
 
@@ -197,16 +199,9 @@ export class HumanInbox implements PendingAdapter {
     });
   }
 
-  private handoffExcluded(): boolean {
-    const source = this.handoffSource;
-    const cut = this.pages.state.peek();
-    return !!source && cut.items !== source.initialRows && cut.loaded === true && cut.complete === true
-      && !cut.loading && !cut.error && !cut.items.some(row => row.message_id === source.item.id);
-  }
-
   private acceptedItem(id: string): PendingItem | undefined {
     const exact = this.exactSig.peek();
-    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact && !this.handoffExcluded() ? exact.item : undefined);
+    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
   }
 
   /** Re-read the loaded pages, or start the first one for this scope. */
