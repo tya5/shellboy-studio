@@ -10,7 +10,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { SchedulePanel } from "../screens/SchedulePanel";
 
 it.each(["service", "schedule"] as const)("renders accepted %s facts without calling a local cancellation a failure", kind => {
-  const scope = { ownerEpoch: 1, cancellation: {}, attached: true, cancelled: false, readable: true };
+  const scope = { owner: { endpoint: "test" }, ownerEpoch: 1, cancellation: {}, attached: true, cancelled: false, readable: true };
   const observation = signal(transitionObservation(transitionObservation(initObservation(), "attach"), "observeDefinitions"));
   const issue = () => {
     const { receipt, state } = beginDefinition(observation.peek(), kind, scope)!;

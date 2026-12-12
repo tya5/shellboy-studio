@@ -69,9 +69,11 @@ async function main(): Promise<void> {
 
   const scheduler = browserScheduler;
   // Live text is shown once per animation frame, however many frames arrived in between.
+  const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
   const data = new ShellboyData({
+    ownerContext,
     retainedBudget: new RetainedBudget(),
-    transport: new WebSocketTransport({ url: defaultBridgeUrl }),
+    transport: new WebSocketTransport({ url: ownerContext.endpoint }),
     schedule: callback => void scheduler.frame(callback),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));

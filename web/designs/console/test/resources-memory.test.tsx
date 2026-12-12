@@ -34,7 +34,7 @@ it.each([
  { name: "all caches omitted", caches: missingUiCaches },
 ] as const)("renders accepted cache facts for $name", ({ name, caches }) => {
  const transport = new WebSocketTransport({ url: "ws://unused.invalid", createSocket() { throw new Error("Memory view must not connect"); } });
- const data = new ShellboyData({ transport, retainedBudget: new RetainedBudget() });
+ const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport, retainedBudget: new RetainedBudget() });
  const model = new AppModel({ data, pending: noPending, scheduler: idleScheduler });
  const host = document.body.appendChild(document.createElement("div"));
  const show = (caches: readonly CacheFact[]) => act(() => {

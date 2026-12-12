@@ -335,7 +335,7 @@ export function answerInsights(db: FakeOwnerDb, usage: Record<string, unknown> =
   };
 }
 
-export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string } = {}) {
+export async function fixtureModel(options: { scheduler?: import("../src/design").DesignScheduler; nowMs?: () => number; unreadPreferences?: import("../src/model").AppModelOptions["unreadPreferences"]; realPending?: boolean; pending?: PendingAdapter; route?: ViewName; threadId?: string; section?: Route["section"]; lang?: Lang; usage?: Record<string, unknown>; capabilities?: string[]; configure?: (db: FakeOwnerDb) => void; configureData?: (data: ShellboyData) => void; schedule?: (publish: () => void) => void; settle?: boolean; ownerResponds?: (call: CallFrame) => boolean; announceMutations?: boolean; desktop?: boolean; pathBrowse?: import("../../data/src/protocol").PathBrowse; operationEpoch?: string; ownerContext?: import("../../data/src").OwnerContext } = {}) {
   const t = new FakeTransport();
   const db = fixtureDb();
   answerInsights(db, options.usage);
@@ -344,7 +344,7 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   }
   options.configure?.(db);
   let operationSequence = 0;
-  const data = new ShellboyData({ retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
+  const data = new ShellboyData({ ownerContext: options.ownerContext ?? { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
   if (options.announceMutations !== false) {
     let receipt = 0;
     const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.reparent", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);

@@ -55,7 +55,7 @@ import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, t
 
 import { ModelPicker } from "./model-picker";
 
-export type ConnectionView = "connected" | "connecting" | "ownerDown" | "authNeeded";
+export type ConnectionView = import("../../data/src").OwnerAvailability;
 
 export type SendState =
   | { kind: "idle" }
@@ -108,8 +108,6 @@ export interface PendingOwnMessage {
   readonly clientOrdinal: number;
 }
 
-/** Failed connection attempts before suggesting that the token may be the problem. */
-const AUTH_HINT_ATTEMPTS = 2;
 const PANEL_OPERATION_LIMIT = 64;
 const COARSE_TICK_MS = 30_000;
 
@@ -214,6 +212,7 @@ export class AppModel {
   readonly coreActivityThread = signal<string>();
   readonly coreShutdownRefusal = signal<{ owner: ShellboyData["owner"]["value"]; message: string }>();
   readonly data: ShellboyData;
+  get ownerContext() { return this.data.ownerContext; }
   readonly retainedBodies: RetainedBodies;
   readonly ops: Operations;
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
@@ -255,7 +254,11 @@ export class AppModel {
   readonly connection: ReadonlySignal<ConnectionView>;
 
   /** The Thread the conversation shows: from the route, else the last one, else the newest. */
-  readonly selectedId: ReadonlySignal<string | undefined>;
+  readonly selectedThreadContext = computed(() => {
+    const id = selectedThread(this.selection.value) ?? this.rows.value[0]?.summary.thread_id;
+    return id === undefined ? undefined : this.data.threadContext(id);
+  });
+  readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
   readonly handle = computed(() => this.selection.value.active?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
   readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
@@ -499,17 +502,7 @@ export class AppModel {
     });
     this.sidebarRow = accepted => this.rowById.value.get(accepted.thread_id) ?? projectThread(accepted, pendingByThread.value);
     this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
-    this.connection = computed(() => {
-      const conn = this.data.connection.value;
-      if (conn !== "open") return this.data.failedAttempts.value >= AUTH_HINT_ATTEMPTS ? "authNeeded" : "connecting";
-      const owner = this.data.owner.value;
-      if (owner.state === "connected") return "connected";
-      return owner.state === "unknown" ? "connecting" : "ownerDown";
-    });
-    this.selectedId = computed(() => {
-      const selection = this.selection.value;
-      return selectedThread(selection) ?? this.rows.value[0]?.summary.thread_id;
-    });
+    this.connection = this.data.availability;
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
     this.modelPicker = this.picker.view;
     this.disposers.push(effect(() => {
@@ -1150,7 +1143,7 @@ export class AppModel {
   private activateThread(id: string): boolean {
     let ordinal = 0;
     const nextOrdinal = () => ++ordinal;
-    const settled = settleOpen(this.selection.peek(), this.data.openThread(id, nextOrdinal));
+    const settled = settleOpen(this.selection.peek(), this.data.openThread(this.data.threadContext(id), nextOrdinal));
     if (settled.kind === "refused") {
       this.selection.value = settled.state;
       return false;

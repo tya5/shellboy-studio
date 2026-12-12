@@ -8,7 +8,7 @@ import { FakeTransport, flush } from "./harness";
 
 describe("PageRun continuation", () => {
   it("keeps the last accepted rows, header and completeness across refresh and failure", async () => {
-    const pages = new PageRun<number, number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number, number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     type Result = Outcome<{ page: Page<number>; header?: number }>;
     const pending: ((result: Result) => void)[] = [];
     pages.observe(() => ({ close() {} }), () => new Promise(resolve => pending.push(resolve)));
@@ -41,7 +41,7 @@ describe("PageRun continuation", () => {
   });
 
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
-    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};
     const pending: { cursor?: string; resolve: (out: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(resolve => pending.push({ cursor, resolve })));
@@ -69,7 +69,7 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
   it.each(["failed continuation amid hints", "transport failure retains the cursor"] as const)("%s", async scenario => {
-    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};
     const pending: { cursor?: string; finish: (result: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(finish => pending.push({ cursor, finish })));
@@ -109,7 +109,7 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
-    const pages = new PageRun<number>(new ShellboyData({ retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: new FakeTransport() }), n => n, "bad cursor");
     let hint = () => {};
     let reads = 0;
     pages.observe(notify => { hint = notify; return { close() {} }; }, async cursor => {

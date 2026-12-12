@@ -1,3 +1,4 @@
+import type { OwnerAvailability, OwnerContext, ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
@@ -77,11 +78,13 @@ export function childPageKey(parent: string, archiveMode: "only" | "exclude"): s
 
 /** One borrowed detail observation, qualified by its successful read's owner epoch. */
 export interface ThreadDetailObservation {
+  readonly context: ThreadContext;
   readonly value: ThreadDetails;
   isCurrent(): boolean;
 }
 
 export interface ThreadHandle extends Handle {
+  readonly context: ThreadContext;
   captureDetail(): ThreadDetailObservation | undefined;
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
@@ -112,6 +115,7 @@ export interface ThreadHandle extends Handle {
 }
 
 export interface DataOptions {
+  ownerContext: OwnerContext;
   transport: Transport;
   retainedBudget: RetainedBudget;
   /** UUID source for client-local pending keys. Defaults to `crypto.randomUUID`. */
@@ -193,6 +197,11 @@ const isActiveSummary = (row: ThreadSummary): boolean =>
   (row.awaiting_named_count ?? 0) > 0 || isActiveThreadActivity(row.activity);
 
 export class ShellboyData {
+  readonly ownerContext: OwnerContext;
+
+  threadContext(threadId: string): ThreadContext {
+    return Object.freeze({ owner: this.ownerContext, threadId });
+  }
   readonly link: Link;
   readonly operations: Operations;
 
@@ -439,6 +448,13 @@ export class ShellboyData {
 
   readonly connection: ReadonlySignal<ConnectionState>;
   readonly failedAttempts: ReadonlySignal<number>;
+  /** Connection status is separate from successful reads that happen to be empty. */
+  readonly availability = computed<OwnerAvailability>(() => {
+    if (this.connection.value !== "open") return this.failedAttempts.value >= 2 ? "authNeeded" : "connecting";
+    const owner = this.owner.value;
+    if (owner.state === "connected") return "connected";
+    return owner.state === "unknown" ? "connecting" : "ownerDown";
+  });
   readonly owner: ReadonlySignal<OwnerView>;
   /** Features the owner advertises (empty until protocol 3). Enable features from this. */
   readonly capabilities: ReadonlySignal<string[]>;
@@ -468,6 +484,7 @@ export class ShellboyData {
   readonly reads: ReadCache;
 
   constructor(options: DataOptions) {
+    this.ownerContext = options.ownerContext;
     this.retainedBudget = options.retainedBudget;
     this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
@@ -779,7 +796,10 @@ export class ShellboyData {
   }
 
   /** Track one Thread (detail, history, live preview). */
-  openThread(threadId: string, nextOrdinal: () => number): Outcome<ThreadHandle> {
+  openThread(context: ThreadContext, nextOrdinal: () => number): Outcome<ThreadHandle> {
+    if (context.owner !== this.ownerContext)
+      return { ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } };
+    const { threadId } = context;
     let entry = this.entries.get(threadId);
     if (!entry) {
       if (!this.admitWatch(threadId))
@@ -814,11 +834,12 @@ export class ShellboyData {
     };
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
+      context,
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
         const value = e.detail.peek().value;
-        return value && valid() ? { value, isCurrent: valid } : undefined;
+        return value && valid() ? { context, value, isCurrent: valid } : undefined;
       },
       threadId,
       detail: e.detail,
@@ -1670,7 +1691,7 @@ export class ShellboyData {
   }
 
   private entryScope(entry: ThreadEntry): EntryScope {
-    return { ownerEpoch: this.readQualificationEpoch, cancellation: entry.cancel, cancelled: entry.cancel.cancelled,
+    return { owner: this.ownerContext, ownerEpoch: this.readQualificationEpoch, cancellation: entry.cancel, cancelled: entry.cancel.cancelled,
       readable: this.canRead(), attached: this.entries.get(entry.id) === entry };
   }
 
