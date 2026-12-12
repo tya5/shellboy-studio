@@ -1,0 +1,408 @@
+//! One opt-in Studio-to-Studio Thread list session. Neither bridge persists remote facts.
+use crate::{
+    auth,
+    owner::Owner,
+    server::{AppState, origin_ok},
+};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+use shellboy::protocol::{Command, ThreadListPage, command_args::ThreadListArgs};
+use std::time::{Duration, Instant};
+use tokio::sync::Mutex;
+use url::{Host, Url};
+
+const PREFIX: &str = "sb423_v1_";
+const LIMIT: u32 = 50;
+const BODY_LIMIT: usize = 8 * 1024 * 1024;
+const TIMEOUT: Duration = Duration::from_secs(10);
+const REDEEM: &str = "/enrolled-read/redeem";
+const READ: &str = "/enrolled-read/page";
+
+#[derive(Default)]
+pub(crate) struct Enrolled {
+    issuer: Option<Mutex<Slot>>,
+    upstream: Option<Upstream>,
+}
+
+#[derive(Default)]
+enum Slot {
+    #[default]
+    Empty,
+    Pending {
+        code: String,
+        expires: Instant,
+    },
+    Granted(String),
+}
+
+struct Upstream {
+    origin: Url,
+    client: reqwest::Client,
+    // One A session and one in-flight operation; competitors fail without queuing.
+    session: Mutex<Option<Session>>,
+}
+struct Session {
+    browser: String,
+    bearer: String,
+}
+
+impl Enrolled {
+    pub(crate) fn new(issuer: bool, upstream: Option<&str>) -> Result<Self, String> {
+        Ok(Self {
+            issuer: issuer.then(Mutex::default),
+            upstream: upstream.map(Upstream::new).transpose()?,
+        })
+    }
+}
+
+impl Upstream {
+    fn new(address: &str) -> Result<Self, String> {
+        let invalid = || {
+            "enrolled upstream must be an HTTPS origin or literal loopback HTTP origin".to_owned()
+        };
+        let origin = Url::parse(address).map_err(|_| invalid())?;
+        let loopback = match origin.host() {
+            Some(Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        if origin.host().is_none()
+            || !(origin.scheme() == "https" || (origin.scheme() == "http" && loopback))
+            || origin.path() != "/"
+            || origin.query().is_some()
+            || origin.fragment().is_some()
+            || !origin.username().is_empty()
+            || origin.password().is_some()
+        {
+            return Err(invalid());
+        }
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|_| "cannot initialize enrolled read transport".to_owned())?;
+        Ok(Self {
+            origin,
+            client,
+            session: Mutex::default(),
+        })
+    }
+
+    fn request(&self, route: &str) -> reqwest::RequestBuilder {
+        self.client
+            .post(self.origin.join(route).expect("fixed route"))
+    }
+}
+
+pub(crate) fn routes<O: Owner>(
+    mut router: Router<AppState<O>>,
+    enrolled: &Enrolled,
+) -> Router<AppState<O>> {
+    if enrolled.issuer.is_some() {
+        router = router
+            .route("/enrolled-read/issue", post(issue::<O>))
+            .route("/enrolled-read/revoke", post(revoke::<O>))
+            .route(REDEEM, post(redeem::<O>).layer(DefaultBodyLimit::max(256)))
+            .route(READ, post(page::<O>).layer(DefaultBodyLimit::max(4096)));
+    }
+    if enrolled.upstream.is_some() {
+        router = router
+            .route(
+                "/enrolled-read/connect",
+                post(connect::<O>).layer(DefaultBodyLimit::max(256)),
+            )
+            .route(
+                "/enrolled-read/thread-list",
+                post(thread_list::<O>).layer(DefaultBodyLimit::max(4096)),
+            );
+    }
+    router
+}
+
+fn person<O>(state: &AppState<O>, headers: &HeaderMap) -> Result<String, StatusCode> {
+    if !origin_ok(headers) || state.auth.is_disabled() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    state
+        .auth
+        .live_session(
+            &auth::cookie_name(state.config.listen.port()),
+            text(headers, header::COOKIE),
+        )
+        .ok_or(StatusCode::UNAUTHORIZED)
+}
+
+fn text(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+    headers.get(name)?.to_str().ok()
+}
+
+fn machine(headers: &HeaderMap) -> Result<(), StatusCode> {
+    if headers.contains_key(header::ORIGIN) || headers.contains_key(header::COOKIE) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+fn json_response(value: impl Serialize) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Code {
+    code: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    bearer: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PageRequest {
+    cursor: Option<String>,
+}
+
+fn digest(secret: &str) -> String {
+    format!("{:x}", Sha256::digest(secret.as_bytes()))
+}
+
+fn valid_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+async fn issue<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    person(&state, &headers)?;
+    let mut slot = state
+        .enrolled
+        .issuer
+        .as_ref()
+        .expect("issuer route")
+        .lock()
+        .await;
+    match &*slot {
+        Slot::Empty => {}
+        Slot::Pending { expires, .. } if *expires <= Instant::now() => {}
+        _ => return Err(StatusCode::CONFLICT),
+    }
+    let code = auth::random_hex().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    *slot = Slot::Pending {
+        code: digest(&code),
+        expires: Instant::now() + auth::PAIRING_TTL,
+    };
+    Ok(json_response(Code { code }))
+}
+
+async fn revoke<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    person(&state, &headers)?;
+    *state
+        .enrolled
+        .issuer
+        .as_ref()
+        .expect("issuer route")
+        .lock()
+        .await = Slot::Empty;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn redeem<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(code): Json<Code>,
+) -> Result<Response, StatusCode> {
+    machine(&headers)?;
+    let mut slot = state
+        .enrolled
+        .issuer
+        .as_ref()
+        .expect("issuer route")
+        .lock()
+        .await;
+    if !valid_hex(&code.code)
+        || !matches!(&*slot, Slot::Pending { code: expected, expires } if *expires > Instant::now() && auth::same(expected, &digest(&code.code)))
+    {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let bearer = format!(
+        "{PREFIX}{}",
+        auth::random_hex().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    );
+    *slot = Slot::Granted(digest(&bearer));
+    Ok(json_response(Grant { bearer }))
+}
+
+async fn page<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<PageRequest>,
+) -> Result<Response, StatusCode> {
+    machine(&headers)?;
+    let bearer = text(&headers, header::AUTHORIZATION)
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|value| value.strip_prefix(PREFIX).is_some_and(valid_hex))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let permit = state
+        .global
+        .try_acquire()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let slot = state
+        .enrolled
+        .issuer
+        .as_ref()
+        .expect("issuer route")
+        .lock()
+        .await;
+    if !matches!(&*slot, Slot::Granted(expected) if auth::same(expected, &digest(bearer))) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    drop(slot);
+    let read = state.owner.call(
+        Command::ThreadList(ThreadListArgs {
+            limit: Some(LIMIT),
+            cursor: request.cursor,
+            ..Default::default()
+        }),
+        None,
+        None,
+    );
+    let response = tokio::select! {
+        _ = state.cancel.cancelled() => return Err(StatusCode::SERVICE_UNAVAILABLE),
+        result = tokio::time::timeout(TIMEOUT, read) => result.map_err(|_| StatusCode::GATEWAY_TIMEOUT)?.map_err(|_| StatusCode::BAD_GATEWAY)?,
+    };
+    drop(permit);
+    let page: ThreadListPage =
+        serde_json::from_value(response.result.ok_or(StatusCode::BAD_GATEWAY)?)
+            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    Ok(json_response(page))
+}
+
+async fn receive<T: DeserializeOwned>(
+    mut response: reqwest::Response,
+    bound: usize,
+) -> Result<T, StatusCode> {
+    if response.status() == StatusCode::UNAUTHORIZED {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if response.status() != StatusCode::OK
+        || response.content_length().is_some_and(|n| n > bound as u64)
+    {
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?
+    {
+        if chunk.len() > bound - body.len() {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
+async fn upstream_request<T: DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    cancel: &tokio_util::sync::CancellationToken,
+    bound: usize,
+) -> Result<T, StatusCode> {
+    tokio::select! {
+        _ = cancel.cancelled() => Err(StatusCode::SERVICE_UNAVAILABLE),
+        result = async { receive(request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?, bound).await } => result,
+    }
+}
+
+fn request_body(
+    request: reqwest::RequestBuilder,
+    value: &impl Serialize,
+) -> Result<reqwest::RequestBuilder, StatusCode> {
+    Ok(request
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(serde_json::to_vec(value).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?))
+}
+
+async fn connect<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(code): Json<Code>,
+) -> Result<StatusCode, StatusCode> {
+    let browser = person(&state, &headers)?;
+    if !valid_hex(&code.code) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
+    let mut slot = upstream
+        .session
+        .try_lock()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let grant: Grant = upstream_request(
+        request_body(upstream.request(REDEEM), &code)?,
+        &state.cancel,
+        256,
+    )
+    .await?;
+    if !grant.bearer.strip_prefix(PREFIX).is_some_and(valid_hex) {
+        return Err(StatusCode::BAD_GATEWAY);
+    }
+    *slot = Some(Session {
+        browser,
+        bearer: grant.bearer,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn thread_list<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<PageRequest>,
+) -> Result<Response, StatusCode> {
+    let browser = person(&state, &headers)?;
+    let upstream = state.enrolled.upstream.as_ref().expect("upstream route");
+    let mut slot = upstream
+        .session
+        .try_lock()
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let origin = upstream.origin.origin().ascii_serialization();
+    // Do not disclose another browser session's enrollment or its upstream status.
+    let Some(session) = slot.as_ref().filter(|s| auth::same(&s.browser, &browser)) else {
+        return Ok(json_response(
+            serde_json::json!({"state": "sign_in_needed", "owner": origin}),
+        ));
+    };
+    let read = request_body(
+        upstream.request(READ).bearer_auth(&session.bearer),
+        &request,
+    )?;
+    match upstream_request::<ThreadListPage>(read, &state.cancel, BODY_LIMIT).await {
+        Ok(page) => Ok(json_response(
+            serde_json::json!({"state": "ready", "owner": origin, "page": page}),
+        )),
+        Err(StatusCode::UNAUTHORIZED) => {
+            *slot = None;
+            Ok(json_response(
+                serde_json::json!({"state": "sign_in_needed", "owner": origin}),
+            ))
+        }
+        Err(error) => Err(error),
+    }
+}

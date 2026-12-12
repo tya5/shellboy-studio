@@ -46,6 +46,7 @@ pub struct Shared<O> {
     pub(crate) rescue_thread: Option<String>,
     pub release_notice: Option<tokio::sync::watch::Sender<crate::release_notice::State>>,
     login_startup_requests: Arc<Mutex<()>>,
+    pub(crate) enrolled: crate::enrolled::Enrolled,
 }
 
 pub type AppState<O> = Arc<Shared<O>>;
@@ -53,6 +54,19 @@ pub type AppState<O> = Arc<Shared<O>>;
 impl<O: Owner> Shared<O> {
     pub fn new(owner: Arc<O>, hub: Arc<Hub>, auth: Auth, config: ServerConfig) -> Arc<Self> {
         Self::with_cancel(owner, hub, auth, config, CancellationToken::new())
+    }
+
+    /// Configure the opt-in enrolled read before starting the standalone server.
+    pub fn configure_enrolled_read(
+        &mut self,
+        issuer: bool,
+        upstream: Option<&str>,
+    ) -> Result<(), String> {
+        if (issuer || upstream.is_some()) && self.auth.is_disabled() {
+            return Err("enrolled reads require authentication".into());
+        }
+        self.enrolled = crate::enrolled::Enrolled::new(issuer, upstream)?;
+        Ok(())
     }
 
     /// `cancel` also ends the app watchers.
@@ -77,6 +91,7 @@ impl<O: Owner> Shared<O> {
             rescue_thread: None,
             release_notice: None,
             login_startup_requests: Arc::new(Mutex::new(())),
+            enrolled: Default::default(),
         })
     }
 }
@@ -132,6 +147,9 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         )
         .route("/ws", get(ws_upgrade::<O>))
         .route("/rescue-ws/{session}", get(rescue_ws::<O>));
+    if !team {
+        router = crate::enrolled::routes(router, &state.enrolled);
+    }
     if state.config.debug {
         router = router.route("/debug", get(debug_page));
     }

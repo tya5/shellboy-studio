@@ -15,6 +15,7 @@ pub mod auth;
 mod composer_images;
 pub mod diagnostics;
 pub mod docs_source;
+mod enrolled;
 pub mod envelope;
 pub mod events;
 mod file_links;
