@@ -28,9 +28,10 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
     refused: ja ? "回答は送信されませんでした" : "Answer refused",
     not_sent: ja ? "回答は送信されませんでした" : "Answer not sent",
     unconfirmed: ja ? "回答を確認できません" : "Answer not confirmed",
-    verify_on_owner: ja ? `${owner} で回答を確認してください` : `Verify the answer on ${owner}`,
   };
   const reference = (excerpt: string) => excerpt.trim() || (ja ? "本文のない質問" : "Question with no text");
+  const retired = answers.retiredOwner.value;
+  const retiredOwner = retired && new URL(retired).host;
   const refresh = ja ? "更新" : "Refresh";
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
     <Button variant="ghost" disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()}>{refresh}</Button>
@@ -42,20 +43,26 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
         current={row.message_id === current?.message_id} onClick={() => answers.pick(row.message_id)} />)}
     {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
+    {answers.outcomes.value.map(action => {
+      const question = action.question === undefined ? undefined : reference(action.question);
+      return <section key={action.id} aria-label={question === undefined ? (ja ? "直前の回答結果" : "Previous answer outcome") : (ja ? `回答の結果: ${question}` : `Answer outcome: ${question}`)}>
+        <Notice title={question} tone={action.result === "unconfirmed" ? "wait" : undefined} actions={action.result === "unconfirmed" &&
+          <Button variant="ghost" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>}>
+          <div>{captions[action.result]}</div>
+        </Notice>
+      </section>;
+    })}
+    {retiredOwner && <section aria-label={ja ? `以前の接続: ${retiredOwner}` : `Previous enrollment on ${retiredOwner}`}>
+      <Notice actions={<Button variant="ghost" onClick={() => answers.dismissRetired()}>{ja ? "閉じる" : "Dismiss"}</Button>}>
+        {ja ? `以前の接続で送信した回答を ${retiredOwner} で確認してください` : `Verify the answer on ${retiredOwner} from the previous enrollment.`}
+      </Notice>
+    </section>}
+    {answers.capacityReached.value && <p role="status">{ja ? "先に未確認の回答を確認してください" : "Check earlier answers before sending another."}</p>}
     {current && <QuestionCard key={current.message_id} id={`enrolled-${current.message_id}`} question={current.excerpt}
       label={owner} answerLabel={ja ? `${owner} への回答` : `Answer to ${owner}`} submitLabel={ja ? "回答を送信" : "Send answer"}
       readOnlyNote={current.text_answer ? undefined : ja ? `${owner} で回答してください` : `Answer this question on ${owner}.`}
       textControl={{ value: answers.draft.value, edit: text => answers.edit(text), blocked: busy || held }}
       busy={!answers.canSend.value} onAnswer={() => void answers.send()} />}
-    {answers.outcomes.value.map(action => <section key={action.id} aria-label={ja ? `回答の結果: ${reference(action.question)}` : `Answer outcome: ${reference(action.question)}`}>
-      <Notice title={reference(action.question)} tone={action.result === "unconfirmed" ? "wait" : undefined} actions={action.canCheck
-        ? <Button variant="ghost" disabled={busy} onClick={() => void answers.check(action.id)}>{ja ? "回答を確認" : "Check answer"}</Button>
-        : action.canDismiss ? <Button variant="ghost" onClick={() => answers.dismiss(action.id)}>{ja ? "閉じる" : "Dismiss outcome"}</Button> : undefined}>
-        <div>{captions[action.result]}</div>
-      </Notice>
-    </section>)}
-    {answers.needsLocalVerification.value && <p role="status">{captions.verify_on_owner}</p>}
-    {answers.capacityReached.value && <p role="status">{ja ? "先に以前の回答結果を確認してください" : "Check or dismiss earlier outcomes before sending another answer."}</p>}
     {answers.referenceUnavailable.value && <p role="status">{ja ? "回答の記録を保持できません。回答は送信されていません。" : "No room to retain the answer outcome. Answer not sent."}</p>}
   </section>;
 }

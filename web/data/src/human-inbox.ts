@@ -21,6 +21,9 @@ export class InboxOutcomeLedger<Entry extends InboxOutcome> {
   private readonly revision = signal(0);
   private readonly entries = new Map<string, Entry>();
 
+  private readonly retired = signal<string>();
+  readonly retiredOwner: ReadonlySignal<string | undefined> = this.retired;
+
   constructor(private readonly release?: (entry: Entry) => void) {}
 
   get full(): boolean { this.revision.value; return this.entries.size >= HUMAN_RETAINED; }
@@ -58,12 +61,12 @@ export class InboxOutcomeLedger<Entry extends InboxOutcome> {
     if (removed) this.changed();
   }
   /** Retired authority never survives as a recoverable action or a capacity charge. */
-  retire(): boolean {
-    const verifyOnOwner = [...this.entries.values()].some(entry => entry.uncertain);
+  retire(owner?: string): void {
+    if (owner && [...this.entries.values()].some(entry => entry.uncertain)) this.retired.value = owner;
     for (const id of this.entries.keys()) this.drop(id);
     this.changed();
-    return verifyOnOwner;
   }
+  dismissRetired(): void { this.retired.value = undefined; }
 }
 
 export interface PendingItem {
