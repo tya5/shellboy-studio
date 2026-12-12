@@ -8,25 +8,16 @@ use axum::{
     Json,
     extract::State,
     http::{HeaderMap, StatusCode, header},
-    response::{
-        IntoResponse, Response, Sse,
-        sse::{Event, KeepAlive},
-    },
+    response::{IntoResponse, Response},
 };
-use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{
-        Arc, LazyLock,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::LazyLock,
 };
-use tokio::sync::{Notify, mpsc, oneshot, watch};
-use tokio_util::sync::CancellationToken;
 
 // Enough for a full token set; cap directory traversal and each catalogue's input at 1 MiB.
 const MAX_FILE: u64 = 16 * 1024;
@@ -289,11 +280,11 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
     Ok(values)
 }
 
-async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
+async fn theme_directory(data_dir: &Path) -> std::io::Result<Option<PathBuf>> {
     let dir = data_dir.join("studio").join("themes");
     let canonical = match tokio::fs::canonicalize(&dir).await {
         Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
     if canonical
@@ -304,6 +295,41 @@ async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
     {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
+    Ok(Some(canonical))
+}
+
+async fn read_theme(dir: &Path, id: &str) -> Option<Theme> {
+    let path = dir.join(format!("{id}.json"));
+    let valid = async {
+        match tokio::fs::symlink_metadata(&path).await {
+            Ok(metadata) if metadata.is_file() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            _ => return Err("read".into()),
+        }
+        let file = open_regular(&path, Some(dir)).await.map_err(|_| "read")?;
+        let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
+        let tokens = validate(&bytes)?;
+        let revision =
+            Sha256::digest(&bytes)
+                .iter()
+                .fold(String::with_capacity(64), |mut hex, byte| {
+                    use std::fmt::Write;
+                    write!(hex, "{byte:02x}").expect("string write");
+                    hex
+                });
+        Ok(Some(Theme::Ready { revision, tokens }))
+    }
+    .await;
+    match valid {
+        Ok(theme) => theme,
+        Err(reason) => Some(Theme::Invalid { reason }),
+    }
+}
+
+async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
+    let Some(canonical) = theme_directory(data_dir).await? else {
+        return Ok(BTreeMap::new());
+    };
     let mut files = tokio::fs::read_dir(&canonical).await?;
     let mut themes = BTreeMap::new();
     let mut count = 0;
@@ -320,248 +346,53 @@ async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
         else {
             continue;
         };
-        let validated = async {
-            if !entry.file_type().await.map_err(|_| "read")?.is_file() {
-                return Err("read".into());
-            }
-            let file = open_regular(&entry.path(), Some(&canonical))
-                .await
-                .map_err(|_| "read")?;
-            let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
-            validate(&bytes).map(|tokens| {
-                (
-                    Sha256::digest(&bytes).iter().fold(
-                        String::with_capacity(64),
-                        |mut hex, byte| {
-                            use std::fmt::Write;
-                            write!(hex, "{byte:02x}").expect("string write");
-                            hex
-                        },
-                    ),
-                    tokens,
-                )
-            })
+        if let Some(theme) = read_theme(&canonical, id).await {
+            themes.insert(id.to_owned(), theme);
         }
-        .await;
-        let theme = match validated {
-            Ok((revision, tokens)) => Theme::Ready { revision, tokens },
-            Err(reason) => Theme::Invalid { reason },
-        };
-        themes.insert(id.to_owned(), theme);
     }
     Ok(themes)
-}
-
-type Catalogue = Option<BTreeMap<String, Theme>>;
-
-#[derive(Serialize)]
-struct Publication {
-    sequence: u64,
-    files: Catalogue,
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Selection {
     id: String,
-    revision: String,
+    revision: Option<String>,
 }
 
-#[derive(Serialize)]
-struct Receipt {
-    sequence: u64,
-    confirmed: bool,
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Receipt {
+    Confirmed {
+        revision: String,
+        tokens: BTreeMap<String, String>,
+    },
+    Rejected {
+        reason: String,
+    },
 }
 
-type Verification = (Selection, oneshot::Sender<Receipt>);
-
-pub(crate) struct Source {
-    publications: watch::Receiver<Arc<Publication>>,
-    verify: mpsc::Sender<Verification>,
-}
-
-#[derive(Default)]
-struct Changes {
-    dirty: Notify,
-    rebind: AtomicBool,
-}
-
-impl Changes {
-    fn notify(&self, rebind: bool) {
-        if rebind {
-            self.rebind.store(true, Ordering::Release);
-        }
-        self.dirty.notify_one();
-    }
-}
-
-fn watcher_for(
-    path: &Path,
-    handler: impl notify::EventHandler,
-) -> notify::Result<notify::RecommendedWatcher> {
-    let mut watcher = notify::RecommendedWatcher::new(
-        handler,
-        notify::Config::default().with_follow_symlinks(false),
-    )?;
-    watcher.watch(path, RecursiveMode::NonRecursive)?;
-    Ok(watcher)
-}
-
-fn theme_watcher(
-    dir: &Path,
-    changes: &Arc<Changes>,
-) -> notify::Result<Option<notify::RecommendedWatcher>> {
-    match std::fs::symlink_metadata(dir) {
-        Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    }
-    let watched = dir.to_owned();
-    let changes = changes.clone();
-    let watcher = watcher_for(
-        dir,
-        move |event: notify::Result<notify::Event>| match event {
-            Ok(event) if event.kind.is_access() => {}
-            Ok(event) => changes.notify(
-                event.kind.is_create()
-                    || event.kind.is_remove()
-                    || matches!(
-                        event.kind,
-                        notify::EventKind::Modify(notify::event::ModifyKind::Name(_))
-                    )
-                    || event.paths.iter().any(|path| path == &watched),
-            ),
-            Err(_) => changes.notify(true),
-        },
-    )?;
-    // kqueue needs individual file watches for in-place writes. Never descend into a child directory.
-    #[cfg(target_os = "macos")]
-    let mut watcher = watcher;
-    #[cfg(target_os = "macos")]
-    for entry in std::fs::read_dir(dir)?.take(MAX_ENTRIES) {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name
-            .to_str()
-            .and_then(|name| name.strip_suffix(".json"))
-            .is_some_and(slug)
-            && entry.file_type()?.is_file()
-        {
-            watcher
-                .watch(&entry.path(), RecursiveMode::NonRecursive)
-                .or_else(|error| match error.kind {
-                    notify::ErrorKind::Io(ref cause)
-                        if cause.kind() == std::io::ErrorKind::NotFound =>
-                    {
-                        Ok(())
-                    }
-                    _ => Err(error),
-                })?;
-        }
-    }
-    Ok(Some(watcher))
-}
-
-async fn covered_catalogue(
-    data_dir: &Path,
-    changes: &Changes,
-    child: &notify::Result<Option<notify::RecommendedWatcher>>,
-) -> Catalogue {
-    let files = match child {
-        Ok(Some(_)) => load(data_dir).await.ok(),
-        Ok(None) => Some(BTreeMap::new()),
-        Err(_) => None,
+async fn verify_selection(data_dir: &Path, selection: Selection) -> std::io::Result<Receipt> {
+    let current = match theme_directory(data_dir).await? {
+        Some(dir) => read_theme(&dir, &selection.id).await,
+        None => None,
     };
-    // A replacement noticed during the read invalidates its coverage.
-    if changes.rebind.load(Ordering::Acquire) {
-        None
-    } else {
-        files
-    }
-}
-
-impl Source {
-    pub(crate) async fn start(
-        data_dir: PathBuf,
-        cancel: CancellationToken,
-    ) -> std::io::Result<Self> {
-        let studio = tokio::fs::canonicalize(&data_dir).await?.join("studio");
-        if tokio::fs::canonicalize(&studio).await? != studio {
-            return Err(std::io::ErrorKind::PermissionDenied.into());
+    Ok(match current {
+        Some(Theme::Ready { revision, tokens })
+            if selection
+                .revision
+                .as_ref()
+                .is_none_or(|expected| expected == &revision) =>
+        {
+            Receipt::Confirmed { revision, tokens }
         }
-        let changes = Arc::new(Changes::default());
-        let dir = studio.join("themes");
-        let parent = watcher_for(&studio, {
-            let studio = studio.clone();
-            let dir = dir.clone();
-            let changes = changes.clone();
-            move |event: notify::Result<notify::Event>| {
-                if !event.as_ref().is_ok_and(|event| {
-                    event.kind.is_access()
-                        || (!event.need_rescan()
-                            && !event
-                                .paths
-                                .iter()
-                                .any(|path| path == &studio || path == &dir))
-                }) {
-                    changes.notify(true);
-                }
-            }
-        })
-        .map_err(std::io::Error::other)?;
-        let mut child = theme_watcher(&dir, &changes);
-        let first = Arc::new(Publication {
-            sequence: 1,
-            files: covered_catalogue(&data_dir, &changes, &child).await,
-        });
-        let (publish, publications) = watch::channel(first);
-        let (verify, mut requests) = mpsc::channel::<Verification>(8);
-        tokio::spawn(async move {
-            let _parent = parent;
-            let mut sequence = 1;
-            loop {
-                let request = tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    _ = changes.dirty.notified() => None,
-                    request = requests.recv() => {
-                        let Some(request) = request else { break; };
-                        Some(request)
-                    }
-                };
-                // Verification and watcher-triggered publications use the same coverage decision.
-                if changes.rebind.swap(false, Ordering::AcqRel)
-                    || (request.is_some() && child.is_err())
-                {
-                    child = theme_watcher(&dir, &changes);
-                }
-                let files = covered_catalogue(&data_dir, &changes, &child).await;
-                let confirmed = request.as_ref().is_some_and(|(selection, _)| {
-                    matches!(files.as_ref().and_then(|files| files.get(&selection.id)),
-                        Some(Theme::Ready { revision, .. }) if revision == &selection.revision)
-                });
-                sequence += 1;
-                publish.send_replace(Arc::new(Publication { sequence, files }));
-                if let Some((_, result)) = request {
-                    let _ = result.send(Receipt {
-                        sequence,
-                        confirmed,
-                    });
-                }
-            }
-            drop(child);
-        });
-        Ok(Self {
-            publications,
-            verify,
-        })
-    }
-}
-
-async fn source<O: Owner>(state: &AppState<O>) -> std::io::Result<&Source> {
-    state
-        .themes
-        .get_or_try_init(|| Source::start(state.config.data_dir.clone(), state.cancel.clone()))
-        .await
+        Some(Theme::Ready { .. }) => Receipt::Rejected {
+            reason: "changed".into(),
+        },
+        Some(Theme::Invalid { reason }) => Receipt::Rejected { reason },
+        None => Receipt::Rejected {
+            reason: "missing".into(),
+        },
+    })
 }
 
 pub(crate) async fn verify<O: Owner>(
@@ -573,52 +404,29 @@ pub(crate) async fn verify<O: Owner>(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if !slug(&selection.id)
-        || selection.revision.len() != 64
-        || !selection
-            .revision
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
+        || selection.revision.as_ref().is_some_and(|revision| {
+            revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
     {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let Ok(source) = source(&state).await else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let (result, receipt) = oneshot::channel();
-    if source.verify.try_send((selection, result)).is_err() {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
-    match receipt.await {
+    match verify_selection(&state.config.data_dir, selection).await {
         Ok(receipt) => ([(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response(),
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
 }
 
-pub(crate) async fn changes<O: Owner>(
+pub(crate) async fn catalog<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
 ) -> Response {
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok(source) = source(&state).await else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let stream = futures_util::stream::unfold(
-        (source.publications.clone(), true),
-        |(mut publications, initial)| async move {
-            if !initial {
-                publications.changed().await.ok()?;
-            }
-            let event = Event::default().json_data(publications.borrow_and_update().as_ref());
-            Some((event, (publications, false)))
-        },
-    );
-    (
-        [(header::CACHE_CONTROL, "no-store")],
-        Sse::new(stream).keep_alive(KeepAlive::default()),
-    )
-        .into_response()
+    match load(&state.config.data_dir).await {
+        Ok(themes) => ([(header::CACHE_CONTROL, "no-store")], Json(themes)).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -626,7 +434,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn shared_source_observes_creation_and_replacement_and_orders_rejection() {
+    async fn selection_rereads_only_the_requested_file_and_rejects_replacement() {
         struct Fixture(PathBuf);
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -635,112 +443,57 @@ mod tests {
         }
         let fixture =
             Fixture(std::env::temp_dir().join(format!("studio-themes-{}", uuid::Uuid::new_v4())));
-        let studio = fixture.0.join("studio");
-        std::fs::create_dir_all(&studio).unwrap();
-        let cancel = CancellationToken::new();
-        let source = Source::start(fixture.0.clone(), cancel.clone())
-            .await
-            .unwrap();
-        let mut first = source.publications.clone();
-        let mut second = source.publications.clone();
-        let directory = studio.join("themes");
-        std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("marine.json");
+        let dir = fixture.0.join("studio").join("themes");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marine.json");
         std::fs::write(&path, br#"{"version":1,"tokens":{"radius":5}}"#).unwrap();
-        let wait = |first: &Publication| matches!(first.files.as_ref().and_then(|files| files.get("marine")), Some(Theme::Ready { tokens, .. }) if tokens["radius"] == "5px");
-        let revision = {
-            let publication = tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                first.wait_for(|p| wait(p)),
-            )
-            .await
-            .unwrap()
-            .unwrap();
-            let Theme::Ready { revision, .. } = &publication.files.as_ref().unwrap()["marine"]
-            else {
-                unreachable!()
-            };
-            revision.clone()
+        let original = load(&fixture.0).await.unwrap();
+        let Theme::Ready { revision, .. } = &original["marine"] else {
+            panic!("expected a ready theme");
         };
-        let parked = studio.join("parked");
-        std::fs::rename(&directory, &parked).unwrap();
-        std::fs::write(&directory, b"not a watchable theme directory").unwrap();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            first.wait_for(|p| p.files.is_none()),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let (reply, receipt) = oneshot::channel();
-        source
-            .verify
-            .try_send((
+        let select = || {
+            verify_selection(
+                &fixture.0,
                 Selection {
                     id: "marine".into(),
-                    revision: revision.clone(),
+                    revision: Some(revision.clone()),
                 },
-                reply,
-            ))
-            .unwrap();
-        let receipt = receipt.await.unwrap();
-        assert!(!receipt.confirmed);
+            )
+        };
         assert!(
-            second
-                .wait_for(|p| p.sequence >= receipt.sequence)
-                .await
-                .unwrap()
-                .files
-                .is_none()
+            matches!(select().await.unwrap(), Receipt::Confirmed { tokens, .. } if tokens["radius"] == "5px")
         );
-        std::fs::remove_file(&directory).unwrap();
-        std::fs::rename(&parked, &directory).unwrap();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            first.wait_for(|p| wait(p)),
+        std::fs::write(&path, br#"{"version":1,"tokens":{"radius":6}}"#).unwrap();
+        assert_eq!(
+            select().await.unwrap(),
+            Receipt::Rejected {
+                reason: "changed".into()
+            }
+        );
+        let restored = verify_selection(
+            &fixture.0,
+            Selection {
+                id: "marine".into(),
+                revision: None,
+            },
         )
         .await
-        .unwrap()
         .unwrap();
-        let replaced = studio.join("replacement");
-        std::fs::create_dir(&replaced).unwrap();
-        std::fs::write(
-            replaced.join("marine.json"),
-            br##"{"version":1,"tokens":{"fg":"#0a1220"}}"##,
-        )
-        .unwrap();
-        std::fs::rename(&directory, studio.join("retired")).unwrap();
-        std::fs::rename(&replaced, &directory).unwrap();
-        let invalid = |p: &Publication| matches!(p.files.as_ref().and_then(|files| files.get("marine")), Some(Theme::Invalid { reason }) if reason == "contrast:fg/bg");
-        tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            first.wait_for(|p| invalid(p)),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let (reply, receipt) = oneshot::channel();
-        source
-            .verify
-            .try_send((
-                Selection {
-                    id: "marine".into(),
-                    revision,
-                },
-                reply,
-            ))
-            .unwrap();
-        let receipt = tokio::time::timeout(std::time::Duration::from_secs(10), receipt)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!receipt.confirmed);
-        let publication = second
-            .wait_for(|p| p.sequence >= receipt.sequence)
-            .await
-            .unwrap();
-        assert!(invalid(&publication));
-        cancel.cancel();
+        assert!(matches!(restored, Receipt::Confirmed { tokens, .. } if tokens["radius"] == "6px"));
+        std::fs::write(&path, br##"{"version":1,"tokens":{"fg":"#0a1220"}}"##).unwrap();
+        assert_eq!(
+            select().await.unwrap(),
+            Receipt::Rejected {
+                reason: "contrast:fg/bg".into()
+            }
+        );
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(
+            select().await.unwrap(),
+            Receipt::Rejected {
+                reason: "missing".into()
+            }
+        );
     }
 
     #[test]
