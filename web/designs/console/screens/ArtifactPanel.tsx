@@ -9,7 +9,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Disclosure } from "../system/components/Disclosure";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { PanelSection } from "./PanelSection";
+import { PanelSection, panelContinuation } from "./PanelSection";
 import { ListRow } from "../system/components/ListRow";
 import { IconButton } from "../system/components/Button";
 import type { IconRole } from "../system/components/Icon";
@@ -140,7 +140,7 @@ export function ArtifactListView({ view, onMore, children }: {
     partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} empty={{ role: "empty.panelArtifacts", title: t("artifact.empty") }}>
     {children}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.cursor !== undefined ? <Button variant="list-action" disabled={page.loadingMore} disabledReason={t("common.loadingRows")} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
+    {page.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
   </PanelSection>;
 }
 

@@ -57,7 +57,7 @@ let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,pending:configure?.pending,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
@@ -1052,7 +1052,6 @@ describe('right panel purpose',()=>{
    failed=false;
    latest=row('z',3,'New report');
    await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
-   expect(f.t.calls('artifact.list')).toHaveLength(3);
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('New report');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
    respondAsOwner(f.t, f.db, call => call.command !== 'artifact.list');
@@ -1068,7 +1067,7 @@ describe('right panel purpose',()=>{
 
 
  it('opens the attachment section on demand, pages by cursor, and refreshes on the Thread hint', async () => {
-  const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
+  const f=await setupExposedPanelWithCapabilities(['attachment.list.page'], {pending:{...noPending, complete:signal(true)}});
   const row=(id:string,path:string)=>({attachment_id:id,source_node_id:`source-${id}`,thread_id:'lead',path,kind:'file',delivery_status:'applied',selected:true,managed:false});
   let first:{items:ReturnType<typeof row>[];next_cursor?:string}={items:[row('a','/fixture/readme.txt')],next_cursor:'opaque'};
   const answer=f.db.answer.bind(f.db);
@@ -1127,7 +1126,7 @@ describe('right panel purpose',()=>{
    expect(document.activeElement).toBe(tabs.find(tab=>tab.dataset.panelTab==='thread'));
    await act(async()=>tabs[0]!.click());
    expect(page.hasAttribute('hidden')).toBe(true);
-   first={items:[row('after-hide','/fixture/after-hide.txt')]};
+   first={items:[row('after-hide','/fixture/after-hide.txt')],next_cursor:'outage-cursor'};
    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
    await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='thread')!.click();await settle(f.t,f.db);});
    expect(page.querySelector('[data-panel-row-id="after-hide"]')?.textContent).toContain('after-hide.txt');
@@ -1135,15 +1134,40 @@ describe('right panel purpose',()=>{
    const badge = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
    const requests = () => namedRegion(f.host, t('panel.heading.reply_needed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   const acceptedBadge = badge();
-   expect(acceptedBadge).toMatch(/^[1-9]\d*\+?$/);
-   act(() => f.t.drop());
+   const exactBadge = badge();
+   expect(exactBadge).toMatch(/^[1-9]\d*$/);
+   const acceptedCount = Number.parseInt(exactBadge!, 10);
    const inputs = () => namedRegion(page, t('panel.attachments'));
+   const continuation = () => [...(inputs()?.querySelectorAll('button') ?? [])].find(button => buttonAccessibleName(button) === t('panel.attachmentsMore'));
+   expect(continuation()).toBeDefined();
+   expect(continuation()?.getAttribute('aria-disabled')).not.toBe('true');
+   act(() => f.t.drop());
    await observePublication(page, () => !!inputs()?.textContent?.includes(t('activity.refreshFailed')));
    expect(inputs()?.textContent).toContain('after-hide.txt');
    expect(requests()?.textContent).toContain(t('common.notReadable'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
-   expect(badge()).toBe(acceptedBadge);
+   expect(badge()).toMatch(/^[1-9]\d*\+$/);
+   expect(Number.parseInt(badge()!, 10)).toBe(acceptedCount);
+   expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
+   expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
+   respondAsOwner(f.t, f.db, call => call.command !== 'attachment.list');
+   const firstInputPage = (call: {args: unknown}) => {
+    const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
+    return thread_id === 'lead' && cursor === undefined;
+   };
+   const hello = (instance_id: string) => f.t.push({t:'hello',bridge_version:'0.0.1',owner:{state:'connected',info:{protocol_version:5,instance_id,capabilities:['attachment.list.page']}}});
+   const reopened = f.t.request('attachment.list', firstInputPage);
+   act(() => { f.t.open(); hello('i1'); });
+   const refresh = await reopened;
+   expect(inputs()?.textContent).toContain('after-hide.txt');
+   act(() => f.t.ok(refresh.id, {items:[row('reopened','/fixture/reopened.txt')]}));
+   await observePublication(page, () => !!inputs()?.textContent?.includes('reopened.txt'));
+   const replaced = f.t.request('attachment.list', firstInputPage);
+   act(() => hello('i2'));
+   const successor = await replaced;
+   await observePublication(page, () => !inputs());
+   act(() => f.t.ok(successor.id, {items:[row('successor','/fixture/successor.txt')]}));
+   await observePublication(page, () => !!inputs()?.textContent?.includes('successor.txt'));
   } finally {f.model.dispose();f.data.stop();}
  });
 

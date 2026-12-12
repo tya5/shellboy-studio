@@ -68,6 +68,7 @@ interface ListPages {
 }
 
 type HintKind = "owner" | "data";
+export type PageTransport = "unavailable" | "available" | "owner-replaced";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -618,6 +619,19 @@ export class ShellboyData {
     for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify("data");
   }
 
+  private readonly pageTransportListeners = new Set<(event: PageTransport) => void>();
+
+  /** Active exact-page readers consume the store's qualified owner lifecycle. */
+  observePageTransport(notify: (event: PageTransport) => void): () => void {
+    this.pageTransportListeners.add(notify);
+    notify(this.canRead() ? "available" : "unavailable");
+    return () => { this.pageTransportListeners.delete(notify); };
+  }
+
+  private publishPageTransport(event: PageTransport): void {
+    for (const notify of [...this.pageTransportListeners]) notify(event);
+  }
+
   private notifyHints(kind: HintKind): void {
     for (const notify of [...this.hintWatchers.values()].flatMap(listeners => [...listeners.keys()])) notify(kind);
   }
@@ -1162,6 +1176,7 @@ export class ShellboyData {
       case "stop":
         this.session.value = next.state;
         this.clearSessionReads();
+        this.publishPageTransport("unavailable");
         this.link.stop();
         return;
       case "resync":
@@ -1186,6 +1201,7 @@ export class ShellboyData {
           this.markSessionStale();
           this.invalidateChildReads();
           this.discardSessionPreviews("connection_closed");
+          this.publishPageTransport("unavailable");
         });
         return;
       case "announcement":
@@ -1213,6 +1229,7 @@ export class ShellboyData {
             this.discardSessionPreviews("owner_unreachable");
           }
           if (next.restarted) this.discardSessionPreviews("owner_restarted");
+          this.publishPageTransport(next.identity === "replaced" ? "owner-replaced" : this.canRead() ? "available" : "unavailable");
         });
         if (!next.refreshTracked) return;
         break;

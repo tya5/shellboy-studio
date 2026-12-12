@@ -1,6 +1,6 @@
 import { type BoundThread, type ThreadContext } from "./owner-context";
 import { ReadLease } from "./read-cache";
-import { batch, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -9,7 +9,13 @@ import type { Outcome, OpError } from "./errors";
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; stopTransport?: () => void; resumable?: boolean; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; refs?: number; explicit?: { intent: Intent; done: () => void } };
-type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean; transportReady?: boolean };
+/** The same admission rule backs the visible continuation and its request. */
+export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">) {
+  if (page.transportReady === false) return "unavailable";
+  if (page.loadingMore || page.refreshing) return "busy";
+}
+
 /** A qualified Thread or an owner-wide hint source. */
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
@@ -60,30 +66,19 @@ export class PageRun<T, H = never> {
     session.watch = typeof hints === "function" ? hints(notify) : observeHints ? this.data.watchHints(hints.threadId, notify) : undefined;
     this.session = session;
     if (resumable) {
-      let instance: string | null | undefined;
-      let qualified = false;
-      session.stopTransport = effect(() => {
-        const owner = this.data.owner.value;
-        const readable = this.data.connection.value === "open" && owner.state === "connected";
-        untracked(() => batch(() => {
-          if (!readable || owner.state !== "connected") {
-            qualified = false;
-            this.cancelTransport(session);
-            return;
-          }
-          if (qualified && session.owner === owner) return;
-          this.cancelTransport(session);
-          if (instance !== undefined && (instance === null || instance !== owner.info.instance_id)) {
-            for (const lease of session.displayed.splice(0)) lease.close();
-            session.cursors.clear();
-            session.pages = 1;
-            this.stateSignal.value = { context, items: [], loading: false };
-          }
-          instance = owner.info.instance_id;
-          session.owner = owner;
-          qualified = true;
-          void this.read();
-        }));
+      session.stopTransport = this.data.observePageTransport(event => {
+        if (this.session !== session) return;
+        this.cancelTransport(session);
+        const transportReady = event !== "unavailable";
+        if (event === "owner-replaced") {
+          for (const lease of session.displayed.splice(0)) lease.close();
+          session.cursors.clear();
+          session.pages = 1;
+          this.stateSignal.value = { context, items: [], loading: false, transportReady: true };
+        } else {
+          this.stateSignal.value = { ...this.stateSignal.peek(), transportReady };
+        }
+        if (transportReady) void this.read();
       });
     } else void this.read();
     return () => { if (this.session === session) this.close(); };
@@ -130,8 +125,8 @@ export class PageRun<T, H = never> {
 
   private request(intent: Intent): Promise<void> {
     const session = this.session;
-    const { cursor, loadingMore, refreshing } = this.stateSignal.peek();
-    if (!session || session.explicit || loadingMore || refreshing || (intent === "more" && cursor === undefined)) return Promise.resolve();
+    const page = this.stateSignal.peek();
+    if (!session || pageContinuationBlock(page) || (intent === "more" && page.cursor === undefined)) return Promise.resolve();
     if (!session.read) return this.read(intent);
     return new Promise(done => {
       session.explicit = { intent, done };
@@ -141,7 +136,7 @@ export class PageRun<T, H = never> {
 
   private async read(intent?: Intent): Promise<void> {
     const session = this.session;
-    if (!session || this.data.owner.peek() !== session.owner || (session.resumable && (this.data.connection.peek() !== "open" || session.owner.state !== "connected"))) return;
+    if (!session || (session.resumable ? this.stateSignal.peek().transportReady !== true : this.data.owner.peek() !== session.owner)) return;
     if (session.read) return;
     const previous = this.stateSignal.peek();
     const appendCursor = intent === "more" ? previous.cursor : undefined;
@@ -152,7 +147,7 @@ export class PageRun<T, H = never> {
     const off = cancel.add(() => lease.close());
     // Transport activity can gate operations, but must never mark the display stale.
     this.stateSignal.value = { ...previous, loading: true, loadingMore: intent === "more", refreshing: intent !== "more" && intent !== undefined };
-    const current = () => this.session === session && session.read === cancel && this.data.owner.peek() === session.owner;
+    const current = () => this.session === session && session.read === cancel && (session.resumable || this.data.owner.peek() === session.owner);
     const items = appendCursor === undefined ? [] : [...previous.items];
     const ids = new Set(items.map(this.key));
     const cursors = new Set(appendCursor === undefined ? [] : session.cursors);
@@ -191,7 +186,7 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { ...(session.context && { context: session.context }), items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
+      this.stateSignal.value = { ...(session.context && { context: session.context }), items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, ...(session.resumable && { transportReady: previous.transportReady }), cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
     } finally {
       off();
