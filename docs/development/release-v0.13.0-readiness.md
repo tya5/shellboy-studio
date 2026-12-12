@@ -1,9 +1,9 @@
 # Studio v0.13.0 release readiness
 
-Held: wait for the approved Core v0.27.0 and Services v0.9.0 tags. This is a preparation cut from Studio main `4d14113097f9f702310aa381190d14b12a974c6c`, compared with v0.12.0 (`1c4469c8dde9e1d0a65fc116f15d7c87e19ca191`). See the [English and Japanese notes](../release-v0.13.0.md).
+Final pin cut on Studio main `cc8f5a5638f1765cb56a51b0afe131208c0a950d`, following preparation from `4d14113097f9f702310aa381190d14b12a974c6c`. See the [English and Japanese notes](../release-v0.13.0.md).
 
 | Gate | Status |
 | --- | --- |
-| Exact pairing | Studio manifests and locks use v0.13.0. The inherited Core revision `e49032d5de6ada9c2178384eaeb94537963ce997` (IPC 111) and Services v0.8.0 are preparation inputs, not the release pair. Verify both authorized stable tags, their revisions and IPC pairing, and the published binary checksums before changing pins. |
-| Notices | Keep current provenance inputs while held. Regenerate the locked Studio notice and verify Core and Services notices from producer-checksummed archives for the approved pair. Require all three notices in every final CLI archive and desktop bundle; see the [notice requirements](third-party-notices.md). |
-| Release qualification | Pending on the final pin cut: exact-owner acceptance, independent review, macOS/Windows/Linux Checks including Linux AppImage smoke, and separately recorded installed acceptance. No tagging or publication during preparation. |
+| Exact pairing | Core v0.27.0 resolves to `c109aba0f3f29c0955b5873ee21f0b65ae7e672f` (IPC 111). Services v0.9.0 resolves to `34c9c90f74f0674e4667170d9a9ec3b593644ace`; its tagged Core pairing record selects v0.27.0. Studio pins the published Services asset checksums. |
+| Notices | Validate producer checksums and notice bytes across the published archives and regenerate the locked Studio notice. Require all three notices in every final CLI archive and desktop bundle; see the [notice requirements](third-party-notices.md). |
+| Release qualification | Local exact-pair evidence is recorded on #446. Independent review, macOS/Windows/Linux Checks including Linux AppImage smoke, final package verification, and installed acceptance are separate. Landing, tagging, and publication belong to the release owner. |

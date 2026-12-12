@@ -1,13 +1,10 @@
 # Studio v0.13.0
 
-<!-- Held draft: do not create a release from this cut. -->
-Held: Core v0.27.0 and Services v0.9.0 pins are pending approval.
-
 [日本語](#日本語)
 
 ## English
 
-Requires an exact IPC 111 match with Shellboy Core. The planned desktop pairing is Core v0.27.0 and Services v0.9.0.
+Requires an exact IPC 111 match with Shellboy Core. Desktop packages bundle [Core v0.27.0](https://github.com/tya5/shellboy/releases/tag/v0.27.0) and [Services v0.9.0](https://github.com/tya5/shellboy-services/releases/tag/v0.9.0).
 
 - Install Studio as a standalone web app in a browser that supports installation (#416).
 - Apply a theme file or a Console layout from **Settings > Appearance**. Layouts can arrange sections and installed Apps in stacks or tabs (#421, #425, #435, #439, #445).
@@ -20,7 +17,7 @@ CLI archives and desktop bundles include the [third-party notices](development/t
 
 ## 日本語
 
-Shellboy Core との IPC 111 の完全一致が必要です。デスクトップ版には Core v0.27.0 と Services v0.9.0 を同梱する予定です。対応タグの確認が済むまでリリースは保留です。
+Shellboy Core との IPC 111 の完全一致が必要です。デスクトップ版には [Core v0.27.0](https://github.com/tya5/shellboy/releases/tag/v0.27.0) と [Services v0.9.0](https://github.com/tya5/shellboy-services/releases/tag/v0.9.0) を同梱します。
 
 - インストールに対応するブラウザーで、Studio を独立したウィンドウで開くウェブアプリとしてインストールできます（#416）。
 - **Settings > Appearance** からテーマファイルや Console のレイアウトを適用できます。レイアウトでは、セクションやインストール済みのアプリを並べたり、タブで切り替えたりできます（#421、#425、#435、#439、#445）。
