@@ -47,23 +47,8 @@ function issueNotification(value: NotificationDescriptor | undefined): IssuedNot
     ? Object.freeze({ ...value, changed_fields: Object.freeze([...value.changed_fields]) })
     : Object.freeze({ ...value });
 }
-// These are the bounded display shapes emitted by Core's attachment input
-// writer. They are labels only, never identity or ordering evidence.
-function attachmentNotice(item: HistorySavedItem | undefined): string | undefined {
-  if (item?.kind !== "text") return undefined;
-  const text = item.text;
-  if (/^Shellboy attachment exclusion v1: \{/.test(text)) return "Attachment excluded from sending";
-  if (/^Shellboy attachment updates v1: \[\{/.test(text)) return "Attachment changed";
-  if (/^Shellboy attachment first inclusion: id=\S+ source=\S+$/.test(text)) return "Attachment included for the first time";
-  if (/^Attachment excluded from sending: id=\S+ source=\S+ \(/.test(text)) return "Attachment excluded from sending";
-  if (/^Attachment unavailable: id=\S+ source=\S+ \(/.test(text)) return "Attachment unavailable";
-  const omitted = /^Shellboy omitted ([1-9][0-9]{0,8}) attachment status notices;/.exec(text);
-  if (omitted) return `${omitted[1]} attachment status notices omitted`;
-  return undefined;
-}
-
 export interface WorkDisplayMetadata {
-  readonly attachmentNotice?: string;
+  readonly eventText?: Readonly<{ text: string; complete: boolean }>;
   readonly notification?: IssuedNotification;
   readonly outputLimit?: SavedOutputLimit;
   readonly descriptor?: ToolDescriptor;
@@ -430,10 +415,11 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
       const extension = item && (item.kind === "tool_call" || item.kind === "tool_result") && item.descriptor && item.detail_availability
         ? { descriptor: Object.freeze({ ...item.descriptor }), detailAvailability: item.detail_availability } : {};
       const notification = issueNotification(node.provenance?.notification);
-      const attachment = node.kind === "event" && !notification ? attachmentNotice(item) : undefined;
+      const eventText = node.kind === "event" && !notification && item?.kind === "text" && item.text.trim()
+        ? Object.freeze({ text: item.text, complete: item.text_complete }) : undefined;
       const savedLimit = node.provenance?.output_limit;
       const outputLimit = savedLimit ? Object.freeze({ stop: savedLimit.stop, ...(Object.hasOwn(savedLimit, "sent_max_tokens") ? { sent_max_tokens: savedLimit.sent_max_tokens } : {}), ...(savedLimit.source ? { source: savedLimit.source } : {}), ...(savedLimit.connection ? { connection: savedLimit.connection } : {}) }) : undefined;
-      issueDisplayMetadata(value, Object.freeze({ ...extension, ...(notification ? { notification } : {}), ...(attachment ? { attachmentNotice: attachment } : {}), ...(outputLimit ? { outputLimit } : {}), scopeKey: JSON.stringify(value.keyScope ?? []),
+      issueDisplayMetadata(value, Object.freeze({ ...extension, ...(notification ? { notification } : {}), ...(eventText ? { eventText } : {}), ...(outputLimit ? { outputLimit } : {}), scopeKey: JSON.stringify(value.keyScope ?? []),
         ...(node.kind ? { nodeKind: node.kind } : {}), ...(node.provenance?.created_at ? { createdAt: node.provenance.created_at } : {}), shells: Object.freeze(shells) }));
       return value;
     };

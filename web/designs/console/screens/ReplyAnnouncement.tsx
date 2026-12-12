@@ -30,16 +30,15 @@ export function ReplyAnnouncement({ handle, win, t }: { handle: ThreadHandle; wi
       if (!win.acceptedView.isCurrent(snapshot)) return;
       if (snapshot.ownerPlacement) {
         const next: Notice[] = [];
-        const live = snapshot.selectedReply;
-        const range = snapshot.placedRange;
+        const live = snapshot.replyRows?.find(row => row.writing);
         const terminal = snapshot.placement?.terminal;
         if (terminal?.state === 'saved' && terminal.reply_id === announcedReply && terminal.reply_id !== announcedSaved) {
           announcedSaved = terminal.reply_id;
           next.push({ key: `saved:${terminal.reply_id}`, kind: 'convo.replySaved' });
         }
-        if (live && range && live.position.ordinal >= range.first && live.position.ordinal <= range.last && live.reply_id !== announcedReply) {
-          announcedReply = live.reply_id;
-          next.push({ key: `arriving:${live.reply_id}`, kind: 'convo.replyArriving' });
+        if (live && live.nodeId !== announcedReply) {
+          announcedReply = live.nodeId;
+          next.push({ key: `arriving:${live.nodeId}`, kind: 'convo.replyArriving' });
         }
         if (next.length) setNotices(next);
         return;

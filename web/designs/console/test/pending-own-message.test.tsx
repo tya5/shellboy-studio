@@ -1434,10 +1434,10 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  const during = notice('shell-notice', 2, { kind: 'shell_ended', execution_id: 'execution', state: 'exited' });
  const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
  const groups = () => [...host.querySelectorAll('details[data-work-group]')];
- const placed = (revision: number, terminal: boolean) => signalArrival(() => {
+ const placed = (revision: number, saved: boolean) => signalArrival(() => {
    const view = f.model.longReader.value?.acceptedView.current;
-   if (view?.revision !== revision) return undefined;
-   return (terminal ? view.placement?.terminal?.reply_id : view.selectedReply?.reply_id) === reply ? view : undefined;
+   if (view?.revision !== revision || view.placement?.live?.reply_id !== reply) return undefined;
+   return view.rows.some(node => node.node_id === reply) === saved ? view : undefined;
  });
  const publish = async (items: HistoryItem[], revision: number, saved = false) => {
    const request = read(revision === 1 ? undefined : reply);
@@ -1457,43 +1457,48 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
          f.t.ok(call.id, { thread_id: thread, total: items.length, revision, items: items.slice(ordinal), placement: { instance_id: 'i1', read_sequence: revision } });
        }
        f.t.ok((await request).id, { thread_id: thread, total: items.length, revision, items, placement: { instance_id: 'i1', read_sequence: revision,
-         ...(saved ? { terminal: { reply_id: reply, state: 'saved', position } } : { live: { reply_id: reply, position } }),
+         live: { reply_id: reply, position },
        } });
        await accepted.promise;
      });
    } finally { accepted.dispose(); }
  };
+ const predecessorText = 'Shellboy attachment exclusion v1: {'; // Incomplete wire text, not a typed attachment notice.
+ const observeOrder = (writing: boolean, notices: number) => {
+   const replyRows = host.querySelectorAll(`.conversation-row[data-node="${reply}"]`);
+   expect(replyRows).toHaveLength(1);
+   const replyRow = replyRows[0]!;
+   expect(!!replyRow.querySelector('[data-live-overlay]')).toBe(writing);
+   expect(groups()).toHaveLength(1);
+   const [group] = groups();
+   expect(group!.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: notices }));
+   expect(row('sent')!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ };
  try {
    await publish([input, first], 1);
    expect(row(reply)?.querySelector('[data-live-overlay]')).toBeTruthy();
    await publish([input, first, during], 2);
-   const replyRow = row(reply)!;
-   const inputRow = row('sent')!;
-   const [group] = groups();
-   expect(replyRow.querySelector('[data-live-overlay]')).toBeTruthy();
-   expect(groups()).toHaveLength(1);
-   expect(group?.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: 2 }));
-   expect(inputRow.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-   expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   observeOrder(true, 2);
+   expect(row('attachment-notice')).toBeNull();
    await publish([input, first, during,
-     ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: text('Shellboy attachment first inclusion: id=attachment-1 source=sent'), selection: { ordinal: 3 } }] : []),
+     ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: [{ ...text(predecessorText)[0]!, text_complete: false }], selection: { ordinal: 3 } }] : []),
      { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 3 + reserved } },
    ], 3, true);
-   expect(row('sent')).toBe(inputRow);
-   expect(row(reply)).toBe(replyRow);
-   expect(replyRow.querySelector('[data-live-overlay]')).toBeNull();
-   expect(groups()).toEqual([group]);
-   expect(group?.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: 2 + reserved }));
-   expect(inputRow.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-   expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+   const published = f.model.longReader.peek()!.acceptedView.peek();
+   expect(published.placement?.live?.reply_id).toBe(reply);
+   expect(published.placement?.terminal).toBeUndefined();
+   expect(published.replyRows?.some(slot => slot.nodeId === reply)).toBe(false);
+   observeOrder(false, 2 + reserved);
    if (reserved) {
      await act(async () => {
-       const disclosure = group as HTMLDetailsElement;
+       const disclosure = groups()[0] as HTMLDetailsElement;
        disclosure.open = true;
        disclosure.dispatchEvent(new Event('toggle'));
      });
-     expect(row('attachment-notice')?.querySelector('.work-element-row__content')?.textContent).toBe('Attachment included for the first time');
-     expect(row('attachment-notice')!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+     const predecessor = row('attachment-notice');
+     expect(predecessor?.querySelector('.work-element-row__content')?.textContent).toBe(f.model.t.value('work.eventTextPartial', { text: predecessorText }));
+     expect(predecessor!.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    }
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
