@@ -281,9 +281,10 @@ other Studio's Thread list; there is no owner picker or merged list in Console.
    The laptop bridge keeps the remote grant in memory, bound to that laptop
    browser session; it does not expose the bearer to the page.
 4. In the same laptop session, `POST /enrolled-read/thread-list` with JSON `{}`
-   for the first page, or `{ "cursor": "<next_cursor>" }` for the next. The
-   response identifies the remote Studio origin and returns up to 50 Thread
-   summaries per page. This grant cannot read conversations or write, send,
+   for the first page. The response identifies the remote Studio origin and
+   returns up to 50 Thread summaries in `page`. Continue only when
+   `page.next_cursor` is present and not `null`; pass that value as `cursor` in
+   the next request. This grant cannot read conversations or write, send,
    or run actions on the remote Core.
 
 To revoke, sign in to the issuing Studio and `POST /enrolled-read/revoke` from
@@ -543,7 +544,7 @@ Studio はループバックのまま、別の端末から届くプライベー�
 1. 接続先の Studio は `--enrolled-read-issuer`、ノート PC 側は `--enrolled-read-upstream https://REMOTE-HOST` を指定して起動します。接続先にはパスを含まない非公開 HTTPS オリジンを指定し、両方で認証を有効にします。
 2. 接続先にサインインし、同じオリジンの認証済みセッションから `POST /enrolled-read/issue` で一回限りの `code` を発行します。有効時間は 120 秒です。コードを公開しないでください。
 3. ノート PC 側にサインインし、そのセッションから `POST /enrolled-read/connect` に JSON `{ "code": "<発行したコード>" }` を送ります。許可のトークンはブリッジのメモリ内に保持され、ページには渡りません。
-4. ノート PC 側の同じセッションから `POST /enrolled-read/thread-list` に初回は `{}`、続きは `{ "cursor": "<next_cursor>" }` を送ります。応答には接続先のオリジンと 1 ページ最大 50 件のスレッド概要が含まれます。会話の読み込み、設定変更、送信や実行はできません。
+4. ノート PC 側の同じセッションから `POST /enrolled-read/thread-list` に初回は `{}` を送ります。応答には接続先のオリジンと、最大 50 件のスレッド概要を含む `page` が返ります。`page.next_cursor` があり、`null` でない場合だけ、その値を次のリクエストの `cursor` に指定します。会話の読み込み、設定変更、送信や実行はできません。
 
 取り消すには、発行側の Studio の認証済みセッションから `POST /enrolled-read/revoke` を送ります。ノート PC 側の次の一覧取得は `sign_in_needed` を返します。ノート PC 自身の Core とローカル一覧には影響しません。再接続には新しいコードが必要です。
 
