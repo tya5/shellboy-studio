@@ -1563,8 +1563,7 @@ async fn hints_and_restart_against_a_real_owner() {
         );
     }
 
-    // A mutation through the proxy produces a hint for the list tab.
-    let started = std::time::Instant::now();
+    // List interest receives keyed changes even for Threads not yet in the tab's watch set.
     ws.send(Message::Text(
         json!({"t":"call","id":1,"command":"thread.create","args":{"cwd": root.to_str().unwrap()}})
             .to_string()
@@ -1572,15 +1571,18 @@ async fn hints_and_restart_against_a_real_owner() {
     ))
     .await
     .unwrap();
-    // The hint can overtake the reply (the owner answers the poll and the call independently),
-    // so take both in whichever order they come.
-    // Protocol 7 can deliver a config-only changed frame independently of the list hint.
-    let (mut created, mut changed, mut announced) = (None, None, None);
+    // The keyed publication can overtake the call reply. Join them by the created Thread ID.
+    let (mut thread_id, mut first_id) = (None::<String>, None);
+    let mut changed_ids = std::collections::BTreeSet::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    while created.is_none() || changed.is_none() || announced.is_none() {
+    while first_id.is_none()
+        || !thread_id
+            .as_ref()
+            .is_some_and(|id| changed_ids.contains(id))
+    {
         let message = tokio::time::timeout_at(deadline, ws.next())
             .await
-            .expect("result and changed in time")
+            .expect("create result, operation ID and keyed publication in time")
             .expect("socket open")
             .expect("ws ok");
         let Message::Text(text) = message else {
@@ -1588,29 +1590,33 @@ async fn hints_and_restart_against_a_real_owner() {
         };
         let frame: Value = serde_json::from_str(text.as_str()).unwrap();
         match frame["t"].as_str() {
-            Some("result") => created = Some(frame),
-            Some("operation_id") if frame["id"] == 1 => announced = Some(frame),
-            Some("changed") if frame["list"] == true => changed = Some(frame),
+            Some("result") if frame["id"] == 1 => {
+                assert_eq!(frame["response"]["ok"], true, "{frame}");
+                thread_id = Some(
+                    frame["response"]["result"]["thread_id"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                );
+            }
+            Some("operation_id") if frame["id"] == 1 => {
+                first_id = Some(frame["operation_id"].as_str().unwrap().to_owned());
+            }
+            Some("changed") => {
+                changed_ids.extend(
+                    frame["thread_ids"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|id| id.as_str().unwrap().to_owned()),
+                );
+            }
             _ => {}
         }
     }
-    let (created, changed) = (created.unwrap(), changed.unwrap());
-    assert_eq!(created["response"]["ok"], true, "{created}");
-    let first_id = announced.unwrap()["operation_id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let thread_id = created["response"]["result"]["thread_id"]
-        .as_str()
-        .expect("thread id")
-        .to_owned();
-    eprintln!(
-        "observed: create -> changed hint after {:?} (one sample, loopback, not a bound)",
-        started.elapsed()
-    );
-    assert_eq!(changed["list"], true);
+    let (thread_id, first_id) = (thread_id.unwrap(), first_id.unwrap());
 
-    // Hints are not data: the tab re-reads and finds the Thread.
+    // The list reader reconciles membership and finds the newly created Thread.
     ws.send(Message::Text(
         json!({"t":"call","id":2,"command":"thread.list","args":{}})
             .to_string()
@@ -1620,13 +1626,16 @@ async fn hints_and_restart_against_a_real_owner() {
     .unwrap();
     let listed = next_t(&mut ws, "result").await;
     assert!(
-        listed["response"]["result"]
-            .to_string()
-            .contains(&thread_id),
+        listed["response"]["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["thread_id"] == thread_id),
         "{listed}"
     );
 
-    // A Core-side publication wakes the global catalogue, independently of Studio writes.
+    // A Core-side artifact change wakes the global catalogue via its Thread key,
+    // independently of Studio writes.
     let app_dir = root.join("catalogue-app");
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(
@@ -1651,19 +1660,18 @@ async fn hints_and_restart_against_a_real_owner() {
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let hint = next_t(&mut ws, "changed").await;
-            if hint["list"] == true
-                && hint["thread_ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|id| id == &thread_id)
+            if hint["thread_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|id| id == &thread_id)
             {
                 break;
             }
         }
     })
     .await
-    .expect("publication list-hint watchdog");
+    .expect("keyed artifact publication watchdog");
     ws.send(Message::Text(
         json!({"t":"call","id":29,"command":"apps.list","args":{}})
             .to_string()
