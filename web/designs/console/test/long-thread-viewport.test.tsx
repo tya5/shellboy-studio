@@ -75,7 +75,7 @@ it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i
   expect(observed.size).toBe(0);
 });
 
-it('keeps the mounted reading row and its position when Load Earlier prepends rows', async () => {
+it('keeps the mounted reading row and its position when Load Earlier prepends rows before resize delivery', async () => {
   const row = (id: string) => ({node_id: id, kind: 'user' as const, excerpt: id});
   const original = Array.from({length: 120}, (_, i) => row(`kept-${i}`));
   const f = await publicConversationFixture({nodes: original});
@@ -84,7 +84,9 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
   document.body.append(host);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
-  const height = (node: Element) => node.hasAttribute('data-viewport-key') ? 40
+  let grew = false;
+  const height = (node: Element) => node.hasAttribute('data-viewport-key')
+    ? (grew && node.getAttribute('data-node') === 'kept-24' ? 400 : 40)
     : parseFloat((node as HTMLElement).style.height) || 0;
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
     return Array.from(this.querySelector('.conversation-items')?.children ?? []).reduce((sum, child) => sum + height(child), 0);
@@ -109,21 +111,25 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
     });
     const jump = () => host.querySelector('.jump-newest button');
     expect(jump()).not.toBeNull();
-    const current = () => box.querySelector<HTMLElement>('[data-node="kept-28"]');
-    const reading = current();
-    expect(reading?.getBoundingClientRect().top).toBe(-10);
     const earlier = host.querySelector<HTMLButtonElement>('.history-older button')!;
     const before = new Set(f.t.calls('history.window').map(call => call.id));
     await act(async () => earlier.click());
     const pending = f.t.calls('history.window').find(call => !before.has(call.id) && (call.args as { ordinal?: number }).ordinal === 0);
     if (!pending) throw new Error('Load Earlier did not request the older page');
-    expect(current()).toBe(reading);
+    // A mounted overscan row expands before any ResizeObserver delivery.
+    grew = true;
+    const current = () => box.querySelector<HTMLElement>('[data-node="kept-24"]');
+    const reading = current();
+    const rect = reading!.getBoundingClientRect();
+    const offset = rect.top - box.getBoundingClientRect().top;
+    expect(offset).toBeLessThan(0);
+    expect(rect.bottom).toBeGreaterThan(box.getBoundingClientRect().bottom);
     const page = f.db.answer(pending);
     if (!page.ok) throw new Error('Expected an older history page');
     await act(async () => { f.db.answered.add(pending.id); f.t.ok(pending.id, page.result); await flush(); });
     expect(host.querySelector('.history-older button')).toBeNull();
     expect(current()).toBe(reading);
-    expect(reading?.getBoundingClientRect().top).toBe(-10);
+    expect(reading?.getBoundingClientRect().top).toBe(offset);
     expect(jump()).not.toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
@@ -189,7 +195,14 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
   const heightOf = (element: Element) => 40 + (element.textContent?.match(/ next/g)?.length ?? 0) * 12;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const top = this.matches('.vspace') ? -(this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0) : 0;
+    const scroller = this.closest<HTMLElement>('.scroll');
+    let top = this.matches('.vspace, [data-viewport-key]') ? -(scroller?.scrollTop ?? 0) : 0;
+    if (this.hasAttribute('data-viewport-key')) {
+      for (const element of scroller?.querySelectorAll<HTMLElement>('.vspace [data-viewport-key], .vspace [aria-hidden="true"][style]') ?? []) {
+        if (element === this) break;
+        top += element.hasAttribute('data-viewport-key') ? heightOf(element) : parseFloat(element.style.height) || 0;
+      }
+    }
     const height = this.matches('.scroll') ? 160 : heightOf(this);
     return {top, bottom: top + height, height} as DOMRect;
   });

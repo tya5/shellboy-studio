@@ -78,15 +78,15 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
-  // The prior committed plan still describes the mounted rows before replacement.
+  // Use the mounted cut: its DOM can move before the next geometry publication.
   const anchor = useCallback(() => {
-    const plan = planner.result.peek();
-    if (plan?.cut.measurementContext !== measurementContext || plan.following) return;
+    const cut = active.current?.cut;
+    if (cut?.measurementContext !== measurementContext || planner.following) return;
     const box = el.current;
     if (!box) return;
     const top = box.getBoundingClientRect().top + box.clientTop;
     const bottom = top + box.clientHeight;
-    for (const key of plan.visibleMeasuredKeys) {
+    for (const key of cut.keys) {
       const row = byKey.current.get(key);
       if (!row || !box.contains(row)) continue;
       const rect = row.getBoundingClientRect();
