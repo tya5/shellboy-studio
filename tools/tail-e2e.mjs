@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { writeSync } from 'node:fs';
+import { write } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter, once } from 'node:events';
@@ -39,7 +39,7 @@ let lastObservation;
 // The Python watchdog can kill the driver before Node's catch/finally runs.
 // Keep the latest phase and changed measurements in inherited stderr.
 function diagnostic(message) {
-  writeSync(2, `Tail witness: ${message}\n`);
+  try { write(2, `Tail witness: ${message}\n`, () => {}); } catch { /* stderr is optional. */ }
 }
 function enter(next) {
   phase = next;
@@ -49,14 +49,18 @@ function enter(next) {
 diagnostic(phase);
 const browser = launchChrome(chromeBin, profile, response => {
   if (response.sessionId !== sessionId || !sessionId) return;
-  try {
-    if (response.method === 'Runtime.bindingCalled' && response.params.name === 'tailWitnessGeometry') {
-      const { payload } = response.params;
-      if (payload !== lastObservation) {
+  if (response.method === 'Runtime.bindingCalled' && response.params.name === 'tailWitnessGeometry') {
+    try {
+      const [observedPhase, geometry] = JSON.parse(response.params.payload);
+      const payload = JSON.stringify(geometry);
+      if (observedPhase === phase && payload !== lastObservation) {
         lastObservation = payload;
         diagnostic(`${phase}: ${payload}`);
       }
-    }
+    } catch { /* Diagnostic events do not participate in the witness. */ }
+    return;
+  }
+  try {
     if (response.method === 'Network.responseReceived' && response.params.type === 'Document') {
       documentStatuses.set(response.params.loaderId, response.params.response.status);
     }
@@ -131,6 +135,7 @@ const browser = launchChrome(chromeBin, profile, response => {
   } finally { events.emit('change'); }
 }, watchdog, () => events.emit('change'));
 
+let failed = false;
 let atFailure;
 try {
   // Use the creation receipt, never discovery of an arbitrary browser tab.
@@ -148,13 +153,24 @@ try {
     return new Promise(resolve => {
       const names = ['focusin', 'input', 'scroll', 'resize', 'hashchange', 'transitionend'];
       const observer = new MutationObserver(check);
+      let reportScheduled = false;
       function check() {
         const result = predicate();
-        observe?.();
-        if (!result) return;
-        observer.disconnect();
-        for (const name of names) removeEventListener(name, check, true);
-        resolve(result);
+        if (result) {
+          observer.disconnect();
+          for (const name of names) removeEventListener(name, check, true);
+          resolve(result);
+        }
+        // Sample outside this check, at most once per paint while waiting.
+        if (observe && !reportScheduled) {
+          try {
+            requestAnimationFrame(() => {
+              reportScheduled = false;
+              try { observe(); } catch { /* Geometry and its transport are optional. */ }
+            });
+            reportScheduled = true;
+          } catch { /* Scheduling is optional too. */ }
+        }
       }
       observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
       for (const name of names) addEventListener(name, check, true);
@@ -162,7 +178,7 @@ try {
     });
   }
   const dom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}))`, true);
-  function reportScrollGeometry() {
+  function reportScrollGeometry(observedPhase) {
     const view = document.querySelector('.convo .scroll');
     const text = view?.querySelector('.message-markdown p');
     const font = text && getComputedStyle(text);
@@ -170,14 +186,14 @@ try {
       (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'Jump to the newest');
     const box = view?.getBoundingClientRect();
     const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    globalThis.tailWitnessGeometry(JSON.stringify({
+    globalThis.tailWitnessGeometry(JSON.stringify([observedPhase, {
       viewport: [innerWidth, innerHeight], dpr: devicePixelRatio,
       width: view?.clientWidth, height: view?.clientHeight, top: view?.scrollTop, extent: view?.scrollHeight,
       centerInView: !!(hit && view.contains(hit)), jump: !!jump,
       font: font?.fontFamily, lineHeight: font?.lineHeight, paragraphHeight: text?.getBoundingClientRect().height,
-    }));
+    }]));
   }
-  const scrollDom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}), ${reportScrollGeometry})`, true);
+  const scrollDom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}), () => (${reportScrollGeometry})(${JSON.stringify(phase)}))`, true);
   // The shared Message surface renders saved, pending, and streamed prose alike.
   // Use node identity only for publication, not to filter the rendered sequence.
   const readState = () => {
@@ -293,7 +309,7 @@ try {
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
   await call('Runtime.enable');
-  await call('Runtime.addBinding', { name: 'tailWitnessGeometry' });
+  void call('Runtime.addBinding', { name: 'tailWitnessGeometry' }).catch(() => {});
   await call('Network.enable');
   await call('Page.setLifecycleEventsEnabled', { enabled: true });
   // Keep the native socket and protocol; only close it when the reconnect scenario asks.
@@ -423,14 +439,19 @@ try {
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
 } catch (error) {
-  atFailure = browser.status();
+  failed = true;
+  try { atFailure = browser.status(); } catch { /* Preserve the original error. */ }
   diagnostic(`failed in ${phase}${lastObservation ? `; last observation ${lastObservation}` : ''}`);
   throw new Error(`Tail witness failed while waiting to ${phase}: ${error.message}`, { cause: error });
 } finally {
-  const { outcome, tail, stderrComplete } = await browser.close();
-  if (atFailure !== undefined || !stderrComplete) {
-    const fragment = origin.slice(origin.indexOf('#') + 1);
-    console.error(`Chrome exit status: ${outcome}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
+  try {
+    const { outcome, tail, stderrComplete } = await browser.close();
+    if (failed || !stderrComplete) {
+      const fragment = origin.slice(origin.indexOf('#') + 1);
+      diagnostic(`Chrome exit status: ${outcome}${atFailure === undefined ? "" : ` (when failure was detected: ${atFailure})`}\nChrome stderr tail${stderrComplete ? "" : " (incomplete)"}:\n${(origin.includes('#') && fragment ? tail.replaceAll(fragment, '[redacted]') : tail) || '(empty)'}`);
+    }
+    if (!stderrComplete) throw new Error('Chrome did not exit and drain before the run watchdog');
+  } catch (error) {
+    if (!failed) throw error;
   }
-  if (atFailure === undefined && !stderrComplete) throw new Error('Chrome did not exit and drain before the run watchdog');
 }
