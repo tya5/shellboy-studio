@@ -921,20 +921,26 @@ export class Operations {
     const args = { ...input, thread_id: context.threadId };
     return this.read("shell.list", args, outcomeDecoder(decodeShellPage), read, context);
   }
-  shellPlacement(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<ThreadReadOutcome<Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">>> {
-    const threadId = context.threadId;
+  private shellGet<T>(context: ThreadContext, executionId: string, project: (raw: Record<string, unknown>) => Decoded<T>, read?: ReadOptions): Promise<ThreadReadOutcome<T>> {
     return this.read("shell.get", { execution_id: executionId }, outcomeDecoder(raw => {
-      if (!isObject(raw) || raw.execution_id !== executionId || raw.thread_id !== threadId || typeof raw.state !== "string"
-        || (raw.foreground != null && typeof raw.foreground !== "boolean") || (raw.exit_code != null && (typeof raw.exit_code !== "number" || !Number.isSafeInteger(raw.exit_code))))
-        return { ok: false, reason: "shell.get did not return placement for this Thread and execution" };
-      return { ok: true, value: { execution_id: executionId, thread_id: threadId, state: raw.state, foreground: raw.foreground, exit_code: raw.exit_code } };
+      if (!isObject(raw) || raw.execution_id !== executionId || raw.thread_id !== context.threadId)
+        return { ok: false, reason: "shell.get did not return this Thread and execution" };
+      return project(raw);
     }), read, context);
   }
+  shellPlacement(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<ThreadReadOutcome<Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">>> {
+    return this.shellGet(context, executionId, raw => {
+      if (typeof raw.state !== "string" || (raw.foreground != null && typeof raw.foreground !== "boolean")
+        || (raw.exit_code != null && (typeof raw.exit_code !== "number" || !Number.isSafeInteger(raw.exit_code))))
+        return { ok: false, reason: "shell.get did not return placement for this Thread and execution" };
+      return { ok: true, value: { execution_id: executionId, thread_id: context.threadId, state: raw.state, foreground: raw.foreground, exit_code: raw.exit_code } };
+    }, read);
+  }
   shellCommand(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<ThreadReadOutcome<string>> {
-    return this.read("shell.get", { execution_id: executionId }, outcomeDecoder(raw =>
-      isObject(raw) && raw.execution_id === executionId && typeof raw.command === "string" && raw.command.length > 0
+    return this.shellGet(context, executionId, raw =>
+      typeof raw.command === "string" && raw.command.length > 0
         ? { ok: true, value: raw.command }
-        : { ok: false, reason: "shell.get did not return the command for this execution" }), read, context);
+        : { ok: false, reason: "shell.get did not return the command for this execution" }, read);
   }
   shellRead(context: ThreadContext, args: ShellReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<ShellOutput>> {
     return this.read("shell.read", args, outcomeDecoder(decodeShellOutput), read, context);
