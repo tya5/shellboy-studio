@@ -5,6 +5,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SavedWindowContent } from '../screens/Conversation';
+import { SchedulerContext } from "../system/scheduler-context";
 import { WindowedScroll } from '../screens/WindowedScroll';
 import { publicConversationFixture } from './conversation-fixture';
 import { fixtureModel } from '../../../ui-core/test/fixture';
@@ -131,6 +132,69 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
     expect(current()).toBe(reading);
     expect(reading?.getBoundingClientRect().top).toBe(offset);
     expect(jump()).not.toBeNull();
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it('restores the mounted reading row after a passive resize temporarily makes the whole cut fit', async () => {
+  const nodes = Array.from({length: 12}, (_, i) => ({node_id: `reading-${i}`, kind: 'user' as const, excerpt: `Message ${i}`}));
+  const f = await publicConversationFixture({nodes});
+  const win = f.model.longReader.peek()!;
+  const clock = animationClock();
+  let resize: ResizeObserverCallback;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: ResizeObserverCallback) { resize = callback; }
+    observe() {} unobserve() {} disconnect() {}
+  });
+  let viewport = 160;
+  const extent = nodes.length * 40;
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => viewport);
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => Math.max(extent, viewport));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const scroll = this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0;
+    let top = this.matches('.vspace, [data-viewport-key]') ? -scroll : 0;
+    if (this.hasAttribute('data-viewport-key')) {
+      for (let sibling = this.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
+        top += sibling.hasAttribute('data-viewport-key') ? 40 : parseFloat((sibling as HTMLElement).style.height) || 0;
+    }
+    const height = this.matches('.scroll') ? viewport : 40;
+    return {top, bottom: top + height, height} as DOMRect;
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  try {
+    await act(async () => render(<SchedulerContext.Provider value={clock.scheduler}>
+      <WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+        renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>
+    </SchedulerContext.Provider>, host));
+    const box = host.querySelector<HTMLElement>('.scroll')!;
+    const readingOffset = () => {
+      const row = box.querySelector('[data-node="reading-3"]');
+      if (!row) throw new Error('Reading row left the mounted cut');
+      return row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    };
+    const detached = () => host.querySelector('.jump-newest button');
+    const publishResize = () => {
+      resize!([{target: box} as ResizeObserverEntry], {} as ResizeObserver);
+      clock.deliver();
+    };
+    await act(async () => {
+      box.dispatchEvent(new WheelEvent('wheel', {bubbles: true, deltaY: -190}));
+      box.scrollTop = 130;
+      box.dispatchEvent(new Event('scroll', {bubbles: true}));
+    });
+    const offset = readingOffset();
+    expect(offset).toBe(-10);
+    expect(detached()).not.toBeNull();
+    await act(async () => {
+      viewport = extent;
+      box.scrollTop = 0; // The browser clamps to the new zero range before notification.
+      publishResize();
+      box.dispatchEvent(new Event('scroll', {bubbles: true}));
+    });
+    expect(detached()).not.toBeNull();
+    await act(async () => { viewport = 160; publishResize(); });
+    expect(detached()).not.toBeNull();
+    expect(readingOffset()).toBe(offset);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

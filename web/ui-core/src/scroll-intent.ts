@@ -47,10 +47,8 @@ export function observeScroll(state: ScrollIntentState, sample: ScrollSample): {
   const limit = end(sample);
   let { following, upward } = state;
   let moved = false;
-  if (limit === 0) {
-    moved = state.programTop === undefined && top !== state.top;
-    following = true;
-  } else if (state.programTop === undefined || !(Math.abs(top - state.programTop) < 1)) {
+  // With no scroll range, neither a clamp nor its native event can move the reader.
+  if (limit > 0 && (state.programTop === undefined || !(Math.abs(top - state.programTop) < 1))) {
     // A resize clamp and a queued scroll event observe the same bounded prior offset.
     const previous = Math.min(state.top, limit);
     const clamped = state.top > limit && Math.abs(top - limit) < 1;
