@@ -58,7 +58,7 @@ export function SectionNav({ view, title, items, grouped = false, searchLabel, o
   const nav = (
     <nav class="secnav" aria-label={title}>
       <p class="secnav-label">{title}</p>
-      {searchLabel ? <div class="secnav-search"><Field leading={<Icon role="thread.search" size="small" />} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => setQuery(event.currentTarget.value)} onKeyDown={(event) => {
+      {searchLabel ? <div class="secnav-search" data-shell-route-search=""><Field leading={<Icon role="thread.search" size="small" />} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => setQuery(event.currentTarget.value)} onKeyDown={(event) => {
         const first = matches[0];
         if (ordinaryActivation(event) && !isImeKeydown(event) && event.key === "Enter" && normalized && first) { event.preventDefault(); openResult(first.id); window.location.hash = first.item.href.slice(1); }
       }} /></div> : null}

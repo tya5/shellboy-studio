@@ -96,6 +96,12 @@ pub async fn session<O: Owner>(
     has_origin: bool,
     local_reveal: bool,
 ) {
+    let mut embedded_scope = crate::apps::EmbeddedScope::new();
+    let instance_of = |owner: &OwnerState| match owner {
+        OwnerState::Connected { info } => info.instance_id.clone(),
+        _ => None,
+    };
+    let mut embedded_instance = instance_of(&owner_state);
     let hello = ServerFrame::Hello {
         bridge_version: env!("CARGO_PKG_VERSION"),
         listen: state.config.listen.to_string(),
@@ -265,7 +271,7 @@ pub async fn session<O: Owner>(
                     continue;
                 }
                 let reply = handle_frame(
-                    frame, &state, &guard, &in_flight, &outstanding,
+                    frame, &state, &guard, &embedded_scope, &in_flight, &outstanding,
                     &results_tx, &mut tasks, &mut handles, &mut measures,
                 );
                 if let Some(frame) = reply
@@ -281,6 +287,12 @@ pub async fn session<O: Owner>(
             _ = guard.wake.notified() => {
                 let (pending, owner, live) = state.hub.take_delivery(&guard);
                 if let Some(event) = pending.owner {
+                    let next = instance_of(&owner);
+                    if embedded_instance != next {
+                        state.apps.close_embedded_scope(&embedded_scope);
+                        embedded_scope = crate::apps::EmbeddedScope::new();
+                        embedded_instance = next;
+                    }
                     let frame = ServerFrame::Owner { event, owner };
                     if !send(&mut socket, &frame).await { break }
                 } else if pending.locations
@@ -320,6 +332,7 @@ pub async fn session<O: Owner>(
             Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
         }
     }
+    state.apps.close_embedded_scope(&embedded_scope);
     // Dropping `tasks` aborts every outstanding call and closes its owner connection.
 }
 
@@ -429,6 +442,7 @@ fn handle_frame<O: Owner>(
     frame: ClientFrame,
     state: &AppState<O>,
     guard: &SessionGuard,
+    embedded_scope: &crate::apps::EmbeddedScope,
     in_flight: &Arc<Semaphore>,
     outstanding: &Arc<AtomicUsize>,
     results_tx: &mpsc::Sender<ServerFrame>,
@@ -605,7 +619,7 @@ fn handle_frame<O: Owner>(
                     "layer.add" | "layer.update" | "layer.remove"
                 );
             let open = if command == "apps.open" {
-                match decode_app_open(args.take(), selected_instance.as_deref()) {
+                match decode_app_open(args.take(), selected_instance.as_deref(), embedded_scope) {
                     Ok(open) => Some(open),
                     Err(error) => return Some(result_error(id, error)),
                 }
@@ -614,13 +628,16 @@ fn handle_frame<O: Owner>(
             };
             let portable_app = command == "apps.link.resolve"
                 || open.as_ref().is_some_and(|open| open.intent.is_portable());
-            let embedded_app = matches!(
-                open.as_ref().map(|open| &open.intent),
-                Some(crate::apps::OpenIntent::Embedded { .. })
-            ) || (command == "apps.call"
-                && args
-                    .as_ref()
-                    .is_some_and(|args| args.get("embedded_session").is_some()));
+            let embedded_retire = command == "apps.embedded.retire";
+            let embedded_app = embedded_retire
+                || matches!(
+                    open.as_ref().map(|open| &open.intent),
+                    Some(crate::apps::OpenIntent::Embedded { .. })
+                )
+                || (command == "apps.call"
+                    && args
+                        .as_ref()
+                        .is_some_and(|args| args.get("embedded_session").is_some()));
             let viewer_read = command == "apps.call"
                 && args
                     .as_ref()
@@ -909,6 +926,37 @@ fn handle_frame<O: Owner>(
                 handles.insert(id, handle);
                 return None;
             }
+            if embedded_retire {
+                let text = |key| {
+                    args.as_ref()
+                        .and_then(|a| a.get(key))
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.is_empty())
+                };
+                let (Some(name), Some(thread), Some(session), Some(instance)) = (
+                    text("name"),
+                    text("thread"),
+                    text("session"),
+                    selected_instance.as_deref(),
+                ) else {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new(
+                            "invalid_args",
+                            "Embedded App retirement requires an exact session",
+                        ),
+                    ));
+                };
+                state
+                    .apps
+                    .retire_embedded(embedded_scope, name, thread, session, instance);
+                let response = json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": {}});
+                return Some(ServerFrame::Result {
+                    id,
+                    response: Some(response),
+                    error: None,
+                });
+            }
             if state.rescue_thread.is_none()
                 && let Some(name) = command.strip_prefix("apps.")
             {
@@ -1141,7 +1189,11 @@ struct AppOpen {
     intent: OpenIntent,
 }
 
-fn decode_app_open(args: Option<Value>, selected: Option<&str>) -> Result<AppOpen, BridgeError> {
+fn decode_app_open(
+    args: Option<Value>,
+    selected: Option<&str>,
+    scope: &crate::apps::EmbeddedScope,
+) -> Result<AppOpen, BridgeError> {
     let malformed = || BridgeError::new("invalid_args", "Invalid app open intent");
     let mut args = match args {
         Some(Value::Object(args)) => args,
@@ -1161,6 +1213,7 @@ fn decode_app_open(args: Option<Value>, selected: Option<&str>) -> Result<AppOpe
             OpenIntent::Embedded {
                 instance: instance.to_owned(),
                 thread: nonempty(thread)?,
+                scope: scope.clone(),
             }
         }
         (Some(instance), Some(key), focus, None) if !instance.is_empty() => {
@@ -1251,7 +1304,13 @@ mod tests {
 
     #[test]
     fn app_open_ingress_cannot_turn_malformed_focus_into_open() {
-        let decode = |args| decode_app_open(Some(args), Some("selected"));
+        let decode = |args| {
+            decode_app_open(
+                Some(args),
+                Some("selected"),
+                &crate::apps::EmbeddedScope::new(),
+            )
+        };
         for invalid in [json!("true"), json!(null), json!(1), json!({})] {
             let error =
                 decode(json!({"name":"board", "folder_key":"folder", "focus_only":invalid}))
@@ -1261,7 +1320,12 @@ mod tests {
         assert!(decode(json!({"name":"board", "focus_only":true})).is_err());
         assert!(decode(json!({"name":"board", "folder_key":""})).is_err());
         assert!(
-            decode_app_open(Some(json!({"name":"board", "folder_key":"folder"})), None).is_err()
+            decode_app_open(
+                Some(json!({"name":"board", "folder_key":"folder"})),
+                None,
+                &crate::apps::EmbeddedScope::new()
+            )
+            .is_err()
         );
         assert!(matches!(
             decode(json!({"name":"board", "folder_key":"folder", "focus_only":true}))
@@ -1276,9 +1340,13 @@ mod tests {
             OpenIntent::PortableOpen { .. }
         ));
         assert!(matches!(
-            decode_app_open(Some(json!({"name":"board"})), None)
-                .unwrap()
-                .intent,
+            decode_app_open(
+                Some(json!({"name":"board"})),
+                None,
+                &crate::apps::EmbeddedScope::new()
+            )
+            .unwrap()
+            .intent,
             OpenIntent::Ordinary
         ));
     }

@@ -54,3 +54,5 @@ Place the named-app validation reason on the Open action, not on a navigation ro
 Styles: style.css in this directory.
 
 On phones, the `phoneOpener` slot belongs at the leading edge of the first toolbar row (#387), following the Console Conversation header toggle. Use `secnav-toolbar` for the header-sized row and keep the sidebar slot empty on phones. Do not render an opener-only row or create another disclosure control.
+
+The desktop search row marks its measured space for the trusted App-slot shell.

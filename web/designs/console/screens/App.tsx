@@ -1,5 +1,6 @@
 import { AwaitingPlacement } from "./Awaiting";
 import { OwnerPicker, RemoteConversation, RemoteThreadList } from "./OwnerSwitch";
+import { ShellPriority } from "./ShellPriority";
 import { LayoutAppHost } from "./LayoutApp";
 import { defaultConsoleLayout, type SidebarPart } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
@@ -466,9 +467,8 @@ function AppSurface({ context }: { context: DesignContext }) {
         <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
           destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
           selection={remote ? undefined : threadSelection.start()}
-          apps={!remote && sidebarApps.length > 0 ? <div class="shell-app-slots" hidden={sidebarAppsHidden}>
-            {sidebarApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />)}
-          </div> : null}
+          appsHidden={sidebarAppsHidden}
+          apps={!remote && sidebarApps.length ? sidebarApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />) : null}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
           <OwnerPicker context={context} />
           <AwaitingPlacement context={context} close={closeDrawer} />
@@ -497,7 +497,7 @@ function AppSurface({ context }: { context: DesignContext }) {
           {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
           {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
           {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
-          <div class="shell-priority"><div class="shell-required">
+          <ShellPriority slots={footerApps.length ? footerApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />) : null}>
           {layout.main.map(part => <section key={part} class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
@@ -505,9 +505,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             </SectionLayoutContext.Provider>
           </section>)}
           {layout.footer.includes("connection-status") ? statusFooter : null}
-          </div>
-          {footerApps.length > 0 ? <div class="shell-app-slots">{footerApps.map((spec, index) => <LayoutAppHost key={index} context={context} spec={spec} />)}</div> : null}
-          </div>
+          </ShellPriority>
           <nav class="tabbar" aria-label={t("nav.views")}>
             <NavItem {...inboxNav} />
             <NavItem {...conversationNav} />

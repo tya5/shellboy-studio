@@ -1085,6 +1085,9 @@ export class Operations {
   openLayoutApp(context: ThreadContext, name: string, params: Readonly<Record<string, string>>, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     return this.read("apps.open", { name, params, embedded_thread: context.threadId }, outcomeDecoder(decodeRecord), read, context);
   }
+  retireLayoutApp(context: ThreadContext, name: string, session: string, instance: string): Promise<ThreadReadOutcome<Record<string, unknown>>> {
+    return this.read("apps.embedded.retire", { name, session, thread: context.threadId }, outcomeDecoder(decodeRecord), { selectedInstance: instance }, context);
+  }
   callLayoutApp(context: ThreadContext, name: string, session: string, op: string, args: unknown, read: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     return this.read("apps.call", { name, op, args, embedded_session: session }, outcomeDecoder(decodeRecord), read, context);
   }

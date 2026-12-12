@@ -63,6 +63,22 @@ struct Embedded {
     instance: String,
     name: String,
     latest: Latest,
+    scope: EmbeddedScope,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EmbeddedScope {
+    id: uuid::Uuid,
+    closed: CancellationToken,
+}
+
+impl EmbeddedScope {
+    pub(crate) fn new() -> Self {
+        Self {
+            id: uuid::Uuid::new_v4(),
+            closed: CancellationToken::new(),
+        }
+    }
 }
 
 impl Opened {
@@ -81,6 +97,7 @@ pub(crate) enum OpenIntent {
     Embedded {
         instance: String,
         thread: String,
+        scope: EmbeddedScope,
     },
     PortableOpen {
         instance: String,
@@ -361,7 +378,9 @@ impl<O: Owner> Apps<O> {
             .await
             .map_err(owner_fail)?,
             OpenIntent::Ordinary => self.latest(name).await?,
-            OpenIntent::Embedded { instance, thread } => {
+            OpenIntent::Embedded {
+                instance, thread, ..
+            } => {
                 let latest = catalog::latest(
                     &|command| self.owner_value_at(command, Some(instance)),
                     name,
@@ -464,6 +483,11 @@ impl<O: Owner> Apps<O> {
         let session = uuid::Uuid::new_v4().simple().to_string();
         {
             let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+            if let OpenIntent::Embedded { scope, .. } = intent
+                && scope.closed.is_cancelled()
+            {
+                return Err(("app_scope", "Embedded App connection retired".into()).into());
+            }
             while sessions.len() >= MAX_FILE_SESSIONS {
                 if let Some((_, retired)) = sessions.pop_front() {
                     retired.retire();
@@ -478,7 +502,10 @@ impl<O: Owner> Apps<O> {
                     page,
                     viewer,
                     embedded: match intent {
-                        OpenIntent::Embedded { instance, .. } => Some(Embedded {
+                        OpenIntent::Embedded {
+                            instance, scope, ..
+                        } => Some(Embedded {
+                            scope: scope.clone(),
                             instance: instance.clone(),
                             name: name.to_owned(),
                             latest: latest.clone(),
@@ -501,6 +528,40 @@ impl<O: Owner> Apps<O> {
                 json!({"ok": false, "error": {"code": code, "message": message}})
             }
         }
+    }
+
+    pub(crate) fn retire_embedded(
+        &self,
+        scope: &EmbeddedScope,
+        name: &str,
+        thread: &str,
+        session: &str,
+        instance: &str,
+    ) {
+        let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(index) = sessions.iter().position(|(id, opened)| {
+            id == session
+                && opened.thread == thread
+                && opened.embedded.as_ref().is_some_and(|binding| {
+                    binding.scope.id == scope.id
+                        && binding.instance == instance
+                        && binding.name == name
+                })
+        }) && let Some((_, retired)) = sessions.remove(index)
+        {
+            retired.retire();
+        }
+    }
+
+    pub(crate) fn close_embedded_scope(&self, scope: &EmbeddedScope) {
+        scope.closed.cancel();
+        let mut sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
+        sessions.retain(|(_, opened)| {
+            opened
+                .embedded
+                .as_ref()
+                .is_none_or(|binding| binding.scope.id != scope.id)
+        });
     }
 
     pub(crate) async fn call_embedded(
@@ -677,6 +738,7 @@ mod tests {
         replace_on_tail: bool,
         replaced: AtomicBool,
         folder_moved: AtomicBool,
+        folder: Option<std::path::PathBuf>,
     }
 
     fn board(folder: &str) -> Value {
@@ -726,10 +788,15 @@ mod tests {
                 Command::ArtifactGet(args) => {
                     assert_eq!(args.artifact_id, "board");
                     assert!(args.version.is_none());
+                    let folder = self
+                        .folder
+                        .as_deref()
+                        .and_then(std::path::Path::to_str)
+                        .unwrap_or("board");
                     board(if self.folder_moved.load(Ordering::SeqCst) {
                         "moved"
                     } else {
-                        "board"
+                        folder
                     })
                 }
                 _ => panic!("unexpected selected owner request"),
@@ -767,9 +834,62 @@ mod tests {
         let intent = OpenIntent::Embedded {
             instance: "owner-a".into(),
             thread: "different-thread".into(),
+            scope: EmbeddedScope::new(),
         };
         let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent).await else {
             panic!("an App bound to a different Thread was admitted");
+        };
+        assert_eq!(code, "app_scope");
+    }
+
+    #[tokio::test]
+    async fn embedded_app_retirement_removes_only_the_exact_session() {
+        struct Folder(std::path::PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let folder = Folder(std::env::temp_dir().join(uuid::Uuid::new_v4().simple().to_string()));
+        std::fs::create_dir(&folder.0).unwrap();
+        let apps = apps(SelectedOwner {
+            folder: Some(folder.0.clone()),
+            ..SelectedOwner::default()
+        });
+        let scope = EmbeddedScope::new();
+        let intent = OpenIntent::Embedded {
+            instance: "owner-a".into(),
+            thread: "thread".into(),
+            scope: scope.clone(),
+        };
+        let open = || async {
+            let Ok(receipt) = apps.open_at("board", None, &intent).await else {
+                panic!("App did not open")
+            };
+            receipt["url"]
+                .as_str()
+                .unwrap()
+                .split('/')
+                .nth(2)
+                .unwrap()
+                .to_owned()
+        };
+        let first = open().await;
+        let second = open().await;
+        let status = |id: &str| {
+            let id = id.to_owned();
+            let apps = apps.clone();
+            async move { apps.file(&id, ENTRY, &Method::POST).await.status() }
+        };
+        apps.retire_embedded(&scope, "board", "wrong-thread", &first, "owner-a");
+        assert_eq!(status(&first).await, StatusCode::METHOD_NOT_ALLOWED);
+        apps.retire_embedded(&scope, "board", "thread", &first, "owner-a");
+        assert_eq!(status(&first).await, StatusCode::NOT_FOUND);
+        assert_eq!(status(&second).await, StatusCode::METHOD_NOT_ALLOWED);
+        apps.close_embedded_scope(&scope);
+        assert_eq!(status(&second).await, StatusCode::NOT_FOUND);
+        let Err(LaunchFail(code, _, _)) = apps.open_at("board", None, &intent).await else {
+            panic!("Retired scope opened a new session")
         };
         assert_eq!(code, "app_scope");
     }
