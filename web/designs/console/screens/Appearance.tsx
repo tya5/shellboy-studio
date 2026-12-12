@@ -4,6 +4,7 @@ import { LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Switch } from "../system/components/Switch";
 import { SettingRow } from "../system/components/SettingRow";
+import { NamedFileChoices } from "../system/components/NamedFileChoices";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
 const APPEARANCE = {
@@ -59,7 +60,7 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
         ))}
       </ButtonGroup></> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.layout.id} label={t("layout.setting")}
-        control={<Button variant="ghost" onClick={() => context.layoutFiles ? context.layoutFiles.reset() : setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>} /> : null}
+        control={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>} /> : null}
       {searchable && context.layoutFiles ? <LayoutFileChoices context={context} /> : null}
       {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
         description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
@@ -81,16 +82,14 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
     : t(code === "verification" ? "settings.themeVerificationFailed" : code === "missing" ? "settings.themeMissingFile" : code === "changed" ? "settings.themeChanged" : code === "rail_fit" ? "settings.themeRailFit" : code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
-  return <div role="group" aria-label={t("settings.themeFiles")}>
+  return <NamedFileChoices label={t("settings.themeFiles")} status={<>
     <Button variant="ghost" disabled={catalogue.status === "loading"} onClick={() => void themes.refresh()}>{t("settings.themeReload")}</Button>
     {applied && !appliedHasAction ? <div role="status">{t("settings.themeApplied", { name: applied })}</div> : null}
     {themes.rejection.value ? <div role="status">{reason(themes.rejection.value)}</div> : null}
     {catalogue.status === "failed" ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
-    {files.map(file => <div key={file.id}>
-      {file.status === "ready" ? <Button variant="ghost" aria-pressed={applied === file.id} disabled={themes.verifying.value}
-        onClick={() => void themes.select(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
-    </div>)}
-  </div>;
+  </>} choices={files.map(file => file.status === "ready"
+    ? {id: file.id, selected: applied === file.id, disabled: themes.verifying.value, choose: () => void themes.select(file.id)}
+    : {id: file.id, reason: reason(file.reason)})} />;
 }
 
 function LayoutFileChoices({context}: {context: DesignContext}) {
@@ -99,10 +98,11 @@ function LayoutFileChoices({context}: {context: DesignContext}) {
   const catalogue = files.catalogue.value;
   const selected = files.selected.value;
   useEffect(() => { void files.refresh(); return files.closeCatalogue; }, [files]);
-  return <div role="group" aria-label={t("layout.files")}>
-    {catalogue === undefined ? <p role="status">{t("common.loading")}</p> : catalogue === false ? <p role="status">{t("layout.reason.read")}</p> :
-      <ButtonGroup label={t("layout.files")}>
-        {catalogue.map(file => <Button key={file.id} variant="ghost" aria-pressed={file.id === selected} disabled={files.busy.value} disabledReason={t("common.loadingRows")} onClick={() => void files.select(file.id, file.revision)}>{file.id}</Button>)}
-      </ButtonGroup>}
-  </div>;
+  return <NamedFileChoices label={t("layout.files")} status={catalogue === undefined
+    ? <div role="status">{t("common.loading")}</div> : catalogue === false ? <div role="status">{t("layout.reason.read")}</div> : null}
+    choices={[
+      {key: "builtin", id: t("layout.defaultChoice"), selected: selected === undefined, choose: files.reset},
+      ...(catalogue || []).map(file => file.revision === null ? {id: file.id, reason: t("layout.reason.read")} :
+        {id: file.id, selected: file.id === selected, disabled: files.busy.value, choose: () => void files.select(file.id, file.revision)}),
+    ]} />;
 }

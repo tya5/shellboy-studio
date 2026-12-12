@@ -17,9 +17,9 @@ export function AppFrame({ collapsed, shellRef, style, children }: { collapsed?:
   return <div class={collapsed ? "shell nav-collapsed" : "shell"} style={style} ref={shellRef}>{children}</div>;
 }
 
-export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, footer }: {
+export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onClose, destinations, selection, children, apps, footer }: {
   narrow: boolean; showDestinations: boolean; dialog: ComponentProps<"dialog">; t: Translate; closeRef: Ref<HTMLButtonElement>; onClose(): void;
-  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; footer: ComponentChildren;
+  destinations: readonly (Omit<ComponentProps<typeof NavItem>, "onSelect"> & { key: string })[]; selection: ComponentChildren; children: ComponentChildren; apps?: ComponentChildren; footer: ComponentChildren;
 }) {
   const content = <>
     <div class="side-header">
@@ -37,6 +37,7 @@ export function AppSidebar({ narrow, showDestinations, dialog, t, closeRef, onCl
       </div>
       {children}
     </div>
+    {apps}
     {footer}
     {narrow ? <ModalOverlaySlot /> : null}
   </>;

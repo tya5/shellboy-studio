@@ -142,7 +142,7 @@ default design** clears the selection without affecting the theme.
 Version 1 has five named regions. Keep the default parts once in their shown
 regions. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
 are reserved. There are at most 64 nodes and two levels of containers. Append
-at most two `app` parts total after the built-in sidebar or footer parts. Use
+`app` parts after the built-in sidebar or footer parts. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
 declared string launch values. Use `compact` or `regular` for height. There are
 no owner URLs, permissions, CSS, free positioning, or file-viewer slots.

@@ -33,6 +33,10 @@
 .alerts:empty{display:none}
 
 .view{flex:1;min-height:0;display:flex}
+/* Keep each App at its named step; overflow belongs to the slot region. */
+.shell-app-slots{flex:0 1 auto;min-block-size:0;overflow:auto;overscroll-behavior:contain}
+.side-middle:has(~.shell-app-slots:not([hidden])),.view:has(~.shell-app-slots){flex-basis:auto}
+
 .status{display:flex;align-items:center;gap:var(--space-16);padding:var(--space-8) var(--space-16);border-top:1px solid var(--line);background:var(--panel);font:var(--type-caption);color:var(--muted);white-space:nowrap;overflow:hidden}
 .status-attention{flex-wrap:wrap;white-space:normal;gap:var(--space-4) var(--space-8)}
 .tabbar{display:none;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:var(--panel);padding-bottom:env(safe-area-inset-bottom,0px)}

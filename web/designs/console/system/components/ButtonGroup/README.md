@@ -10,7 +10,3 @@ A row of Buttons choosing one option, each with `aria-pressed`. The container is
 Two or more groups in one row sit in a `.choice-row` (shared), which separates groups by `space-16`; an independent action in the same row is a `ghost` Button outside the group.
 
 Styles: style.css in this directory
-
-In the Appearance layout catalogue (#439), the named file choices use pressed
-state for the confirmed selection. Do not highlight a merely listed file as
-applied, or remove the separate built-in reset when the catalogue fails.

@@ -40,7 +40,7 @@ export interface CustomThemes {
 
 export interface LayoutFiles {
   catalogue: ReadonlySignal<undefined | false | readonly {id: string; revision: string | null}[]>;
-  source: ReadonlySignal<string | undefined>;
+  arrangement: ReadonlySignal<import("./layout").ConsoleLayout | undefined>;
   selected: ReadonlySignal<string | undefined>;
   rejection: ReadonlySignal<import("./layout").LayoutRejection | undefined>;
   busy: ReadonlySignal<boolean>;
