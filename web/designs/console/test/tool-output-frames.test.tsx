@@ -46,7 +46,7 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
     db.shells.lead = state ? [{ execution_id: 'exec-1', state, started_at: '2026-01-01T00:00:00Z', ...(state === 'exited' ? { ended_at: '2026-01-01T00:00:02Z', exit_code: 7 } : {}) }] : [];
     db.outputs['exec-1'] = 'Retained fixture log';
     const answer = db.answer.bind(db);
-    db.answer = call => call.command === 'shell.get' ? { ok: true, result: { execution_id: 'exec-1', command: 'echo first\necho second' } } : answer(call);
+    db.answer = call => call.command === 'shell.get' ? { ok: true, result: { execution_id: 'exec-1', thread_id: 'lead', command: 'echo first\necho second' } } : answer(call);
     db.history.lead = [{ node_id: 'tool', kind: 'assistant_response', items: [{ kind: 'tool_call', item_identity: 'call', execution_ids: ['exec-1'] }], executions: [{ execution_id: 'exec-1', kind: 'shell', cwd: '/fixture', command_excerpt: abbreviated ? 'echo first' : command, command_truncated: abbreviated, ...(state ? { state } : {}) }] }];
   } });
   const host = document.createElement('div'); document.body.append(host);

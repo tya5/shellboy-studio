@@ -481,6 +481,23 @@ describe("Operations added for the presentation", () => {
     expect(await made).toMatchObject({ ok: true, value: { thread_id: "a" }, operationId: "i1:fixture-1" });
   });
 
+  it.each(["shellPlacement", "shellCommand"] as const)("%s requires shell.get to identify the selected Thread and execution", async projection => {
+    const { t, ops } = setup();
+    const thread = fixtureThread("selected");
+    for (const identity of [
+      { execution_id: "exec", thread_id: "other" },
+      { execution_id: "other", thread_id: "selected" },
+      { execution_id: "exec" },
+    ]) {
+      const sent = t.request("shell.get", () => true);
+      const result = ops[projection](thread, "exec");
+      const call = await sent;
+      expect(call.args).toEqual({ execution_id: "exec" });
+      t.ok(call.id, { ...identity, state: "running", foreground: true, command: "echo fixture" });
+      expect(await result).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
+    }
+  });
+
   it("an undecodable shell entry is a loud invalid_response", async () => {
     const { t, ops } = setup();
     const list = ops.shellList(fixtureThread("a"), {  });
