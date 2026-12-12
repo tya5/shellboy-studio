@@ -409,7 +409,7 @@ export class ShellboyData {
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
-  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "include", tags: [...(filter.tags ?? []), "pin"] }));
+  private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }));
   private activeWalk?: {
     epoch: number;
     position: ActivePosition;

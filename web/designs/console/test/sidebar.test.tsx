@@ -627,7 +627,7 @@ it.each([
     for (const id of old) expect(row(id)).not.toBeNull();
     const mainRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && !(call.args as ThreadListArgs).archived);
     const archiveRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && (call.args as ThreadListArgs).archived === "only");
-    const pinnedRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && (call.args as ThreadListArgs).archived === "include");
+    const pinnedRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && (call.args as ThreadListArgs).archived === "exclude" && (call.args as ThreadListArgs).tags?.includes("pin") === true);
     await act(async () => f.data.setListFilter(to));
     const main = await mainRead;
     for (const id of old) expect(row(id)).toBeNull();
@@ -728,7 +728,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   const t = translator("en");
   const host = document.createElement("div");
   const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} presentation={projectThread(node.row, new Map())}
-    selected={facts.selected} flat={false} t={t} lang="en" onFold={() => {}}
+    selected={facts.selected} t={t} lang="en" onFold={() => {}}
     group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
   const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
   try {
@@ -997,12 +997,32 @@ it("shows an archived pin only in Archive (#126)", async () => {
   const links = (name: string) => [...band(name)?.querySelectorAll<HTMLAnchorElement>("a.tree-link") ?? []].map(link => link.getAttribute("href")!.replace("#/conversation/", ""));
   try {
     await act(async () => { render(<App context={{ model: f.model, prefs, designs: DESIGNS, setPrefs: (change: Partial<DesignContext["prefs"]["value"]>) => { prefs.value = { ...prefs.peek(), ...change }; }, submitToken: async () => false }} />, host); await settle(f.t, f.db); });
-    expect(f.t.calls("thread.list").map(call => call.args)).toContainEqual({ archived: "include", tags: ["pin"], order: "created", limit: 50 });
     expect(band("Pinned")).toBeNull();
     expect(links("All")).toEqual(["live"]);
     await act(async () => { band("Archived")!.querySelector<HTMLButtonElement>(".tgroup-toggle")!.click(); });
     expect(links("Archived")).toEqual(["kept"]);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
+it("publishes a pinned parent with only archived children without a fold", async () => {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["thread.tags"], configure(db) {
+    db.threads = {
+      parent: summary("parent", { tags: ["pin"] }),
+      child: summary("child", { parent_thread_id: "parent", archived_at: "2026-01-03T00:00:00Z" }),
+    };
+  } });
+  const host = document.createElement("div"); document.body.append(host);
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
+  const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const parent = () => treeItem(host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]'));
+  try {
+    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
+    expect(parent()).toBeDefined();
+    expect(parent()?.querySelector(".children-chip")).toBeNull();
+  } finally {
+    await act(async () => { render(null, host); });
+    host.remove(); f.model.dispose(); f.data.stop();
+  }
 });
 
 it("hides an archived child under a pinned parent and restores it on un-archive (#174)", async () => {
@@ -1639,7 +1659,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
-    render(<AppSidebarOccurrence node={node} presentation={projectThread(node.row, new Map())} flat={false} t={t} lang={lang}
+    render(<AppSidebarOccurrence node={node} presentation={projectThread(node.row, new Map())} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {
@@ -1680,5 +1700,8 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     expect(label()).not.toContain(stopped);
     expect(label()).not.toContain(active);
     expect(fold.querySelector("[data-icon-label]")).toBeNull();
+    totals = { count: 0 };
+    act(publish);
+    expect(host.querySelector(".children-chip")).toBeNull();
   } finally { act(() => render(null, host)); }
 });

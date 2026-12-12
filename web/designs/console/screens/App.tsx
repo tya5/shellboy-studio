@@ -434,7 +434,7 @@ function AppSurface({ context }: { context: DesignContext }) {
               const { summary: live } = presentation;
               const id = live.thread_id;
               const unread = model.sidebarUnread(live);
-              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
+              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} selected={sidebarSelected} t={t} lang={model.lang.value}
                 unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
                 onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                 onSelect={() => setDrawer(false)}

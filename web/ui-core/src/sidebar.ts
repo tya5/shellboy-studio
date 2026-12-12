@@ -10,6 +10,7 @@ export interface SidebarOccurrence {
   query: ChildQuery;
   children: SidebarOccurrence[];
   depth: number;
+  childAvailable: boolean;
   expanded: boolean;
   busy: boolean;
   footer: boolean;
@@ -63,15 +64,20 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
     const known = new Set(rows.map(row => row.thread_id));
     const isChildOccurrence = (row: ThreadSummary) => key === "archive" || !pinnedIds.has(row.thread_id);
     const urgencyByParent = urgency(urgencyRows);
+    const archiveMode = key === "archive" ? "only" : "exclude";
+    const childAvailable = (row: ThreadSummary, count: number | undefined) => !flat && row.has_children === true && count !== 0;
     const visit = (row: ThreadSummary, ancestry: readonly string[], position: SidebarOccurrence["position"]): SidebarOccurrence => {
       const parent = row.thread_id;
       const path = [...ancestry, parent];
       const occurrence = JSON.stringify([key, ...path]);
       if (parent === selected) reveal(key, path);
-      const query: ChildQuery = { parent, archiveMode: key === "archive" ? "only" : "exclude" };
-      const expanded = !flat && enabled && openKeys.has(occurrence) && row.has_children === true;
-      const pageKey = childPageKey(query.parent, query.archiveMode);
+      const query: ChildQuery = { parent, archiveMode };
+      const pageKey = childPageKey(parent, archiveMode);
+      const scopedTotals = totals?.get(pageKey);
+      const available = childAvailable(row, scopedTotals?.count);
+      const expanded = available && enabled && openKeys.has(occurrence);
       const page = expanded ? pages.get(pageKey) : undefined;
+      // Keep the accepted zero leased while the scoped list still reports children.
       if (!flat && enabled && row.has_children) totalDemand.set(pageKey, query);
       if (expanded) demand.set(pageKey, query);
       const direct = page?.rows.filter(child => !path.includes(child.thread_id) && isChildOccurrence(child)) ?? [];
@@ -92,9 +98,9 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
       for (const hint of urgencyByParent.get(parent) ?? []) {
         if (!directIds.has(hint.thread_id)) { directIds.add(hint.thread_id); addUrgency(hint); }
       }
-      return { row, occurrence, query, children, depth: ancestry.length, expanded, busy: !!(page?.loading || page?.loadingMore),
+      return { row, occurrence, query, children, depth: ancestry.length, childAvailable: available, expanded, busy: !!(page?.loading || page?.loadingMore),
         footer: expanded && (page?.action === "more" || page?.action === "retry" || !!page?.loadingMore), page, position,
-        totals: totals?.get(pageKey), awaiting };
+        totals: scopedTotals, awaiting };
     };
     // Band roots stay independent of folded or expansion-loaded occurrences.
     const base = flat || key === "pins" ? rows : rows.filter(({ parent_thread_id: parent }) =>
@@ -116,7 +122,7 @@ export function sidebarTree({ pages, totals, pins, pinIds, listed, archived, fla
         }
         seen.add(row.thread_id);
         const parent = row.parent_thread_id !== undefined ? knownRows.get(row.parent_thread_id) : undefined;
-        row = parent?.has_children ? parent : undefined;
+        row = parent && childAvailable(parent, totals?.get(childPageKey(parent.thread_id, archiveMode))?.count) ? parent : undefined;
       }
     }
     const count = key === "all" ? new Set(rows.filter(isChildOccurrence).map(row => row.thread_id)).size : known.size;
