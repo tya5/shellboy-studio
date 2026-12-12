@@ -69,10 +69,10 @@ describe("Index value transitions", () => {
     const note = observeCut(members, "hidden", exact, { kind: "absent" })!;
     expect(observeCut(new Map([["hidden", note]]), "hidden", { ...exact, sequence: 4 }, { kind: "present", fact: { receipt: exact, row: hidden } })).toBeUndefined();
     const rows = qualifiedRows(new Map([...members, ["hidden", { ...note, row: hidden }], ["tail", { row: tail }]]))!;
-    const cut = settleCut(shown, cutReceipt, rows.rows, "replace", undefined, true, rows.exactRows);
+    const cut = settleCut(shown, cutReceipt, rows.rows, "replace", undefined, rows.exactRows);
     expect(cut.release).toBe("all");
     expect(cut.state.items).toEqual(["first", "tail"]);
-    expect(projectRows(cut.state.items, cut.state.shape, new Map(), cut.state.leasedRows)).toEqual([first, tail]);
+    expect(projectRows(cut.state.items, cut.state.shape, cut.state.leasedRows)).toEqual([first, tail]);
   });
 
   it("distinguishes exact payload admission failure from confirmed absence at settlement", () => {
@@ -81,8 +81,8 @@ describe("Index value transitions", () => {
     const fact = { receipt, row: row("a", "winner") };
     const present = observeCut(members, "a", receipt, { kind: "present", fact })!;
     const qualified = qualifiedRows(new Map([["a", present]]))!;
-    const { state } = settleCut(shown, cutReceipt, qualified.rows, "replace", undefined, true, qualified.exactRows);
-    expect(projectRows(state.items, state.shape, new Map(), state.leasedRows, state.exactRows)).toEqual([fact.row]);
+    const { state } = settleCut(shown, cutReceipt, qualified.rows, "replace", undefined, qualified.exactRows);
+    expect(projectRows(state.items, state.shape, state.leasedRows, state.exactRows)).toEqual([fact.row]);
     const rejected = observeCut(members, "a", receipt, { kind: "refused" })!;
     expect(qualifiedRows(new Map([["a", rejected]]))).toBeUndefined();
     expect(settleDisplayedObservation(state, "a", { kind: "absent" }).items).toEqual([]);

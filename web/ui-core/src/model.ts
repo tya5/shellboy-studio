@@ -502,7 +502,7 @@ export class AppModel {
       for (const [id, summary] of exact) if (!rows.has(id)) rows.set(id, threadTree([summary], pendingByThread.value)[0]!);
       return rows;
     });
-    this.sidebarRow = accepted => this.rowById.value.get(accepted.thread_id) ?? projectThread(accepted, pendingByThread.value);
+    this.sidebarRow = accepted => projectThread(accepted, pendingByThread.value);
     this.pendingCount = computed(() => ({ count: this.pending.items.value.length, exact: this.pending.complete?.value ?? !this.pending.hasMore?.value }));
     this.connection = this.data.availability;
     this.picker = new ModelPicker(this.data, this.config, { route: this.route, handle: this.handle, selected: this.selectedId });
