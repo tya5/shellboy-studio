@@ -21,3 +21,8 @@ export * from "./activity";
 export { DEFAULT_RETAINED_BYTES } from "./retained-budget";
 
 export * from "./instruction-layers";
+
+export { PageRun } from "./page-run";
+
+export { AttachmentSection } from "./attachment-section";
+export { ThreadPanelReads } from "./thread-panel-reads";

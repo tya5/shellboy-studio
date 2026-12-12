@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { summary } from "../../../data/test/harness";
 import { threadTree } from "../../../ui-core/src/threads";
+import { formatRoute, parseRoute } from "../../../ui-core/src/route";
 import { translator } from "../../../ui-core/src/i18n";
 import { InboxView, runInboxAction, type InboxViewState } from "../screens/Inbox";
 import { inboxAges, transitionInbox as transition, type InboxState } from "../screens/inbox-state";
@@ -186,4 +187,38 @@ it("keeps the same question and draft through reordered facts and resets the edi
   expect(root.querySelector("textarea")).not.toBe(box);
   expect(root.querySelector("textarea")?.value).toBe("");
   expect(root.querySelector(".question-card-text")?.textContent).toBe(other.question);
+});
+
+
+it("keeps an exact Inbox target unresolved across paging, then uses the existing answer action", () => {
+  const route = parseRoute(formatRoute({ view: "inbox", messageId: "request/child%?" }));
+  const id = route.messageId!;
+  expect(route).toEqual({ view: "inbox", messageId: "request/child%?" });
+  const target = { ...question, id, question: "Target child question" };
+  const onIntent = vi.fn();
+  const before = visible({}, question.id);
+  const page = (humanIds: string[], status: "partial" | "failed" | "unavailable") => step(before, {
+    type: "visible", ids: humanIds, target: { id, humanIds, status },
+  });
+  const root = draw({ ...empty, human: { ...empty.human, items: [question], complete: false, hasMore: true }, local: page([question.id], "partial") }, onIntent);
+  expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.partial"));
+  expect(root.querySelector(".qdetail textarea")).toBeNull();
+  act(() => button(root, t("inbox.more"))?.click());
+  expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }]]);
+
+  draw({ ...empty, human: { ...empty.human, items: [question, target] }, local: page([question.id, id], "unavailable") }, onIntent);
+  const detail = root.querySelector(".qdetail")!;
+  expect(detail.textContent).toContain(target.question);
+  expect(detail.textContent).not.toContain(question.question);
+  const input = detail.querySelector("textarea")!;
+  act(() => { input.value = "Exact answer"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => button(detail, t("inbox.answerResume"))?.click());
+  expect(onIntent.mock.calls).toEqual([[{ type: "moreHuman" }], [{ type: "answer", id, input: "Exact answer" }]]);
+
+  draw({ ...empty, human: { ...empty.human, items: [question], error }, local: page([question.id], "failed") }, onIntent);
+  expect(root.querySelector(".qlist [role=alert]")).not.toBeNull();
+  expect(detail.textContent).not.toContain(t("panel.requestUnavailable"));
+  draw({ ...empty, human: { ...empty.human, items: [question] }, local: page([question.id], "unavailable") }, onIntent);
+  expect(root.querySelector(".qdetail [role=status]")?.textContent).toBe(t("panel.requestUnavailable"));
+  expect(root.querySelector(".qdetail textarea")).toBeNull();
 });

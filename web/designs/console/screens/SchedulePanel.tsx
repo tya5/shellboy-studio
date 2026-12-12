@@ -1,3 +1,4 @@
+import type { ThreadHandle } from "../../../data/src";
 import type { ComponentChildren } from "preact";
 import { SectionRow } from "../system/components/Section";
 import { useRef, useState } from "preact/hooks";
@@ -30,19 +31,19 @@ type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "defini
   handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
 };
 
-export function SchedulePanel({ model, kind, open, detailId }: {
-  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string;
+export function SchedulePanel({ model, kind, open, detailId, observation, readOnly, publication }: {
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
 }) {
   const t = model.t.value;
-  const handle = model.handle.value;
-  const resource = handle?.definitions[kind].value;
+  const handle = observation ?? model.handle.value;
+  const resource = publication ?? handle?.definitions[kind].value;
   const disconnected = model.connection.value !== "connected";
   const [confirm, setConfirm] = useState<{ threadId: string; id: string; opener: HTMLElement | null }>();
   const [feedback, setNotice] = useState<{ id: string; key: "activity.actionRefused" | "schedule.unconfirmed" | "schedule.failed" }>();
   const busy = useRef<string>();
   const [pending, setPending] = useState<string>();
   const reasonFor = (target: ShellDefinition | string, threadId = handle?.threadId) => {
-    const reason = pending !== undefined ? "activity.actionPending" : threadId ? model.definitionActionReason(kind, threadId, target) : "activity.actionRefused";
+    const reason = readOnly ? "activity.actionRefused" : pending !== undefined ? "activity.actionPending" : threadId ? model.definitionActionReason(kind, threadId, target) : "activity.actionRefused";
     return reason;
   };
   const act = async (threadId: string, target: ShellDefinition | string, action: DefinitionAction) => {
@@ -94,12 +95,12 @@ export function SchedulePanel({ model, kind, open, detailId }: {
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
       {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}
-        subtitle={time(row.next, true)} onSelect={opener => open(row.id, opener)}
-        menuLabel={t("schedule.actions", { name: nameOf(row) })} actions={rowActions(row)}>
+        subtitle={time(row.next, true)} disabled={readOnly} onSelect={opener => open(row.id, opener)}
+        menuLabel={t("schedule.actions", { name: nameOf(row) })} actions={readOnly ? undefined : rowActions(row)}>
         <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span>{status(row, false)}
       </ListRow> : <ScheduleRow kind={kind}>
-        <ListRow card id={row.id} title={nameOf(row)} subtitle={state(row)} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
-        {controls(row)}
+        <ListRow card id={row.id} title={nameOf(row)} subtitle={state(row)} disabled={readOnly} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
+        {!readOnly && controls(row)}
       </ScheduleRow>}
     </SectionRow>)}
     {confirmation}

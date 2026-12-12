@@ -15,10 +15,13 @@ export type InboxState = {
   owner?: OwnerView;
   picked?: string | undefined;
   current?: string | undefined;
+  targetStatus?: TargetStatus | undefined;
   request?: Request | undefined;
   failure?: { id: string; kind: "work.cancelFailed" | "inbox.answerFailed"; error: Extract<Answer, { ok: false }>["error"]; field: string | undefined } | undefined;
 };
-type Event = { type: "visible"; ids: readonly string[] } | { type: "pick"; id: string }
+type TargetStatus = "loading" | "partial" | "failed" | "unavailable";
+type TargetRead = { id: string; humanIds: readonly string[]; status: TargetStatus };
+type Event = { type: "visible"; ids: readonly string[]; target?: TargetRead | undefined } | { type: "pick"; id: string }
   | { type: "start"; action: InboxAction } | { type: "result"; request: Request; result: Answer | undefined }
   | { type: "discard" };
 
@@ -30,10 +33,15 @@ export function transitionInbox(previous: InboxState, owner: OwnerView, event: E
   const state = previous.owner === owner ? previous : { owner };
   switch (event.type) {
     case "visible": {
-      const { ids } = event;
+      const { ids, target } = event;
+      if (target) {
+        const current = target.humanIds.includes(target.id) ? target.id : undefined;
+        const targetStatus = current === undefined ? target.status : undefined;
+        return current === state.current && targetStatus === state.targetStatus ? state : { ...state, current, targetStatus };
+      }
       const current = state.picked !== undefined && ids.includes(state.picked) ? state.picked
         : state.current !== undefined && ids.includes(state.current) ? state.current : ids[0];
-      return current === state.current ? state : { ...state, current };
+      return current === state.current && state.targetStatus === undefined ? state : { ...state, current, targetStatus: undefined };
     }
     case "pick": return { ...state, picked: event.id };
     case "start": return state.request ? state : { ...state, request: { action: event.action }, failure: undefined };

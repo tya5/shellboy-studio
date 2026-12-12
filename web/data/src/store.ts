@@ -1,3 +1,4 @@
+import { ThreadPanelReads } from "./thread-panel-reads";
 import { ArtifactFiles } from "./artifacts";
 import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
@@ -66,7 +67,7 @@ interface ListPages {
   readonly parent?: ThreadContext;
 }
 
-type HintKind = "owner" | "data";
+type HintKind = "owner" | "data" | "resync";
 export interface HintWatch extends Handle { cool(): void }
 
 export interface Handle {
@@ -91,6 +92,7 @@ export interface ThreadHandle extends Handle {
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
+  readonly panelReads: ThreadPanelReads;
   setWorkActive(active: boolean): void;
   readonly definitions: Readonly<Record<DefinitionKind, ReadonlySignal<Resource<ReadonlyMap<string, ShellDefinition>>>>>;
   observeDefinitions(): () => void;
@@ -142,6 +144,7 @@ const emptyPaged = (): ThreadListState => ({
 type LabelEffects = { cancel: Cancel; lease: ReadLease; detach: () => void };
 
 class ThreadEntry {
+  panelReads?: ThreadPanelReads;
   readonly retained: RetainedMap<string, true>;
   readonly observation = signal(initObservation());
   transition(event: Parameters<typeof transitionObservation>[1]): void {
@@ -172,8 +175,10 @@ class ThreadEntry {
   definitionLeases = new Cancel();
   cancel = new Cancel();
   get id() { return this.context.threadId; }
-  constructor(readonly context: ThreadContext, schedule: Schedule, nextOrdinal: () => number, budget: RetainedBudget) {
-    this.live = new Handoff(schedule, nextOrdinal, budget);
+  liveOrdinal?: () => number;
+  liveRefs = 0;
+  constructor(readonly context: ThreadContext, schedule: Schedule, budget: RetainedBudget) {
+    this.live = new Handoff(schedule, () => this.liveOrdinal!(), budget);
     this.retained = new RetainedMap(budget, undefined, true);
   }
   retainHandle(): void {
@@ -382,7 +387,7 @@ export class ShellboyData {
     }
   }
 
-  private readonly childPages = new Map<string, ListPages & { parent: ThreadContext }>();
+  private readonly childPages = new Map<string, ListPages & { parent: ThreadContext; refs: number }>();
   private readonly childCuts = signal<ReadonlyMap<string, { parent: ThreadContext; cut: ThreadListState }>>(new Map());
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
@@ -650,23 +655,30 @@ export class ShellboyData {
     };
   }
 
-  /** The sidebar aggregates visible occurrences before tracking each query once. */
+  /** Sidebar and inspector share the same exact owner-qualified child query. */
   trackParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
     return this.binding.thread(parent, thread => this.trackBoundParentChildren(thread, archiveMode), () => { throw new Error("Child pager requires its parent owner"); });
   }
 
   private trackBoundParentChildren(parent: BoundThread, archiveMode: "only" | "exclude"): Handle {
     const key = childPageKey(parent.threadId, archiveMode);
-    const pages: ListPages & { parent: ThreadContext } = { key, parent, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
-      args: () => ({ archived: archiveMode, limit: PAGE_LIMIT }) };
-    if (this.childPages.has(key)) throw new Error("Child query already tracked");
-    this.childPages.set(key, pages);
-    this.publishChildLists();
-    if (this.listRefs > 0 && this.canRead()) void this.refresher.requestFresh(`children:${key}`);
+    let pages = this.childPages.get(key);
+    if (pages) pages.refs++;
+    else {
+      pages = { key, parent, refs: 1, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
+        args: () => ({ archived: archiveMode, limit: PAGE_LIMIT }) };
+      this.childPages.set(key, pages);
+      this.publishChildLists();
+      if (this.listRefs > 0 && this.canRead()) void this.refresher.requestFresh(`children:${key}`);
+    }
+    const tracked = pages;
+    let closed = false;
     return { close: () => {
-      if (this.childPages.get(key) !== pages) return;
+      if (closed) return;
+      closed = true;
+      if (this.childPages.get(key) !== tracked || --tracked.refs > 0) return;
       this.childPages.delete(key);
-      this.retireList(pages);
+      this.retireList(tracked);
       this.publishChildLists();
       this.pinRows();
     } };
@@ -834,13 +846,19 @@ export class ShellboyData {
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
   }
 
-  private openBoundThread(context: BoundThread, nextOrdinal: () => number): Outcome<ThreadHandle> {
+  /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
+    return this.binding.thread(context, thread => this.openBoundThread(thread),
+      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
+  }
+
+  private openBoundThread(context: BoundThread, nextOrdinal?: () => number): Outcome<ThreadHandle> {
     const { threadId } = context;
     let entry = this.entries.get(threadId);
     if (!entry) {
       if (!this.admitWatch(threadId))
         return { ok: false, error: { kind: "busy", message: `At most ${MAX_WATCHED_THREADS} Threads can be watched at once` } };
-      entry = new ThreadEntry(context, this.schedule, nextOrdinal, this.retainedBudget);
+      entry = new ThreadEntry(context, this.schedule, this.retainedBudget);
       entry.retainHandle();
       this.entries.set(threadId, entry);
       this.scheduleWatch();
@@ -858,8 +876,13 @@ export class ShellboyData {
       }
       else entry.transition("initiallyUnavailable");
     }
+    if (nextOrdinal) {
+      entry.liveOrdinal ??= nextOrdinal;
+      entry.liveRefs++;
+    }
     entry.transition("attach");
     const e = entry;
+    const data = this;
     let closed = false;
     let watchingWork = false;
     const setWorkActive = (active: boolean) => {
@@ -871,6 +894,7 @@ export class ShellboyData {
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
       context,
+      get panelReads() { return e.panelReads ??= new ThreadPanelReads(data); },
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
@@ -945,7 +969,12 @@ export class ShellboyData {
         // setWorkActive normally rejects a closed handle; release its ownership directly.
         if (watchingWork) { watchingWork = false; this.setWorkDemand(e, false); }
         e.transition("release");
+        if (nextOrdinal && --e.liveRefs === 0 && !e.closed) {
+          e.liveOrdinal = undefined;
+          e.live.discard("connection_closed");
+        }
         if (e.closed) {
+          e.panelReads?.close();
           e.live.discard("connection_closed");
           e.cancel.cancel();
           this.entries.delete(threadId);
@@ -1095,17 +1124,17 @@ export class ShellboyData {
       }
       case "live":
         { const entry=this.entries.get(f.thread_id);
-          entry?.live.apply(f); }
+          if (entry?.liveOrdinal) entry.live.apply(f); }
         break;
       case "attempt_end": {
         const entry = this.entries.get(f.thread_id);
-        entry?.live.end(f.attempt_id, f.outcome, f.output_limit, f.reply_id);
+        if (entry?.liveOrdinal) entry.live.end(f.attempt_id, f.outcome, f.output_limit, f.reply_id);
         if (entry && f.reply_id && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) entry.transition("historyNotification");
         break;
       }
       case "live_end": {
         const entry = this.entries.get(f.thread_id);
-        if (!entry) break;
+        if (!entry?.liveOrdinal) break;
         entry.live.finish();
         if (entry.live.overflow.peek()) {
           this.invalidateThreadReads(f.thread_id);
@@ -1190,7 +1219,7 @@ export class ShellboyData {
         if (!next.refreshTracked) return;
         break;
     }
-    this.notifyHints(next.kind === "resync" ? "data" : "owner");
+    this.notifyHints(next.kind === "resync" ? "resync" : "owner");
     if (this.canRead()) void this.resyncAll();
   }
 

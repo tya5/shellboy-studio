@@ -24,6 +24,7 @@ it('directional pages preserve human and Thread duties while preserving shells a
   try {
     await act(async () => { render(<App context={{model:r.model,prefs,designs:DESIGNS,setPrefs(){},submitToken:async()=>true}} />,host); });
     expect(r.data.owner.value).toMatchObject({state:'connected',info:{protocol_version:5}});
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-panel-tab=decisions]')!.click(); });
     expect(host.textContent).toContain('P5_HUMAN'); expect(host.textContent).toContain('P5_THREAD');
     expect(host.textContent).not.toContain('DO_NOT_MERGE');
     expect(r.model.t.value('org.previewNote')).not.toContain('keeps its owner');

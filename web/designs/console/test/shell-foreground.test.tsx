@@ -54,9 +54,9 @@ function placement(f: Awaited<ReturnType<typeof open>>, execution_id = "exec-fg"
 }
 
 const row = (id: string) => host!.querySelector<HTMLElement>(`[data-panel-row-id="${id}"]`)!;
-const mark = (id: string) => row(id).querySelector(".panel-list-main [data-status]")?.textContent ?? "";
+const placementLabel = (id: string) => row(id).querySelector(".inspector-meta")?.textContent?.split("·").map(fact => fact.trim()).find(fact => /^(Foreground|Background|前面|裏)$/.test(fact)) ?? "";
 async function openActions(container: HTMLElement) {
-  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Item actions"]')!;
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Shell actions"]')!;
   await act(async () => { trigger.click(); await flush(); });
   return [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
 }
@@ -64,16 +64,16 @@ async function openActions(container: HTMLElement) {
 it("labels running shells from the typed foreground fact and puts shell actions in the row menu", async () => {
   const f = await open();
   try {
-    expect(mark("exec-fg")).toBe("Foreground");
-    expect(mark("exec-bg")).toBe("Background");
-    expect(mark("exec-unknown")).toBe("");
+    expect(placementLabel("exec-fg")).toBe("Foreground");
+    expect(placementLabel("exec-bg")).toBe("Background");
+    expect(placementLabel("exec-unknown")).toBe("");
     const items = await openActions(row("exec-fg"));
     const background = items.find(item => item.textContent?.trim() === "Move to background");
     expect(background).toBeDefined();
     expect(items.find(item => item.textContent?.trim() === "Stop this shell")).toBeDefined();
     await act(async () => { background!.click(); await settle(f.t, f.db); });
     expect(f.t.calls("shell.background").at(-1)?.args).toEqual({ execution_id: "exec-fg" });
-    expect(mark("exec-fg")).toBe("Foreground");
+    expect(placementLabel("exec-fg")).toBe("Foreground");
     const reads = f.t.calls("shell.list").length;
     const ordinary = f.db.answer.bind(f.db);
     f.db.answer = call => call.command === "shell.get"
@@ -81,12 +81,12 @@ it("labels running shells from the typed foreground fact and puts shell actions 
       : ordinary(call);
     await act(async () => { placement(f, "exec-fg", 1, "other"); await settle(f.t, f.db); });
     expect(f.t.calls("shell.get")).toHaveLength(0);
-    expect(mark("exec-fg")).toBe("Foreground");
+    expect(placementLabel("exec-fg")).toBe("Foreground");
     await act(async () => { placement(f); await settle(f.t, f.db); });
     expect(f.t.calls("shell.get").map(call => call.args)).toEqual([{ execution_id: "exec-fg" }]);
     expect(f.t.calls("shell.list")).toHaveLength(reads);
-    expect(mark("exec-fg")).toBe("Background");
-    expect(mark("exec-unknown")).toBe("");
+    expect(placementLabel("exec-fg")).toBe("Background");
+    expect(placementLabel("exec-unknown")).toBe("");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
@@ -101,10 +101,10 @@ it("recovers placement after resync without a change to Work or History", async 
       const shell = f.db.shells.lead!.find(shell => shell.execution_id === id)!;
       return { ok: true, result: id === "exec-fg" ? { ...shell, foreground: false } : shell };
     };
-    expect(mark("exec-fg")).toBe("Foreground");
+    expect(placementLabel("exec-fg")).toBe("Foreground");
     await act(async () => { f.t.push({ t: "resync" }); await settle(f.t, f.db); });
-    expect(mark("exec-fg")).toBe("Background");
-    expect(mark("exec-unknown")).toBe("");
+    expect(placementLabel("exec-fg")).toBe("Background");
+    expect(placementLabel("exec-unknown")).toBe("");
     expect(f.t.calls("shell.list")).toHaveLength(before);
   } finally { f.model.dispose(); f.data.stop(); }
 });
@@ -129,12 +129,12 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     const reply = (i: number, foreground: boolean) => f.t.ok(f.t.calls("shell.get")[i]!.id, { thread_id: "lead", execution_id: "exec-fg", state: "running", foreground });
     await act(async () => { reply(0, true); await settle(f.t, f.db); });
     expect(f.t.calls("shell.get")).toHaveLength(2);
-    expect(mark("exec-fg")).toBe("Foreground");
+    expect(placementLabel("exec-fg")).toBe("Foreground");
     await act(async () => { reply(1, false); await settle(f.t, f.db); });
-    expect(mark("exec-fg")).toBe("Background");
+    expect(placementLabel("exec-fg")).toBe("Background");
     expect(stale.ok).toBe(true);
     await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
-    expect(mark("exec-fg")).toBe("Background");
+    expect(placementLabel("exec-fg")).toBe("Background");
     expect(f.t.calls("shell.get")).toHaveLength(2);
     await act(async () => { f.model.openInPanel({ kind: "step", id: "exec-fg" }); await settle(f.t, f.db); });
     const actions = host!.querySelector<HTMLButtonElement>('[data-panel-detail] button[aria-label="Shell actions"]')!;
@@ -237,8 +237,8 @@ it("keeps selected output across Work departure before a saved step is available
 it("uses the Japanese words 前面 and 裏", async () => {
   const f = await open("ja");
   try {
-    expect(mark("exec-fg")).toBe("前面");
-    expect(mark("exec-bg")).toBe("裏");
+    expect(placementLabel("exec-fg")).toBe("前面");
+    expect(placementLabel("exec-bg")).toBe("裏");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 

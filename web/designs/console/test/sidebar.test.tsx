@@ -1559,7 +1559,7 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     if (intent === "rename") {
       const rename = () => host.querySelector<HTMLButtonElement>('[data-setting-id="thread.title"] button');
-      act(() => f.model.setPanelTab("settings"));
+      act(() => f.model.setPanelTab("thread"));
       const field = () => host.querySelector<HTMLInputElement>(`dialog[open] input[aria-label="${t("header.rename")}"]`);
       await click(rename());
       const oldField = field()!;
@@ -1567,7 +1567,7 @@ it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the
       await act(async () => { f.model.openThread("other"); await settle(f.t, f.db); });
       expect(oldField.isConnected).toBe(false);
       expect(field()).toBeNull();
-      act(() => f.model.setPanelTab("settings"));
+      act(() => f.model.setPanelTab("thread"));
       await click(rename());
       expect(field()?.value).toBe("t-other");
     } else if (intent === "rail" || intent === "target" || intent === "moved focus") {

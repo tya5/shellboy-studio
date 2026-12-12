@@ -8,7 +8,7 @@ import type { Outcome, OpError } from "./errors";
 
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
-type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
+type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; refs?: number; explicit?: { intent: Intent; done: () => void } };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
 /** A qualified Thread or an owner-wide hint source. */
 export type HintSource = ThreadContext | ((notify: () => void) => Handle);
@@ -29,7 +29,26 @@ export class PageRun<T, H = never> {
     });
   }
 
-  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>): () => void {
+  /** Identical reads on a Thread entry share one retained cut and one hint subscription. */
+  share(context: ThreadContext, load: Load<T, H>, refreshOnResync = true): () => void {
+    return this.data.binding.thread(context, thread => {
+      let session = this.session;
+      if (!session?.refs || session.owner !== this.data.owner.peek() || session.context?.threadId !== thread.threadId) {
+        this.observeBound(thread, load, refreshOnResync);
+        session = this.session!;
+        session.refs = 0;
+      }
+      session.refs++;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        if (this.session === session && --session.refs! === 0) this.close();
+      };
+    }, () => { throw new Error("Page observer requires its Thread owner"); });
+  }
+
+  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, refreshOnResync = true): () => void {
     this.close();
     const context = typeof hints === "function" ? undefined : hints;
     const notify = () => {
@@ -37,7 +56,7 @@ export class PageRun<T, H = never> {
       this.hint();
     };
     const session: Session<T, H> = { context, load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
-    session.watch = typeof hints === "function" ? hints(notify) : this.data.watchHints(hints.threadId, notify);
+    session.watch = typeof hints === "function" ? hints(notify) : this.data.watchHints(hints.threadId, kind => { if (refreshOnResync || kind !== "resync") notify(); });
     this.session = session;
     void this.read();
     return () => { if (this.session === session) this.close(); };

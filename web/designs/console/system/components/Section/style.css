@@ -6,3 +6,10 @@
 .sect-body{display:grid;min-inline-size:0}
 .sect-body > p{margin:0}
 .sect-body > .sect-row + .sect-row{border-block-start:1px solid var(--line)}
+
+.sect > .sect-head[data-inspector-heading] > .sect-title > h3, .sect > [data-section-disclosure][data-inspector-heading] > summary { font:var(--type-caption); font-weight:500; color:var(--muted); }
+
+[data-section-disclosure] > summary { font:var(--type-heading); cursor:pointer; }
+.sect-disclosure-body { padding-block-start:var(--space-12); min-inline-size:0; }
+
+.sect-heading-status { margin-inline-start:var(--space-4); font:var(--type-caption); color:var(--muted); }

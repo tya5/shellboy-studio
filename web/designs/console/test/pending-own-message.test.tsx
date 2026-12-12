@@ -1067,13 +1067,13 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   expect(activity).toBeDefined();
   const shellRow=host.querySelector('[data-panel-row-id="exec-2"]')!;
   const backgroundBeforeRow=f.t.calls("shell.background").length;
-  await act(async()=>{shellRow.querySelector<HTMLButtonElement>(".list-row-action button")!.click();await flush();});
+  await act(async()=>{shellRow.querySelector<HTMLButtonElement>(".shell-action-menu button")!.click();await flush();});
   expect(document.body.querySelector('[role="menuitem"]')?.textContent).toContain("Move to background");
   await act(async()=>{document.body.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click();await flush(8);await settle(f.t,f.db);});
   expect(f.t.calls("shell.background")).toHaveLength(backgroundBeforeRow+1);
   expect(f.t.calls("shell.background").at(-1)?.args).toMatchObject({execution_id:"exec-2"});
   const stopBeforeRow=f.t.calls("shell.stop").length;
-  await act(async()=>{shellRow.querySelector<HTMLButtonElement>(".list-row-action button")!.click();await flush();});
+  await act(async()=>{shellRow.querySelector<HTMLButtonElement>(".shell-action-menu button")!.click();await flush();});
   const rowStop=[...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(button=>button.textContent?.includes("Stop this shell"))!;
   await act(async()=>{rowStop.click();await flush();});
   expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Stop python -m http.server?");
@@ -1081,7 +1081,7 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   await act(async()=>{host.querySelector<HTMLButtonElement>('[role="alertdialog"] .shell-stop-confirmation button')!.click();await flush(8);await settle(f.t,f.db);});
   expect(f.t.calls("shell.stop")).toHaveLength(stopBeforeRow+1);
   expect(f.t.calls("shell.stop").at(-1)?.args).toMatchObject({execution_id:"exec-2"});
-  await act(async()=>{shellRow.querySelector<HTMLButtonElement>(".panel-list-main")!.click();await flush(8);});
+  await act(async()=>{shellRow.querySelector<HTMLButtonElement>("[data-panel-row-trigger]")!.click();await flush(8);});
   expect(host.querySelector('[data-panel-detail]')).not.toBeNull();
   const detailMenu=host.querySelector<HTMLButtonElement>('[data-panel-detail] button[aria-label="Shell actions"]')!;
   await act(async()=>{detailMenu.click();await flush();});

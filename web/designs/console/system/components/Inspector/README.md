@@ -1,0 +1,11 @@
+# Inspector
+
+Use for dense groups of facts in the Conversation inspector (dock and sheet), not ordinary thread or navigation lists. Follows the [round 3b comparison](https://github.com/tya5/shellboy-studio/issues/420#issuecomment-7644786947), with label hierarchy sourced from GitHub PR/Actions, Linear Inbox, and Xcode Inspector. Use a real link for navigation or a button for detail; use neither for read-only facts. Put an independently named icon action beside, never inside, a target. Keep complete-empty groups out and show partial, loading and failed facts explicitly. Do not put links in metadata or use a border per row.
+
+Each group uses the existing rounded Section card, with a muted heading and count. Do not add a separate container treatment or section dividers.
+
+Styles: style.css in this directory. Header actions use Section’s existing action slot.
+
+For a collapsible fact group, supply `disclosure` so Section uses the card title itself as the trigger. The row mark column is for an icon, not a word: place visible status qualifiers such as Foreground in the wrapping metadata.
+
+Put partial, loading, or failure states in the owning card via `headingStatus`. Keep continuation controls in that same card and never render a detached status line.

@@ -10,8 +10,7 @@ import { InstructionLayers } from "./instruction-layers";
 import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
-import { PageRun } from "../../data/src/page-run";
-import type { ContextCommand, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
+import type { MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 export type { BodyState } from "./history-bodies";
@@ -20,7 +19,6 @@ import { localDateKey } from "./format";
 import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
-import { AttachmentSection } from "./attachment-section";
 import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
@@ -32,8 +30,8 @@ import { AppRequests } from "./app-request";
 // Screen logic over the data layer: which Thread is open, what the views show, the send, stop,
 // retry and archive flows. Saved facts stay in the data layer; nothing here is optimistic.
 import { batch, computed, effect, signal, untracked, type ReadonlySignal, type Signal } from "@preact/signals-core";
-import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
-import { ArtifactObservation, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, ReplyPages, type ReplySide } from "../../data/src";
+import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type MessageAccepted, type Operations, type OpError, type Outcome, type ShellboyData, type ThreadContext, type ThreadDetails, type ThreadSummary, type ThreadHandle, type ReplyCount } from "../../data/src";
+import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { projectHistoryWindowItems, projectSavedItems, projectOwnedHandoffFacts, normalizeLiveWorkFacts, scopeIssuedWorkFacts } from "./conversation-items";
@@ -217,7 +215,8 @@ export class AppModel {
   readonly ops: Operations;
   readonly threadActions = computed(() => new ThreadActions(this.ops, this.data.threadActionScope.value));
   readonly pending: PendingAdapter;
-  readonly replyPages: ReplyPages;
+  private readonly emptyPanelReads: ThreadPanelReads;
+  get replyPages() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).replies; }
   private readonly selection = signal(initialSelection());
   readonly route = computed(() => this.selection.value.route);
   /** Analytics, Resources and Settings reads. Nothing runs until one of those views opens. */
@@ -280,9 +279,9 @@ export class AppModel {
   bodyState(nodeId: string, itemIdentity?: string): BodyState | undefined {
     return this.longReader.value?.bodies.get(nodeId, itemIdentity);
   }
-  readonly attachmentSection: AttachmentSection;
-  readonly contextCommands: PageRun<ContextCommand>;
-  readonly artifacts: ArtifactObservation;
+  get attachmentSection() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).attachments; }
+  get contextCommands() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).commands; }
+  get artifacts() { return (this.handle.value?.panelReads ?? this.emptyPanelReads).artifacts; }
   private readonly panel = new RightPanel();
   readonly panelTab = this.panel.tab;
   readonly panelOpener = this.panel.opener;
@@ -312,6 +311,12 @@ export class AppModel {
   ownMessageWaitsForShell(row: PendingOwnMessage): boolean {
     const fact = row.phase === "accepted" && row.messageId ? this.ownHoldFacts.value.get(row.messageId) : undefined;
     return fact?.threadId === row.threadId && fact.executionId !== undefined;
+  }
+  panelMessageHolder(context: ThreadContext, messageId: string): string | undefined {
+    const handle = this.handle.value;
+    if (!handle || handle.context.owner !== context.owner || handle.threadId !== context.threadId) return undefined;
+    const fact = this.ownHoldFacts.value.get(messageId);
+    return fact && fact.threadId === context.threadId ? fact.executionId : undefined;
   }
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
@@ -403,16 +408,13 @@ export class AppModel {
       const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       if (instance !== bodyOwner) { bodyOwner = instance; this.retainedBodies.clear(); this.shellActivity.clearOutputs(true); }
     }));
-    this.attachmentSection = new AttachmentSection(this.data);
-    this.contextCommands = new PageRun(this.data, row => row.name, "Invalid Context commands continuation");
-    this.artifacts = new ArtifactObservation(this.data);
+    this.emptyPanelReads = new ThreadPanelReads(this.data);
     this.ops = options.data.operations;
     this.instructionLayers = new InstructionLayers(this.ops, this.data.retainedBudget);
     this.disposers.push(() => this.instructionLayers.dispose());
     this.guideSources = new GuideSources(this.data, this.route);
     this.disposers.push(() => this.guideSources.dispose());
     this.pending = options.pending ?? new HumanInbox(options.data);
-    this.replyPages = new ReplyPages(this.data);
     this.lang = signal(options.lang ?? "en");
     this.nowMs = options.nowMs ?? (() => Date.now());
     this.now = signal(this.nowMs());
@@ -515,10 +517,7 @@ export class AppModel {
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
-      const publication = this.longReader.value?.acceptedView.current;
-      const savedMessageIds = new Set((publication?.displayPlan?.entries ?? [])
-        .flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
-      return workRegions(handle?.work.value.value, this.details.value?.run_id, this.shells.value, savedMessageIds, handle?.workBodies.value);
+      return workRegions(handle?.work.value.value, this.details.value?.run_id, this.shells.value, handle && this.acceptedSavedMessageIds(handle.context), handle?.workBodies.value);
     });
     this.selectedRow = computed(() => {
       const id = this.selectedId.value;
@@ -574,9 +573,10 @@ export class AppModel {
       ? this.details.value.thread_id : undefined);
     this.disposers.push(effect(() => {
       const thread = replyThread.value;
+      const handle = this.handle.value;
       const owner = this.data.owner.value;
-      if (this.data.connection.value === "open" && thread && owner.state === "connected")
-        return this.replyPages.observe(this.data.threadContext(thread));
+      if (this.data.connection.value === "open" && handle && thread === handle.threadId && owner.state === "connected")
+        return untracked(() => handle.panelReads.replies.observe(handle.context));
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
@@ -893,9 +893,7 @@ export class AppModel {
   dispose(): void {
     this.releaseOwnSends();
     this.config.leave();
-    this.attachmentSection.close();
-    this.contextCommands.close();
-    this.artifacts.close();
+    this.emptyPanelReads.close();
     this.panelOperations.value = new Map();
     this.panel.close();
     this.picker.dispose();
@@ -1559,18 +1557,16 @@ export class AppModel {
   bindPanelPreference(preference: PanelPreference): () => void { return this.panel.bind(preference); }
   togglePanel(): void { this.panel.toggle(); }
 
+  /** The mounted history publication can retire only its own Thread's queued identities. */
+  acceptedSavedMessageIds(context: import("../../data/src").ThreadContext): ReadonlySet<string> {
+    const selected = this.handle.value?.context;
+    const publication = selected?.owner === context.owner && selected.threadId === context.threadId ? this.longReader.value?.acceptedView.current : undefined;
+    return new Set((publication?.displayPlan?.entries ?? []).flatMap(entry => entry.item.source.nodeId ? [entry.item.source.nodeId] : []));
+  }
+
   observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.data, context); }
 
   setPanelTab(tab: RightPanelTab): void { this.panel.select(tab); }
-
-  observeContextCommands(context: import("../../data/src").ThreadContext): () => void {
-    if (context.owner !== this.ownerContext) throw new Error("Context commands require their Thread owner");
-    const { threadId } = context;
-    return this.contextCommands.observe(context, async (cursor, cancel, lease) => {
-      const read = await this.ops.contextList(context, cursor, { cancel, retain: { scope: threadId, lease } });
-      return read.ok ? { ok: true, value: { page: read.value } } : read;
-    });
-  }
 
   openInPanel(target: RightPanelTarget, opener?: () => boolean, fromPanel = false, activityRowOnPhone = false): void {
     this.panel.open(target, opener, fromPanel, activityRowOnPhone);

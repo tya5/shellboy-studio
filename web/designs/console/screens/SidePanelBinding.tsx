@@ -1,5 +1,5 @@
 import { type ComponentChildren, type RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadonlySignal } from "@preact/signals-core";
 import type { Translate } from "../../../ui-core/src/i18n";
 import type { RightPanelDetail, RightPanelTab } from "../../../ui-core/src/model";
@@ -26,16 +26,20 @@ export function SidePanelBack({ t, tabLabel, onBack }: { t: Translate; tabLabel:
 }
 
 export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, panelCollapsed, phone, onSheetActiveLabel,
-  onSelect, onCloseDetail, onToggle, renderList, renderDetail, renderSettings }: {
+  onSelect, onCloseDetail, onToggle, renderList, renderDetail }: {
   root: RefObject<HTMLElement>; t: Translate; tabs: readonly PanelTabItem[]; selected: RightPanelTab;
   tab: ReadonlySignal<RightPanelTab>; detailInput: ReadonlySignal<RightPanelDetail | undefined>;
   panelCollapsed: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void;
   onSelect: (tab: RightPanelTab) => void; onCloseDetail: () => void; onToggle: () => void;
   renderList: (id: string, visible: boolean) => ComponentChildren;
   renderDetail: (tab: PanelTabItem, detail: RightPanelDetail, close: () => void) => ComponentChildren;
-  renderSettings: () => ComponentChildren;
 }) {
   const detail = detailInput.value;
+  // The Thread-keyed host retains a tab after its first visit; hiding content is not unmounting it.
+  const [openedTabs, setOpenedTabs] = useState<ReadonlySet<RightPanelTab>>(() => new Set());
+  useLayoutEffect(() => {
+    if (!panelCollapsed) setOpenedTabs(prior => prior.has(selected) ? prior : new Set([...prior, selected]));
+  }, [panelCollapsed, selected]);
   useEffect(() => {
     if (panelCollapsed || !detail) return;
     const onKey = (event: KeyboardEvent) => {
@@ -75,9 +79,9 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
     <div class="panel-pages">
       {tabs.map(tab => {
         const { active, drilledIn, hidden } = panelPage(tab.id, selected, detail, panelCollapsed);
+        const mounted = (active && !panelCollapsed) || openedTabs.has(tab.id as RightPanelTab);
         return <PanelPage key={tab.id} id={tab.id} hidden={hidden}>
-          {tab.id === "settings" ? (active && !panelCollapsed ? renderSettings() : null)
-            : <div class="panel-list-frame" hidden={drilledIn}>{renderList(tab.id, active && !panelCollapsed && !drilledIn)}</div>}
+          <div class="panel-list-frame" hidden={drilledIn}>{mounted ? renderList(tab.id, !hidden && !drilledIn) : null}</div>
           {drilledIn && detail ? renderDetail(tab, detail, closeDetail) : null}
         </PanelPage>;
       })}

@@ -122,7 +122,7 @@ export class ShellActivity {
   readonly outputs: Signal<ReadonlyMap<string, OutputState>> = signal(new Map());
   private readonly watchedOutputs = new Map<string, { count: number; demand: OutputDemand; unpin: () => void }>();
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
-  private shellRead?: { scope: ShellReadScope; cancel: Cancel };
+  private shellRead?: { scope: ShellReadScope; close(): void };
   private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
   /** A step's output read, cancelled when its row closes. */
   private outputReads = new Map<string, OutputRead>();
@@ -186,7 +186,8 @@ export class ShellActivity {
     this.shellFacts.value = { ...this.shellFacts.peek(), stamp: undefined };
     const listing = this.shellRead;
     this.shellRead = undefined;
-    listing?.cancel.cancel();
+    listing?.close();
+    listing?.scope.handle.panelReads.publishPlacement(new Map());
     this.clearPlacementReads();
   }
 
@@ -221,20 +222,29 @@ export class ShellActivity {
     return executions.length ? JSON.stringify(executions.sort(([a], [b]) => a.localeCompare(b))) : "";
   });
 
-  private async refreshShells(scope: ShellReadScope): Promise<void> {
+  private refreshShells(scope: ShellReadScope): void {
     const previous = this.shellRead;
     if (sameShellScope(previous?.scope, scope)) return;
-    previous?.cancel.cancel();
-    if (!scope.executions) { this.shellRead = undefined; return; }
+    if (!scope.executions) { previous?.close(); this.shellRead = undefined; return; }
     if (this.placementReads && (this.placementReads.handle !== scope.handle || this.placementReads.epoch !== scope.epoch)) this.clearPlacementReads();
-    const attempt = { scope, cancel: new Cancel() };
-    const exactAtStart = this.shellFacts.peek().exactRevision;
-    this.shellRead = attempt;
     const { handle, epoch } = scope;
-    const out = await this.ops.shellList(handle.context, { limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
-    if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled ||
-        !scopeMatches(scope, this.handle.peek(), handle.liveEpoch()) || this.connection.peek() !== "connected") return;
-    this.shellFacts.value = acceptShellList(this.shellFacts.peek(), scope, exactAtStart, out.value.items, this.placementDemand.peek());
+    const reads = handle.panelReads;
+    const lease = reads.observeShells(handle.context);
+    previous?.close();
+    let accepted: readonly ShellEntry[] | undefined;
+    let exactAtStart = this.shellFacts.peek().exactRevision;
+    const stop = effect(() => {
+      const cut = reads.shells.state.value;
+      if (cut.loading) { exactAtStart = this.shellFacts.peek().exactRevision; return; }
+      if (!cut.loaded || cut.error || accepted === cut.items || !scopeMatches(scope, this.handle.peek(), handle.liveEpoch())) return;
+      accepted = cut.items;
+      this.shellFacts.value = acceptShellList(this.shellFacts.peek(), { handle, epoch }, exactAtStart, cut.items, this.placementDemand.peek());
+    });
+    const publish = effect(() => {
+      const placement = this.placementCut.value;
+      if (this.handle.peek() === handle) reads.publishPlacement(placement ?? new Map());
+    });
+    this.shellRead = { scope, close: () => { publish(); stop(); lease(); } };
   }
 
   private clearPlacementReads(): void {

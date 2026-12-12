@@ -10,7 +10,7 @@ export type ConversationSurfaceState = {
 type DestinationScope = { instance?: string; thread: string | undefined; tab: RightPanelTab };
 
 export function qualifiedSettingsDestination(destination: SettingsDestination | undefined, scope: DestinationScope) {
-  return scope.tab === "settings" && destination?.instance === scope.instance && destination?.thread === scope.thread ? destination : undefined;
+  return scope.tab === "thread" && destination?.instance === scope.instance && destination?.thread === scope.thread ? destination : undefined;
 }
 
 export type ConversationSurfaceIntent =

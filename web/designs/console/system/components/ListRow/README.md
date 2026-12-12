@@ -76,3 +76,5 @@ button, not a second focus target around it.
 Pass `disabledReason` on a retained panel menu action to let Menu place the reason with that entry and keep it reachable by arrow keys. Do not put row status or navigation explanations on menu actions.
 
 For ordinary controls beside infrequent destructive operations, follow the [mixed-risk rule](../../patterns/row-actions.md#mixed-risk-actions-370); keep the ordinary action visible and route removal through its existing confirmation.
+
+For a narrow output card, stack title and subtitle. The card subtitle ellipsizes inside its allocated column instead of overflowing the row and sibling actions.
