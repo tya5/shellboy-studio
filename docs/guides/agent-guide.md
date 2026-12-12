@@ -103,9 +103,8 @@ protocol downgrade or ownership alias. Never restart Core while it is running wo
 version mismatch without explicit approval.
 
 Runs are independent: no Run owns another Run and organizational Thread parents
-are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages and uses
-`thread.get.pending_replies` for tab counts. A row in **Received** (requests this Thread answers, as opposed to **Sent**) is captioned
-Asked back only when its message ID is in Core's `pending_replies.awaiting_own_ask`
+are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages. The **Decisions** badge counts distinct accepted request IDs across **For you**, **Requests received**, and **Requests sent**; it is not a field from `thread.get`. **Activity** shows Work and direct children. **Thread** shows outputs, Usage, and Settings, including Automation.
+A row in **Decisions > Requests received** is captioned Asked back only when its message ID is in Core's `thread.get.pending_replies.awaiting_own_ask`
 list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
 marked with `+` is a lower bound. A recovery wait does not clear a duty.

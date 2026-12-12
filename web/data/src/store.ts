@@ -892,7 +892,7 @@ export class ShellboyData {
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
     const handle: ThreadHandle = {
       context,
-      get panelReads() { return e.panelReads ??= new ThreadPanelReads(data); },
+      get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
