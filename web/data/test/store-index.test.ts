@@ -6,7 +6,8 @@ import type { ThreadSummary } from "../src/protocol";
 const row = (thread_id: string, title = thread_id): ThreadSummary => ({ thread_id, title, activity: "idle", updated_at: "2026-01-01T00:00:00Z", cwd: "/fixture", state: "open", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true });
 const filter = { query: "selected" };
 const cutReceipt = { epoch: 2, hint: 3, filter };
-const shown: IndexValue = { filter, items: ["a", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], boundary: cutReceipt };
+const page = (...rows: ThreadSummary[]) => ({ rows, lease: { close() {}, warm() {}, cool() {} } });
+const shown: IndexValue = { filter, pages: [page(row("a"), row("omitted")), page(row("b"))], items: ["a", "omitted", "b"], shape: [rowShape(row("a")), rowShape(row("b"))], boundary: cutReceipt };
 const cut = { value: shown, depth: 3, complete: false, cursor: "old-tail" };
 const scope = { ...cutReceipt, leased: true };
 const refusal: OpError = { kind: "owner", code: "invalid_cursor", message: "refused" };
@@ -51,13 +52,13 @@ describe("Index value transitions", () => {
   });
 
   it("keeps displayed order and cursor rules distinct for append, shape and replacement", () => {
-    const fresh = new Map([["c", row("c")], ["a", row("a", "updated")]]);
+    const fresh = [page(row("c"), row("a", "updated"))];
     expect(startList(cut, filter, "shape")).toMatchObject({ limit: 1, shape: true });
     expect(startList(cut, filter, "replan")).toMatchObject({ limit: 4, shape: false });
     expect(startList(cut, filter, "more")).toMatchObject({ append: "old-tail", limit: 1 });
     expect(startList(cut, { query: "new" }, "prefix")).toMatchObject({ append: undefined, limit: 1 });
     expect(startList(cut, filter, "replan")).toMatchObject({ append: undefined, limit: 4 });
-    expect(settleCut(shown, cutReceipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "b", "c"], boundary: cutReceipt });
+    expect(settleCut(shown, cutReceipt, fresh, "append", "new-tail").state).toMatchObject({ items: ["a", "omitted", "b", "c"], boundary: cutReceipt });
     expect(settleCut(shown, cutReceipt, fresh, "shape", "new-tail").state).toMatchObject({ items: ["c", "a", "b"], boundary: cutReceipt, shape: [rowShape(row("c")), rowShape(row("a")), rowShape(row("b"))] });
     expect(settleCut(shown, cutReceipt, fresh, "replace", undefined).state).toMatchObject({ items: ["c", "a"], boundary: undefined });
   });
@@ -69,7 +70,7 @@ describe("Index value transitions", () => {
     const note = observeCut(members, "hidden", exact, { kind: "absent" })!;
     expect(observeCut(new Map([["hidden", note]]), "hidden", { ...exact, sequence: 4 }, { kind: "present", fact: { receipt: exact, row: hidden } })).toBeUndefined();
     const rows = qualifiedRows(new Map([...members, ["hidden", { ...note, row: hidden }], ["tail", { row: tail }]]))!;
-    const cut = settleCut(shown, cutReceipt, rows.rows, "replace", undefined, rows.exactRows);
+    const cut = settleCut(shown, cutReceipt, [page(...rows.rows.values())], "replace", undefined, rows.exactRows);
     expect(cut.release).toBe("all");
     expect(cut.state.items).toEqual(["first", "tail"]);
     expect(projectRows(cut.state.items, cut.state.shape, cut.state.leasedRows)).toEqual([first, tail]);
@@ -81,7 +82,7 @@ describe("Index value transitions", () => {
     const fact = { receipt, row: row("a", "winner") };
     const present = observeCut(members, "a", receipt, { kind: "present", fact })!;
     const qualified = qualifiedRows(new Map([["a", present]]))!;
-    const { state } = settleCut(shown, cutReceipt, qualified.rows, "replace", undefined, qualified.exactRows);
+    const { state } = settleCut(shown, cutReceipt, [page(...qualified.rows.values())], "replace", undefined, qualified.exactRows);
     expect(projectRows(state.items, state.shape, state.leasedRows, state.exactRows)).toEqual([fact.row]);
     const rejected = observeCut(members, "a", receipt, { kind: "refused" })!;
     expect(qualifiedRows(new Map([["a", rejected]]))).toBeUndefined();

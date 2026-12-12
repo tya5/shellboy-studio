@@ -8,7 +8,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
-import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextActivePage, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState, type IndexValue } from "./store-index";
+import { ACTIVE_SOURCES, INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextActivePage, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ActivePosition, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -393,7 +393,7 @@ export class ShellboyData {
     const cuts = this.childCuts.value;
 
     return new Map([...cuts].map(([key, { parent, cut }]) => {
-      const { shape, leasedRows, exactRows, continuation, ...state } = cut;
+      const { shape, leasedRows, exactRows, pages: _pages, continuation, ...state } = cut;
       const pages = this.childPages.get(key);
       const projection = pages?.action.value;
       const action = projection?.busy ? "busy" : projection?.action;
@@ -554,7 +554,7 @@ export class ShellboyData {
     this.listen = computed(() => this.session.value.listen);
     this.invalidFrames = computed(() => this.session.value.invalidFrames);
     this.bridgeError = computed(() => this.session.value.bridgeError);
-    const rowsOf = ({ shape, leasedRows, exactRows, continuation, ...state }: ThreadListState) => {
+    const rowsOf = ({ shape, leasedRows, exactRows, pages: _pages, continuation, ...state }: ThreadListState) => {
       const items = projectRows(state.items, shape, leasedRows, exactRows);
       return { ...state, items, nextCursor: continuation?.cursor, acceptedRows: shape === undefined ? undefined : items };
     };
@@ -567,7 +567,7 @@ export class ShellboyData {
       return projectRows(items, shape, leasedRows, exactRows);
     });
     this.listThreadIds = computed(() => this.listSig.value.items);
-    this.threadListMeta = computed(() => { const { items: _ids, exactRows: _exactRows, continuation, ...meta } = this.listSig.value; return { ...meta, nextCursor: continuation?.cursor }; });
+    this.threadListMeta = computed(() => { const { items: _ids, exactRows: _exactRows, pages: _pages, continuation, ...meta } = this.listSig.value; return { ...meta, nextCursor: continuation?.cursor }; });
     this.pinnedThreadIds = computed(() => this.pinnedThreads.value.map(row => row.thread_id));
     this.pinnedError = computed(() => this.pinnedCut.value.error);
     this.activeThreadIds = this.activeThreadIdsSig;
@@ -1273,7 +1273,7 @@ export class ShellboyData {
     this.admitThreadFacts(rows.map(row => [row.thread_id, row] as const));
   }
 
-  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: ExactReceipt): boolean {
+  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: ExactReceipt, publish = true): boolean {
     let complete = true;
     const changed = new Map<string, ThreadSummary | undefined>();
     for (const [id, row] of facts) {
@@ -1283,7 +1283,7 @@ export class ShellboyData {
       if (prior && same && prior.exact === exact) { this.retainedRows.touch(id); continue; }
       const accepted = same && prior?.row ? prior.row : row;
       if (!this.retainedRows.set(id, { row: accepted, exact }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
-      else if (!exact?.fenceOnly && !sameRow(accepted, this.threadRowsSig.peek().get(id))) changed.set(id, accepted);
+      else if (publish && !sameRow(accepted, this.threadRowsSig.peek().get(id))) changed.set(id, accepted);
     }
     if (changed.size) {
       const next = new Map(this.threadRowsSig.peek());
@@ -1618,8 +1618,15 @@ export class ShellboyData {
       && this.capabilities.peek().includes(SUMMARY_IMAGE_CAPABILITY);
   }
 
+  private summaryImageScope(target: ListPages, filter: Readonly<ListFilter>): boolean {
+    if (target !== this.listPages && !target.parent) return false;
+    const query = target.args(filter);
+    return !query.query && !query.cwd && !query.awaiting && !query.tags?.length && !query.state
+      && (!query.archived || query.archived === "exclude") && (!query.order || query.order === "created");
+  }
+
   private qualifySummaryBaseline(target: ListPages, value: IndexValue, ids: Iterable<string>, epoch: number, generation: number): void {
-    if (this.canUseSummaryImages()) void this.refreshActiveRows(ids, epoch,
+    if (value.filter && this.summaryImageScope(target, value.filter) && this.canUseSummaryImages()) void this.refreshActiveRows(ids, epoch,
       () => this.listFactGeneration === generation && target.machine.state.cut?.value === value, true);
   }
 
@@ -1646,9 +1653,7 @@ export class ShellboyData {
           const edited = target.machine.summaryImage(cut => {
             if (!applied || !sameListFilter(cut.filter, applied)
               || cut.boundary && (cut.boundary.epoch !== epoch || cut.boundary.hint !== target.hint.peek())) return;
-            const query = target.args(applied);
-            if (query.query || query.cwd || query.awaiting || query.tags?.length || query.state
-              || query.archived && query.archived !== "exclude" || query.order && query.order !== "created") return;
+            if (!this.summaryImageScope(target, applied)) return;
             const rows = new Map<string, ThreadSummary>();
             for (const shape of cut.shape ?? []) {
               const row = facts.get(shape.thread_id);
@@ -1669,7 +1674,7 @@ export class ShellboyData {
               edits.set(id, hold);
             }
             const exactRows = new Map(cut.exactRows);
-            for (const [id, row] of rows) exactRows.set(id, { row, receipt });
+            for (const [id, row] of rows) exactRows.set(id, { row, receipt, shape: rowShape(row) });
             const shape = cut.shape?.map(shape => {
               const row = rows.get(shape.thread_id);
               return row ? rowShape(row) : shape;
@@ -1678,7 +1683,7 @@ export class ShellboyData {
           });
           if (edited) accepted.add(target);
         }
-        this.admitThreadFacts(facts, receipt);
+        this.admitThreadFacts([...facts.keys()].map(id => [id, this.retainedRows.peek(id)?.row] as const), receipt, false);
         return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
       } finally {
         for (const release of pins) release();
@@ -1725,8 +1730,8 @@ export class ShellboyData {
 
   private async loadPinned(onSent: () => void, filter: Readonly<ListFilter>, cancel: Cancel,
     accepted?: Accepted<IndexValue>): Promise<ReadResult<IndexValue>> {
-    const lease = new ReadLease(true);
-    const off = cancel.add(() => lease.close());
+    const pages: IndexPage[] = [];
+    const off = cancel.add(() => { for (const { lease } of pages) lease.close(); });
     const args = this.pinnedPages.args(filter);
     const epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
     const receipt = { epoch, filter, hint: this.pinnedPages.hint.peek() };
@@ -1736,23 +1741,26 @@ export class ShellboyData {
     try {
       do {
         if (cursor !== undefined) seen.add(cursor);
+        const lease = new ReadLease(true);
+        const contribution = { rows: [] as readonly ThreadSummary[], lease };
+        pages.push(contribution);
         const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         const page = nextListPage(receipt, { epoch: this.readQualificationEpoch,
           hint: this.pinnedPages.hint.peek(), filter: this.bandFilter(), leased: !cancel.cancelled }, seen, out);
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
         depth++;
+        contribution.rows = page.rows;
         this.collectIndexPage(pending.cut, page.rows);
       } while (cursor !== undefined);
       const qualified = !pending.cut.disqualified && qualifiedRows(pending.cut.members);
       if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
       const latest = this.pinnedPages.machine.state.cut;
-      const cut = settleCut(latest?.value ?? accepted?.value ?? { items: [] }, receipt, qualified.rows, "replace", undefined, qualified.exactRows);
+      const cut = settleCut(latest?.value ?? accepted?.value ?? { items: [] }, receipt, this.qualifiedPages(pages, qualified.rows), "replace", undefined, qualified.exactRows);
       transferred = true;
-      return { kind: "accepted", value: cut.state, depth, complete: true, leases: [lease], replace: "all",
-        ...this.indexAcceptance(latest, cut.state, pending, qualified, generation),
-        afterNotify: () => this.qualifySummaryBaseline(this.pinnedPages, cut.state, qualified.rows.keys(), epoch, generation) };
-    } finally { off(); if (!transferred) { pending.close(); lease.close(); } }
+      return { kind: "accepted", value: cut.state, depth, complete: true, leases: pages.map(page => page.lease), replace: cut.release,
+        ...this.indexAcceptance(latest, cut.state, pending, qualified, generation) };
+    } finally { off(); if (!transferred) { pending.close(); for (const { lease } of pages) lease.close(); } }
   }
 
   private makeListPages(state: Signal<ThreadListState>, args: ListPages["args"], parent?: ThreadContext): ListPages {
@@ -1773,6 +1781,10 @@ export class ShellboyData {
       return this.indexAction(machine.state, parent !== undefined, this.indexFilter(state, parent), hint.value);
     });
     return { state, machine, action, args, parent, hint };
+  }
+
+  private qualifiedPages(pages: readonly IndexPage[], rows: ReadonlyMap<string, ThreadSummary>): IndexPage[] {
+    return pages.map(page => ({ ...page, rows: page.rows.filter(row => rows.has(row.thread_id)) }));
   }
 
   private indexAcceptance(previous: Accepted<IndexValue> | undefined, value: IndexValue,
@@ -1831,8 +1843,8 @@ export class ShellboyData {
     const epoch = this.readQualificationEpoch, hint = target.hint.peek(), generation = this.listFactGeneration;
     const receipt = { epoch, filter, hint };
     let transferred = false;
-    const pages: ReadLease[] = [];
-    const off = cancel.add(() => { for (const page of pages) page.close(); });
+    const pages: IndexPage[] = [];
+    const off = cancel.add(() => { for (const { lease } of pages) lease.close(); });
     const observation = this.beginIndexCut(epoch, generation, cancel);
     let cursor = append, depth = 0;
     const seen = new Set<string>();
@@ -1840,7 +1852,8 @@ export class ShellboyData {
       for (; depth < limit; depth++) {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
-        pages.push(lease);
+        const contribution = { rows: [] as readonly ThreadSummary[], lease };
+        pages.push(contribution);
         const args = { ...target.args(filter), ...(cursor ? { cursor } : {}) };
         const read = { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
         const out = await (target.parent ? this.operations.childList(target.parent, args, read) : this.operations.threadList(args, read));
@@ -1851,16 +1864,17 @@ export class ShellboyData {
         if (page.kind === "superseded" && extending) return { kind: "replan" };
         if (page.kind !== "page") return page.kind === "refused" ? { kind: "failed", error: page.error } : { kind: "cancelled" };
         cursor = page.cursor;
+        contribution.rows = page.rows;
         this.collectIndexPage(observation.cut, page.rows);
         if (cursor === undefined) { depth++; break; }
       }
       const qualified = !observation.cut.disqualified && qualifiedRows(observation.cut.members);
       if (!qualified) return { kind: "failed", error: INDEX_RETENTION_REFUSAL };
       const latest = target.machine.state.cut;
-      const cut = settleCut(latest?.value ?? previous, receipt, qualified.rows, append ? "append" : shape ? "shape" : "replace", cursor, qualified.exactRows);
+      const cut = settleCut(latest?.value ?? previous, receipt, this.qualifiedPages(pages, qualified.rows), append ? "append" : shape ? "shape" : "replace", cursor, qualified.exactRows);
       const acceptance = this.indexAcceptance(latest, cut.state, observation, qualified, generation);
       transferred = true;
-      return { kind: "accepted", value: cut.state, leases: pages, replace: cut.release,
+      return { kind: "accepted", value: cut.state, leases: pages.map(page => page.lease), replace: cut.release,
         depth: shape ? accepted?.depth ?? 1 : (append ? accepted?.depth ?? 0 : 0) + depth,
         cursor: shape ? accepted?.cursor : cursor, complete: shape ? latest?.complete === true : cursor === undefined,
         ...acceptance,
@@ -1872,7 +1886,7 @@ export class ShellboyData {
           }
         },
       };
-    } finally { off(); if (!transferred) { observation.close(); for (const page of pages) page.close(); } }
+    } finally { off(); if (!transferred) { observation.close(); for (const { lease } of pages) lease.close(); } }
   }
 
   private entryScope(entry: ThreadEntry): EntryScope {
@@ -1937,7 +1951,9 @@ export class ShellboyData {
     batch(() => {
       const release = this.listRefs ? accepted.filter(isActiveSummary).map(row => this.retainedRows.pin(row.thread_id)) : [];
       if (!exact.fenceOnly) this.applyExactToCuts(facts, exact, epoch);
-      admitted = this.admitThreadFacts(facts, exact);
+      admitted = missingFence
+        ? this.admitThreadFacts(facts.map(([id]) => [id, this.retainedRows.peek(id)?.row] as const), exact, false)
+        : this.admitThreadFacts(facts, exact);
       this.pinRows();
       for (const close of release) close();
     });

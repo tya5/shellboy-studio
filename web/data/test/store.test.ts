@@ -1452,8 +1452,9 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     expect(x.t.calls("thread.list").length).toBe(before + 3);
     const items = x.data.threadList.value.items;
     expect(items[0]!.thread_id).toBe("fresh");
-    expect(items).toHaveLength(151);
-    expect(items[61]!.title).toBe("t-t60");
+    expect(items).toHaveLength(150);
+    expect(items.some(row => row.thread_id === "t49")).toBe(false);
+    expect(items.find(row => row.thread_id === "t60")?.title).toBe("t-t60");
     expect(new Set(items.map((i) => i.thread_id)).size).toBe(items.length);
   });
   it("refreshes activity and human reply facts for a changed Thread on page two", async () => {
@@ -1923,22 +1924,17 @@ it("reconciles filtered membership when an image has the same truncated title", 
   const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
   const row = summary("lead", { title: "Shared prefix", title_truncated: true });
   const query = "suffix beyond the returned prefix";
-  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
-    call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes(row.thread_id) === true;
   const filtered = (call: ReturnType<FakeTransport["calls"]>[number]) =>
     call.command === "thread.list" && indexBand("main")(call) && (call.args as { query?: string }).query === query;
   db.threads[row.thread_id] = row;
-  let exactBaseline = true;
-  respondAsOwner(t, db, call => !filtered(call) && !(exactBaseline && exact(call)));
+  respondAsOwner(t, db, call => !filtered(call));
   data.setListFilter({ query });
   const first = t.request("thread.list", filtered);
-  const baseline = t.request("thread.list", exact);
   const list = data.trackThreadList();
+  const ready = signalArrival(() => data.threadList.value.items.some(item => item.thread_id === row.thread_id) ? true : undefined);
   try {
     t.ok((await first).id, { items: [row] });
-    const base = await baseline;
-    exactBaseline = false;
-    t.ok(base.id, { items: [row], change_cursor: "before" });
+    await ready.promise;
     expect(data.threadList.value.items).toMatchObject([row]);
 
     const reconcile = t.request("thread.list", filtered);
@@ -1949,26 +1945,27 @@ it("reconciles filtered membership when an image has the same truncated title", 
     const empty = signalArrival(() => data.threadList.value.emptyAllowed ? true : undefined);
     try { t.ok(request.id, { items: [] }); await empty.promise; }
     finally { empty.dispose(); }
-  } finally { list.close(); data.stop(); }
+  } finally { ready.dispose(); list.close(); data.stop(); }
 });
 
-it("shares a pending exact baseline between accepted All and Pinned cuts", async () => {
-  const { data, t, db } = await setup({ capabilities: ["events.thread_summary", "thread.tags"] });
-  const row = summary("lead", { tags: ["pin"] });
+it("shares a pending exact baseline between accepted Main and direct-child cuts", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const row = summary("lead", { parent_thread_id: "parent" });
   db.threads[row.thread_id] = row;
   const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
     (call.args as { thread_ids?: string[] }).thread_ids?.includes(row.thread_id) === true;
   respondAsOwner(t, db, call => !exact(call));
   const baseline = t.request("thread.list", exact);
   const list = data.trackThreadList();
-  const pinned = signalArrival(() => data.pinnedThreadIds.value.includes(row.thread_id) ? true : undefined);
+  const children = data.trackParentChildren(data.threadContext("parent"), "exclude");
+  const ready = signalArrival(() => data.childLists.value.get(childPageKey("parent", "exclude"))?.rows.some(item => item.thread_id === row.thread_id) ? true : undefined);
   try {
     const request = await baseline;
-    await pinned.promise;
+    await ready.promise;
     expect(data.threadList.value.items).toMatchObject([row]);
     expect(t.calls("thread.list").filter(exact)).toHaveLength(1);
     t.ok(request.id, { items: [row], change_cursor: "baseline" });
-  } finally { pinned.dispose(); list.close(); data.stop(); }
+  } finally { ready.dispose(); children.close(); list.close(); data.stop(); }
 });
 
 it("reconciles filtered main when an unfiltered child admits the image", async () => {
@@ -1987,19 +1984,22 @@ it("reconciles filtered main when an unfiltered child admits the image", async (
   const initialMain = t.request("thread.list", filteredMain);
   const baseline = t.request("thread.list", exact);
   const list = data.trackThreadList();
-  let children: ReturnType<typeof data.trackParentChildren> | undefined;
+  const children = data.trackParentChildren(data.threadContext("parent"), "exclude");
+  const initial = signalArrival(() => data.threadList.value.items.some(item => item.thread_id === row.thread_id) ? true : undefined);
   const childRows = () => data.childLists.value.get(childPageKey("parent", "exclude"))?.rows;
   const initialChild = signalArrival(() => childRows()?.some(row => row.title === query) ? true : undefined);
   try {
-    t.ok((await initialMain).id, { items: [row] });
+    const main = await initialMain;
     const base = await baseline;
     baselinePending = false;
     t.ok(base.id, { items: [row], change_cursor: "before" });
-    children = data.trackParentChildren(data.threadContext("parent"), "exclude");
-    await initialChild.promise;
+    t.ok(main.id, { items: [row] });
+    await Promise.all([initialChild.promise, initial.promise]);
     expect(data.threadList.value.items).toMatchObject([row]);
     const countChildReads = () => t.calls("thread.list").filter(child).length;
     const before = countChildReads();
+    const opened = mustOpen(data.openThread(data.threadContext(row.thread_id), nextOrdinal()));
+    const independent = signalArrival(() => data.threadRows.value.get(row.thread_id)?.title === renamed.title ? true : undefined);
     const reconcile = t.request("thread.list", filteredMain);
     const replaced = signalArrival(() => childRows()?.some(row => row.title === renamed.title) ? true : undefined);
     const empty = signalArrival(() => data.threadList.value.emptyAllowed ? true : undefined);
@@ -2007,12 +2007,12 @@ it("reconciles filtered main when an unfiltered child admits the image", async (
       db.threads[row.thread_id] = renamed;
       t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
         summaries: { from: "before", to: "after", changes: [{ thread_id: row.thread_id, summary: renamed }] } });
-      await replaced.promise;
+      await Promise.all([replaced.promise, independent.promise]);
       const request = await reconcile;
       expect(data.threadList.value.items).toMatchObject([row]);
       t.ok(request.id, { items: [] });
       await empty.promise;
       expect(countChildReads()).toBe(before);
-    } finally { replaced.dispose(); empty.dispose(); }
-  } finally { initialChild.dispose(); children?.close(); list.close(); data.stop(); }
+    } finally { independent.dispose(); opened.close(); replaced.dispose(); empty.dispose(); }
+  } finally { initial.dispose(); initialChild.dispose(); children.close(); list.close(); data.stop(); }
 });
