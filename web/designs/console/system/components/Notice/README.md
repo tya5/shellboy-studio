@@ -16,3 +16,8 @@ A borderless, tinted line for a message that belongs to the screen, not to one r
 Place a nonblocking update status below the main column header, before page content. Use the `advisory` tone for a quiet accent tint, with a text link and a ghost dismiss action. Other notices retain their existing tone and wrapping.
 
 Styles: style.css in this directory
+
+For a rejected Console layout (#435), show the bounded rejection reason above
+all configurable regions. This client-owned banner can offer a single ghost
+Button for **Use default design** because clearing the layout is an in-place
+recovery action, not navigation. Do not use it to edit or preview a layout.

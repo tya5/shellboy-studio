@@ -1,3 +1,4 @@
+import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
 import { workRegions } from "../../../ui-core/src/work";
 import { childPageKey } from "../../../data/src/store";
 import { activityStatus, type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
@@ -1174,18 +1175,18 @@ export function activityTab(t: AppModel["t"]["value"], { running, pending, parti
   return { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: count ? partial ? `${count}+` as const : count : undefined };
 }
 
-function RightPanel({ model, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { jumpQueued(id: string): void; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+function RightPanel({ model, context, order, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; order: readonly InspectorTabPart[]; jumpQueued(id: string): void; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
-  const context = model.handle.value?.context;
   const selected = model.panelTab.value;
   const owner = model.data.owner.value;
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
-  const tabs = [
-    { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
-    { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.count },
-    { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
-  ];
+  const tabParts = {
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
+    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.count },
+    thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
+  };
+  const tabs = order.map(part => tabParts[part]);
   const root = useRef<HTMLElement>(null);
   const [panelVisible, setPanelVisible] = useState(false);
   useEffect(() => {
@@ -1205,7 +1206,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     onSelect={tab => { clearDestination(); model.setPanelTab(tab); }} onCloseDetail={() => model.closePanelDetail()}
     onToggle={() => model.togglePanel()}
-    renderList={(id, visible) => context && Object.hasOwn(conversationInspectorLayout, id) ?
+    renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
         runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle }} /> : null}
     renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
@@ -1596,7 +1597,7 @@ export function Conversation(props: Parameters<typeof ConversationContent>[0]) {
   return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationContent {...props} /></ConversationFileFeedback></ConversationAppLinks>;
 }
 
-function ConversationContent({ model, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
+function ConversationContent({ model, inspectorTabs = defaultConsoleLayout.rightSidebar, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { inspectorTabs?: readonly InspectorTabPart[]; onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {
   const [{ sheetLabel, shellStop, destination: requestedDestination }, dispatch] = useReducer(transitionConversationSurface, {});
   const t = model.t.value;
   const handle = model.handle.value;
@@ -1673,7 +1674,7 @@ function ConversationContent({ model, phoneLayout = false, panelCollapsed = fals
         start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}
       /></>}
-      panel={handle && <RightPanel key={handle.threadId} model={model} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
+      panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} order={inspectorTabs} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}
         jumpQueued={jumpQueued} disclosure={disclosure} onSheetActiveLabel={phonePanel ? setSheetLabel : undefined} destination={destination} clearDestination={clearDestination} onChangeOwner={changeSettingOwner} />}
       panelCollapsed={panelCollapsed} panelWidth={rightPanelWidth} resizePanel={onPanelWidth}
       panelView={panelView} sheetLabel={sheetLabel} focusSheetClose={!!(handle && phonePanel && model.panelDetail.value?.activityRowOnPhone)}

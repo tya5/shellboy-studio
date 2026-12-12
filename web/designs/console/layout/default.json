@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "regions": {
+    "leftSidebar": [{ "part": "thread-tools" }, { "part": "thread-list" }],
+    "rightSidebar": [{ "container": "tabs", "children": [{ "part": "decisions" }, { "part": "activity" }, { "part": "thread" }] }],
+    "main": [{ "part": "route-content" }],
+    "header": [{ "part": "route-header" }],
+    "footer": [{ "part": "connection-status" }]
+  }
+}

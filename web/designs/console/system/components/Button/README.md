@@ -42,3 +42,7 @@ Guide source Settings (#318): use ghost Browse for the optional path helper, and
 Use `variant="picker-value"` on a native action button when its visible value opens a picker. It adds the persistent, decorative down chevron and shares the ghost hover and focus treatment and full touch target. The picker still supplies its own state, dialog semantics, and behavior. Do not use this on links, icon-only actions, or read-only values.
 
 For ordinary controls beside infrequent destructive operations, follow the [mixed-risk rule](../../patterns/row-actions.md#mixed-risk-actions-370); keep the ordinary action visible and route removal through its existing confirmation.
+
+The layout rejection banner (#435) uses a ghost Button for its in-place reset;
+full Appearance settings use the normal named Button in a SettingRow. Neither
+control edits a layout or resets a theme.
