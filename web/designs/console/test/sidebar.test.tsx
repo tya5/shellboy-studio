@@ -1014,7 +1014,7 @@ it("keeps the pinned parent's fold tied to accepted scoped availability and tota
     return args.tags?.includes("pin") === true && args.parent === undefined && args.cursor === undefined;
   });
   const countRead = (state?: "running") => f.t.request("thread.list", call => {
-    const args = call.args as ThreadListArgs;
+    const args = call.args as ThreadListArgs & { count_only?: boolean };
     return args.parent === "parent" && args.archived === "exclude" && args.count_only === true && args.state === state;
   });
   const hint = () => f.t.push({ t: "changed", config_changed: false, thread_ids: ["child"], list: true });
