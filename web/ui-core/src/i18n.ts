@@ -2555,7 +2555,7 @@ const ja: Record<MessageKey, string> = {
   "settings.themeChanged": "テーマが変更されました。選択する前に再読み込みしてください",
   "settings.themeVerificationFailed": "テーマを確認できませんでした",
   "settings.themeHeaderFit": "ヘッダーに操作ボタンと余白が収まりません",
-  "settings.themeRailFit": "Rail must match its icon column and divider and fit touch controls",
+  "settings.themeRailFit": "レールの幅はアイコン列と仕切り線の幅の合計にし、アイコン列にはタッチ操作ボタンが収まる幅を確保してください",
   "settings.themeRead": "ファイルを読み込めないか、サイズが上限を超えています",
   "settings.themeVersion": "未対応のテーマバージョン",
   "settings.themeFormat": "テーマ形式が正しくありません",
