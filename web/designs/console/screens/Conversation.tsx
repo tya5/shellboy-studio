@@ -802,7 +802,7 @@ export function AttachmentListView({ t, state, disconnected, headingRef, childre
 }) {
   return <PanelSection headingRef={headingRef} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
       resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-      partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
+      emptyAllowed={state.emptyAllowed === true} partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
       empty={{ role: "empty.panelAttachments", title: t("panel.empty.attachments"), body: t("panel.empty.attachmentsBody") }}>{children}</PanelSection>;
 }
 
@@ -853,7 +853,7 @@ export function ContextCommandsView({ t, state, disconnected, children }: {
 }) {
   return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
     resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-    partial={state.loaded && !state.complete}
+    emptyAllowed={state.emptyAllowed === true} partial={state.loaded && !state.complete}
     loadingLabel={t("common.loading")} empty={{ role: "empty.panelContextCommands", title: t("contextCommands.empty") }} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>{children}</PanelSection>;
 }
 
@@ -1480,7 +1480,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const action = runtime.publication?.activity.childAction;
   const continueChildren = action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"}
     label={!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : undefined}
-    onClick={() => void model.data.loadMoreParentChildren(context, "exclude")}>{!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
+    onClick={() => void model.data.loadMoreParentChildren(context, "exclude", action)}>{!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
   if (!card) return continueChildren;
   const { rows: childRows, questions, count, coverage } = card;
   return <InspectorGroup label={t("panel.directChildren")} count={count} headingStatus={coverage ? t(coverage) : undefined}>

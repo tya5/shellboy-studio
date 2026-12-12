@@ -610,9 +610,14 @@ describe('right panel purpose',()=>{
    await pump(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); else f.model.setPanelTab('thread'); });
    await pump(() => {});
    const work = f.host.querySelector('#panel-page-thread')!;
-   const namedFacts = () => {
+   const namedFacts = (settled = true) => {
     if (surface === 'apps') {
-     expect(f.host.textContent).toContain(populated ? 'Fixture board' : f.model.t.value('apps.empty'));
+     if (populated) expect(f.host.textContent).toContain('Fixture board');
+     else for (const key of ['apps.empty', 'apps.emptyBody', 'apps.templates'] as const) {
+      const text = f.model.t.value(key);
+      if (settled) expect(f.host.textContent).toContain(text);
+      else expect(f.host.textContent).not.toContain(text);
+     }
      return;
     }
     for (const [key, fact] of [['service.heading', 'Fixture service'], ['schedule.heading', 'Fixture schedule'], ['contextCommands.heading', 'Notes']] as const) {
@@ -634,7 +639,7 @@ describe('right panel purpose',()=>{
    const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
    await pump(hint);
    for (const [,command] of sections) expect(held.has(command), command).toBe(true);
-   namedFacts();
+   namedFacts(false);
    f.t.onCall = previous;
    await pump(() => {
     for (const call of held.values()) {
@@ -644,6 +649,18 @@ describe('right panel purpose',()=>{
     }
    });
    namedFacts();
+   if (surface === 'apps' && !populated) {
+    held.clear();
+    f.t.onCall = holdReads;
+    await pump(() => [...f.host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('common.refresh'))!.click());
+    const refresh = held.get('apps.list')!;
+    expect(refresh).toBeDefined();
+    namedFacts(false);
+    f.t.onCall = previous;
+    await pump(() => f.t.ownerError(refresh.id, 'io_failed'));
+    expect(f.host.textContent).toContain(f.model.t.value('activity.refreshFailed'));
+    namedFacts(false);
+   }
    if (surface === 'automation' && populated) {
     f.t.onCall = holdReads;
     await pump(hint);

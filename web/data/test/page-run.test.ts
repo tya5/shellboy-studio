@@ -4,11 +4,21 @@ import type { OpError, Outcome } from "../src/errors";
 import type { Page } from "../src/protocol";
 import { PageRun } from "../src/page-run";
 import { ShellboyData } from "../src/store";
-import { FakeTransport, flush } from "./harness";
+import { connected, FakeTransport, flush } from "./harness";
+
+function fixture() {
+  const t = new FakeTransport();
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
+  const open = () => { t.open(); t.push({ t: "hello", bridge_version: "0.1.0", owner: connected }); };
+  data.start();
+  return { t, data, open };
+}
+
+function readyData() { const f = fixture(); f.open(); return f.data; }
 
 describe("PageRun continuation", () => {
   it("keeps the last accepted rows, header and completeness across refresh and failure", async () => {
-    const pages = new PageRun<number, number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number, number>(readyData(), n => n, "bad cursor");
     type Result = Outcome<{ page: Page<number>; header?: number }>;
     const pending: ((result: Result) => void)[] = [];
     pages.observe(() => ({ close() {} }), () => new Promise(resolve => pending.push(resolve)));
@@ -41,7 +51,7 @@ describe("PageRun continuation", () => {
   });
 
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
-    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
     const pending: { cursor?: string; resolve: (out: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(resolve => pending.push({ cursor, resolve })));
@@ -69,7 +79,7 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
   it.each(["failed continuation amid hints", "transport failure retains the cursor"] as const)("%s", async scenario => {
-    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
     const pending: { cursor?: string; finish: (result: Outcome<{ page: Page<number> }>) => void }[] = [];
     pages.observe(notify => { hint = notify; return { close() {} }; }, cursor => new Promise(finish => pending.push({ cursor, finish })));
@@ -109,7 +119,7 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
   it("replays the full loaded prefix after more crosses 128 empty pages", async () => {
-    const pages = new PageRun<number>(new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => new FakeTransport() }), n => n, "bad cursor");
+    const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
     let reads = 0;
     pages.observe(notify => { hint = notify; return { close() {} }; }, async cursor => {
@@ -128,4 +138,30 @@ describe("PageRun continuation", () => {
     expect(pages.state.value).toMatchObject({ items: [1], cursor: undefined, loading: false, complete: true });
     pages.close();
   });
+});
+
+it("publishes unavailable with an accepted ordinary cut and revalidates on the same owner", async () => {
+  const { t, data, open } = fixture();
+  type Reply = (result: Outcome<{ page: Page<number> }>) => void;
+  let next!: Reply;
+  let accept!: () => void;
+  const acceptance = () => new Promise<void>(resolve => { accept = resolve; });
+  const pages = new PageRun<number>(data, n => n, "bad cursor", () => accept());
+  pages.observe(data.threadContext("test-thread"), () => new Promise(resolve => { next = resolve; }));
+  try {
+    expect(pages.state.value).toMatchObject({ transportReady: false, emptyAllowed: false });
+    open();
+    const first = acceptance();
+    next({ ok: true, value: { page: { items: [] } } });
+    await first;
+    expect(pages.state.value).toMatchObject({ transportReady: true, emptyAllowed: true });
+    t.drop();
+    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: false, emptyAllowed: false });
+    open();
+    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: true, loading: true, emptyAllowed: false });
+    const revalidated = acceptance();
+    next({ ok: true, value: { page: { items: [1] } } });
+    await revalidated;
+    expect(pages.state.value).toMatchObject({ items: [1], transportReady: true, emptyAllowed: false });
+  } finally { pages.close(); data.stop(); }
 });

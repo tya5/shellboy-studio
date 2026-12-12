@@ -12,6 +12,8 @@ export interface AppListState {
   loading: boolean;
   loaded: boolean;
   complete: boolean;
+  emptyAllowed: boolean;
+  unavailable: boolean;
   /** The Thread these apps were read for. */
   thread: string | undefined;
   apps: AppInfo[];
@@ -108,20 +110,20 @@ type CataloguePage = AppPage & { cursor: string | undefined };
 
 export class AppsModel {
   private readonly catalogue: PageRun<CataloguePage>;
-  private readonly scope = signal<{ thread: string | undefined; owner: ReturnType<ShellboyData["owner"]["peek"]> } | undefined>(undefined);
+  private scope?: { thread: string | undefined; owner: string | null | undefined };
   readonly list = computed<AppListState>(() => {
     const page = this.catalogue.state.value;
-    const thread = this.scope.value?.thread;
+    const thread = page.context?.threadId;
     const busy = page.refreshing || page.loadingMore || (page.loading && !page.loaded);
     return {
-      thread, loaded: !!page.loaded, complete: page.complete === true, loading: !!page.refreshing || (page.loading && !page.loaded),
+      thread, unavailable: page.transportReady === false, emptyAllowed: page.emptyAllowed === true, loaded: !!page.loaded, complete: page.complete === true, loading: !!page.refreshing || (page.loading && !page.loaded),
       get apps() {
         const apps = new Map<string, AppInfo>();
         for (const part of page.items) for (const app of part.apps) if (!apps.has(app.name)) apps.set(app.name, app);
         return [...apps.values()];
       },
       next: page.cursor, error: page.error,
-      canRefresh: thread !== undefined && !busy, canShowMore: page.cursor !== undefined && !busy,
+      canRefresh: thread !== undefined && page.transportReady === true && !busy, canShowMore: page.cursor !== undefined && page.transportReady === true && !busy,
     };
   });
   readonly tabs: Signal<readonly OpenApp[]> = signal([]);
@@ -132,25 +134,24 @@ export class AppsModel {
 
 
   constructor(private readonly ops: Operations, private readonly data: ShellboyData) {
-    this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance");
+    this.catalogue = new PageRun(data, page => page.cursor ?? "", "App catalogue continuation did not advance",
+      undefined, pages => pages.every(page => page.apps.length === 0));
   }
 
   leaveCatalogue(): void {
     this.catalogue.close();
-    this.scope.value = undefined;
+    this.scope = undefined;
   }
 
-  ensure(thread: string | undefined, owner: ReturnType<ShellboyData["owner"]["peek"]>): void {
-    const current = this.scope.peek();
+  ensure(thread: string | undefined, owner: string | null | undefined): void {
+    const current = this.scope;
     if (current && current.thread === thread && current.owner === owner) return;
-    this.leaveCatalogue();
-    this.scope.value = { thread, owner };
+    this.scope = { thread, owner };
     const context = thread === undefined ? undefined : this.data.threadContext(thread);
     this.catalogue.observe(context ?? (notify => {
       const unsubscribe = this.data.listHint.subscribe(notify);
       return { close: unsubscribe };
-    }), async (cursor, cancel, lease, refresh) => {
-      if (refresh) this.data.reads.invalidate(thread ?? LIST_READ_SCOPE);
+    }), async (cursor, cancel, lease) => {
       const out = await this.ops.appsList(context, cursor, { retain: { scope: thread ?? LIST_READ_SCOPE, lease }, cancel });
       return out.ok ? { ok: true, value: { page: { items: [{ ...out.value, cursor }], next_cursor: out.value.next } } } : out;
     });

@@ -488,7 +488,7 @@ describe("resync, restart and loss", () => {
       try { t.ownerError(reconnectCall.id, "io_failed"); await rejected.promise; }
       finally { rejected.dispose(); }
       const retry = first();
-      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude");
+      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry");
       await accept(retry, "retried");
       expect(await retried).toEqual(["retried"]);
       expect(page()).toMatchObject({ items: ["retried"], partial: false, error: undefined });
@@ -1367,6 +1367,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     respondAsOwner(t, db);
     const initial = reserveIndex(t, band);
     const ids = band === "archive" ? data.archivedThreadIds : data.listThreadIds;
+    const view = band === "archive" ? data.archivedList : data.threadList;
     const first = signalArrival(() => ids.value.includes("first") ? true : undefined);
     const latest = signalArrival(() => ids.value.includes("second") ? true : undefined);
     const accepted = new Set<string>();
@@ -1383,10 +1384,11 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       const extension = reserveIndex(t, band, "fresh-cursor");
       t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
       expect(ids.value).toEqual(["first"]);
-      expect(t.calls("thread.list").filter(indexBand(band))).toEqual([page, held]);
+      expect(view.value).toMatchObject({ action: "more", actionBusy: true });
       expect(t.cancels()).not.toContain(held.id);
       t.ok(held.id, { items: [summary("obsolete")] });
       const rebuilt = await restart;
+      expect(view.value).toMatchObject({ action: "more", actionBusy: true });
       t.ok(rebuilt.id, { items: [summary("first")], next_cursor: "fresh-cursor" });
       const tail = await extension;
       t.ok(tail.id, { items: [summary("second")] });
@@ -1394,11 +1396,10 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       await more;
       expect(ids.value).toEqual(["first", "second"]);
       expect(accepted).toEqual(new Set(["first", "second"]));
-      expect(t.calls("thread.list").filter(indexBand(band))).toEqual([page, held, rebuilt, tail]);
     } finally { latest.dispose(); first.dispose(); observe(); sidebar.close(); data.stop(); }
   });
 
-  it("rebuilds Show more after a depth-one mixed-hint shape refresh keeps the old boundary", async () => {
+  it("requires a named refresh before More when the shape read keeps a stale boundary", async () => {
     const { data, t, db } = await setup();
     respondAsOwner(t, db);
     const initial = reserveIndex(t, "main");
@@ -1422,15 +1423,19 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       t.ok(shapePage.id, { items: [summary("new-head")], next_cursor: "fresh-cursor" });
       await shaped.promise;
       expect(data.threadList.value.nextCursor).toBe("old-cursor");
+      expect(data.threadList.value.action).toBe("refresh");
+      await data.loadMoreThreads();
+      expect(data.threadList.value.action).toBe("refresh");
+      // Refresh can use the retained first page from the shape read.
+      await data.readThreadListAction("main", "refresh");
+      expect(data.threadList.value.action).toBe("more");
       const next = reserveIndex(t, "main", "fresh-cursor");
       const more = data.loadMoreThreads();
-      // The rebuild can reuse the retained first page from the shape read.
       const tail = await next;
       t.ok(tail.id, { items: [summary("between-boundaries"), summary("old-head")] });
       await complete.promise;
       await more;
       expect(data.listThreadIds.value).toEqual(["new-head", "between-boundaries", "old-head"]);
-      expect(t.calls("thread.list").filter(indexBand("main"))).toEqual([page, shapePage, tail]);
     } finally { archiveReady.dispose(); first.dispose(); shaped.dispose(); complete.dispose(); sidebar.close(); data.stop(); }
   });
   it("a hint refreshes the loaded prefix without adding more pages", async () => {
@@ -1831,3 +1836,27 @@ function mustOpen<T>(result: Outcome<T>): T {
   if (!result.ok) throw new Error(result.error.message);
   return result.value;
 }
+
+it("publishes sidebar Empty only for the settled complete accepted cut", async () => {
+  const { data, t, db } = await setup();
+  respondAsOwner(t, db);
+  const first = reserveIndex(t, "main");
+  const sidebar = data.trackThreadList();
+  const view = () => data.threadList.value;
+  const empty = signalArrival(() => view().emptyAllowed ? true : undefined);
+  try {
+    t.ok((await first).id, { items: [] });
+    await empty.promise;
+    const refresh = reserveIndex(t, "main");
+    const revalidating = data.refreshThreadList();
+    expect(view()).toMatchObject({ loading: true, loaded: true, complete: true, emptyAllowed: false });
+    t.ok((await refresh).id, { items: [], next_cursor: "empty-prefix" });
+    await revalidating;
+    expect(view()).toMatchObject({ complete: false, emptyAllowed: false, nextCursor: "empty-prefix" });
+    const tail = reserveIndex(t, "main", "empty-prefix");
+    const more = data.loadMoreThreads();
+    t.ownerError((await tail).id, "cursor_expired", "Expired");
+    await more;
+    expect(view()).toMatchObject({ loaded: true, complete: false, emptyAllowed: false, nextCursor: undefined });
+  } finally { empty.dispose(); sidebar.close(); data.stop(); }
+});

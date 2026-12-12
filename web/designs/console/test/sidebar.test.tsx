@@ -582,19 +582,30 @@ it("combines visible sidebar filters and continues the owner's filtered All page
     expect(links("All")).toEqual([]);
     expect(links("Pinned")).toEqual(["lead"]);
     expect(links("Archived")).toEqual(["archived"]);
-    await act(async () => {
-      [...band("All").querySelectorAll("button")].find(button => buttonAccessibleName(button) === "Show more threads")!.click();
-      await settle(f.t, f.db);
-    });
+    const more = () => [...band("All").querySelectorAll("button")].find(button => buttonAccessibleName(button) === "Show more threads");
+    const opener = more()!;
+    const receipt = f.t.request("thread.list", call => (call.args as { cursor?: string }).cursor === "owner-next");
+    await act(async () => { opener.focus(); opener.click(); });
+    const call = await receipt;
+    expect(more()).toBe(opener);
+    expect(document.activeElement).toBe(opener);
+    expect(opener.getAttribute("aria-disabled")).toBe("true");
+    const accepted = signalArrival(() => f.data.listThreadIds.value.includes("later") ? true : undefined);
+    try {
+      await act(async () => { f.t.ok(call.id, { items: [f.db.threads.later] }); await accepted.promise; });
+    } finally { accepted.dispose(); }
     expect(links("All")).toEqual(["later"]);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it("hides previous Pinned and Archive rows while new band reads are held or refused", async () => {
+it.each([
+  { from: {}, to: { tags: ["new"] }, next: "matching", old: ["lead", "archived"] },
+  { from: { query: "search" }, to: {}, next: "matching", old: ["lead", "archived"] },
+])("retires old sidebar cuts before accepting the replacement filter $to", async ({ from, to, next, old }) => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.tags"], configure(db) {
     db.threads = {
-      lead: summary("lead", { tags: ["pin"] }),
-      archived: summary("archived", { archived_at: "2024-01-01T00:00:00Z" }),
+      lead: summary("lead", { title: "search lead", tags: ["pin"] }),
+      archived: summary("archived", { title: "search archived", archived_at: "2024-01-01T00:00:00Z" }),
       matching: summary("matching", { tags: ["new"] }),
     };
     db.details.lead = details("lead");
@@ -604,37 +615,31 @@ it("hides previous Pinned and Archive rows while new band reads are held or refu
   prefs.value = { ...prefs.peek(), sidebarClosedBands: [] };
   const context = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
   const row = (id: string) => host.querySelector(`.side-list a[href="#/conversation/${id}"]`);
-  const pending = () => f.t.calls("thread.list").filter(call => !f.db.answered.has(call.id));
-  const expectNewScope = () => {
-    expect(row("matching")).not.toBeNull();
-    expect.soft(row("lead")).toBeNull();
-    expect.soft(row("archived")).toBeNull();
-  };
+  const isReplacement = (args: ThreadListArgs) => !args.thread_ids && !args.state && args.query === undefined
+    && (to.tags?.every(tag => args.tags?.includes(tag)) ?? true);
+  const clock = manualScheduler();
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    expect(row("lead")).not.toBeNull();
-    expect(row("archived")).not.toBeNull();
-    await act(async () => {
-      f.data.setListFilter({ tags: ["new"] });
-      await flush();
-      const all = pending().find(call => (call.args as { tags?: string[] }).tags?.join() === "new")!;
-      const result = f.db.answer(all);
-      if (!result.ok) throw new Error("fixture All read failed");
-      f.db.answered.add(all.id);
-      f.t.ok(all.id, result.result);
-      await flush();
-    });
-    const bands = pending().filter(call => (call.args as { tags?: string[] }).tags?.includes("new"));
-    expect(bands.map(call => (call.args as { archived: string }).archived)).toEqual(expect.arrayContaining(["only", "include"]));
-    expectNewScope();
-    await act(async () => {
-      for (const band of bands) {
-        f.db.answered.add(band.id);
-        f.t.ownerError(band.id, "invalid_args", "Fixture refused this band");
-      }
-      await settle(f.t, f.db);
-    });
-    expectNewScope();
+    await act(async () => { render(<App context={context} />, host, clock.scheduler); await settle(f.t, f.db); });
+    await act(async () => { f.data.setListFilter(from); await settle(f.t, f.db); });
+    f.data.reads.clear(); // Require a wire reply for the replacement, even when clearing back to the initial query.
+    for (const id of old) expect(row(id)).not.toBeNull();
+    const mainRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && !(call.args as ThreadListArgs).archived);
+    const archiveRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && (call.args as ThreadListArgs).archived === "only");
+    const pinnedRead = f.t.request("thread.list", call => isReplacement(call.args as ThreadListArgs) && (call.args as ThreadListArgs).archived === "include");
+    await act(async () => f.data.setListFilter(to));
+    const main = await mainRead;
+    for (const id of old) expect(row(id)).toBeNull();
+    expect(row(next)).toBeNull();
+    const accepted = signalArrival(() => f.data.listThreadIds.value.includes(next) ? true : undefined);
+    try {
+      await act(async () => { f.t.ok(main.id, { items: [f.db.threads[next]] }); await accepted.promise; });
+    } finally { accepted.dispose(); }
+    const bands = await Promise.all([archiveRead, pinnedRead]);
+    expect(row(next)).not.toBeNull();
+    for (const id of old) expect(row(id)).toBeNull();
+    await act(async () => { for (const band of bands) f.t.ownerError(band.id, "invalid_args", "Fixture refused this band"); });
+    expect(row(next)).not.toBeNull();
+    for (const id of old) expect(row(id)).toBeNull();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1429,7 +1434,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     act(() => show({ ...empty, action: "retry", error: { kind: "owner", code: "io_failed", message: "fixture" } }));
     expect(status()?.textContent).toBe(labels.failure);
     act(() => { button()!.focus(); button()!.click(); });
-    expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" });
+    expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "retry");
     await act(async () => { show({ ...prefix, partial: false }); accept(["accepted"]); });
     expect(status()).toBeNull();
     expect(button()).toBeNull();

@@ -48,13 +48,13 @@ export function renderSpeakerFacts(speaker: Speaker, title: Parameters<typeof sp
 }
 
 type ReplySide = "owed_by" | "asked_by";
-export function SidePanelReplySection({ side, count, resource, disconnected, readError, t, children }: {
+export function SidePanelReplySection({ side, count, resource, disconnected, readError, emptyAllowed, t, children }: {
   side: ReplySide; count?: { count: number; exact: boolean }; resource: Resource; disconnected: boolean;
-  readError?: string; t: Translate; children: ComponentChildren;
+  readError?: string; emptyAllowed: boolean; t: Translate; children: ComponentChildren;
 }) {
   const owed = side === "owed_by";
   return <PanelSection label={t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count?.count}
-    resource={resource} disconnected={disconnected} partial={count?.exact === false} loadingLabel={t("common.loading")}
+    resource={resource} disconnected={disconnected} partial={count?.exact === false} emptyAllowed={emptyAllowed} loadingLabel={t("common.loading")}
     unavailableLabel={readError ?? t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
     empty={{ role: owed ? "empty.panelReplies" : "empty.panelAwaiting", title: t(owed ? "panel.empty.owed" : "panel.empty.asked"), body: t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody") }}>
     {children}

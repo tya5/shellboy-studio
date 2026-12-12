@@ -18,21 +18,20 @@ export function panelContinuation(t: Translate, page: Parameters<typeof pageCont
   return { disabled: block !== undefined, disabledReason: block === undefined ? undefined : t(block === "unavailable" ? "common.notReadable" : "common.loadingRows") };
 }
 
-export function PanelSection({ label, count, action, resource, disconnected, partial, loadingLabel, empty, unavailableLabel, refreshFailedLabel, headingRef, children }: {
+export function PanelSection({ label, count, action, resource, disconnected, partial, loadingLabel, emptyAllowed, empty, unavailableLabel, refreshFailedLabel, headingRef, children }: {
   headingRef?: Ref<HTMLHeadingElement>; label: string; count?: number; action?: ComponentChildren;
   resource?: SectionRead;
   disconnected?: boolean;
-  partial?: boolean; loadingLabel: string; empty: { role: Extract<IconRole, `empty.${string}`>; title: string; body?: string }; unavailableLabel?: string; refreshFailedLabel?: string;
+  partial?: boolean; emptyAllowed?: boolean; loadingLabel: string; empty: { role: Extract<IconRole, `empty.${string}`>; title: string; body?: string }; unavailableLabel?: string; refreshFailedLabel?: string;
   children?: ComponentChildren;
 }) {
-  const loaded = resource?.value !== undefined;
   const readStatus = panelReadStatus(resource, disconnected, partial);
   const status = readStatus === undefined ? undefined : { loading: loadingLabel, unavailable: unavailableLabel, refreshFailed: refreshFailedLabel }[readStatus];
   return <Section inspectorHeading headingRef={headingRef} title={label} count={partial && count !== undefined ? `${count}+` : count} actions={action} compactActions={!!action}>
     <SectionBody>
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
-    {!count && !partial && loaded ? <EmptyState compact {...empty} /> : null}
+    {(emptyAllowed === undefined ? !count && !partial && resource?.value !== undefined : emptyAllowed && !disconnected) ? <EmptyState compact {...empty} /> : null}
     </SectionBody>
   </Section>;
 }

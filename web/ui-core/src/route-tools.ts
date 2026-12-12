@@ -47,8 +47,9 @@ export function bindRouteTools(ports: Ports) {
   disposers.push(
     effect(() => {
       const route = ports.route.value;
-      if (route.view !== "apps" || ports.connection.value !== "connected") { ports.apps.leaveCatalogue(); return; }
-      ports.apps.ensure(route.threadId, ports.data.owner.value);
+      if (route.view !== "apps") { ports.apps.leaveCatalogue(); return; }
+      const owner = ports.data.sidebarOwner.value;
+      if (owner !== undefined) ports.apps.ensure(route.threadId, owner);
     }),
     effect(() => {
       const route = ports.route.value;

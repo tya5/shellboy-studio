@@ -113,11 +113,11 @@ Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
 
 - First load: no value yet; show loading while the read runs.
 - Value: show the settled rows and count.
-- Empty: show the empty line only for a settled, complete empty result.
-- Refresh in flight: keep the last display, including its count, empty line, or
-  prior failure notice. PageRun retains the last result and error during a replacement read. Freshness flags must not drive captions or hide content.
-- Refresh failed or disconnected: show the failure beside the kept result,
-  including a kept empty line. Without a prior result, show only the read failure.
+- Empty: paged sections use `emptyAllowed` from their read projection.
+- Refresh in flight: keep the last rows and count. Do not reconstruct an empty
+  caption from retained rows, coverage or cursor fields.
+- Refresh failed or disconnected: keep the accepted rows and show the failure.
+  A paged section does not show a settled-empty caption in this state.
 
 Read-backed empty lines (#303):
 

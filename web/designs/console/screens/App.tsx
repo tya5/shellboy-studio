@@ -57,7 +57,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"]): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
+type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
 export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
@@ -96,7 +96,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
         if (disabled || claim.peek().kind !== "idle") return;
         const token = document.activeElement === opener.current ? {} : undefined;
         if (token) claim.value = { kind: "pending", token };
-        void requestPage(node.query).then(accepted => {
+        void requestPage(node.query, action === "retry" ? "retry" : "more").then(accepted => {
           const current = claim.peek();
           if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
         });
@@ -438,13 +438,15 @@ function AppSurface({ context }: { context: DesignContext }) {
             };
             return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
               onFold={add => setFold("sidebarClosedBands", group.key, add)}
-              rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
-              continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
-                ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
-                : t("threads.capped")}</div> : null} />;
+              rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+              continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
+                <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => {
+                  const action = pages.action;
+                  if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
+                }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;
           })}
         </div>
-        <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.loaded && !listed?.length && !list.nextCursor} filtered={!!(query || activeFilters.length)} t={t} />
+        <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.emptyAllowed === true} filtered={!!(query || activeFilters.length)} t={t} />
       </div>,
   };
 
