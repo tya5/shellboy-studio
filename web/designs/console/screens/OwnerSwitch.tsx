@@ -1,3 +1,4 @@
+import type { OwnerContext } from "../../../data/src";
 import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
@@ -7,13 +8,12 @@ import { AppSidebarListStatus } from "./AppFrame";
 import { Composer } from "../system/components/Composer";
 import { ListRow } from "../system/components/ListRow";
 import { Message } from "../system/components/Message";
-export function OwnerPicker({ context }: { context: DesignContext }) {
-  const owners = context.owners, remote = owners?.remote.value;
-  const t = context.model.t.value;
-  if (!owners || !remote) return null;
+export function OwnerPicker({ remote, selected, select, t }: {
+  remote: OwnerContext; selected?: OwnerContext; select(owner?: OwnerContext): void; t: DesignContext["model"]["t"]["value"];
+}) {
   return <div class="side-search"><Field id="owner-picker" as="select" label={t("owners.picker")}
-    value={owners.selected.value ? "remote" : "local"}
-    onSelectChange={value => owners.select(value === "remote" ? remote : undefined)}
+    value={selected === remote ? "remote" : "local"}
+    onSelectChange={value => select(value === "remote" ? remote : undefined)}
     options={[{ value: "local", label: t("owners.local") }, { value: "remote", label: new URL(remote.endpoint).host }]} /></div>;
 }
 

@@ -1,6 +1,6 @@
 import { batch } from "@preact/signals-core";
 import { useEffect, useState } from "preact/hooks";
-import type { OwnerContext, ThreadContext } from "../../../data/src/owner-context";
+import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
 import type { ShellboyData } from "../../../data/src/store";
 import type { DesignContext } from "../../../ui-core/src";
@@ -49,15 +49,15 @@ export function CombinedAwaiting({ bindings, t }: { bindings: readonly AwaitingB
   return <>{bindings.map(binding => <AwaitingSection key={binding.owner.endpoint} binding={binding} t={t} />)}</>;
 }
 
-export function AwaitingPlacement({ context, close }: { context: DesignContext; close(): void }) {
+export function AwaitingPlacement({ model, owners, local, remote, close }: {
+  model: DesignContext["model"]; owners: NonNullable<DesignContext["owners"]>;
+  local: OwnerContext; remote: OwnerContext; close(): void;
+}) {
   const [open, setOpen] = useState(false);
-  const { model, owners } = context;
-  const remote = owners?.remote.value;
   const t = model.t.value;
-  if (!owners || !remote) return null;
   const data = owners.session.value?.data;
   const bindings: readonly AwaitingBinding[] = [
-    { owner: model.data.ownerContext, label: t("owners.local"), data: model.data,
+    { owner: local, label: t("owners.local"), data: model.data,
       open: thread => {
         if (!model.data.acceptedAwaitingThread(thread)) return;
         batch(() => { owners.select(); model.openThread(thread.threadId); });

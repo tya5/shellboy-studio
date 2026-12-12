@@ -139,8 +139,9 @@ The person opens **Settings > Appearance > Layout files** and selects it.
 Writing never applies a layout. A rejected file falls back to the default; **Use
 default design** clears the selection without affecting the theme.
 
-Version 1 has five named regions. Keep the default parts once in their shown
-regions. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
+Version 1 has five named regions. Keep the required parts once in their shown
+regions. The sidebar parts `owner-picker` and `awaiting` are optional in authored
+layouts; the built-in layout includes both. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
 are reserved. There are at most 64 nodes and two levels of containers. Append
 `app` parts after the built-in sidebar or footer parts. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
@@ -155,6 +156,7 @@ example Thread ID with the ID of the App's owning Thread):
   "version": 1,
   "regions": {
     "leftSidebar": [
+      {"part":"owner-picker"}, {"part":"awaiting"},
       {"part":"thread-tools"}, {"part":"thread-list"},
       {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
     ],

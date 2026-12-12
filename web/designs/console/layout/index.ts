@@ -1,9 +1,7 @@
-import { parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
+import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
-const sidebar = ["thread-tools", "thread-list"] as const;
 const inspector = ["decisions", "activity", "thread"] as const;
-export type SidebarPart = typeof sidebar[number];
 export type InspectorTabPart = typeof inspector[number];
 
 /** A region with exclusive parts requires one renderer admission per part, in input order. */
@@ -25,10 +23,18 @@ function admitApps<T extends LayoutPart>(nodes: readonly LayoutNode[], required:
   return Object.freeze([...fixed, ...apps.map(node => Object.freeze({ ...node, params: Object.freeze({...node.params}) }))]);
 }
 
+function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"] | undefined {
+  const firstApp = nodes.findIndex(node => "name" in node);
+  const fixed = nodes.slice(0, firstApp < 0 ? nodes.length : firstApp);
+  const supported = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS.filter(part =>
+    fixed.some(node => "part" in node && node.part === part))];
+  return admitApps(nodes, supported);
+}
+
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
   const tabs = regions.rightSidebar[0];
   if (regions.rightSidebar.length !== 1 || !tabs || !("container" in tabs) || tabs.container !== "tabs") return;
-  const leftSidebar = admitApps(regions.leftSidebar, sidebar);
+  const leftSidebar = admitSidebar(regions.leftSidebar);
   const rightSidebar = admit(tabs.children, inspector);
   const main = admit(regions.main, ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
