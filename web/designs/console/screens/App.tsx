@@ -1,5 +1,6 @@
 import { AwaitingPlacement } from "./Awaiting";
 import { OwnerPicker, RemoteConversation, RemoteThreadList } from "./OwnerSwitch";
+import { LayoutAppHost } from "./LayoutApp";
 import { resolveConsoleLayout, type SidebarPart } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
@@ -117,7 +118,9 @@ function AppSurface({ context }: { context: DesignContext }) {
   const model = context.model;
   const remote = context.owners?.selected.value ? context.owners : undefined;
   const layoutSource = context.prefs.value.layout;
-  const { layout, rejection } = useMemo(() => resolveConsoleLayout(layoutSource), [layoutSource]);
+  const fileRejection = context.layoutFiles?.rejection.value;
+  const layoutSource = fileRejection ? undefined : context.layoutFiles?.source.value ?? context.prefs.value.layout;
+  const { layout, rejection: invalidLayout } = useMemo(() => resolveConsoleLayout(layoutSource), [layoutSource]);
   const renameThread = useRef<() => void>(null);
   const instructionsOwner = model.data.owner.value;
   const instructionsScope = { thread: model.handle.value?.threadId,
@@ -390,7 +393,8 @@ function AppSurface({ context }: { context: DesignContext }) {
     record={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
     trouble={!chrome.detached && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
     onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection)} />;
-  const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>}>
+  const rejection = fileRejection ?? invalidLayout;
+  const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles ? context.layoutFiles.reset() : context.setPrefs({ layout: undefined })}>{t("layout.reset")}</Button>}>
     {t("layout.rejected", { reason: t(`layout.reason.${rejection}`) })}
   </Notice>;
   if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
@@ -461,10 +465,10 @@ function AppSurface({ context }: { context: DesignContext }) {
         <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
           destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
           selection={remote ? undefined : threadSelection.start()}
-          footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
+          footer={<>{!remote && layout.leftSidebar.map(part => typeof part === "string" ? null : <LayoutAppHost key={part.name} context={context} spec={part} hidden={!narrow && !!context.prefs.value.navCollapsed} />)}<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter></>}>
           <OwnerPicker context={context} />
           <AwaitingPlacement context={context} close={closeDrawer} />
-          {remote ? <RemoteThreadList context={context} owners={remote} close={closeDrawer} /> : layout.leftSidebar.map(part => <Fragment key={part}>{sidebarParts[part]()}</Fragment>)}
+          {remote ? <RemoteThreadList context={context} owners={remote} close={closeDrawer} /> : layout.leftSidebar.map(part => typeof part === "string" ? <Fragment key={part}>{sidebarParts[part]()}</Fragment> : null)}
         </AppSidebar>
         <div class="main">
           {layout.header.map(part => <Fragment key={part}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
@@ -495,7 +499,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorTabs={layout.rightSidebar} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
           </section>)}
-          {layout.footer.map(part => <Fragment key={part}>{statusFooter}</Fragment>)}
+          {layout.footer.map(part => typeof part === "string" ? <Fragment key={part}>{statusFooter}</Fragment> : <LayoutAppHost key={part.name} context={context} spec={part} />)}
           <nav class="tabbar" aria-label={t("nav.views")}>
             <NavItem {...inboxNav} />
             <NavItem {...conversationNav} />

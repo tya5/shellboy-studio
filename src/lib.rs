@@ -29,6 +29,7 @@ mod path_picker;
 pub mod startup_attempt;
 mod thread_export;
 
+mod layout_files;
 pub mod live;
 mod login_startup;
 pub mod owner;

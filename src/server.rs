@@ -122,6 +122,8 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         .route("/auth-mode", get(auth_mode::<O>))
         .route("/themes/verify", post(crate::themes::verify::<O>))
         .route("/themes", get(crate::themes::catalog::<O>))
+        .route("/layout-files", get(crate::layout_files::list::<O>))
+        .route("/layout-files/{id}", get(crate::layout_files::file::<O>))
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))
         .route(

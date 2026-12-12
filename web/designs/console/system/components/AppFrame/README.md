@@ -10,3 +10,7 @@ Hosts an app's page in a sandboxed iframe without `allow-same-origin`, so the pa
 Styles are colocated in `system/components/AppFrame/style.css`.
 
 Styles: style.css in this directory
+
+Layout Apps (#439) use this same frame inside CompactApp, after the bridge
+qualifies the launch against the installed App, exact owner and Thread. Never
+pass a URL or a sandbox override from a layout document.

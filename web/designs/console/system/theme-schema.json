@@ -83,6 +83,8 @@
     "size-range-end-width": {"kind":"number","min":2.25,"max":3.75,"unit":"px","default":3},
     "size-range-end-height": {"kind":"number","min":7.5,"max":12.5,"unit":"px","default":10},
     "size-question-answer-min": {"kind":"number","min":48,"max":80,"unit":"px","default":64},
+    "size-layout-app-compact": {"kind":"number","min":112,"max":112,"unit":"px","default":112},
+    "size-layout-app-regular": {"kind":"number","min":168,"max":168,"unit":"px","default":168},
     "size-app-tab-max": {"kind":"number","min":180,"max":300,"unit":"px","default":240},
     "size-app-instance-name": {"kind":"number","min":90,"max":150,"unit":"px","default":120},
     "size-code-copy-room": {"kind":"number","min":54,"max":90,"unit":"px","default":72},

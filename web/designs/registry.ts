@@ -4,7 +4,7 @@ import type { StandaloneLaunch } from "../ui-core/src/app-launch-route";
 import type { DesignContext, DesignManifest, DesignModule } from "../ui-core/src";
 
 export interface RegisteredDesign extends DesignManifest {
-  load(): Promise<DesignModule & { mountStandalone(target: HTMLElement, context: DesignContext, launch?: StandaloneLaunch): void }>;
+  load(): Promise<DesignModule & { layoutRejection(source: string): import("../ui-core/src/layout").LayoutRejection | undefined; mountStandalone(target: HTMLElement, context: DesignContext, launch?: StandaloneLaunch): void }>;
 }
 
 export const DESIGNS: readonly RegisteredDesign[] = [

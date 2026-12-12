@@ -98,6 +98,10 @@
   --size-range-end-height: 10px;
   /* Minimum QuestionCard reply textarea height in Inbox and Conversation. */
   --size-question-answer-min: 64px;
+  /* Compact embedded App height, owned by the shell. */
+  --size-layout-app-compact: 112px;
+  /* Regular embedded App height, owned by the shell. */
+  --size-layout-app-regular: 168px;
   /* Maximum width of an Apps tab. */
   --size-app-tab-max: 240px;
   /* Width of the Apps instance-name input. */
@@ -289,6 +293,10 @@
   --size-range-end-height: 10px;
   /* Minimum QuestionCard reply textarea height in Inbox and Conversation. */
   --size-question-answer-min: 64px;
+  /* Compact embedded App height, owned by the shell. */
+  --size-layout-app-compact: 112px;
+  /* Regular embedded App height, owned by the shell. */
+  --size-layout-app-regular: 168px;
   /* Maximum width of an Apps tab. */
   --size-app-tab-max: 240px;
   /* Width of the Apps instance-name input. */

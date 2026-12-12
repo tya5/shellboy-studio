@@ -39,6 +39,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     const selected = applied.value;
     return settings.design === "console" && selected?.id === settings.customTheme ? selected : undefined;
   });
+  const frameTheme = computed(() => active.value ? { theme: "console", tokens: active.value.tokens } : { theme: prefs.value.theme });
   const appliedId = computed(() => active.value?.id);
   let restoreId = prefs.peek().customTheme;
   let scan: AbortController | undefined;
@@ -91,7 +92,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   }
 
   return {
-    catalogue, appliedId, rejection, verifying, closeCatalogue,
+    catalogue, frameTheme, appliedId, rejection, verifying, closeCatalogue,
     async refresh() {
       closeCatalogue();
       const request = new AbortController();

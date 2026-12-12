@@ -1,6 +1,6 @@
 import { effect } from "@preact/signals-core";
 import { useSignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { DesignContext, OpenApp } from "../../../ui-core/src";
 import { appTabKey } from "../../../ui-core/src/apps";
 import { standalonePath, type StandaloneLaunch } from "../../../ui-core/src/app-launch-route";
@@ -15,7 +15,9 @@ export function StandaloneApp({ context, launch }: { context: DesignContext; lau
   const { model } = context;
   const { apps, data } = model;
   const t = model.t.value;
-  const frame = useAppFrameRelay(model, context.prefs.value.theme);
+  const builtin = context.prefs.value.theme;
+  const fallback = useMemo(() => ({theme: builtin}), [builtin]);
+  const frame = useAppFrameRelay(model, context.customThemes?.frameTheme?.value ?? fallback);
   const accepted = useSignal<OpenApp>();
   const retired = useSignal(false);
   const opener = useRef<HTMLAnchorElement>(null);

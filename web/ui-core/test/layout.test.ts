@@ -27,3 +27,11 @@ it("bounds UTF-8 input and distinguishes malformed JSON", () => {
   expect(parseLayout("[")).toEqual({ok: false, reason: "json"});
   expect(parseLayout("\u00e9".repeat(MAX_LAYOUT_BYTES / 2 + 1))).toEqual({ok: false, reason: "size"});
 });
+
+it("accepts an App descriptor but rejects URL, owner, styling and non-string launch input", () => {
+  const node = {part: "app", name: "usage-monitor", threadId: "known-thread", height: "compact", params: {period: "week"}};
+  expect(validateLayout(layout([node])).ok).toBe(true);
+  for (const extra of [{url: "/app"}, {owner: "localhost"}, {height: 112}, {params: {period: 7}}]) {
+    expect(validateLayout(layout([{...node, ...extra}]))).toEqual({ok: false, reason: "format"});
+  }
+});

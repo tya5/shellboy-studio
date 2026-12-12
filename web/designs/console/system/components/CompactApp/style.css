@@ -1,0 +1,4 @@
+.compact-app{display:flex;flex-direction:column;flex:none;min-width:0;overflow:auto;max-block-size:25dvh;background:var(--panel);border-block-start:1px solid var(--line)}
+.compact-app-compact{block-size:var(--size-layout-app-compact)}
+.compact-app-regular{block-size:var(--size-layout-app-regular)}
+.compact-app[hidden]{display:none}
