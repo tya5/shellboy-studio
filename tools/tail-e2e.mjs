@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { writeSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter, once } from 'node:events';
@@ -33,9 +34,29 @@ let replacing;
 let ownerReady = false;
 let thread;
 let sessionId;
+let phase = 'attach the exact page';
+let lastObservation;
+// The Python watchdog can kill the driver before Node's catch/finally runs.
+// Keep the latest phase and changed measurements in inherited stderr.
+function diagnostic(message) {
+  writeSync(2, `Tail witness: ${message}\n`);
+}
+function enter(next) {
+  phase = next;
+  lastObservation = undefined;
+  diagnostic(phase);
+}
+diagnostic(phase);
 const browser = launchChrome(chromeBin, profile, response => {
   if (response.sessionId !== sessionId || !sessionId) return;
   try {
+    if (response.method === 'Runtime.bindingCalled' && response.params.name === 'tailWitnessGeometry') {
+      const { payload } = response.params;
+      if (payload !== lastObservation) {
+        lastObservation = payload;
+        diagnostic(`${phase}: ${payload}`);
+      }
+    }
     if (response.method === 'Network.responseReceived' && response.params.type === 'Document') {
       documentStatuses.set(response.params.loaderId, response.params.response.status);
     }
@@ -111,7 +132,6 @@ const browser = launchChrome(chromeBin, profile, response => {
 }, watchdog, () => events.emit('change'));
 
 let atFailure;
-let phase = 'attach the exact page';
 try {
   // Use the creation receipt, never discovery of an arbitrary browser tab.
   ({ sessionId } = await browser.attachStartupPage());
@@ -124,12 +144,13 @@ try {
     return response.result.value;
   }
   const evaluate = (fn, ...args) => browserValue(`(${fn})(...${JSON.stringify(args)})`);
-  function observeDom(predicate) {
+  function observeDom(predicate, observe) {
     return new Promise(resolve => {
       const names = ['focusin', 'input', 'scroll', 'resize', 'hashchange', 'transitionend'];
       const observer = new MutationObserver(check);
       function check() {
         const result = predicate();
+        observe?.();
         if (!result) return;
         observer.disconnect();
         for (const name of names) removeEventListener(name, check, true);
@@ -141,6 +162,22 @@ try {
     });
   }
   const dom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}))`, true);
+  function reportScrollGeometry() {
+    const view = document.querySelector('.convo .scroll');
+    const text = view?.querySelector('.message-markdown p');
+    const font = text && getComputedStyle(text);
+    const jump = [...document.querySelectorAll('button')].find(button =>
+      (button.getAttribute('aria-label') ?? button.innerText.trim()) === 'Jump to the newest');
+    const box = view?.getBoundingClientRect();
+    const hit = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    globalThis.tailWitnessGeometry(JSON.stringify({
+      viewport: [innerWidth, innerHeight], dpr: devicePixelRatio,
+      width: view?.clientWidth, height: view?.clientHeight, top: view?.scrollTop, extent: view?.scrollHeight,
+      centerInView: !!(hit && view.contains(hit)), jump: !!jump,
+      font: font?.fontFamily, lineHeight: font?.lineHeight, paragraphHeight: text?.getBoundingClientRect().height,
+    }));
+  }
+  const scrollDom = (fn, ...args) => browserValue(`(${observeDom})(() => (${fn})(...${JSON.stringify(args)}), ${reportScrollGeometry})`, true);
   // The shared Message surface renders saved, pending, and streamed prose alike.
   // Use node identity only for publication, not to filter the rendered sequence.
   const readState = () => {
@@ -256,6 +293,7 @@ try {
   const rendered = view => view.map(({ header, text }) => ({ header, text }));
   await call('Page.enable');
   await call('Runtime.enable');
+  await call('Runtime.addBinding', { name: 'tailWitnessGeometry' });
   await call('Network.enable');
   await call('Page.setLifecycleEventsEnabled', { enabled: true });
   // Keep the native socket and protocol; only close it when the reconnect scenario asks.
@@ -267,14 +305,14 @@ try {
       }
     };
   ` });
-  phase = 'load Studio and receive owner Hello';
+  enter('load Studio and receive owner Hello');
   const { errorText, loaderId } = await call('Page.navigate', { url: origin });
   assert(!errorText, errorText);
   const status = await eventValue(() => documentStatuses.get(loaderId));
   assert.equal(status, 200, 'Studio must serve an embedded frontend');
   await eventValue(() => ownerReady);
   const newThread = await waitTarget('New thread');
-  phase = 'create a Thread and open its composer';
+  enter('create a Thread and open its composer');
   const created = await observeAction('thread.create', () => true, () => click(newThread));
   assert.equal(created.reply.response?.ok, true, 'Core must acknowledge New Thread');
   thread = created.reply.response?.result?.thread_id;
@@ -287,27 +325,31 @@ try {
   }
   let idleAnswer;
   for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
-    phase = `${scenario}: prepare and send`;
+    enter(`${scenario}: prepare and send`);
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
     const busy = scenario !== 'idle' && scenario !== 'stream';
     let trimmed;
     if (scenario === 'scroll') {
+      enter('scroll: send and acknowledge seed');
       const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
       assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
-      phase = 'scroll: receive saved seed History';
+      enter('scroll: receive saved seed History');
       const saved = await savedPath(seed.receipt);
-      phase = 'scroll: reload and render the exact saved seed';
+      enter('scroll: reload and render the exact saved seed');
       await observeReload(uniqueContextId => browserValue(`(${observeDom})(() => {
         const answer = ${JSON.stringify(saved.answer)};
         return (${readState})().some(row => row.node === answer && row.text.includes('Scroll fixture paragraph'));
       })`, true, uniqueContextId));
     }
     if (busy) {
+      enter(`${scenario}: send and acknowledge fixture start`);
       const start = await send(`e2e ${scenario} start`);
       assert.equal(start.reply.response?.ok, true, `${scenario}: Core must acknowledge the fixture start`);
+      enter(`${scenario}: wait for held provider request`);
       await fixture(`/wait-entered/${scenario}`);
     }
+    enter(`${scenario}: send and acknowledge input`);
     const { call: sent, reply, receipt } = await send(message, node => node.excerpt === answer);
     const accepted = reply.response?.result;
     assert.equal(reply.response?.ok, true, `${scenario}: owner must acknowledge this send`);
@@ -329,17 +371,21 @@ try {
         const request = await owner('compact', '--thread', thread, '--trim', '--to', trimmed);
         assert.equal(request.status, 'queued', 'Core must queue the trim while the send is held');
       } else if (scenario === 'scroll') {
-        const wheel = await dom(() => {
+        enter('scroll: wait for wheel target and enough scroll offset');
+        const wheel = await scrollDom(() => {
           const view = document.querySelector('.convo .scroll');
           if (!view || view.scrollTop <= view.clientHeight) return false;
           const box = view.getBoundingClientRect();
           const x = box.left + box.width / 2, y = box.top + box.height / 2;
           return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -view.scrollTop };
         });
+        enter('scroll: dispatch wheel');
+        diagnostic(`wheel ${JSON.stringify(wheel)}`);
         await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
-        phase = 'scroll: see the Jump control and exact scroll position';
-        await waitTarget('Jump to the newest');
-        await dom(() => {
+        enter('scroll: wait for clickable Jump control');
+        await scrollDom(hitTarget, 'Jump to the newest');
+        enter('scroll: wait for distance from tail to exceed viewport height');
+        await scrollDom(() => {
           const view = document.querySelector('.convo .scroll');
           return view.scrollHeight - view.clientHeight - view.scrollTop > view.clientHeight;
         });
@@ -347,34 +393,38 @@ try {
       assert.deepEqual(await fixture(`/entered/${scenario}`), { entered: true, released: false });
     } else if (scenario === 'stream') {
       await fixture('/wait-entered/stream');
-      phase = 'stream: see the partial answer marked Writing';
+      enter('stream: see the partial answer marked Writing');
       await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e stream' && /\\bWriting\\b/.test(row.header ?? '')))`, true);
       assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
       assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
         'the visible preview must not be a saved answer');
       console.log('stream: provisional answer visible while completion held');
     }
-    if (scenario !== 'idle') await fixture(`/release/${scenario}`, 'POST');
+    if (scenario !== 'idle') {
+      enter(`${scenario}: release held completion`);
+      await fixture(`/release/${scenario}`, 'POST');
+    }
     if (scenario === 'scroll') {
       // Away from the tail, History hints do not demand the newest window.
       // Jump first; the exact send/History receipt is already armed.
-      phase = 'scroll: activate Jump to the newest';
-      await click(await waitTarget('Jump to the newest'));
+      enter('scroll: activate Jump to the newest');
+      await click(await scrollDom(hitTarget, 'Jump to the newest'));
     }
-    phase = `${scenario}: receive saved History`;
+    enter(`${scenario}: receive saved History`);
     const saved = await savedPath(receipt);
     if (scenario === 'idle') idleAnswer = saved.answer;
     if (trimmed) assert(!saved.path.some(item => item.node_id === trimmed), 'compaction must remove the selected prefix');
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
-    phase = `${scenario}: render exact saved nodes live`;
+    enter(`${scenario}: render exact saved nodes live`);
     const live = await published();
-    phase = `${scenario}: reload and render the same saved nodes`;
+    enter(`${scenario}: reload and render the same saved nodes`);
     const reloaded = await observeReload(published);
     assert.deepEqual(rendered(live), rendered(reloaded), 'visible live conversation sequence differs from fresh reload');
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
 } catch (error) {
   atFailure = browser.status();
+  diagnostic(`failed in ${phase}${lastObservation ? `; last observation ${lastObservation}` : ''}`);
   throw new Error(`Tail witness failed while waiting to ${phase}: ${error.message}`, { cause: error });
 } finally {
   const { outcome, tail, stderrComplete } = await browser.close();
