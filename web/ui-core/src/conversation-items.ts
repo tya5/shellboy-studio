@@ -3,7 +3,6 @@ import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnava
 /** Internal normalized contract only. Not a Core wire type or a body adapter. */
 export type WorkCategory = "Tools" | "Reasoning" | "Notifications" | "Problems";
 export const CANONICAL_CASES = {
-  liveActivity: { displayPolicy: "live-activity", id: "liveActivity", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "state-change", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
   terminalPending: { displayPolicy: "client-terminal", id: "terminalPending", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
   terminalReading: { displayPolicy: "client-terminal", id: "terminalReading", normalizedKind: "record", classification: "work", headingCategory: "Notifications", render: "notification", keyPolicy: "canonical", iconRole: "work.notification", openPolicy: "closed", toolPolicy: "none" },
   terminalSettled: { displayPolicy: "client-terminal", id: "terminalSettled", normalizedKind: "record", classification: "work", headingCategory: "Problems", render: "unsupported", keyPolicy: "canonical", iconRole: "work.unsupported", openPolicy: "closed", toolPolicy: "none" },
@@ -195,7 +194,7 @@ export function classifyConversationItem(item: NormalizedSavedItem): "conversati
 
 export const canonicalSavedItemKey = (nodeId: string, itemIdentity: string): string => JSON.stringify([nodeId, itemIdentity]);
 
-/** Authoritative ordered facts only. Live callers may append explicitly scoped tail facts. */
+/** Authoritative ordered facts only. Do not append status facts to an ordered History cut. */
 export function projectSavedItems(input: readonly NormalizedSavedItem[]) {
   return projectSavedItemsCore(input);
 }
@@ -263,6 +262,11 @@ function projectSavedItemsCore(rawInput: readonly NormalizedSavedItem[], decoded
     const key = selected?.key ?? (canonicalItemCase(source).keyPolicy === "association" && proven ? proven.key : canonicalKey);
     if (seen.has(canonicalKey)) throw new Error("Duplicate normalized saved item identity");
     seen.add(canonicalKey);
+    const classification = canonicalItemCase(source);
+    // Group membership and its count use the same admitted notification rows.
+    if ("displayPolicy" in classification
+      && (classification.displayPolicy === "client-terminal"
+        || classification.displayPolicy === "notification-context" && !displayMetadata.get(source)?.notification)) continue;
     if (proven && selectedTools.has(key)) {
       const index = selectedTools.get(key)!;
       const previous = items[index]!;
@@ -372,10 +376,10 @@ export function projectHistoryWindowItems(input: { readonly keyScope?: readonly 
   return projectHistoryNodes(input);
 }
 /** Strict projection for normalized legacy-shaped items within the current typed HistoryWindow DTO. */
-export function projectLegacyHistoryItems(input: { readonly keyScope?: readonly string[]; readonly nodes: readonly HistoryItem[]; readonly liveFacts?: readonly NormalizedSavedItem[] }): HistoryWindowItemProjection {
+export function projectLegacyHistoryItems(input: { readonly keyScope?: readonly string[]; readonly nodes: readonly HistoryItem[] }): HistoryWindowItemProjection {
   return projectHistoryNodes(input, true);
 }
-function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; readonly revision?: number; readonly nodes: readonly HistoryItem[]; readonly liveFacts?: readonly NormalizedSavedItem[] }, decodedLegacy = false): HistoryWindowItemProjection {
+function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; readonly revision?: number; readonly nodes: readonly HistoryItem[] }, decodedLegacy = false): HistoryWindowItemProjection {
   const nodes: ProjectedHistoryNode[] = [];
   const segment: NormalizedSavedItem[] = [];
   let retryFrom: HistoryWindowItemProjection["retryFrom"];
@@ -449,32 +453,13 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
       segment.push(normalize(classifySavedHistoryCase(node.kind, item.kind, false, node.provenance?.sender?.kind), identity, item));
     }
   }
-  for (const live of input.liveFacts ?? []) {
-    if (!("domain" in live) || live.domain !== "live") throw new Error("Live facts require the live domain");
-    segment.push(live);
-  }
   const projection = projectSavedItemsCore(segment, decodedLegacy);
   return Object.freeze({ projection, nodes: Object.freeze(nodes), ...(retryFrom ? { retryFrom } : {}) });
 }
 
-
-/** Explicit live namespace: no saved node/item/ordinal or excerpt inference. */
+/** Active Turn status feeds the position-free Working cue, not History rows. */
 export function isActiveWorkTurn(item: WorkItem): boolean {
   return item.kind === "turn" && ["preparing", "running", "waiting"].includes(item.state);
-}
-
-export function normalizeLiveWorkFacts(input: { readonly scope: string; readonly items: readonly WorkItem[]; readonly endedTurnIds?: readonly string[] }): readonly NormalizedSavedItem[] {
-  return normalizeConversationFacts(input.items.filter(item => item.kind !== "pending_message" && !(item.kind === "message" && ["accepted", "held"].includes(item.state))).flatMap(item => {
-    if (!input.scope || !item.id || item.thread_id !== input.scope) throw new Error("Invalid live work scope");
-    const identity = { domain: "live" as const, scope: input.scope, recordId: item.id, ...(typeof item.attempt_id === "string" ? { attemptId: item.attempt_id } : {}), ...(typeof item.turn_id === "string" ? { turnId: item.turn_id } : {}) };
-    const activity = item.kind === "run" ? ["live", "stopping"].includes(item.state) : isActiveWorkTurn(item);
-    // Only an owner-confirmed end supersedes live activity for that exact Turn.
-    if (activity && item.kind === "turn" && typeof item.turn_id === "string"
-      && input.endedTurnIds?.includes(item.turn_id)) return [];
-    const value = Object.freeze(item.kind === "shell" && item.execution_id ? { ...identity, kind: "tool" as const, executionIds: Object.freeze([item.execution_id]) } : { ...identity, kind: "record" as const, ...(activity ? { classificationCase: "liveActivity" as const } : {}) });
-    issueDisplayMetadata(value, Object.freeze({ scopeKey: "[]", nodeKind: item.kind, publicState: item.state, shells: Object.freeze([]) }));
-    return [value];
-  }));
 }
 
 /** Assigns only the stable presentation host after an owned display association is qualified.

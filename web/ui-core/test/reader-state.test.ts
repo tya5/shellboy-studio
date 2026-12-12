@@ -9,7 +9,8 @@ import { WindowOwner } from "./window-owner";
 async function open(thread: string, branchNode?: number, count = 1) {
   const owner = new WindowOwner(400);
   owner.decorate = (i, item) =>
-    i === 390 ? { ...item, kind: "assistant_response", execution_count: 1, executions: [{ execution_id: "ex-far", command_excerpt: "make", state: "exited" }] } : item;
+    i === 390 ? { ...item, kind: "assistant_response", execution_count: 1, executions: [{ execution_id: "ex-far", command_excerpt: "make", state: "exited" }] }
+      : i === 395 ? { ...item, provenance: { notification: { kind: "turn_started" } } } : item;
   const r = await fixtureModel({
     route: "conversation", threadId: thread, capabilities: ["history.window"], settle: false,
     configure: (db) => {

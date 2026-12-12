@@ -10,8 +10,7 @@ it('keeps a held end when a parked conversation reopens before Work arrives', as
   } });
   try {
     const reader = () => f.model.longReader.peek()!;
-    const working = () => reader().acceptedView.peek().displayPlan?.entries.some(({item}) =>
-      item.classification?.id === 'liveActivity' && 'turnId' in item.source && item.source.turnId === 'ended');
+    const working = () => reader().acceptedView.peek().displayPlan?.tailProgressTurn === 'ended';
     expect(working()).toBe(false);
     f.db.historyEndedTurns.lead = [];
     f.db.history.lead = [{node_id: 'parked', kind: 'user', excerpt: 'Park here'}];
@@ -55,6 +54,7 @@ it('keeps a held end when a parked conversation reopens before Work arrives', as
     f.db.work.lead = running;
     hint();
     await settle(f.t, f.db);
+    reader().view(0, 40, true);
     expect(working()).toBe(true);
   } finally { f.model.dispose(); f.data.stop(); }
 });

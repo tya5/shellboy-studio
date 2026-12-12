@@ -37,7 +37,7 @@ it.each(['matching', 'unrelated'] as const)('keeps %s saved Turn notices ahead o
   const host = document.createElement('div');
   const send: PendingOwnMessage = { ...pending, phase: 'accepted', messageId: 'own' };
   const start = notice(relation === 'matching' ? 'send' : 'another-send');
-  const order = ['earlier', 'run-start', 'turn-start', 'own'];
+  const order = ['earlier', 'turn-start', 'own'];
   try {
     expect(renderCut(host, 1, [earlier, run, start], send)).toEqual(order);
     expect(host.querySelector('[data-pending]')).not.toBeNull();
@@ -46,11 +46,11 @@ it.each(['matching', 'unrelated'] as const)('keeps %s saved Turn notices ahead o
   } finally { act(() => render(null, host)); }
 });
 
-it('retires an unacknowledged send when the atomic cut contains its exact saved user row and both starts', () => {
+it('retires an unacknowledged send when the atomic cut contains its exact saved user row and the showable start', () => {
   const host = document.createElement('div');
   try {
     expect(renderCut(host, 1, [earlier], pending)).toEqual(['earlier', 'own']);
-    expect(renderCut(host, 2, [earlier, own, run, notice('send')], pending)).toEqual(['earlier', 'own', 'run-start', 'turn-start']);
+    expect(renderCut(host, 2, [earlier, own, run, notice('send')], pending)).toEqual(['earlier', 'own', 'turn-start']);
     expect(host.querySelector('[data-pending]')).toBeNull();
   } finally { act(() => render(null, host)); }
 });

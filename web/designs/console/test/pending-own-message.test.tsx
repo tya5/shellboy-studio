@@ -1417,6 +1417,8 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
    ownerResponds: call => call.command !== 'history.window', configure(db) {
      db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+     db.work[thread] = [{ kind: 'run', id: 'live-run', thread_id: thread, state: 'live' },
+       { kind: 'turn', id: 'live-turn', turn_id: 'live-turn', thread_id: thread, state: 'running' }];
    } });
  const host = document.createElement('div'); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
@@ -1432,7 +1434,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    node_id: id, kind: 'event', selection: { ordinal }, items: text(id), provenance: { notification },
  });
  const first = notice('start-notice', 1, { kind: 'turn_started' });
- const during = notice('shell-notice', 2, { kind: 'shell_ended', execution_id: 'execution', state: 'exited' });
+ const during: HistoryItem = { node_id: 'untyped-notice', kind: 'event', items: text('private event'), selection: { ordinal: 2 } };
  const row = (id: string) => host.querySelector(`[data-node="${id}"]`);
  const groups = () => [...host.querySelectorAll('details[data-work-group]')];
  const placed = (revision: number, saved: boolean) => signalArrival(() => {
@@ -1472,7 +1474,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    expect(!!replyRow.querySelector('[data-live-overlay]')).toBe(writing);
    expect(groups()).toHaveLength(1);
    const [group] = groups();
-   expect(group!.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value('work.summary.notification', { n: notices }));
+   expect(group!.querySelector('summary')?.getAttribute('aria-label')).toContain(f.model.t.value(notices === 1 ? 'work.summary.notificationOne' : 'work.summary.notification', { n: notices }));
    expect(row('sent')!.compareDocumentPosition(group!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    expect(group!.compareDocumentPosition(replyRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
  };
@@ -1480,13 +1482,13 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
    await publish([input, first], 1);
    expect(row(reply)?.querySelector('[data-live-overlay]')).toBeTruthy();
    await publish([input, first, during], 2);
-   observeOrder(true, 2);
+   observeOrder(true, 1);
    expect(row('attachment-notice')).toBeNull();
    await publish([input, first, during,
      ...(reserved ? [{ node_id: 'attachment-notice', kind: 'event', items: [{ ...text(predecessorText)[0]!, text_complete: false }], selection: { ordinal: 3 } }] : []),
      { node_id: reply, kind: 'assistant_response', items: text('answer'), selection: { ordinal: 3 + reserved } },
    ], 3, true);
-   observeOrder(false, 2 + reserved);
+   observeOrder(false, 1);
    if (reserved) {
      await act(async () => {
        const disclosure = groups()[0] as HTMLDetailsElement;
@@ -1495,7 +1497,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
      });
      expect(host.querySelector('.conversation-row[data-node="attachment-notice"]')).toBeNull();
      expect(host.textContent).not.toContain(predecessorText);
-     for (const typed of [first, during]) {
+     for (const typed of [first]) {
        const detail = host.querySelector(`.conversation-row[data-node="${typed.node_id}"]`)!;
        expect(detail.closest('details')).toBe(groups()[0]);
        expect(detail.compareDocumentPosition(row(reply)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

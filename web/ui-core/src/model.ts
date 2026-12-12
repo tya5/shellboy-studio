@@ -35,7 +35,6 @@ import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type Mes
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
-import { projectHistoryWindowItems, projectSavedItems, projectOwnedHandoffFacts, normalizeLiveWorkFacts, scopeIssuedWorkFacts } from "./conversation-items";
 import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
@@ -1072,7 +1071,7 @@ export class AppModel {
     const sendCurrent = this.ownSendCurrent;
     const eligible = !!sendCurrent?.();
     const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records,
-      work: { source: workValue ?? EMPTY_WORK_SOURCE, facts: [], endedTurnIds: workValue ? snapshot.heldEnds : undefined }, current: current() },
+      work: { source: workValue ?? EMPTY_WORK_SOURCE, endedTurnIds: workValue ? snapshot.heldEnds : undefined }, current: current() },
       { accepted, pending, sendCurrent, eligible });
     return { scope, workValue, current, records, accepted, pending, eligible, identity };
   }
@@ -1088,7 +1087,7 @@ export class AppModel {
     return { ...input, identity: { ...identity, work: input.identity.work },
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
       isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
-        && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.facts.length === 0) };
+        && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.source === EMPTY_WORK_SOURCE) };
   }
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {

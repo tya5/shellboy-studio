@@ -7,7 +7,7 @@ import type { EndMessageMarker, WorkItem } from '../../data/src/protocol';
 import type { WindowAcceptedSnapshot } from './window';
 import type { OwnUserDecision, ConversationDisplayPlan } from './conversation-display-plan';
 import { projectHistoryWindowItems, projectOwnedHandoffFacts, projectSavedItems, projectSelectedItems,
-  isActiveWorkTurn, normalizeLiveWorkFacts, scopeIssuedWorkFacts,
+  isActiveWorkTurn, scopeIssuedWorkFacts,
   type NormalizedSavedItem, type SavedItemProjection } from './conversation-items';
 
 export interface CanonicalHistoryInput {
@@ -32,19 +32,18 @@ export interface ConversationIdentity {
 }
 export interface WorkCaptureDescriptor {
   readonly source: object;
-  readonly facts: readonly NormalizedSavedItem[];
   readonly activeTurns?: readonly string[];
   readonly endedTurnIds?: readonly string[];
 }
 export const EMPTY_WORK_SOURCE = Object.freeze({});
-export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE, facts: Object.freeze([]) });
+export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE });
 const workBySource = new WeakMap<object, { scope: string; endedTurnIds?: readonly string[]; descriptor: WorkCaptureDescriptor }>();
 export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurnIds?: readonly string[]): WorkCaptureDescriptor {
   if (!value) return EMPTY_WORK_DESCRIPTOR;
   const previous = workBySource.get(value);
   if (previous?.scope === scope && previous.endedTurnIds === endedTurnIds) return previous.descriptor;
-  const descriptor = Object.freeze({ source: value, endedTurnIds, facts: normalizeLiveWorkFacts({ scope, items: value.items, endedTurnIds }),
-    activeTurns: Object.freeze(value.items.flatMap(item => isActiveWorkTurn(item) && item.turn_id && !endedTurnIds?.includes(item.turn_id) ? [item.turn_id] : [])) });
+  const descriptor = Object.freeze({ source: value, endedTurnIds,
+    activeTurns: Object.freeze(value.items.flatMap(item => item.thread_id === scope && isActiveWorkTurn(item) && item.turn_id && !endedTurnIds?.includes(item.turn_id) ? [item.turn_id] : [])) });
   workBySource.set(value, { scope, endedTurnIds, descriptor });
   return descriptor;
 }
@@ -89,18 +88,6 @@ export function savedAttemptIds(rows: readonly HistoryItem[]): ReadonlySet<strin
   return held;
 }
 
-const projectionsWithWork = new WeakMap<SavedItemProjection, WeakMap<object, SavedItemProjection>>();
-function projectWithWork(canonical: SavedItemProjection, input: WorkCaptureDescriptor, work: readonly NormalizedSavedItem[]): SavedItemProjection {
-  let bySource = projectionsWithWork.get(canonical);
-  if (!bySource) { bySource = new WeakMap(); projectionsWithWork.set(canonical, bySource); }
-  let held = bySource.get(input);
-  if (!held) {
-    held = projectSavedItems([...canonical.items.map(item => item.source), ...work]);
-    bySource.set(input, held);
-  }
-  return held;
-}
-
 const projectedHandoffs = new WeakMap<HandoffRecord, { scope: string; rows: readonly OwnSendTailRow[] }>();
 function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendTailRow[] {
   const cached = projectedHandoffs.get(record);
@@ -111,7 +98,7 @@ function projectHandoff(scope: string, record: HandoffRecord): readonly OwnSendT
   return rows;
 }
 
-function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection, work: readonly NormalizedSavedItem[]): SavedItemProjection {
+function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, records: readonly HandoffRecord[], canonical: SavedItemProjection): SavedItemProjection {
   const range = snapshot.range;
   const inside = (ordinal: number) => !!range && ordinal >= range.first && ordinal <= range.last;
   const ordinals = new Map(snapshot.rows.flatMap(row => row.node_id && row.selection ? [[row.node_id, row.selection.ordinal] as const] : []));
@@ -140,7 +127,7 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
   const answers = new Map(snapshot.rows.filter(row => row.node_id && row.kind === 'assistant_response')
     .map(row => [row.node_id!, row.items?.find(item => item.kind === 'text')?.item_identity]));
   const ordered = orderTailEntries(sources, additions, source => ordinals.get(source.nodeId ?? ""));
-  return projectSelectedItems([...ordered, ...work], source => {
+  return projectSelectedItems(ordered, source => {
     if ('domain' in source) {
       const reply = replyByRecord.get(source.recordId);
       return reply ? { key: replyDisplayKey(reply.nodeId), placedReply: { nodeId: reply.nodeId, ordinal: reply.ordinal, writing: reply.writing } } : undefined;
@@ -172,17 +159,16 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
   const canonicalProjection = baseCanonical;
   const current = input.current();
   const workAtTail = snapshot.selectedTail;
-  const work = current && workAtTail ? scopeIssuedWorkFacts(input.work.facts, [input.scope]) : undefined;
-  const liveTail = work && !snapshot.ownerPlacement ? input.records.flatMap(record =>
+  const liveTail = current && workAtTail && !snapshot.ownerPlacement ? input.records.flatMap(record =>
     record.replyId !== undefined || savedAttemptIds(snapshot.rows).has(record.attemptId) || (record.adopted && input.retiring?.has(record.attemptId)) ? [] : projectHandoff(input.scope, record)) : [];
   const projected = snapshot.ownerPlacement && current
-    ? projectSelectedWindow(snapshot, input.scope, input.records, canonicalProjection, work ?? [])
-    : work?.length ? projectWithWork(canonicalProjection, input.work, work) : canonicalProjection;
+    ? projectSelectedWindow(snapshot, input.scope, input.records, canonicalProjection)
+    : canonicalProjection;
   return { liveTail, isCurrent: input.current,
     tailProgressTurn: current && workAtTail ? turnCue(input.work.activeTurns ?? []) : undefined,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
       work: input.work, scope: input.scope, current }),
     canonicalInput, scope: input.scope, canonicalProjection, projection: projected,
     decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement, snapshot.ownerPlacement) },
-    coverage: snapshot.ownerPlacement ? (snapshot.placement ? 'complete' : 'unavailable') : work === undefined ? 'unavailable' : 'complete' };
+    coverage: snapshot.ownerPlacement ? (snapshot.placement ? 'complete' : 'unavailable') : current && workAtTail ? 'complete' : 'unavailable' };
 }

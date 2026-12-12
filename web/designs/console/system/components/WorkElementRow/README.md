@@ -24,3 +24,5 @@ Styles: style.css in this directory
 The toggle callback can receive its disclosure summary as the focus return target.
 
 The leading icon and content label follow [Icon alignment](../Icon/README.md).
+
+A Conversation Work heading counts only admitted detail rows. A saved notification without a supported descriptor does not contribute a row or a count. Live Run and Turn status does not create a Work row; the Conversation viewport owns the separate Working cue.

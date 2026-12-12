@@ -80,7 +80,7 @@ describe("inbox", () => {
 });
 
 describe("conversation projection", () => {
-  it("keeps canonical bookkeeping records and deduplicates execution sidefacts", () => {
+  it("omits untyped bookkeeping records and deduplicates execution sidefacts", () => {
     const exec = { execution_id: "e", command_excerpt: "ls", state: "exited", cwd: "/w" };
     const rows = materializeHistoryPresentation(
       [
@@ -93,7 +93,7 @@ describe("conversation projection", () => {
       ],
       new Map([["e", { execution_id: "e", state: "exited", exit_code: 0, started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:02.400Z" }]]),
     ).rows;
-    expect(rows.map((r) => r.type)).toEqual(["message", "note", "note", "note", "steps", "note", "note"]);
+    expect(rows.map((r) => r.type)).toEqual(["message", "note", "steps", "note", "note"]);
     expect(rows.filter(row => row.type === "message").some(row => row.text.includes("command"))).toBe(false);
     const step = rows.flatMap(row => row.type === "steps" ? row.steps : [])[0];
     expect(step).toMatchObject({ command: "ls", status: "completed", exitCode: 0, durationMs: 2400, cwd: "/w" });

@@ -114,7 +114,7 @@ it("FINAL keeps empty ordinary presence without exposing reasoning or inventing 
     { node_id: "deferred", kind: "assistant_response", items: null, items_unavailable_reason: "response_budget", selection: { ordinal: 4 } },
   ] });
   expect(out.nodes.map(n => n.emptyOrdinary)).toEqual([true, false, false, false, false]);
-  expect(out.projection.items.map(i => i.source.nodeId)).toEqual(["user", "model", "event", "empty-text", "deferred"]);
+  expect(out.projection.items.map(i => i.source.nodeId)).toEqual(["user", "model", "empty-text", "deferred"]);
   expect(out.retryFrom).toEqual({ ordinal: 4, expect_node_id: "deferred" });
 });
 it("FINAL generic tool is visible without fictional execution or detail", () => {
@@ -189,17 +189,6 @@ it("NEW FINAL no-ID work does not imply completed tools and prepend does not cha
   expect(prepended.workGroups[0]?.key).not.toBe(out.workGroups[0]?.key);
 });
 
-it("NEW FINAL live identities are explicit scoped records, not fabricated saved nodes", async () => {
-  const { normalizeLiveWorkFacts } = await import("../src/conversation-items");
-  const live = normalizeLiveWorkFacts({ scope: "thread", items: [{ id: "shell-record", thread_id: "thread", kind: "shell", state: "running", execution_id: "actual" }, { id: "held", thread_id: "thread", kind: "message", state: "held", message_id: "pending" }, { id: "other", thread_id: "thread", kind: "other", state: "unknown", excerpt: "not body" }] });
-  const out = projectSavedItems(live);
-  expect(out.workGroups).toHaveLength(1);
-  expect(out.workGroups[0]?.executionIds).toEqual(["actual"]);
-  expect(out.items).toHaveLength(2);
-  expect(out.items[0]?.source).not.toHaveProperty("nodeId");
-  expect(JSON.stringify(out)).not.toContain("not body");
-});
-
 it("NEW FINAL handoff presence is nontext Work in a distinct explicit namespace", () => {
   const common = { domain: "live" as const, scope: "thread", recordId: "actual-record" };
   const out = projectSavedItems([{ ...common, kind: "record" }, { ...common, namespace: "handoff", kind: "unknown" }]);
@@ -208,18 +197,6 @@ it("NEW FINAL handoff presence is nontext Work in a distinct explicit namespace"
   expect(out.workGroups).toHaveLength(1);
   expect(out.sequence.map(row => row.kind)).toEqual(["work"]);
   expect(out.items.every(item => !("text" in item.source))).toBe(true);
-});
-
-it("ATOMIC preserves explicit attempt/turn facts without changing live keys or inventing missing links", async () => {
-  const { normalizeLiveWorkFacts } = await import("../src/conversation-items");
-  const source = normalizeLiveWorkFacts({ scope: "thread", items: [{ id: "record", thread_id: "thread", kind: "shell", state: "running", execution_id: "exec", attempt_id: "attempt", turn_id: "turn" }, { id: "unlinked", thread_id: "thread", kind: "record", state: "unknown" }] });
-  const out = projectSavedItems(source);
-  expect(out.items[0]?.source).toMatchObject({ attemptId: "attempt", turnId: "turn" });
-  expect(out.items[1]?.source).not.toHaveProperty("attemptId");
-  expect(out.items[1]?.source).not.toHaveProperty("turnId");
-  const handoff = projectSavedItems([{ domain: "live", namespace: "handoff", scope: "thread", recordId: "actual-key", attemptId: "attempt", kind: "text", text: "live" }]);
-  expect(handoff.items[0]?.source).toMatchObject({ attemptId: "attempt", text: "live" });
-  expect(handoff.items[0]?.key).toBe(JSON.stringify(["live", "handoff", "thread", "actual-key"]));
 });
 
 it("REVIEW budget reason survives into the visible Work item, not only node metadata", () => {
@@ -293,11 +270,10 @@ it("legacy canonical node presence needs no invented revision but grants no body
   expect(() => projectSavedItems([{ ...source, itemIdentity: "guessed-item" }])).toThrow();
 });
 
-it("USER970c1 node kind outranks developer input text: event/context stay Work records", () => {
+it("USER970c1 node kind outranks developer input text: untyped event/context never expose developer text", () => {
   for (const kind of ["event", "context", "other-internal", undefined]) {
     const out = projectHistoryWindowItems({ revision: 1, nodes: [{ node_id: kind ?? "missing-kind", kind, provenance: { sender: { kind: "developer" } }, items: [{ kind: "text", item_identity: "input", text: "developer input_text", text_complete: true }] }] });
-    expect(out.projection.items[0]?.source.kind).toBe("record");
-    expect(out.projection.sequence?.map(row => row.kind)).toEqual(["work"]);
+    expect(out.projection.sequence?.map(row => row.kind)).toEqual(kind === "event" || kind === "context" ? [] : ["work"]);
     expect(JSON.stringify(out.projection)).not.toContain("developer input_text");
   }
 });
@@ -312,33 +288,7 @@ it("USER970c1 user literal event/context text and typed assistant text remain Co
   expect(out.nodes[1]?.node.provenance?.sender?.kind).toBe("thread");
 });
 
-it.each([['run', 'live'], ['run', 'stopping'], ['turn', 'preparing'], ['turn', 'running'], ['turn', 'waiting']])('issues supported live activity CASE for %s/%s without inventing a problem', async (kind, state) => {
-  const { normalizeLiveWorkFacts, scopeIssuedWorkFacts } = await import('../src/conversation-items');
-  const facts = normalizeLiveWorkFacts({ scope: 'thread', items: [{ kind, state, id: 'activity', thread_id: 'thread' }] });
-  const scoped = scopeIssuedWorkFacts(facts, ['owner', 'thread'])!;
-  const out = projectSavedItems(scoped);
-  expect(out.items[0]!.classification).toMatchObject({ id: 'liveActivity', headingCategory: 'Notifications', toolPolicy: 'none' });
-  expect(out.workGroups[0]!.categoryCounts).toEqual({ Tools: 0, Reasoning: 0, Notifications: 1, Problems: 0 });
-  expect(out.workGroups[0]!.executionIds).toEqual([]);
-  expect(out.items[0]!.source).toMatchObject({ domain: 'live', scope: 'thread', recordId: 'activity' });
-  expect(out.items[0]!.key).toBe(projectSavedItems(facts).items[0]!.key);
-  expect(scopeIssuedWorkFacts([{ ...facts[0]! }], ['owner', 'thread'])).toBeUndefined();
-});
-
-it.each([['turn', 'live'], ['run', 'running'], ['turn', 'recovery_wait'], ['run', 'failed'], ['turn', 'completed'], ['turn', 'future'], ['future', 'running']])('preserves genuine unknown/problem live state %s/%s', async (kind, state) => {
-  const { normalizeLiveWorkFacts } = await import('../src/conversation-items');
-  const out = projectSavedItems(normalizeLiveWorkFacts({ scope: 'thread', items: [{ kind, state, id: 'odd', thread_id: 'thread' }] }));
-  expect(out.items[0]!.classification).toMatchObject({ id: 'unknown', headingCategory: 'Problems' });
-});
-
 it('does not reinterpret saved run or turn records as transient activity', () => {
   const out = projectHistoryWindowItems({ revision: 1, nodes: [{ node_id: 'saved-run', kind: 'run' }, { node_id: 'saved-turn', kind: 'turn' }] });
   expect(out.projection.items.map(item => item.classification!.id)).toEqual(['unknown', 'unknown']);
-});
-
-it('activity issuance rejects invalid identity and foreign Thread scope', async () => {
-  const { normalizeLiveWorkFacts } = await import('../src/conversation-items');
-  for (const item of [{kind:'turn',state:'running',id:'',thread_id:'thread'}, {kind:'turn',state:'running',id:'a',thread_id:'foreign'}]) {
-    expect(() => normalizeLiveWorkFacts({scope:'thread',items:[item]})).toThrow('Invalid live work scope');
-  }
 });
