@@ -174,7 +174,7 @@ it('restores the mounted reading row after a passive resize temporarily makes th
     };
     const detached = () => host.querySelector('.jump-newest button');
     const publishResize = () => {
-      resize!([{target: box} as ResizeObserverEntry], {} as ResizeObserver);
+      resize!([{target: box, contentRect: box.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: []}], {} as ResizeObserver);
       clock.deliver();
     };
     await act(async () => {
