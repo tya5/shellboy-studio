@@ -105,8 +105,10 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       const candidate = preview.peek();
       if (!candidate || unavailable.peek()) return;
       try {
-        const query = new URLSearchParams({ id: candidate.id, revision: candidate.revision });
-        const response = await fetch(`/themes/verify?${query}`, { cache: "no-store" });
+        const response = await fetch("/themes/verify", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: candidate.id, revision: candidate.revision }),
+        });
         if (!response.ok) throw new Error("cannot verify theme");
         const answer: unknown = await response.json();
         if (preview.peek() !== candidate) return;

@@ -8,7 +8,7 @@
 .side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .side-header{flex:none}
 .side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.brand{box-sizing:border-box;flex:none;height:var(--header-fit);min-height:var(--header-fit);display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
+.brand{box-sizing:border-box;flex:none;height:var(--header-fit,var(--size-header));min-height:var(--header-fit,var(--size-header));display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
 .brand .brand-logo{width:var(--size-brand-mark);height:var(--size-brand-mark)}
 .brand>.btn{margin-inline-start:auto}
 .side-middle>.nav{border-bottom:1px solid var(--line)}
@@ -26,7 +26,7 @@
 @container app (width < 900px){.shell-footer-left{display:none}}
 
 .main{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
-.top{box-sizing:border-box;flex:none;height:var(--header-fit);min-height:var(--header-fit);display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
+.top{box-sizing:border-box;flex:none;height:var(--header-fit,var(--size-header));min-height:var(--header-fit,var(--size-header));display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
 .crumb{min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-24)}
