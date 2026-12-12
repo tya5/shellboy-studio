@@ -37,6 +37,6 @@ In agent connection details, show an optional opaque auth label as a marginless
 caption block in the existing Check result feedback. Omit it when unreported;
 do not use it as a status mark, warning, or fact about a later Turn.
 
-In full Appearance settings (#435), the Layout row's control restores the
-built-in layout without changing theme or other preferences. Do not place layout
+In full Appearance settings (#435), the Layout row uses a named ghost Button
+to restore the built-in layout without changing theme or other preferences. Do not place layout
 editing controls here in phase 1.
