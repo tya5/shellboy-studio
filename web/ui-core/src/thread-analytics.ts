@@ -1,5 +1,5 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type Outcome, type OwnerView, type ShellboyData, type ThreadContext } from "../../data/src";
+import { Cancel, type Outcome, type OwnerView, type ThreadReadOutcome, type ShellboyData, type ThreadContext } from "../../data/src";
 import type { CompactListResult } from "../../data/src/protocol";
 import { settleCompactions, type CompactionRead } from "./thread-compactions";
 import { usageFacts, type UsageFacts } from "./usage";
@@ -30,7 +30,10 @@ export function transitionThreadAnalytics(state: State, event: Event): State {
       usageFailed: !event.usage } };
 }
 
-export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" | "connection" | "owner" | "ownerContext" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "usageGet" | "compactList"> }, context: ThreadContext) {
+type UsageGet = ShellboyData["operations"]["usageGet"];
+export type ThreadUsageRead = (context: ThreadContext, query: Parameters<UsageGet>[1], read?: Parameters<UsageGet>[2]) => Promise<ThreadReadOutcome<Record<string, unknown>>>;
+
+export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" | "connection" | "owner" | "ownerContext" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "compactList"> & { usageGet: ThreadUsageRead } }, context: ThreadContext) {
   if (data.ownerContext !== context.owner) throw new Error("Analytics requires its Thread owner");
   const { threadId } = context;
   const state = signal(initialThreadAnalytics);

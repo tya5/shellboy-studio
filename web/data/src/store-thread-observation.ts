@@ -1,5 +1,5 @@
 import type { OwnerContext } from "./owner-context";
-import type { Outcome } from "./errors";
+import type { Outcome, ReadRejection, ThreadReadOutcome } from "./errors";
 import type { PreviewDiscardReason } from "./live";
 import type { HistoryWindowInput } from "./history-input";
 import type { ThreadDetails } from "./protocol";
@@ -120,7 +120,7 @@ export function threadRefresh(s: ObservationState | undefined, history: boolean,
 export const advancesLiveEpoch = (reason: PreviewDiscardReason): boolean => reason !== "resync";
 
 export type WindowReceipt = { thread: string; ownerEpoch: number; liveEpoch: number; hint: number };
-export function windowRefusal(s: ObservationState, handleOpen: boolean, supported: boolean): Outcome<never> | undefined {
+export function windowRefusal(s: ObservationState, handleOpen: boolean, supported: boolean): ReadRejection | undefined {
   if (!handleOpen || s.lifetime !== "reading") return { ok: false, error: { kind: "cancelled", message: "thread is not being read" } };
   if (!supported) return { ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } };
   return undefined;
@@ -128,11 +128,11 @@ export function windowRefusal(s: ObservationState, handleOpen: boolean, supporte
 
 export function settleWindow(s: ObservationState, receipt: WindowReceipt, now: Pick<WindowReceipt, "ownerEpoch" | "liveEpoch"> & {
   handleOpen: boolean; attached: boolean; cancelled: boolean; readable: boolean;
-}, out: Outcome<HistoryWindowInput>): Outcome<HistoryWindowInput> {
+}, out: ThreadReadOutcome<HistoryWindowInput>): ThreadReadOutcome<HistoryWindowInput> {
   if (!now.handleOpen || !now.attached || s.lifetime !== "reading" || now.cancelled || !now.readable
     || receipt.hint !== s.readHint || receipt.ownerEpoch !== now.ownerEpoch || receipt.liveEpoch !== now.liveEpoch) {
-    return { ok: false, error: { kind: "cancelled", message: "The selected Core changed" } };
+    return { ok: false, error: { kind: "cancelled", message: "The selected Core changed" }, ...(out.source && { source: out.source }) };
   }
-  if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" } };
+  if (out.ok && out.value.thread_id !== receipt.thread) return { ok: false, error: { kind: "cancelled", message: "window Thread mismatch" }, source: out.source };
   return out;
 }

@@ -1,3 +1,7 @@
+import { ShellboyData } from "../../data/src";
+import { RetainedBudget } from "../../data/src/retained-budget";
+
+import { connectedWithHistory, FakeTransport } from "../../data/test/harness";
 import { effect } from "@preact/signals-core";
 import { describe, expect, it } from "vitest";
 import { BranchCompare, anchorCandidate } from "../src/branch-compare";
@@ -185,4 +189,39 @@ describe("limited Branches compare contracts", () => {
     } finally { stop(); c.leave(); handle(normal); }
   });
 
+});
+
+
+it.each(["anchor", "window"] as const)("does not publish a retired %s as a path error after resync", async phase => {
+  const t = new FakeTransport();
+  const data = new ShellboyData({ ownerContext: root.owner, retainedBudget: new RetainedBudget(), connect: () => t });
+  data.start();
+  try {
+    t.open();
+    t.push({ t: "hello", bridge_version: "0.0.1", owner: connectedWithHistory });
+    const compare = new BranchCompare(data.operations, root.owner);
+    compare.context("unchanged-route", true);
+    compare.choose("a"); compare.choose("b");
+    const windowCall = (id: string) => t.request("history.window", call => {
+      const input = call.args as { thread_id: string; expect_node_id?: string };
+      return input.thread_id === id && input.expect_node_id === "anchor";
+    });
+    const windows = phase === "window" ? Promise.all([windowCall("a"), windowCall("b")]) : undefined;
+    const reading = compare.refresh(root, family());
+    const anchors = t.calls("history.window");
+    expect(anchors).toHaveLength(2);
+    const reply = (call: (typeof anchors)[number]) => {
+      const { thread_id } = call.args as { thread_id: string };
+      t.ok(call.id, { thread_id, revision: 1, total: 3, items: [{ node_id: "anchor", kind: "user", selection: { ordinal: 2 } }] });
+    };
+    if (windows) for (const call of anchors) reply(call);
+    const pending = windows ? await windows : anchors;
+    for (const call of pending) t.ownerError(call.id, "not_found");
+    t.push({ t: "resync" });
+    await reading;
+    expect(compare.state.value.selected).toEqual(["a", "b"]);
+    expect(compare.state.value.sides.map(side => ({ busy: side.busy, error: side.error, pages: side.pages }))).toEqual([
+      { busy: false, error: undefined, pages: [] }, { busy: false, error: undefined, pages: [] },
+    ]);
+  } finally { data.stop(); }
 });

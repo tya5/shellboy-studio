@@ -760,7 +760,7 @@ export class AppModel {
           const exact = key === explicitKey ? tracked : undefined;
           const current = () => !cancel.cancelled && pending?.cancel === cancel && handle.liveEpoch() === epoch;
           void (async () => {
-            const out = await this.ops.messageReceipt(id, { cancel, ...(exact ? { selectedInstance: instance } : {}) });
+            const out = await this.ops.messageReceipt(handle.context, id, { cancel, ...(exact ? { selectedInstance: instance } : {}) });
             if (!current()) return;
             const fact = out.ok && out.value.thread_id === handle.threadId ? out.value.receivedAsk : undefined;
             const prior = rows.peek(key);

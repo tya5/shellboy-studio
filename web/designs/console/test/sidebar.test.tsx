@@ -1,3 +1,4 @@
+import { fixtureThread } from "../../../data/test/read-session";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 // @vitest-environment happy-dom
@@ -703,7 +704,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   const child = summary("child", { cwd: "/beta", parent_thread_id: "parent", has_children: true });
   const sibling = summary("sibling", { cwd: "/beta", parent_thread_id: "parent" });
   const grandchild = summary("grandchild", { cwd: "/beta", parent_thread_id: "child" });
-  const page = (...rows: ThreadSummary[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id),
+  const page = (...rows: ThreadSummary[]): ChildPageState => ({ parent: fixtureThread(rows[0]?.parent_thread_id ?? "parent"), rows, items: rows.map(row => row.thread_id),
     loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(child, sibling)],
     [childPageKey("child", "exclude"), page(grandchild)]]);
@@ -1036,7 +1037,7 @@ it("keeps an ancestor continuation after its last child folds in a Pinned branch
   const first = summary("first", { parent_thread_id: "parent" });
   const tail = summary("tail", { parent_thread_id: "parent", has_children: true });
   const grandchild = summary("grandchild", { parent_thread_id: "tail" });
-  const page = (rows: ThreadSummary[], nextCursor?: string): ChildPageState => ({ rows,
+  const page = (rows: ThreadSummary[], nextCursor?: string): ChildPageState => ({ parent: fixtureThread(rows[0]?.parent_thread_id ?? "parent"), rows,
     items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false,
     loadingMore: false, error: undefined, nextCursor, partial: !!nextCursor, action: nextCursor ? "more" : undefined });
   const pages = new Map([[childPageKey("parent", "exclude"), page([first, tail], "parent-next")],
@@ -1396,7 +1397,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[]>(resolve => { accept = resolve; }));
   const occurrence = JSON.stringify(["archive", "parent"]);
   const key = childPageKey("parent", "only");
-  const empty: ChildPageState = { items: [], rows: [], loaded: false, stale: false, loading: false, loadingMore: false, partial: true, nextCursor: undefined, error: undefined };
+  const empty: ChildPageState = { parent: fixtureThread("parent"), items: [], rows: [], loaded: false, stale: false, loading: false, loadingMore: false, partial: true, nextCursor: undefined, error: undefined };
   const button = () => host.querySelector<HTMLButtonElement>("button");
   const status = () => host.querySelector('[role="status"]');
   const treeRow = (id: string) => host.querySelector(`[data-id="${id}"]`);

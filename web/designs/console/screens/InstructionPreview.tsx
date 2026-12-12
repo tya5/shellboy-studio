@@ -13,7 +13,7 @@ type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pic
 
 /** One cancellable page driver for declared instruction previews. */
 export async function readInstructionPreview(state: InstructionPreviewState, cancel: Cancel,
-  readPage: (read: InstructionRead, cancel: Cancel) => ReturnType<AppModel['ops']['instructionPage']>,
+  readPage: (read: InstructionRead, cancel: Cancel) => Promise<import('../../../data/src').ReadOutcome<import('../../../data/src').InstructionPage>>,
   publish: (next: InstructionPreviewState) => void) {
   while (state.kind === 'loading') {
     const { read } = state;

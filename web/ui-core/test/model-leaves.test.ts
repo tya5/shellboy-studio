@@ -1,4 +1,4 @@
-import { fixtureReadSession } from "../../data/test/read-session";
+import { fixtureReadSession, fixtureSource } from "../../data/test/read-session";
 import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Operations, type OwnerView } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
@@ -9,7 +9,7 @@ import { AppRequests } from "../src/app-request";
 import { translator } from "../src/i18n";
 import { closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
 import { transitionPairing as pair } from "../src/pairing";
-import { initialThreadAnalytics, observeThreadAnalytics, transitionThreadAnalytics } from "../src/thread-analytics";
+import { type ThreadUsageRead, initialThreadAnalytics, observeThreadAnalytics, transitionThreadAnalytics } from "../src/thread-analytics";
 import { RightPanel, transitionPanel } from "../src/right-panel";
 import { usageFacts } from "../src/usage";
 
@@ -131,12 +131,12 @@ it("holds picker writes during a config hint and retires only the replaced defin
   type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
   type Config = Awaited<ReturnType<Operations["configGet"]>>;
   const initial = deferred<Config>(), unrelated = deferred<Config>(), replacement = deferred<Config>();
-  const publishConfig = (connections: object): Config => ({ ok: true, value: { loaded: { values: { connections }, redacted_fields: ["connections.stable.base_url", "connections.accepted.base_url"] }, file: {} } });
+  const publishConfig = (connections: object): Config => ({ ok: true, source: fixtureSource, value: { loaded: { values: { connections }, redacted_fields: ["connections.stable.base_url", "connections.accepted.base_url"] }, file: {} } });
   const configGet = vi.fn<Operations["configGet"]>().mockReturnValueOnce(initial.promise).mockReturnValueOnce(unrelated.promise).mockReturnValueOnce(replacement.promise);
   const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
   const old = deferred<Catalog>(), fresh = deferred<Catalog>(), stable = deferred<Catalog>();
-  const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });
+  const delivered = (connection: string, model: string): Catalog => ({ ok: true, source: fixtureSource, value: { connection, api: "responses", models: [model] } });
   let providerReads = 0;
   const modelList = vi.fn<Operations["modelList"]>((args) => args?.connection === "stable" ? stable.promise
     : args?.connection === "provider" ? ++providerReads === 1 ? old.promise : fresh.promise
@@ -207,7 +207,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   type Catalog = Awaited<ReturnType<Operations["modelList"]>>;
   type Config = Awaited<ReturnType<Operations["configGet"]>>;
   // The hidden component was removed from the URL, not replaced by a marker.
-  const wire = (change: string, loadedId: string): Config => ({ ok: true, value: { loaded: {
+  const wire = (change: string, loadedId: string): Config => ({ ok: true, source: fixtureSource, value: { loaded: {
     content_hash: change, values: { connections: { provider: { base_url: "https://provider.example/", definition_id: loadedId }, stable: { api: "responses", definition_id: "stable-id" }, missing: { kind: "http" } } },
     redacted_fields: ["connections.provider.base_url"],
   }, file: { values: { connections: { provider: { definition_id: change }, missing: { definition_id: "file-only" } } } } } });
@@ -217,7 +217,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   const config = new ConfigEditor({ configGet, configSet: vi.fn(), agentConnectionTest: vi.fn(), agentTryReply: vi.fn(), settingsConnectionTest: vi.fn(), credentialsClear: vi.fn() });
   config.observeInstance("a");
   const fresh = deferred<Catalog>();
-  const delivered = (connection: string, model: string): Catalog => ({ ok: true, value: { connection, api: "responses", models: [model] } });
+  const delivered = (connection: string, model: string): Catalog => ({ ok: true, source: fixtureSource, value: { connection, api: "responses", models: [model] } });
   let providerReads = 0;
   const modelList = vi.fn<Operations["modelList"]>(args => args?.connection === "provider"
     ? ++providerReads === 1 ? Promise.resolve(delivered("provider", "old")) : fresh.promise
@@ -232,7 +232,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     expect(catalogue.configStatus).toBe("ready");
     config.configChanged();
     expect(picker.view.value.configStatus).toBe("pending");
-    await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
+    await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
     expect(picker.view.value.catalogue).toEqual(catalogue.catalogue);
     await picker.write(old);
     await picker.write({ kind: "typed", id: "manual", connection: "provider" });
@@ -350,12 +350,12 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     { count: 7, event: "retired" }, { count: 19, event: "replacement" },
     { count: 27, event: "hint" }, { count: 36, event: "trailing" },
   ].map(({ count, event }) => ({ count, event,
-    usage: deferred<Awaited<ReturnType<Operations["usageGet"]>>>(),
+    usage: deferred<Awaited<ReturnType<ThreadUsageRead>>>(),
     compact: deferred<Awaited<ReturnType<Operations["compactList"]>>>(),
     usageSent: deferred<Parameters<Operations["usageGet"]>[0]>(),
     compactSent: deferred<Parameters<Operations["compactList"]>[1]>(),
   }));
-  const usageGet = vi.fn<Operations["usageGet"]>();
+  const usageGet = vi.fn<ThreadUsageRead>();
   const compactList = vi.fn<Operations["compactList"]>();
   for (const pair of pairs) {
     usageGet.mockImplementationOnce(args => { pair.usageSent.resolve(args); return pair.usage.promise; });
@@ -374,8 +374,8 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
   }
   function accept(pair: typeof pairs[number]) {
     return publication(accepted, value => value.count === pair.count && value.events?.join() === pair.event, () => {
-      pair.usage.resolve({ ok: true, value: analyticsTotals(pair.count) });
-      pair.compact.resolve({ ok: true, value: analyticsCompactions(pair.event) });
+      pair.usage.resolve({ ok: true, source: { ...fixtureSource, thread: context }, value: analyticsTotals(pair.count) });
+      pair.compact.resolve({ ok: true, source: { ...fixtureSource, thread: context }, value: analyticsCompactions(pair.event) });
     });
   }
   try {

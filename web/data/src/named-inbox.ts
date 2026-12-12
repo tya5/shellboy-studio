@@ -65,7 +65,7 @@ export class NamedInbox {
       this.groups.set(name, page);
       changed = true;
       page.observe(this.watch, async (cursor, cancel, lease) => {
-        const out = await this.data.operations.messageList({ to: name }, cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+        const out = await this.data.operations.namedReplyList(name, cursor, { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
         if (!out.ok) return out;
         return { ok: true, value: { page: out.value } };
       });

@@ -1,6 +1,8 @@
 import { handOffDownload } from "./file-links";
 
-type Target = { instance: string; epoch: string; thread_id: string };
+import type { ThreadContext } from "./owner-context";
+
+type Target = { instance: string; epoch: string; thread: ThreadContext };
 export type ThreadExportOutcome = "saved" | "handedOff" | "cancelled" | "failed" | "notFound";
 type Picker = (options: { suggestedName: string }) => Promise<{ createWritable(): Promise<WritableStream<Uint8Array>> }>;
 const mediaType = "application/x-ndjson";
@@ -10,11 +12,12 @@ export async function exportThread(target: Target, signal: AbortSignal, browser 
   request: globalThis.fetch.bind(globalThis),
   download: handOffDownload,
 }): Promise<ThreadExportOutcome> {
-  const name = `shellboy-thread-${target.thread_id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80)}.jsonl`;
+  const wire = { instance: target.instance, epoch: target.epoch, thread_id: target.thread.threadId };
+  const name = `shellboy-thread-${wire.thread_id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80)}.jsonl`;
   try {
     signal.throwIfAborted();
     if (!browser.pick) {
-      browser.download(`/file-link?${new URLSearchParams(target)}`, name);
+      browser.download(`/file-link?${new URLSearchParams(wire)}`, name);
       return "handedOff";
     }
     const handle = await browser.pick({ suggestedName: name }).catch((error: unknown) => {
@@ -25,7 +28,7 @@ export async function exportThread(target: Target, signal: AbortSignal, browser 
     signal.throwIfAborted();
     const response = await browser.request("/thread-export", {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(target),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(wire),
     });
     if (response.status === 404 && response.headers.get("Content-Type") === "application/json") {
       const error: unknown = await response.json();

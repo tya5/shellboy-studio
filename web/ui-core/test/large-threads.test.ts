@@ -1,4 +1,4 @@
-import { fixtureThread } from "../../data/test/read-session";
+import { fixtureSource, fixtureThread } from "../../data/test/read-session";
 import { signal } from "@preact/signals-core";
 import { expect, it, vi } from "vitest";
 import { summary } from "../../data/test/harness";
@@ -7,9 +7,9 @@ import { LargeThreadReview } from "../src/large-threads";
 import { fixtureModel } from "./fixture";
 
 const size = { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" };
-const measurement = (context: ReturnType<typeof fixtureThread>) => ({ promise: Promise.resolve({ ok: true, value: { ...size, total: context.threadId.length } } as const), stop: () => undefined });
+const measurement = (context: ReturnType<typeof fixtureThread>) => ({ promise: Promise.resolve({ ok: true, source: { ...fixtureSource, thread: context }, value: { ...size, total: context.threadId.length } } as const), stop: () => undefined });
 
-const page = (ids: string[], next_cursor?: string) => ({ ok: true, value: { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) } } as const);
+const page = (ids: string[], next_cursor?: string) => ({ ok: true, source: fixtureSource, value: { items: ids.map(id => summary(id)), ...(next_cursor ? { next_cursor } : {}) } } as const);
 
 it.each([false, true])("stops without starting a successor (cancellation refused: %s)", async refused => {
   let finish!: (value: Awaited<ReturnType<Operations["threadSize"]>["promise"]>) => void;
@@ -34,7 +34,7 @@ it.each([false, true])("stops without starting a successor (cancellation refused
   expect(stop).toHaveBeenCalledOnce();
   expect(review.pending.value?.stopping).toBe(true);
   expect(review.pending.value?.finishBeforeStop).toBe(refused ? true : undefined);
-  finish({ ok: true, value: refused ? { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" } : null });
+  finish({ ok: true, source: { ...fixtureSource, thread: fixtureThread("first") }, value: refused ? { history: 1, total: 2, measuredAt: "2026-12-06T12:00:00Z" } : null });
   await attempt;
   expect(threadSize).toHaveBeenCalledTimes(1);
   expect(review.sizes.value.has("first")).toBe(refused);
@@ -135,7 +135,7 @@ it("marks a missed deletion on resync without reading until Refresh, then restor
 
 it("distinguishes an unavailable first page from a successful empty list", async () => {
   const threadList = vi.fn<Operations["threadList"]>();
-  threadList.mockResolvedValueOnce({ ok: false, error: { kind: "owner", code: "io_failed", message: "List refused" } }).mockResolvedValueOnce(page([]));
+  threadList.mockResolvedValueOnce({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "List refused" } }).mockResolvedValueOnce(page([]));
   const review = new LargeThreadReview({ threadContext: fixtureThread, threadSize: measurement, threadList }, signal(0), "owner", "epoch", () => true);
   await review.refresh();
   expect(review.listError.value).toBe("List refused");

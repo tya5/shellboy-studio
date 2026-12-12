@@ -10,9 +10,12 @@ export interface ThreadContext {
 
 export type OwnerAvailability = "connected" | "connecting" | "ownerDown" | "authNeeded";
 
-export interface ReadProvenance {
+interface ReadStamp {
   readonly owner: OwnerContext;
-  readonly thread?: ThreadContext;
   readonly generation: number;
   readonly availability: OwnerAvailability;
 }
+
+export type OwnerReadProvenance = ReadStamp & { readonly thread?: never };
+export type ThreadReadProvenance = ReadStamp & { readonly thread: ThreadContext };
+export type ReadProvenance = OwnerReadProvenance | ThreadReadProvenance;

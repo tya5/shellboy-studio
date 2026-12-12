@@ -406,7 +406,8 @@ describe("resync, restart and loss", () => {
     };
     const list = data.trackThreadList();
     const initial = first();
-    const children = data.trackParentChildren("parent", "exclude");
+    const parent = data.threadContext("parent");
+    const children = data.trackParentChildren(parent, "exclude");
     try {
       const interrupted = await initial;
       t.drop();
@@ -416,6 +417,7 @@ describe("resync, restart and loss", () => {
       t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
       t.ok(interrupted.id, { items: [summary("obsolete-first")] });
       await accept(firstHello, "prefix", "more-children");
+      expect(page()?.parent).toBe(parent);
       expect(page()).toMatchObject({ items: ["prefix"], partial: true, action: "more", nextCursor: "more-children" });
 
       const refresh = first();
@@ -429,7 +431,7 @@ describe("resync, restart and loss", () => {
 
       t.drop();
       expect(page()).toMatchObject({ items: ["prefix"], action: "offline" });
-      expect(await data.loadMoreParentChildren("parent", "exclude")).toBeUndefined();
+      expect(await data.loadMoreParentChildren(data.threadContext("parent"), "exclude")).toBeUndefined();
       const reconnect = first();
       t.open();
       t.push({ t: "hello", bridge_version: "0.1.0", owner: connected });
@@ -438,7 +440,7 @@ describe("resync, restart and loss", () => {
       try { t.ownerError(reconnectCall.id, "io_failed"); await rejected.promise; }
       finally { rejected.dispose(); }
       const retry = first();
-      const retried = data.loadMoreParentChildren("parent", "exclude");
+      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude");
       await accept(retry, "retried");
       expect(await retried).toEqual(["retried"]);
       expect(page()).toMatchObject({ items: ["retried"], partial: false, error: undefined });

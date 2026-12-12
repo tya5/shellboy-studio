@@ -1,3 +1,4 @@
+import { fixtureThread } from "../../data/test/read-session";
 import { expect, it } from "vitest";
 import { summary } from "../../data/test/harness";
 import { childPageKey, type ChildPageState } from "../../data/src/store";
@@ -9,7 +10,7 @@ it("uses the exact accepted child scope without admitting the pinned parent in A
   const nested = summary("nested", { has_children: true, parent_thread_id: "parent" });
   const first = summary("first");
   const second = summary("second");
-  const page = (...rows: ReturnType<typeof summary>[]): ChildPageState => ({ rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
+  const page = (...rows: ReturnType<typeof summary>[]): ChildPageState => ({ parent: fixtureThread(rows[0]?.parent_thread_id ?? "parent"), rows, items: rows.map(row => row.thread_id), loaded: true, loading: false, stale: false, loadingMore: false, error: undefined, nextCursor: undefined, partial: false });
   const pages = new Map([[childPageKey("parent", "exclude"), page(nested)],
     [childPageKey("parent", "only"), page(summary("wrong-scope"))]]);
   const options = { pages, pins: [parent], pinIds: ["parent"], listed: [parent, first, nested, second], archived: [], flat: false, visible: true, closed: [], allMore: false, archiveMore: true };

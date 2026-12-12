@@ -1,4 +1,4 @@
-import type { ReadProvenance } from "./owner-context";
+import type { ReadProvenance, ThreadReadProvenance } from "./owner-context";
 import type { ApiError, BridgeError } from "./protocol";
 
 /** Why an operation did not produce a value. Presentation chooses wording; kinds are stable. */
@@ -25,7 +25,6 @@ export function lostConnection(error: OpError | undefined): boolean {
 }
 
 type OperationIdentity = {
-  readonly source?: ReadProvenance;
   /** Submitted mutation ID, retained even when no owner reply arrives. */
   operationId?: string;
   /** ID supplied in an owner response, never inferred from the request. */
@@ -36,6 +35,12 @@ export type Outcome<T> = OperationIdentity & (
   | { ok: true; value: T }
   | { ok: false; error: OpError }
 );
+
+/** The source of a read that entered the bound pipeline, including retired settlements. */
+export type AdmittedRead<T, Source extends ReadProvenance = ReadProvenance> = Outcome<T> & { readonly source: Source };
+export type ReadRejection = { ok: false; error: OpError; readonly source?: never };
+export type ReadOutcome<T, Source extends ReadProvenance = ReadProvenance> = AdmittedRead<T, Source> | ReadRejection;
+export type ThreadReadOutcome<T> = ReadOutcome<T, ThreadReadProvenance>;
 
 export const fromApiError = (e: ApiError): OpError => ({
   kind: "owner",

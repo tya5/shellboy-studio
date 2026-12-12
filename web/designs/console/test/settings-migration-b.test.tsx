@@ -1,3 +1,4 @@
+import { fixtureSource } from "../../../data/test/read-session";
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
 import { render, type ComponentChildren } from "preact";
@@ -83,10 +84,10 @@ it("retires held and published catalog rows on replacement even with the same co
   act(() => { owner.value = connected("core-b"); });
   expect(modelList.mock.calls).toEqual([[{ connection: "first" }], [{ connection: "first" }]]);
   const b = { complete, receipt };
-  await act(async () => { a.complete({ ok: true, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
+  await act(async () => { a.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["retired-model"] } }); await a.receipt; });
   expect(button(host, "first / retired-model")).toBeUndefined();
   expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toContain("first / saved");
-  await act(async () => { b.complete({ ok: true, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
+  await act(async () => { b.complete({ ok: true, source: fixtureSource, value: { api: "responses", connection: "first", models: ["live-model"] } }); await b.receipt; });
   const live = button(host, "first / live-model");
   expect(live).toBeDefined();
   act(() => {

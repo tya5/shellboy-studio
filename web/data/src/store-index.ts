@@ -1,3 +1,4 @@
+import type { ThreadContext } from "./owner-context";
 import type { OpError, Outcome } from "./errors";
 import type { Page, ThreadListArgs, ThreadSummary, WorkItem } from "./protocol";
 
@@ -15,6 +16,7 @@ export interface PagedState<T> {
 
 export type ChildAction = "more" | "retry" | "offline" | "busy";
 export interface ChildPageState extends PagedState<string> {
+  parent: ThreadContext;
   rows: readonly ThreadSummary[];
   partial: boolean;
   firstLoading?: boolean;

@@ -14,8 +14,8 @@ async function fixture() {
   t.onCall = c => { if (c.command === "status" || (c.command === "thread.list" && ((c.args as { thread_ids?: string[] }).thread_ids || (c.args as { archived?: string }).archived === "only"))) queueMicrotask(() => { if (t.handlers) t.ok(c.id, { items: [] }); }); };
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => `uuid-${++seq}` });
   // The Cancel of each human-page read, as the shared page owner hands it to the operation.
-  const reads: Cancel[] = []; const messageList = data.operations.messageList.bind(data.operations);
-  data.operations.messageList = (args, cursor, read) => { if ("to" in args && read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };
+  const reads: Cancel[] = []; const messageList = data.operations.namedReplyList.bind(data.operations);
+  data.operations.namedReplyList = (args, cursor, read) => { if (read?.cancel) reads.push(read.cancel); return messageList(args, cursor, read); };
   const inbox = new HumanInbox(data); const list = data.trackThreadList(); data.start(); t.open();
   t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   await flush(); t.ok(t.calls("thread.list").find(c => !(c.args as Record<string, unknown>).awaiting)!.id, { items: [] }); await flush();
@@ -396,9 +396,9 @@ for (const transition of ["unknown-same", "ABA"] as const) it(`confirms empty on
   expect(f.inbox.stale.peek()).toBe(false); expect(f.inbox.items.peek()).toEqual([]); expect(f.t.calls("message.reply")).toHaveLength(0); f.close();
 });
 it("new scope is unconfirmed before an old read cancellation callback can inspect it", async () => {
-  const f = await fixture(); await fill(f); const original = f.data.operations.messageList.bind(f.data.operations); let observed: boolean | undefined;
-  f.data.operations.messageList = (args, cursor, read) => {
-    if ("to" in args) read?.cancel?.add(() => { observed = f.inbox.stale.peek() && f.inbox.items.peek().length === 0; });
+  const f = await fixture(); await fill(f); const original = f.data.operations.namedReplyList.bind(f.data.operations); let observed: boolean | undefined;
+  f.data.operations.namedReplyList = (args, cursor, read) => {
+    read?.cancel?.add(() => { observed = f.inbox.stale.peek() && f.inbox.items.peek().length === 0; });
     return original(args, cursor, read);
   };
   const page = await reread(f); f.t.push({ t: "owner", event: "restarted", owner: connected }); await flush();

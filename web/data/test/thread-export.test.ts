@@ -1,7 +1,9 @@
+import { fixtureThread } from "./read-session";
 import { expect, it, vi } from "vitest";
 import { exportThread } from "../src/thread-export";
 
-const target = { instance: "selected", epoch: "current", thread_id: "exact-thread" };
+const target = { instance: "selected", epoch: "current", thread: fixtureThread("exact-thread") };
+const wire = { instance: "selected", epoch: "current", thread_id: "exact-thread" };
 const respond = (body: BodyInit) => new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
 
 it("reports saved only after the selected writable closes", async () => {
@@ -19,7 +21,7 @@ it("reports saved only after the selected writable closes", async () => {
   const settled = vi.fn();
   const result = exportThread(target, new AbortController().signal, { pick, request, download }).then(settled);
   await closeStarted;
-  expect(request).toHaveBeenCalledWith("/thread-export", expect.objectContaining({ method: "POST", body: JSON.stringify(target) }));
+  expect(request).toHaveBeenCalledWith("/thread-export", expect.objectContaining({ method: "POST", body: JSON.stringify(wire) }));
   expect(write).toHaveBeenCalled();
   expect(settled).not.toHaveBeenCalled();
   acknowledge();
@@ -48,7 +50,7 @@ it("hands the stream URL to the browser without a JS fetch or a save claim", asy
   const [href, name] = download.mock.calls[0]!;
   const url = new URL(href, "http://studio.test");
   expect(url.pathname).toBe("/file-link");
-  expect(Object.fromEntries(url.searchParams)).toEqual(target);
+  expect(Object.fromEntries(url.searchParams)).toEqual(wire);
   expect(name).toBe("shellboy-thread-exact-thread.jsonl");
 });
 
