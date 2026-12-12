@@ -1404,7 +1404,7 @@ function InspectorForYou({ context }: { context: ThreadContext }) {
   if (!card) return null;
   return <InspectorGroup label={t("panel.forYou")} count={card.count} headingStatus={card.coverage ? t(card.coverage) : undefined}>
         {card.rows.map(question => <InspectorRow key={question.id} id={question.id} title={question.question}
-          href={formatRoute({ view: "inbox", messageId: question.id })} leading={<StatusMark status="awaiting" label={t("status.awaiting")} word={false} />}
+          href={formatRoute({ view: "inbox", messageId: question.id })} onNavigate={() => model.openInboxQuestion(question.id)} leading={<StatusMark status="awaiting" label={t("status.awaiting")} word={false} />}
           meta={question.threadId === threadId ? undefined : `${t("panel.childSource")} / ${decisions.direct.get(question.threadId)?.title ?? question.threadId}`} />)}
       </InspectorGroup>;
 }

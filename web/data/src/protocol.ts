@@ -868,6 +868,7 @@ export interface MessageDetails {
   delivery_status: string;
   held_by?: MessageHeldBy;
   receivedAsk?: ReceivedAsk;
+  named_recipient?: string;
 }
 
 export interface MessageSendArgs {
