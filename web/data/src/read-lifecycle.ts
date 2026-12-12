@@ -37,6 +37,8 @@ export interface Lifecycle<C> {
   readonly invalidated?: boolean;
 }
 type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean };
+type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease> };
+type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => ImageEdit<C> | undefined };
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
@@ -47,7 +49,7 @@ type Event<C> =
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
   | ({ type: "revise" } & CutEdit<C>)
-  | { type: "summary-image"; prepare: (value: C) => CutEdit<C> | undefined }
+  | ({ type: "summary-image" } & ImageEdit<C>)
   | { type: "qualification-failed"; error: OpError };
 type Effect<C> =
   | { type: "start"; demand: Demand<C> }
@@ -56,6 +58,10 @@ type Effect<C> =
   | { type: "close" | "warm"; leases: readonly DisplayLease[] }
   | { type: "cool"; cut: Accepted<C> }
   | { type: "commit" | "discard"; result: Extract<ReadResult<C>, { kind: "accepted" }> };
+
+function imageCut<C>(state: Lifecycle<C>): Accepted<C> | undefined {
+  return canStart(state.mode) && !state.current && !state.invalidated && !state.error ? state.cut : undefined;
+}
 
 export function initialLifecycle<C>(): Lifecycle<C> {
   return { mode: { attachment: "retired", readiness: "ready" } };
@@ -167,16 +173,16 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       break;
     case "revise":
     case "summary-image": {
-      const cut = next.cut;
-      const edit = event.type === "revise" ? event
-        : cut && canStart(next.mode) && !next.current && !next.invalidated && !next.error ? event.prepare(cut.value) : undefined;
-      if (cut && next.mode.attachment === "active" && edit) {
-        const keyed = editLeases(cut.keyed, edit.edits ?? new Map());
-        update({ invalidated: edit.incomplete || next.invalidated,
-          cut: { ...cut, value: edit.revise(cut.value), complete: !edit.incomplete && cut.complete, keyed: keyed.leases } });
+      const cut = event.type === "revise" ? next.mode.attachment === "active" && next.cut : imageCut(next);
+      if (cut) {
+        const keyed = editLeases(cut.keyed, event.edits ?? new Map());
+        const incomplete = event.type === "revise" && event.incomplete;
+        const value = event.type === "revise" ? event.revise(cut.value) : event.value;
+        update({ invalidated: incomplete || next.invalidated,
+          cut: { ...cut, value, complete: !incomplete && cut.complete, keyed: keyed.leases } });
         effects.push({ type: "close", leases: keyed.released });
         edited = true;
-      } else if (edit?.edits) effects.push({ type: "close", leases: [...edit.edits.values()].filter((lease): lease is DisplayLease => !!lease) });
+      } else if (event.edits) effects.push({ type: "close", leases: [...event.edits.values()].filter((lease): lease is DisplayLease => !!lease) });
       break;
     }
     case "qualification-failed":
@@ -215,21 +221,31 @@ export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolea
 export class ReadLifecycle<C> {
   state = initialLifecycle<C>();
   private processing = false;
-  private readonly events: Event<C>[] = [];
+  private readonly events: (Event<C> | ImageOffer<C>)[] = [];
   constructor(private readonly publish: (state: Lifecycle<C>, accepted?: C) => void) {}
 
-  summaryImage(prepare: (value: C) => CutEdit<C> | undefined): boolean {
-    return !this.processing && this.dispatch({ type: "summary-image", prepare }) === true;
+  summaryImage(prepare: ImageOffer<C>["prepare"]): boolean {
+    return !this.processing && this.enqueue({ type: "offer-summary-image", prepare }) === true;
   }
 
-  dispatch(event: Event<C>): boolean | undefined {
+  dispatch(event: Event<C>): void { this.enqueue(event); }
+
+  private enqueue(event: Event<C> | ImageOffer<C>): boolean | undefined {
     this.events.push(event);
     if (this.processing) return;
     this.processing = true;
     let outcome: boolean | undefined;
     try {
       while (this.events.length) {
-        const event = this.events.shift()!;
+        const offered = this.events.shift()!;
+        let event: Event<C>;
+        if (offered.type === "offer-summary-image") {
+          // Materialize reservations while dispatch holds the queue, never in the reducer.
+          const cut = imageCut(this.state);
+          const edit = cut && offered.prepare(cut.value);
+          if (!edit) { outcome ??= false; continue; }
+          event = { type: "summary-image", ...edit };
+        } else event = offered;
         const { next, effects, publish, edited } = transition(this.state, event);
         outcome ??= edited;
         const accepted = effects.find(effect => effect.type === "commit");

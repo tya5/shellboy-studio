@@ -1869,7 +1869,9 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true;
   const childRead = (call: ReturnType<FakeTransport["calls"]>[number]) =>
     call.command === "thread.list" && (call.args as { parent?: string }).parent === "other";
-  respondAsOwner(t, db, call => !exact(call) && !childRead(call));
+  let holdMain = false;
+  let holdBaseline = true;
+  respondAsOwner(t, db, call => !(holdBaseline && exact(call)) && !childRead(call) && !(holdMain && indexBand("main")(call)));
   const baseline = t.request("thread.list", exact);
   const list = data.trackThreadList();
   const firstChild = t.request("thread.list", childRead);
@@ -1879,6 +1881,7 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
   try {
     const base = await baseline;
     const initial = sidebar("idle");
+    holdBaseline = false;
     t.ok(base.id, { items: [idle], change_cursor: "one" });
     await initial.promise;
     const child = await firstChild;
@@ -1896,18 +1899,24 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     });
     const running = sidebar("running");
     const replanChild = t.request("thread.list", childRead);
+    db.threads.lead = { ...idle, activity: "running" };
     image("one", "two", "running");
     await running.promise;
     expect(publications).toEqual(["idle", "running"]);
     expect(reads()).toBe(before);
     t.ok(child.id, { items: [] });
     t.ok((await replanChild).id, { items: [] });
-    const recovery = t.request("thread.list", exact);
+    holdMain = true;
+    db.threads.lead = { ...idle, activity: "tools" };
+    holdBaseline = true;
+    const exactRecovery = t.request("thread.list", exact);
+    const recovery = reserveIndex(t, "main");
     image("lost", "later", "tools");
     const requested = await recovery;
     expect(data.threadList.value.items[0]?.activity).toBe("running");
     const settled = sidebar("tools");
-    t.ok(requested.id, { items: [{ ...idle, activity: "tools" }], change_cursor: "later" });
+    t.ok((await exactRecovery).id, { items: [{ ...idle, activity: "tools" }], change_cursor: "later" });
+    t.ok(requested.id, { items: [{ ...idle, activity: "tools" }] });
     await settled.promise;
     expect(data.threadList.value.items[0]?.activity).toBe("tools");
   } finally { stop(); children.close(); list.close(); data.stop(); }
@@ -1963,4 +1972,54 @@ it("shares a pending exact baseline between accepted All and Pinned cuts", async
     expect(t.calls("thread.list").filter(exact)).toHaveLength(1);
     t.ok(request.id, { items: [row], change_cursor: "baseline" });
   } finally { pinned.dispose(); list.close(); data.stop(); }
+});
+
+it("reconciles idle filtered Archive when an unfiltered archived child admits the image", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const query = "Before rename";
+  const row = summary("lead", { title: query, archived_at: "2026-01-01T00:00:00Z", parent_thread_id: "parent" });
+  const fenced = { ...row, excerpt: "Exact fenced row" };
+  const renamed = { ...fenced, title: "After rename" };
+  db.threads[row.thread_id] = row;
+  const scope = (call: ReturnType<FakeTransport["calls"]>[number]) => call.args as { parent?: string; query?: string; thread_ids?: string[]; count_only?: boolean };
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => scope(call).thread_ids?.includes(row.thread_id) === true;
+  const archive = (call: ReturnType<FakeTransport["calls"]>[number]) => indexBand("archive")(call) && scope(call).query === query;
+  const child = (call: ReturnType<FakeTransport["calls"]>[number]) => scope(call).parent === row.parent_thread_id && !scope(call).count_only;
+  let baselinePending = true;
+  respondAsOwner(t, db, call => !archive(call) && !(baselinePending && exact(call)));
+  data.setListFilter({ query });
+  const initialArchive = t.request("thread.list", archive);
+  const baseline = t.request("thread.list", exact);
+  const list = data.trackThreadList();
+  const children = data.trackParentChildren(data.threadContext("parent"), "only");
+  const childRows = () => data.childLists.value.get(childPageKey("parent", "only"))?.rows;
+  const archiveReady = signalArrival(() => data.archivedList.value.items.some(row => row.title === query) ? true : undefined);
+  const initialChild = signalArrival(() => childRows()?.some(row => row.title === query) ? true : undefined);
+  try {
+    t.ok((await initialArchive).id, { items: [row] });
+    const base = await baseline;
+    await Promise.all([initialChild.promise, archiveReady.promise]);
+    baselinePending = false;
+    const fencedRow = signalArrival(() => childRows()?.some(row => row.excerpt === fenced.excerpt) ? true : undefined);
+    db.threads[row.thread_id] = fenced;
+    try { t.ok(base.id, { items: [fenced], change_cursor: "before" }); await fencedRow.promise; }
+    finally { fencedRow.dispose(); }
+    expect(data.archivedList.value.items).toMatchObject([fenced]);
+    const countChildReads = () => t.calls("thread.list").filter(child).length;
+    const before = countChildReads();
+    const reconcile = t.request("thread.list", archive);
+    const replaced = signalArrival(() => childRows()?.some(row => row.title === renamed.title) ? true : undefined);
+    const empty = signalArrival(() => data.archivedList.value.emptyAllowed ? true : undefined);
+    try {
+      db.threads[row.thread_id] = renamed;
+      t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
+        summaries: { from: "before", to: "after", changes: [{ thread_id: row.thread_id, summary: renamed }] } });
+      await replaced.promise;
+      const request = await reconcile;
+      expect(data.archivedList.value.items.map(row => row.thread_id)).toEqual([row.thread_id]);
+      t.ok(request.id, { items: [] });
+      await empty.promise;
+      expect(countChildReads()).toBe(before);
+    } finally { replaced.dispose(); empty.dispose(); }
+  } finally { archiveReady.dispose(); initialChild.dispose(); children.close(); list.close(); data.stop(); }
 });

@@ -1094,9 +1094,10 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
-        const images = f.list && !f.config_changed && !f.index_changed && !f.retention_changed
+        const imageOffered = f.list && f.summaries !== undefined;
+        const images = imageOffered && !f.config_changed && !f.index_changed && !f.retention_changed
           ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
-        const admitted = (target: ListPages) => images?.has(target) === true;
+        const admitted = (target: ListPages) => images?.entries.has(target) === true;
         const listOnly = f.list && !f.thread_ids.length;
         if (listOnly) {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
@@ -1120,9 +1121,9 @@ export class ShellboyData {
           for (const target of this.indexEntries()) if (!admitted(target)) target.hint.value++;
           if (!this.listRefs) this.markListsStale();
           else {
-            if (!admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", listOnly || !!images?.size || !this.listPages.state.peek().loaded);
+            if (!admitted(this.listPages)) replaceMain = this.requestHintedIndex("list", imageOffered || listOnly || !this.listPages.state.peek().loaded);
             if (this.bandFilter()) {
-              if (!admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", listOnly);
+              if (!admitted(this.archivePages)) replaceArchive = this.ensureBandDemand("archive", imageOffered || listOnly);
               if (!admitted(this.pinnedPages) && this.capabilities.peek().includes(CAPABILITY_THREAD_TAGS)) this.ensureBandDemand("pinned");
             }
             for (const pages of this.childPages.values()) if (!admitted(pages)) this.requestHintedIndex(this.indexKey(pages));
@@ -1130,7 +1131,8 @@ export class ShellboyData {
           }
         }
         { const inboxIds = this.inboxThreadIdsSig.peek();
-          const rows = f.list && !images?.size ? f.thread_ids : f.thread_ids.filter(id => this.entries.has(id) || inboxIds.includes(id));
+          // Image offers reconcile each index separately. Exact reads for independent row consumers still run.
+          const rows = f.thread_ids.filter(id => (f.list && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
           if (rows.length) void this.refreshThreadRows(rows, f.list,
             replaceMain || admitted(this.listPages), replaceArchive || admitted(this.archivePages)); }
         for (const id of f.thread_ids) {
@@ -1635,7 +1637,7 @@ export class ShellboyData {
       () => this.listFactGeneration === generation && target.machine.state.cut?.value === value, true);
   }
 
-  private applySummaryImages(raw: unknown, ids: readonly string[]): ReadonlySet<ListPages> | undefined {
+  private applySummaryImages(raw: unknown, ids: readonly string[]): { entries: ReadonlySet<ListPages>; joined: ReadonlySet<string> } | undefined {
     if (!this.canUseSummaryImages() || !ids.length) return;
     const page = summaryImages(raw, ids);
     if (!page) return;
@@ -1684,12 +1686,12 @@ export class ShellboyData {
               const row = rows.get(shape.thread_id);
               return row ? rowShape(row) : shape;
             });
-            return { edits, revise: () => ({ ...cut, exactRows, shape }) };
+            return { edits, value: { ...cut, exactRows, shape } };
           });
           if (edited) accepted.add(target);
         }
-        if (accepted.size) this.admitThreadFacts(facts, receipt);
-        return accepted;
+        this.admitThreadFacts(facts, receipt);
+        return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
       } finally {
         for (const release of pins) release();
       }
