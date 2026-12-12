@@ -691,7 +691,17 @@ exact only when the last read reached the end of Core's list within the bound
 (`complete`); otherwise it is shown as `N+`. Core has no cross-Thread total of
 human duties, so no larger number is claimed.
 
-Answer and Cancel target only retained human message IDs in the current scope.
+A Decisions handoff keeps one exact request for the lifetime of its Inbox route.
+HumanInbox projects the accepted human question from its page or the asking
+Thread's accepted sent-request row. If the Inbox prefix does not contain it,
+an exact `message.get` must confirm the same asking Thread and request ID,
+the saved `human` recipient, and a pending reply before the editor can open.
+This does not append a row, change coverage, or advance a cursor. A bare route
+carries no handoff and can only resolve against the ordinary accepted page.
+Changing route or owner retires the handoff and cancels its outstanding read.
+
+Answer and Cancel target only accepted human message IDs in the current scope:
+ordinary retained rows or the one verified handoff question.
 The attempt ledger holds at most `HUMAN_RETAINED` (128) outcomes; it refuses a
 new action at the bound rather than discarding an unresolved receipt identity.
 In-flight duplicate actions share the outcome, and unconfirmed retries keep

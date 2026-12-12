@@ -971,8 +971,22 @@ export class AppModel {
     this.navigate({ view: "inbox", messageId: id });
   }
 
+  openSentQuestionInInbox(id: string): void {
+    const detail = this.panelDetail.peek();
+    const context = this.handle.peek()?.context;
+    if (this.route.peek().view !== "conversation" || detail?.kind !== "reply" || detail.replySide !== "asked_by"
+      || detail.id !== id || !context || context.owner !== this.data.ownerContext) return;
+    const page = this.replyPages.asked_by.peek();
+    if (!page.loaded || page.context?.owner !== context.owner || page.context.threadId !== context.threadId) return;
+    const row = page.items.find(item => item.message_id === id);
+    if (!row || row.recipient.kind !== "name" || row.recipient.name !== "human") return;
+    this.pending.handoff?.(id, { context, row });
+    this.navigate({ view: "inbox", messageId: id });
+  }
+
   navigateToSettingFocus(route: Route, settingId: string): void {
     batch(() => {
+      this.pending.keepHandoff?.(undefined);
       this.pendingSettingFocus.value = settingId;
       this.selection.value = { ...this.selection.peek(), route };
       this.onNavigate?.(formatRoute(route));

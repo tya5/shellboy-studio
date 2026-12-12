@@ -34,7 +34,7 @@ function inboxFacts(model: AppModel, inbox: NamedInbox) {
   };
 }
 
-export type InboxViewState = ReturnType<typeof inboxFacts> & { local: InboxState; ages: ReadonlyMap<string, string> };
+export type InboxViewState = Omit<ReturnType<typeof inboxFacts>, "exact" | "target"> & { target?: ReturnType<typeof inboxFacts>["target"] } & { local: InboxState; ages: ReadonlyMap<string, string> };
 
 export function runInboxAction(
   action: Parameters<typeof dispatchInboxAction>[1],
@@ -122,7 +122,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
   const pendingComplete = pending.complete === true;
   const humanEmpty = pendingComplete && pending.items.length === 0;
   const showHumanSection = pending.items.length > 0 || !pendingComplete;
-  const showEmpty = humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;
+  const showEmpty = !current && humanEmpty && held.length === 0 && directoryComplete && namedGroupsEmpty;
   return (
     <div class="inbox">
       <PageHeader title={t("view.inbox")} />

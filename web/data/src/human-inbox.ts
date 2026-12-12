@@ -3,6 +3,7 @@ import type { AnswerSchema, ReplyInput } from "./typed-answer";
 // page; a list hint re-reads the loaded pages (#105). Owned by AppModel; close cancels
 // reads/subscriptions. No polling.
 import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import type { ThreadContext } from "./owner-context";
 import { Cancel, messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
 import { PageRun } from "./page-run";
 import { REPLY_RETENTION } from "./replies";
@@ -42,7 +43,7 @@ export interface PendingAdapter {
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
   readonly exact?: ReadonlySignal<ExactQuestion | undefined>;
-  handoff?(id: string): void;
+  handoff?(id: string, source?: { context: ThreadContext; row: PendingReply }): void;
   keepHandoff?(id: string | undefined): void;
   answer(id: string, input: ReplyInput): Promise<Outcome<unknown>>;
   cancel?(id: string): Promise<Outcome<unknown>>;
@@ -53,6 +54,11 @@ export interface PendingAdapter {
 }
 
 type ExactQuestion = { id: string; status: "loading" | "failed" | "unavailable" } | { id: string; item: PendingItem };
+
+function humanQuestion(row: PendingReply): PendingItem | undefined {
+  if (!row.asked_by || row.recipient.kind !== "name" || row.recipient.name !== "human") return undefined;
+  return { id: row.message_id, threadId: row.asked_by, question: row.excerpt, askedAt: row.created_at, answerSchema: row.answer_schema };
+}
 
 type Connected = Extract<OwnerState, { state: "connected" }>;
 
@@ -90,7 +96,7 @@ export class HumanInbox implements PendingAdapter {
     // Same rows, same array: a loading flag or a failed reread does not re-render the list.
     this.items = computed(() => {
       const rows = state.value.items;
-      if (rows !== source) { source = rows; mapped = rows.map(duty => ({ id: duty.message_id, threadId: duty.asked_by!, question: duty.excerpt, askedAt: duty.created_at, answerSchema: duty.answer_schema })); }
+      if (rows !== source) { source = rows; mapped = rows.flatMap(duty => humanQuestion(duty) ?? []); }
       return mapped;
     });
     this.error = computed(() => state.value.error);
@@ -144,10 +150,14 @@ export class HumanInbox implements PendingAdapter {
     this.clearHandoff();
     this.pages.close();
   }
-  handoff(id: string): void {
+  handoff(id: string, source?: { context: ThreadContext; row: PendingReply }): void {
     this.clearHandoff();
     if (!this.scope || this.scope !== this.currentScope()) return;
-    this.handoffSource = this.items.peek().find(item => item.id === id);
+    const items = this.items.peek();
+    this.handoffSource = items.find(item => item.id === id) ?? (
+      source?.context.owner === this.data.ownerContext && source.context.threadId === source.row.asked_by && source.row.message_id === id
+        ? humanQuestion(source.row) : undefined);
+    this.resolveHandoff(items);
   }
 
   keepHandoff(id: string | undefined): void {
@@ -156,9 +166,10 @@ export class HumanInbox implements PendingAdapter {
 
   private clearHandoff(): void {
     this.handoffSource = undefined;
-    this.exactSig.value = undefined;
-    this.handoffRead?.cancel();
+    const read = this.handoffRead;
     this.handoffRead = undefined;
+    this.exactSig.value = undefined;
+    read?.cancel();
   }
 
   private resolveHandoff(items: readonly PendingItem[]): void {
@@ -211,12 +222,12 @@ export class HumanInbox implements PendingAdapter {
   held(): readonly HeldInboxAction[] {
     this.recoveryRevision.value;
     this.data.owner.value; this.data.connection.value;
-    const displayed = new Set(this.items.value.map(item => item.id));
+    this.items.value; this.exactSig.value;
     const owner = this.currentScope()?.info.instance_id;
     return [...this.attempts].flatMap(([id, attempt]) => attempt.uncertain ? [{
       id, question: attempt.question, action: attempt.action,
       text: typeof attempt.input === "string" ? attempt.input : undefined, discardable: attempt.settled === true,
-      choice: attempt.operationId ? "check" : owner === attempt.owner && displayed.has(id) ? "restart" : undefined,
+      choice: attempt.operationId ? "check" : owner === attempt.owner && !!this.acceptedItem(id) ? "restart" : undefined,
     }] : []);
   }
   recovery(id: string) { return this.held().find(item => item.id === id)?.choice; }
@@ -234,6 +245,7 @@ export class HumanInbox implements PendingAdapter {
   private async mutate(id: string, input: ReplyInput | undefined, explicit = false): Promise<Outcome<unknown>> {
     const fail = (message: string): Outcome<unknown> => ({ ok: false, error: { kind: "bridge", code: "not_available", message } });
     const scope = this.scope; const epoch = this.scopeEpoch;
+    const handoff = this.handoffSource;
     const authorized = () => !this.closed && !!scope && scope === this.scope && epoch === this.scopeEpoch && scope === this.currentScope()
       && !!this.acceptedItem(id);
     if (this.closed) return fail("human inbox is closed");
@@ -286,7 +298,7 @@ export class HumanInbox implements PendingAdapter {
           return fail(failure);
         }
       }
-      if (out.ok && this.handoffSource?.id === id && this.scope === scope && this.scopeEpoch === epoch) {
+      if (out.ok && handoff?.id === id && this.handoffSource === handoff && this.scope === scope && this.scopeEpoch === epoch) {
         this.clearHandoff();
       }
       return out;
