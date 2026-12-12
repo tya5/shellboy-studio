@@ -36,6 +36,10 @@ export class ThreadPanelReads {
     });
   }
 
+  renewShells(): void {
+    if (!this.shells.state.peek().loading) this.shells.reconcile();
+  }
+
   observeShells(context: ThreadContext): () => void {
     return this.shells.share(context, async (cursor, cancel, lease) => {
       const out = await this.data.operations.shellList(context, { limit: 200, ...(cursor !== undefined && { cursor }) }, { cancel, retain: { scope: context.threadId, lease } });

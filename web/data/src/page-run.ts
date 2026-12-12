@@ -30,11 +30,11 @@ export class PageRun<T, H = never> {
   }
 
   /** Identical reads on a Thread entry share one retained cut and one hint subscription. */
-  share(context: ThreadContext, load: Load<T, H>, refreshOnResync = true): () => void {
+  share(context: ThreadContext, load: Load<T, H>, observeHints = true): () => void {
     return this.data.binding.thread(context, thread => {
       let session = this.session;
       if (!session?.refs || session.owner !== this.data.owner.peek() || session.context?.threadId !== thread.threadId) {
-        this.observeBound(thread, load, refreshOnResync);
+        this.observeBound(thread, load, observeHints);
         session = this.session!;
         session.refs = 0;
       }
@@ -48,7 +48,7 @@ export class PageRun<T, H = never> {
     }, () => { throw new Error("Page observer requires its Thread owner"); });
   }
 
-  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, refreshOnResync = true): () => void {
+  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, observeHints = true): () => void {
     this.close();
     const context = typeof hints === "function" ? undefined : hints;
     const notify = () => {
@@ -56,7 +56,7 @@ export class PageRun<T, H = never> {
       this.hint();
     };
     const session: Session<T, H> = { context, load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
-    session.watch = typeof hints === "function" ? hints(notify) : this.data.watchHints(hints.threadId, kind => { if (refreshOnResync || kind !== "resync") notify(); });
+    session.watch = typeof hints === "function" ? hints(notify) : observeHints ? this.data.watchHints(hints.threadId, notify) : undefined;
     this.session = session;
     void this.read();
     return () => { if (this.session === session) this.close(); };

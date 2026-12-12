@@ -48,7 +48,7 @@ import type { SavedItemProjection } from "../../../ui-core/src/conversation-item
 import { ConversationItems, type ConversationItem, type ConversationToolSummary, type ConversationWorkGroup } from "./ConversationItems";
 import { ConversationStatusView } from "./ConversationStatusView";
 export { statusCharacter } from "./ConversationStatusView";
-import { computed, effect } from "@preact/signals-core";
+import { computed, effect, untracked } from "@preact/signals-core";
 import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -953,11 +953,12 @@ function ThreadAnalytics({ model, context }: { model: AppModel; context: ThreadC
 function InspectorUsagePart({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorUsageRuntime);
   const [expanded, setExpanded] = useState(runtime?.open ?? false);
+  const demanded = useInspectorDemand(context, expanded && !!runtime?.shown);
   if (!runtime || runtime.model.data.ownerContext !== context.owner) return null;
-  const { model, shown } = runtime;
+  const { model } = runtime;
   const label = model.t.value("panel.usage");
   return <InspectorGroup label={label} disclosure={{ open: expanded, onToggle: event => setExpanded(event.currentTarget.open) }}>
-    {expanded && shown ? <ThreadAnalytics model={model} context={context} /> : null}
+    {demanded ? <ThreadAnalytics model={model} context={context} /> : null}
   </InspectorGroup>;
 }
 
@@ -1162,7 +1163,6 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const context = model.handle.value?.context;
   const selected = model.panelTab.value;
   const owner = model.data.owner.value;
-  const conversation = model.handle.value;
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabs = [
@@ -1182,6 +1182,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   }, []);
   const panelExposed = phone === true || panelVisible;
   const shown = panelExposed && !panelCollapsed;
+  useInspectorChildren(model, context, shown && (selected === "decisions" || selected === "work"));
   const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
     shown && selected === "thread" && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
@@ -1190,12 +1191,12 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     onToggle={() => model.togglePanel()}
     renderList={(id, visible) => context && Object.hasOwn(conversationInspectorLayout, id) ?
       <PublishedInspectorParts context={context} sections={conversationInspectorLayout[id as keyof typeof conversationInspectorLayout]}
-        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, conversation, publication, panelHandle }} /> : null}
+        runtime={{ model, shown: panelExposed, visible: shown && visible, disclosure, destination, onChangeOwner, jumpQueued, artifactPlatform, actions: context, publication, panelHandle }} /> : null}
     renderDetail={(tab, detail, close) => <PanelDetail key={`${detail.kind}:${detail.id}`} visible={shown} model={model} tabLabel={tab.label} onBack={close} artifactPlatform={artifactPlatform} />} />;
 }
 
 type InspectorRuntimeValue = {
-  model: AppModel; shown: boolean; visible: boolean; conversation?: ThreadHandle;
+  model: AppModel; shown: boolean; visible: boolean; actions?: ThreadContext;
   panelHandle?: InspectorHandle;
   publication?: ReturnType<typeof useInspectorPublication>;
   disclosure?: { kind: "info" | "settings"; key: number };
@@ -1207,6 +1208,7 @@ const InspectorRuntime = createContext<InspectorRuntimeValue | undefined>(undefi
 export function ConversationInspectorParts({ context, sections, runtime }: {
   context: ThreadContext; sections: readonly InspectorPart[]; runtime: InspectorRuntimeValue;
 }) {
+  useInspectorChildren(runtime.model, context, runtime.shown && sections.some(part => part === "for-you" || part === "thread-requests" || part === "direct-children"));
   const panelHandle = useInspectorThread(runtime.model, context);
   const publication = useInspectorPublication(runtime.model, context, panelHandle);
   return <PublishedInspectorParts context={context} sections={sections} runtime={{ ...runtime, panelHandle, publication }} />;
@@ -1334,12 +1336,18 @@ const inspectorParts = {
   automation: InspectorAutomation,
 } satisfies Record<InspectorPart, ThreadPart>;
 
-function useInspectorChildren(runtime: InspectorRuntimeValue | undefined, context: ThreadContext) {
-  const model = runtime?.model;
-  const hasChildren = model?.rowById.value.get(context.threadId)?.summary.has_children;
-  const demanded = runtime?.shown && model?.data.ownerContext === context.owner && hasChildren === true;
+/** Visibility admits the first read, but cannot retire an acquired lease. */
+function useInspectorDemand(context: ThreadContext | undefined, requested: boolean) {
+  const requestedContext = useRef<ThreadContext>();
+  if (requested) requestedContext.current = context;
+  return context !== undefined && requestedContext.current === context;
+}
+
+function useInspectorChildren(model: AppModel, context: ThreadContext | undefined, requested: boolean) {
+  const hasChildren = context && model.rowById.value.get(context.threadId)?.summary.has_children === true;
+  const demanded = useInspectorDemand(context, requested) && hasChildren && model.data.ownerContext === context?.owner;
   useEffect(() => {
-    if (!demanded || !model) return;
+    if (!demanded || !context) return;
     const handle = model.data.trackParentChildren(context, "exclude");
     return () => handle.close();
   }, [model, context, demanded]);
@@ -1347,7 +1355,6 @@ function useInspectorChildren(runtime: InspectorRuntimeValue | undefined, contex
 
 function InspectorForYou({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorRuntime);
-  useInspectorChildren(runtime, context);
   if (!runtime || runtime.model.data.ownerContext !== context.owner) return null;
   const { model } = runtime;
   const { threadId } = context;
@@ -1364,10 +1371,9 @@ function InspectorForYou({ context }: { context: ThreadContext }) {
 
 function InspectorThreadRequests({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorRuntime);
-  useInspectorChildren(runtime, context);
   const handle = runtime?.panelHandle;
   const model = runtime?.model;
-  const live = !!runtime?.conversation;
+  const live = runtime?.actions === context;
   const pages = handle?.panelReads.replies;
   const ready = model?.data.owner.value.state === "connected";
   useEffect(() => ready ? pages?.observe(context) : undefined, [ready, pages, context]);
@@ -1390,18 +1396,28 @@ function InspectorWork({ context }: { context: ThreadContext }) {
   const readers = handle?.panelReads;
   useEffect(() => {
     if (!handle || !modelForMenu || !readers) return;
-    return effect(() => {
-      if (modelForMenu.data.owner.value.state !== "connected" || !handle.work.value.value?.items.some(item => item.kind === "shell")) return;
-      return readers.observeShells(context);
+    let close: (() => void) | undefined;
+    const demand = computed(() => JSON.stringify(handle.work.value.value?.items.flatMap(item => item.kind === "shell" ? [[item.execution_id, item.state]] : []) ?? []));
+    let last = "[]";
+    const stop = effect(() => {
+      const connected = modelForMenu.data.owner.value.state === "connected";
+      const next = demand.value;
+      untracked(() => {
+        if (!connected) { close?.(); close = undefined; return; }
+        if (!close && next !== "[]") close = readers.observeShells(context);
+        else if (close && next !== last && next !== "[]") readers.renewShells();
+        last = next;
+      });
     });
+    return () => { stop(); close?.(); };
   }, [modelForMenu, handle, readers, context]);
   const runId = runtime?.publication?.activity.runId;
   const [runStopConfirm, setRunStopConfirm] = useState<RunStopTarget>();
-  const runStopMenu = useRowMenu(runId && modelForMenu && runtime?.conversation ? { label: modelForMenu.t.value("activity.runningActions"), entries: [{ key: "stop-run", label: modelForMenu.t.value("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
+  const runStopMenu = useRowMenu(runId && modelForMenu && runtime?.actions === context ? { label: modelForMenu.t.value("activity.runningActions"), entries: [{ key: "stop-run", label: modelForMenu.t.value("action.stopEverythingConfirm"), icon: "action.stop", destructive: true, onSelect: (_, opener) => { if (opener instanceof HTMLButtonElement) setRunStopConfirm({ runId, opener }); } }] } : undefined);
   if (!runtime || !handle) return null;
   const { model, jumpQueued, visible } = runtime;
   const t = model.t.value;
-  const live = !!runtime.conversation;
+  const live = runtime.actions === context;
   const card = runtime.publication?.activity.cards.work;
   if (!card) return null;
   const { work, shells, ownerReady, ownerStatus, count, coverage, shellPage } = card;
@@ -1428,7 +1444,6 @@ function InspectorWork({ context }: { context: ThreadContext }) {
 
 function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorRuntime);
-  useInspectorChildren(runtime, context);
   if (!runtime || runtime.model.data.ownerContext !== context.owner) return null;
   const { model } = runtime;
   const t = model.t.value;
@@ -1451,7 +1466,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
 function InspectorOutputs({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorRuntime);
   const model = runtime?.model;
-  const live = !!runtime?.conversation;
+  const live = runtime?.actions === context;
   const readers = runtime?.panelHandle?.panelReads;
   const attachments = readers?.attachments;
   const artifacts = readers?.artifacts;
@@ -1461,7 +1476,8 @@ function InspectorOutputs({ context }: { context: ThreadContext }) {
   const supportsArtifacts = caps?.includes(CAPABILITY_ARTIFACTS);
   const detail = model?.panelDetail.value;
   const artifactId = live && detail?.kind === "artifact" ? detail.id : undefined;
-  const reads = runtime?.shown && owner?.state === "connected" && model?.data.ownerContext === context.owner;
+  const opened = useInspectorDemand(context, !!runtime?.shown);
+  const reads = opened && owner?.state === "connected" && model?.data.ownerContext === context.owner;
   useEffect(() => reads && supportsAttachments && attachments ? attachments.observe(context) : undefined, [reads, supportsAttachments, attachments, context]);
   useEffect(() => reads && supportsArtifacts && artifacts ? artifacts.observeList(context) : undefined, [reads, supportsArtifacts, artifacts, context]);
   useEffect(() => reads && supportsArtifacts && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [reads, supportsArtifacts, artifacts, context, artifactId]);
@@ -1487,7 +1503,7 @@ function InspectorSettings({ context }: { context: ThreadContext }) {
   const t = model.t.value;
   return <InspectorGroup label={t("threadSettings.tab")} key={disclosure?.kind === "settings" ? disclosure.key : "settings"}
     disclosure={{ open: !!destination || disclosure?.kind === "settings" }}>
-          {details ? <ThreadSettingsPanel key={ownerReady ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={details} cwdSupported={model.config.agentCwdSupported(details.connection ?? "")} destination={runtime.conversation ? destination : undefined} onChangeOwner={runtime.conversation ? onChangeOwner : undefined} readOnly={!runtime.conversation} instructions={runtime.conversation ? <Instructions model={model} thread={details.thread_id} turn={details.turn_id} /> : undefined} /> : null}
+          {details ? <ThreadSettingsPanel key={ownerReady ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={details} cwdSupported={model.config.agentCwdSupported(details.connection ?? "")} destination={runtime.actions === context ? destination : undefined} onChangeOwner={runtime.actions === context ? onChangeOwner : undefined} readOnly={runtime.actions !== context} instructions={runtime.actions === context ? <Instructions model={model} thread={details.thread_id} turn={details.turn_id} /> : undefined} /> : null}
     <InspectorTab context={context} sections={conversationInspectorChildren.settings} parts={inspectorParts} />
   </InspectorGroup>;
 }
@@ -1496,10 +1512,11 @@ function InspectorAutomation({ context }: { context: ThreadContext }) {
   const runtime = useContext(InspectorRuntime);
   const model = runtime?.model;
   const handle = runtime?.panelHandle;
-  const live = !!runtime?.conversation;
+  const live = runtime?.actions === context;
   const readers = handle?.panelReads;
   const commands = readers?.commands;
-  const readable = runtime?.shown && model?.data.owner.value.state === "connected";
+  const opened = useInspectorDemand(context, !!runtime?.shown);
+  const readable = opened && model?.data.owner.value.state === "connected";
   useEffect(() => readable ? handle?.observeDefinitions() : undefined, [readable, handle]);
   useEffect(() => readable ? readers?.observeCommands(context) : undefined, [readable, readers, context]);
   const card = runtime?.publication?.thread.automation;

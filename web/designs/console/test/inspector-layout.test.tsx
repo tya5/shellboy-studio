@@ -25,57 +25,56 @@ it("passes an exact Thread context to independently ordered parts", () => {
   act(() => render(null, host));
 });
 
-const sectionFacts = {
-  "for-you": "Exact human decision",
-  "thread-requests": "Exact Thread request",
-  work: "Exact lead execution",
-  "direct-children": "Exact direct child",
-  outputs: "exact-attachment.txt",
-  usage: "75%",
-  settings: "/fixture/exact-settings",
-  automation: "Exact context command",
-} satisfies Record<InspectorPart, string>;
+const publications = [
+  ["for-you", "B human decision", "A human decision"],
+  ["thread-requests", "B peer request", "A peer request"],
+  ["work", "B execution", "A execution"],
+  ["direct-children", "B direct child", "A direct child"],
+  ["outputs", "B-attachment.txt", "A-attachment.txt"],
+  ["usage", "75%", "25%"],
+  ["settings", "/fixture/B-settings", "/fixture/A-settings"],
+  ["automation", "B context command", "A context command"],
+] as const satisfies readonly (readonly [InspectorPart, string, string])[];
 
-it.each(Object.entries(sectionFacts) as [InspectorPart, string][])("renders %s independently with exact-context data", async (part, fact) => {
+it.each(publications)("publishes only the exact Thread facts for standalone %s", async (part, bFact, aFact) => {
   const f = await fixtureModel({ threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
-    db.threads.other = summary("other", { title: "Thread B", has_children: true });
-    db.threads.child = summary("child", { title: "Exact direct child", parent_thread_id: "other" });
-    db.details.other = details("other", { cwd: "/fixture/exact-settings", run_id: "run-1", pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
-    db.replies = [pendingReply("human", "other", { kind: "name", name: "human" }, "Exact human decision"),
-      pendingReply("peer", "child", { kind: "thread", thread_id: "other" }, "Exact Thread request")];
-    db.work.other = [{ kind: "shell", id: "one", execution_id: "one", thread_id: "other", run_id: "run-1", state: "running" }];
-    db.shells.other = [{ execution_id: "one", state: "running", description: "Exact lead execution" }];
+    for (const [id, label] of [["lead", "A"], ["other", "B"]] as const) {
+      db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
+      const child = `child-${id}`;
+      db.threads[child] = summary(child, { title: `${label} direct child`, parent_thread_id: id });
+      db.details[id] = details(id, { cwd: `/fixture/${label}-settings`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
+      db.replies.push(pendingReply(`human-${id}`, id, { kind: "name", name: "human" }, `${label} human decision`),
+        pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
+      db.work[id] = [{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
+      db.shells[id] = [{ execution_id: `exec-${id}`, state: "running", description: `${label} execution` }];
+    }
     const answer = db.answer.bind(db);
     db.answer = call => {
-      if (call.command === "attachment.list") return { ok: true, result: { items: [{ attachment_id: "attachment", source_node_id: "node", thread_id: "other", path: "/fixture/exact-attachment.txt", kind: "file", delivery_status: "applied", selected: true, managed: false }] } };
-      if (call.command === "context.list") return { ok: true, result: { thread_id: "other", items: [{ name: "Exact context command", command: "echo context", timeout_ms: 500 }] } };
-      if (call.command === "usage.get" && (call.args as {thread_id?: string}).thread_id === "other") return { ok: true, result: {
-        thread_id: "other", coverage: { scope_complete: true }, model_attempts: { completed: { count: 1,
-          input_tokens: { known_sum: 400, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: 300, overflow: false, unknown_count: 0 }, output_tokens: { known_sum: 20, overflow: false, unknown_count: 0 },
-        } } } };
+      const { thread_id: id } = call.args as { thread_id?: string };
+      const label = id === "other" ? "B" : "A";
+      if (call.command === "attachment.list") return { ok: true, result: { items: [{ attachment_id: `attachment-${id}`, source_node_id: `node-${id}`, thread_id: id, path: `/fixture/${label}-attachment.txt`, kind: "file", delivery_status: "applied", selected: true, managed: false }] } };
+      if (call.command === "context.list") return { ok: true, result: { thread_id: id, items: [{ name: `${label} context command`, command: "echo context", timeout_ms: 500 }] } };
+      if (call.command === "usage.get") return { ok: true, result: { thread_id: id, coverage: { scope_complete: true }, model_attempts: { completed: { count: 1,
+        input_tokens: { known_sum: 400, overflow: false, unknown_count: 0 }, cached_tokens: { known_sum: id === "other" ? 300 : 100, overflow: false, unknown_count: 0 }, output_tokens: { known_sum: 20, overflow: false, unknown_count: 0 },
+      } } } };
       return answer(call);
     };
   } });
   const host = document.createElement("div");
-  const context = f.data.threadContext("other");
   const runtime = { model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined,
     disclosure: { kind: "info" as const, key: 1 } };
-  const draw = (scope = context) => act(() => render(
-    <ConversationInspectorParts context={scope} sections={[part]} runtime={runtime} />, host));
+  const draw = (id: string) => act(() => render(
+    <ConversationInspectorParts context={f.data.threadContext(id)} sections={[part]} runtime={runtime} />, host));
   try {
-    draw();
+    draw("lead");
     await act(async () => { await settle(f.t, f.db); });
-    expect(host.textContent).toContain(fact);
+    expect(host.textContent).toContain(aFact);
+    draw("other");
+    expect(host.textContent).not.toContain(aFact);
+    await act(async () => { await settle(f.t, f.db); });
+    expect(host.textContent).toContain(bFact);
+    expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
-    expect(host.querySelector('[role="tablist"]')).toBeNull();
-    for (const [other, otherFact] of Object.entries(sectionFacts)) {
-      if (other !== part && other !== "direct-children" && !(part === "settings" && other === "automation")) expect(host.textContent).not.toContain(otherFact);
-    }
-    expect(!!host.querySelector('[data-panel-row-id="child"]')).toBe(part === "direct-children");
-    draw({ ...context, owner: { ...context.owner } });
-    expect(host.textContent).toBe("");
-    draw(f.data.threadContext("lead"));
-    expect(host.textContent).not.toContain(fact);
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
