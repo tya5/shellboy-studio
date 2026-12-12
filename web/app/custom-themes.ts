@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
 import { isCustomThemeId, type CustomThemes, type Prefs, type ThemeCatalogue, type ThemeFile } from "../ui-core/src";
 
-type Ready = Extract<ThemeFile, { status: "ready" }>;
+type Applied = { id: string; tokens: Readonly<Record<string, string>> };
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function catalog(value: unknown): ThemeFile[] {
@@ -9,14 +9,23 @@ function catalog(value: unknown): ThemeFile[] {
   return Object.entries(value).map(([id, row]) => {
     if (!isCustomThemeId(id) || !record(row)) throw new Error("invalid theme entry");
     if (row.status === "invalid" && typeof row.reason === "string") return { id, status: "invalid", reason: row.reason };
-    if (row.status !== "ready" || typeof row.revision !== "string" || !/^[a-f0-9]{64}$/.test(row.revision) || !record(row.tokens)) throw new Error("invalid theme tokens");
-    const tokens: Record<string, string> = Object.create(null);
-    for (const [key, token] of Object.entries(row.tokens)) {
-      if (!/^[a-z][a-z0-9-]*$/.test(key) || typeof token !== "string") throw new Error("invalid theme token");
-      tokens[key] = token;
-    }
-    return { id, status: "ready", revision: row.revision, tokens };
+    if (row.status !== "ready" || !validRevision(row.revision)) throw new Error("invalid theme revision");
+    return { id, status: "ready", revision: row.revision };
   });
+}
+
+function validRevision(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+function compiledTokens(value: unknown): Record<string, string> {
+  if (!record(value)) throw new Error("invalid theme tokens");
+  const tokens: Record<string, string> = Object.create(null);
+  for (const [key, token] of Object.entries(value)) {
+    if (!/^[a-z][a-z0-9-]*$/.test(key) || typeof token !== "string") throw new Error("invalid theme token");
+    tokens[key] = token;
+  }
+  return tokens;
 }
 
 export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { restore(): Promise<void> } {
@@ -24,7 +33,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   const attempt = signal<{ pending: boolean; rejection?: string }>({ pending: false });
   const verifying = computed(() => attempt.value.pending);
   const rejection = computed(() => attempt.value.rejection);
-  const applied = signal<Ready>();
+  const applied = signal<Applied>();
   const active = computed(() => {
     const settings = prefs.value;
     const selected = applied.value;
@@ -56,9 +65,9 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
     if (!response.ok) throw new Error("cannot verify theme");
     const answer: unknown = await response.json();
     if (record(answer) && answer.status === "rejected" && typeof answer.reason === "string") return { reason: answer.reason };
-    const [row] = catalog({ [id]: record(answer) && answer.status === "confirmed" ? { ...answer, status: "ready" } : null });
-    if (row?.status !== "ready" || (revision !== undefined && revision !== row.revision)) throw new Error("invalid receipt");
-    return { row };
+    if (!record(answer) || answer.status !== "confirmed" || !validRevision(answer.revision)
+      || (revision !== undefined && revision !== answer.revision)) throw new Error("invalid receipt");
+    return { row: { id, tokens: compiledTokens(answer.tokens) } };
   }
 
   async function apply(id: string, revision?: string) {

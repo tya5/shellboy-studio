@@ -21,6 +21,7 @@ use std::{
 
 // Enough for a full token set; cap directory traversal and each catalogue's input at 1 MiB.
 const MAX_FILE: u64 = 16 * 1024;
+// Budget directory traversal even when entries are not theme files.
 const MAX_ENTRIES: usize = 64;
 const TOKEN_SOURCE: &str = include_str!("../web/designs/console/system/theme-schema.json");
 static TOKENS: LazyLock<Value> =
@@ -32,16 +33,16 @@ struct ThemeFile {
     tokens: BTreeMap<String, Value>,
 }
 
+struct ValidatedTheme {
+    revision: String,
+    tokens: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
-enum Theme {
-    Ready {
-        revision: String,
-        tokens: BTreeMap<String, String>,
-    },
-    Invalid {
-        reason: String,
-    },
+enum CatalogueEntry {
+    Ready { revision: String },
+    Invalid { reason: String },
 }
 
 fn slug(name: &str) -> bool {
@@ -93,20 +94,21 @@ fn bounded(value: &Value, min: f64, max: f64) -> Option<f64> {
     value.as_f64().filter(|number| (min..=max).contains(number))
 }
 
+fn theme_pixels(tokens: &BTreeMap<String, Value>, role: &str) -> f64 {
+    tokens.get(role).and_then(Value::as_f64).unwrap_or_else(|| {
+        TOKENS["tokens"][role]["default"]
+            .as_f64()
+            .expect("generated length default")
+    })
+}
+
 fn fit_custom_header(
     tokens: &BTreeMap<String, Value>,
     output: &mut BTreeMap<String, String>,
 ) -> Result<(), String> {
     let header = &TOKENS["header"];
-    let rules = &TOKENS["tokens"];
     let height = header["height"].as_str().expect("generated header role");
-    let pixels = |role: &str| {
-        tokens.get(role).and_then(Value::as_f64).unwrap_or_else(|| {
-            rules[role]["default"]
-                .as_f64()
-                .expect("generated header default")
-        })
-    };
+    let pixels = |role: &str| theme_pixels(tokens, role);
     let required = header["rows"]
         .as_array()
         .expect("generated header rows")
@@ -132,6 +134,20 @@ fn fit_custom_header(
         return Err("header_fit".into());
     }
     output.insert("custom-header-min".into(), format!("{required}px"));
+    Ok(())
+}
+
+fn check_custom_rail(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
+    let rail = &TOKENS["rail"];
+    let width = theme_pixels(tokens, rail["width"].as_str().expect("generated rail role"));
+    let column = theme_pixels(
+        tokens,
+        rail["column"].as_str().expect("generated column role"),
+    );
+    let divider = rail["divider"].as_f64().expect("generated rail divider");
+    if width < column + divider {
+        return Err("rail_fit".into());
+    }
     Ok(())
 }
 
@@ -260,6 +276,7 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
         );
     }
     fit_custom_header(&file.tokens, &mut values)?;
+    check_custom_rail(&file.tokens)?;
     let contrast = &TOKENS["contrast"];
     let minimum = contrast["minimum"]
         .as_f64()
@@ -298,35 +315,28 @@ async fn theme_directory(data_dir: &Path) -> std::io::Result<Option<PathBuf>> {
     Ok(Some(canonical))
 }
 
-async fn read_theme(dir: &Path, id: &str) -> Option<Theme> {
+async fn read_theme(dir: &Path, id: &str) -> Result<Option<ValidatedTheme>, String> {
     let path = dir.join(format!("{id}.json"));
-    let valid = async {
-        match tokio::fs::symlink_metadata(&path).await {
-            Ok(metadata) if metadata.is_file() => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            _ => return Err("read".into()),
-        }
-        let file = open_regular(&path, Some(dir)).await.map_err(|_| "read")?;
-        let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
-        let tokens = validate(&bytes)?;
-        let revision =
-            Sha256::digest(&bytes)
-                .iter()
-                .fold(String::with_capacity(64), |mut hex, byte| {
-                    use std::fmt::Write;
-                    write!(hex, "{byte:02x}").expect("string write");
-                    hex
-                });
-        Ok(Some(Theme::Ready { revision, tokens }))
+    match tokio::fs::symlink_metadata(&path).await {
+        Ok(metadata) if metadata.is_file() => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        _ => return Err("read".into()),
     }
-    .await;
-    match valid {
-        Ok(theme) => theme,
-        Err(reason) => Some(Theme::Invalid { reason }),
-    }
+    let file = open_regular(&path, Some(dir)).await.map_err(|_| "read")?;
+    let bytes = file.read_bounded(MAX_FILE).await.map_err(|_| "read")?;
+    let tokens = validate(&bytes)?;
+    let revision =
+        Sha256::digest(&bytes)
+            .iter()
+            .fold(String::with_capacity(64), |mut hex, byte| {
+                use std::fmt::Write;
+                write!(hex, "{byte:02x}").expect("string write");
+                hex
+            });
+    Ok(Some(ValidatedTheme { revision, tokens }))
 }
 
-async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
+async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, CatalogueEntry>> {
     let Some(canonical) = theme_directory(data_dir).await? else {
         return Ok(BTreeMap::new());
     };
@@ -346,9 +356,12 @@ async fn load(data_dir: &Path) -> std::io::Result<BTreeMap<String, Theme>> {
         else {
             continue;
         };
-        if let Some(theme) = read_theme(&canonical, id).await {
-            themes.insert(id.to_owned(), theme);
-        }
+        let entry = match read_theme(&canonical, id).await {
+            Ok(Some(ValidatedTheme { revision, .. })) => CatalogueEntry::Ready { revision },
+            Ok(None) => continue,
+            Err(reason) => CatalogueEntry::Invalid { reason },
+        };
+        themes.insert(id.to_owned(), entry);
     }
     Ok(themes)
 }
@@ -374,10 +387,10 @@ enum Receipt {
 async fn verify_selection(data_dir: &Path, selection: Selection) -> std::io::Result<Receipt> {
     let current = match theme_directory(data_dir).await? {
         Some(dir) => read_theme(&dir, &selection.id).await,
-        None => None,
+        None => Ok(None),
     };
     Ok(match current {
-        Some(Theme::Ready { revision, tokens })
+        Ok(Some(ValidatedTheme { revision, tokens }))
             if selection
                 .revision
                 .as_ref()
@@ -385,11 +398,11 @@ async fn verify_selection(data_dir: &Path, selection: Selection) -> std::io::Res
         {
             Receipt::Confirmed { revision, tokens }
         }
-        Some(Theme::Ready { .. }) => Receipt::Rejected {
+        Ok(Some(_)) => Receipt::Rejected {
             reason: "changed".into(),
         },
-        Some(Theme::Invalid { reason }) => Receipt::Rejected { reason },
-        None => Receipt::Rejected {
+        Err(reason) => Receipt::Rejected { reason },
+        Ok(None) => Receipt::Rejected {
             reason: "missing".into(),
         },
     })
@@ -448,7 +461,9 @@ mod tests {
         let path = dir.join("marine.json");
         std::fs::write(&path, br#"{"version":1,"tokens":{"radius":5}}"#).unwrap();
         let original = load(&fixture.0).await.unwrap();
-        let Theme::Ready { revision, .. } = &original["marine"] else {
+        let wire = serde_json::to_value(&original).unwrap();
+        assert!(wire["marine"].get("tokens").is_none());
+        let CatalogueEntry::Ready { revision } = &original["marine"] else {
             panic!("expected a ready theme");
         };
         let select = || {
@@ -463,6 +478,12 @@ mod tests {
         assert!(
             matches!(select().await.unwrap(), Receipt::Confirmed { tokens, .. } if tokens["radius"] == "5px")
         );
+        for number in 1..MAX_ENTRIES {
+            std::fs::create_dir(dir.join(format!("unrelated-{number}"))).unwrap();
+        }
+        assert_eq!(load(&fixture.0).await.unwrap().len(), 1);
+        std::fs::create_dir(dir.join("unrelated-over-budget")).unwrap();
+        assert!(load(&fixture.0).await.is_err());
         std::fs::write(&path, br#"{"version":1,"tokens":{"radius":6}}"#).unwrap();
         assert_eq!(
             select().await.unwrap(),
@@ -508,6 +529,23 @@ mod tests {
         assert_eq!(tokens["size-control"], "34px");
         assert_eq!(tokens["space-8"], "9px");
         assert_eq!(tokens["radius"], "5px");
+    }
+
+    #[test]
+    fn custom_rail_fits_the_column_and_divider_with_inherited_defaults() {
+        let valid =
+            |tokens: &str| validate(format!(r#"{{"version":1,"tokens":{tokens}}}"#).as_bytes());
+        assert!(valid("{}").is_ok());
+        assert_eq!(
+            valid(r#"{"size-shell-rail":38.25,"size-shell-column":62.5}"#),
+            Err("rail_fit".into())
+        );
+        assert_eq!(
+            valid(r#"{"size-shell-column":62.5}"#),
+            Err("rail_fit".into())
+        );
+        assert_eq!(valid(r#"{"size-shell-rail":50}"#), Err("rail_fit".into()));
+        assert!(valid(r#"{"size-shell-rail":63.5,"size-shell-column":62.5}"#).is_ok());
     }
 
     #[test]
