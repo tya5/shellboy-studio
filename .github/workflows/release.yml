@@ -297,7 +297,7 @@ jobs:
           : "${SERVICES_TAG:?Missing verified Services tag}"
           notes_path="docs/release-$RELEASE_TAG.md"
           body=$(mktemp)
-          trap 'rm -f "$body"' EXIT
+          trap 'rm -f "$body" "$body.bak"' EXIT
           if ! git -C release-tag show "$SOURCE_SHA:$notes_path" > "$body"; then
             echo "Cannot create release draft: $notes_path is missing from verified tag $RELEASE_TAG." >&2
             exit 1
@@ -337,6 +337,8 @@ jobs:
             echo "Cannot create release draft: $notes_path at tag $RELEASE_TAG is still marked as a held draft." >&2
             exit 1
           fi
+          # The notes also ship as local docs; resolve their notices link for GitHub Releases.
+          sed -i.bak "s|](development/third-party-notices\.md)|](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/development/third-party-notices.md)|g" "$body"
           printf '\n\n' >> "$body"
           cat >> "$body" <<NOTES
           Desktop bundles include Shellboy Core $CORE_TAG and Shellboy Services $SERVICES_TAG.
@@ -348,10 +350,6 @@ jobs:
           - [Linux desktop AppImage](https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/shellboy-studio-desktop-$RELEASE_TAG-x86_64.AppImage) (x86_64): make executable if needed and open it in a graphical desktop with xdg-open and a default browser.
 
           The desktop packages are unsigned; the macOS app is not notarized. Verify with SHA256SUMS and follow your organization's security policy. See the [Linux](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#linux-desktop-appimage), [macOS](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/README.md#macos-desktop-zip) and [Windows](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/guides/windows-desktop.txt) guides.
-
-          Draft. Built from tag $RELEASE_TAG. Pairing for separately installed Core: see the [release notes](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/docs/release-$RELEASE_TAG.md).
-
-          Desktop packages checked on real devices: not recorded (before publishing, list each package checked, the OS/device and scope; mark the others as not checked).
           NOTES
           gh release create "$RELEASE_TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "Shellboy Studio $RELEASE_TAG" --notes-file "$body"
