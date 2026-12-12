@@ -1,3 +1,4 @@
+import { fixtureReadSession } from "../../data/test/read-session";
 import { computed, signal, type ReadonlySignal } from "@preact/signals-core";
 import { Operations, type OwnerView } from "../../data/src";
 import { Link, MAX_IN_FLIGHT } from "../../data/src/link";
@@ -299,7 +300,7 @@ it.each([false, true])("distinguishes a queued refusal from a lost dispatched Se
   const transport = new FakeTransport();
   const link = new Link(transport);
   link.start(); transport.open();
-  const operations = new Operations(link, () => "test-operation");
+  const operations = new Operations(link, () => "test-operation", undefined, undefined, fixtureReadSession);
   const queued = deferred<void>();
   const threadCreate = vi.fn<Operations["threadCreate"]>(async () => ({ ok: true, value: details }));
   const tool = new AppRequests({ threadCreate, messageSend: (...args) => {
@@ -352,13 +353,13 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     usage: deferred<Awaited<ReturnType<Operations["usageGet"]>>>(),
     compact: deferred<Awaited<ReturnType<Operations["compactList"]>>>(),
     usageSent: deferred<Parameters<Operations["usageGet"]>[0]>(),
-    compactSent: deferred<Parameters<Operations["compactList"]>[0]>(),
+    compactSent: deferred<Parameters<Operations["compactList"]>[1]>(),
   }));
   const usageGet = vi.fn<Operations["usageGet"]>();
   const compactList = vi.fn<Operations["compactList"]>();
   for (const pair of pairs) {
     usageGet.mockImplementationOnce(args => { pair.usageSent.resolve(args); return pair.usage.promise; });
-    compactList.mockImplementationOnce(args => { pair.compactSent.resolve(args); return pair.compact.promise; });
+    compactList.mockImplementationOnce((_context, args) => { pair.compactSent.resolve(args); return pair.compact.promise; });
   }
   const context = { owner: { endpoint: "test" }, threadId: "lead" };
   const result = observeThreadAnalytics({ owner, ownerContext: context.owner, availability: signal("connected"), connection: signal("open"), operations: { usageGet, compactList },
@@ -366,8 +367,8 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
   const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value.cut?.rows.map(row => row.id),
     status: result.status.value }));
   async function expectDispatch(pair: typeof pairs[number], total: number) {
-    expect(await pair.usageSent.promise).toEqual({ thread_id: "lead" });
-    expect(await pair.compactSent.promise).toEqual({ thread_id: "lead", limit: 3 });
+    expect(await pair.usageSent.promise).toBe(context);
+    expect(await pair.compactSent.promise).toEqual({ limit: 3 });
     expect(usageGet).toHaveBeenCalledTimes(total);
     expect(compactList).toHaveBeenCalledTimes(total);
   }
@@ -383,7 +384,7 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     await expectDispatch(pairs[0]!, 1);
     owner.value = connected("b"); notify!("owner");
     await expectDispatch(pairs[1]!, 2);
-    expect(usageGet.mock.calls[0]?.[1]?.cancel?.cancelled).toBe(true);
+    expect(usageGet.mock.calls[0]?.[2]?.cancel?.cancelled).toBe(true);
     expect((await accept(pairs[1]!)).status).toMatchObject({ loading: false, usageLoaded: true });
     expect(usageGet).toHaveBeenCalledTimes(2);
     expect(compactList).toHaveBeenCalledTimes(2);

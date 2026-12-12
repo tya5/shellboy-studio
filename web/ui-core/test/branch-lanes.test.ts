@@ -1,3 +1,4 @@
+import { fixtureReadSession } from "../../data/test/read-session";
 import { RetainedBudget } from "../../data/src/retained-budget";
 // The Branches lane graph and its bounded reads (#138): stable keys from Core IDs, counts from the owner's
 // ordinals, columns reused once a lane ends, and reads that a re-read never repeats or clears.
@@ -103,7 +104,7 @@ describe("lane reads", () => {
     const link = new Link(t);
     link.start();
     t.open();
-    const ops = new Operations(link, () => "op", () => true);
+    const ops = new Operations(link, () => "op", () => true, undefined, fixtureReadSession);
     const b = new Branches(ops, new RetainedBudget(), undefined, undefined, () => supported);
     const read = b.read("lead");
     t.ok(t.calls("thread.branches").at(-1)!.id, fixtureBranches);

@@ -1,3 +1,4 @@
+import type { ThreadContext } from "./owner-context";
 import { ReadLease } from "./read-cache";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
@@ -7,10 +8,10 @@ import type { Outcome, OpError } from "./errors";
 
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease, refresh: boolean) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 type Intent = "more" | "refresh" | "reconcile";
-type Session<T, H> = { load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
-type Section<T, H> = { items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
-/** A Thread ID (its hints), or a caller-owned hint source for a list that spans Threads. */
-export type HintSource = string | ((notify: () => void) => Handle);
+type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; owner: ReturnType<ShellboyData["owner"]["peek"]>; watch?: Handle; read?: Cancel; displayed: ReadLease[]; pages: number; cursors: Set<string>; queued: boolean; explicit?: { intent: Intent; done: () => void } };
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean };
+/** A qualified Thread or an owner-wide hint source. */
+export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
@@ -22,13 +23,15 @@ export class PageRun<T, H = never> {
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
+    if (typeof hints !== "function" && hints.owner !== this.data.ownerContext) throw new Error("Page observer requires its Thread owner");
     this.close();
+    const context = typeof hints === "function" ? undefined : hints;
     const notify = () => {
       if (this.session !== session) return;
       this.hint();
     };
-    const session: Session<T, H> = { load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
-    session.watch = typeof hints === "string" ? this.data.watchHints(hints, notify) : hints(notify);
+    const session: Session<T, H> = { context, load, owner: this.data.owner.peek(), displayed: [], pages: 1, cursors: new Set(), queued: false };
+    session.watch = typeof hints === "function" ? hints(notify) : this.data.watchHints(hints.threadId, notify);
     this.session = session;
     void this.read();
     return () => { if (this.session === session) this.close(); };
@@ -124,7 +127,7 @@ export class PageRun<T, H = never> {
       session.pages = appendCursor === undefined ? readPages : session.pages + readPages;
       const replaced = appendCursor === undefined ? session.displayed.splice(0) : [];
       session.displayed.push(lease);
-      this.stateSignal.value = { items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
+      this.stateSignal.value = { ...(session.context && { context: session.context }), items, header, loading: false, loadingMore: false, refreshing: false, loaded: true, cursor, complete: cursor === undefined };
       for (const old of replaced) old.close();
     } finally {
       off();

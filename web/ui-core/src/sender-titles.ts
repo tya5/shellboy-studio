@@ -20,7 +20,7 @@ export class SenderTitles {
   private flight: Flight | undefined;
   private closed = false;
   private pumping = false;
-  constructor(private readonly ops: Pick<Operations, 'threadGet'>, budget = new RetainedBudget()) {
+  constructor(private readonly ops: Pick<Operations, 'threadGet'>, private readonly owner: import("../../data/src").OwnerContext, budget = new RetainedBudget()) {
     this.entries = new RetainedMap(budget, (_id, entry) => {
       const flight = this.flight;
       // Eviction runs inside a budget batch; cancel only after that mutation finishes.
@@ -90,7 +90,7 @@ export class SenderTitles {
     // Ownership and cancellation are reserved before invoking transport (including reentrant doubles).
     Promise.resolve().then(async () => {
       if (!this.valid(f)) return;
-      const result = await this.ops.threadGet(entry.id, { cancel: f.cancel });
+      const result = await this.ops.threadGet({ owner: this.owner, threadId: entry.id }, { cancel: f.cancel });
       if (!this.valid(f) || entry.cacheVersion !== f.cacheVersion) return;
       if (result.ok && result.value.thread_id === entry.id && typeof result.value.title === 'string') {
         this.write(entry, { state: 'ready', title: result.value.title });

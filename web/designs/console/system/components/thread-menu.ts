@@ -21,7 +21,7 @@ export function threadMenuEntries(model: Pick<AppModel, "t">, row: ThreadSummary
   const runAction = (verb: "stop" | "retry") => {
     const action = model.t.value(verb === "stop" ? "action.stop" : "action.retry");
     const publish = actions.claimFeedback();
-    void actions.run(ops => ops.threadGet(row.thread_id), details => {
+    void actions.run(ops => ops.threadGet(ops.threadContext(row.thread_id)), details => {
       const id = details.ok ? details.value.run_id : undefined;
       if (!id) {
         const result = verb === "retry" && !details.ok ? details : { ok: false, error: { message: model.t.value(verb === "stop" ? "action.stopRefused" : "action.retryNoRun") } };

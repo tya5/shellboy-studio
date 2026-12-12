@@ -92,7 +92,7 @@ export class BranchCompare {
     if (!anchor || !this.valid(token)) return;
     await Promise.all(sides.map((_, i) => this.run(i, async token => {
       const { context } = sides[i]!;
-      const point = await this.ops.historyWindow({ thread_id: context.threadId, node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel, context });
+      const point = await this.ops.historyWindow(context, { node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel });
       if (!this.valid(token)) return;
       if (!point.ok) { this.update(i, { error: "anchorUnavailable" }); return; }
       const p = point.value; const node = p.items[0]; const ordinal = node?.selection?.ordinal;
@@ -104,7 +104,7 @@ export class BranchCompare {
   private async window(index: number, token: CompareInvocation, ordinal: number, expected: string, rev: number): Promise<void> {
     if (!this.valid(token)) return;
     const side = this.state.peek().sides[index]; if (!side) return;
-    const out = await this.ops.historyWindow({ thread_id: side.context.threadId, ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel, context: side.context });
+    const out = await this.ops.historyWindow(side.context, { ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel });
     if (!this.valid(token)) return;
     if (!out.ok) { this.update(index, { error: "pathChanged" }); return; }
     const p: HistoryWindowResult = out.value;

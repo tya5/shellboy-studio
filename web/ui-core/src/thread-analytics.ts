@@ -51,8 +51,8 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" |
     if (!receipt) return;
     const ownCancel = cancel = new Cancel();
     void Promise.all([
-      data.operations.usageGet({ thread_id: threadId }, { cancel: ownCancel, context }),
-      data.operations.compactList({ thread_id: threadId, limit: 3 }, { cancel: ownCancel, context }),
+      data.operations.usageGet(context, {}, { cancel: ownCancel }),
+      data.operations.compactList(context, { limit: 3 }, { cancel: ownCancel }),
     ]).then(([totals, recent]) => advance({ type: "completed", receipt, owner: readable.peek(),
       ...(totals.ok && totals.value.thread_id === threadId && { usage: usageFacts(totals.value) }),
       recent,

@@ -459,7 +459,7 @@ export class AppModel {
       // Choosing a message (route nodeId) keeps the comparison; another Thread or owner starts over.
       this.branchCompare.context(JSON.stringify([id, route.view, route.threadId]), connected && this.data.connection.value === "open" && !!id && route.view === "branches" && this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW));
     }));
-    this.senderTitles = new SenderTitles(this.ops, this.data.retainedBudget);
+    this.senderTitles = new SenderTitles(this.ops, this.ownerContext, this.data.retainedBudget);
     this.config = new ConfigEditor(this.ops);
     this.ops.onConfigWrite = fields => this.config.trackConfigWrite(fields);
     this.disposers.push(() => { this.ops.onConfigWrite = undefined; });
@@ -576,7 +576,7 @@ export class AppModel {
       const thread = replyThread.value;
       const owner = this.data.owner.value;
       if (this.data.connection.value === "open" && thread && owner.state === "connected")
-        return this.replyPages.observe(thread);
+        return this.replyPages.observe(this.data.threadContext(thread));
     }));
     this.disposers.push(effect(() => this.settlePanelOperations()));
     this.disposers.push(effect(() => this.syncWindow()));
@@ -771,7 +771,7 @@ export class AppModel {
               else if (!fact) outcome = { kind: "failed", error: { kind: "invalid_response", message: "Core returned no matching Ask receipt" } };
               else if (fact.reply_state === "ignored" || fact.reply_state === "cancelled") outcome = { kind: "closed" };
               else if (fact.reply_state === "replied") {
-                const body = await this.ops.askReplyBody(fact.reply_node_id, instance, cancel);
+                const body = await this.ops.askReplyBody(handle.context, fact.reply_node_id, instance, cancel);
                 if (!current() || this.trimAsk.peek() !== exact) return;
                 outcome = body.ok ? { kind: "answered", text: body.value.text, partial: !!body.value.next_cursor }
                   : { kind: "failed", error: body.error };
@@ -863,7 +863,7 @@ export class AppModel {
         const cancel = new Cancel();
         read.pending = cancel;
         reads.set(id, read);
-        void this.ops.messageGet(id, handle.threadId, { cancel, context: handle.context }).then(out => {
+        void this.ops.messageGet(id, handle.context, { cancel }).then(out => {
           if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
           read.pending = undefined;
           batch(() => {
@@ -1227,7 +1227,7 @@ export class AppModel {
       set({ text: cached?.text, loading: true, error: undefined, continuation: cursor });
       for (;;) {
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
-        const out = await this.ops.historyGet({ node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel, context: handle.context });
+        const out = await this.ops.historyGet(handle.context, { node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         if (!out.ok) {
           if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: errorMessage(out.error), continuation: cursor });
@@ -1566,8 +1566,8 @@ export class AppModel {
   observeContextCommands(context: import("../../data/src").ThreadContext): () => void {
     if (context.owner !== this.ownerContext) throw new Error("Context commands require their Thread owner");
     const { threadId } = context;
-    return this.contextCommands.observe(threadId, async (cursor, cancel, lease) => {
-      const read = await this.ops.contextList(threadId, cursor, { context, cancel, retain: { scope: threadId, lease } });
+    return this.contextCommands.observe(context, async (cursor, cancel, lease) => {
+      const read = await this.ops.contextList(context, cursor, { cancel, retain: { scope: threadId, lease } });
       return read.ok ? { ok: true, value: { page: read.value } } : read;
     });
   }
@@ -1713,7 +1713,7 @@ export class AppModel {
 
   /** Explicit Thread retry reads the named Thread's current Run. */
   async retry(threadId: string): Promise<void> {
-    const details = await this.ops.threadGet(threadId);
+    const details = await this.ops.threadGet(this.data.threadContext(threadId));
     if (!details.ok) return this.report("action.retry", details);
     const runId = details.value.run_id;
     if (runId === undefined) { this.actionError.value = { kind: "error", text: this.t.value("action.retryNoRun") }; return; }

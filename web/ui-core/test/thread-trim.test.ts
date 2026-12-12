@@ -39,7 +39,7 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
       return { ok: true, value: { gcJobId: "job-id" } };
     },
   };
-  const review = new ThreadTrimReview(ops, "core", "thread", () => true, (id, settle) => {
+  const review = new ThreadTrimReview(ops, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, (id, settle) => {
     bound = id;
     observed = settle;
     return () => { observed = undefined; };
@@ -92,7 +92,7 @@ it("rejects a stale or substituted Docs destination before Ask reaches Core", as
       expect(dispatch.canSend()).toBe(false);
       return { ok: false, error };
     },
-  }, "core", "thread", () => true, () => { throw new Error("Unexpected Ask receipt"); });
+  }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => { throw new Error("Unexpected Ask receipt"); });
   await review.preview();
   await review.extract(preview, source, qualified);
   published = [moved];
@@ -129,7 +129,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
       commits.push(cut);
       return { ok: true, value: { gcJobId: "job" } };
     },
-  }, "core", "thread", () => true, () => () => {}, (target, abort) => {
+  }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {}, (target, abort) => {
     expect(target).toEqual({ instance: "core", epoch: "first", thread_id: "thread" });
     called.settle(abort);
     return held.result;
@@ -182,7 +182,7 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
       sent.settle(undefined);
       return receipt.result;
     },
-  }, "core", "thread", () => true, () => () => {});
+  }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {});
   review.observeOwner(owner);
   try {
     await review.preview();
@@ -222,7 +222,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
       dispatch.onSent();
       return { ok: true, value: { gcJobId: "job" } };
     },
-  }, "core", "thread", () => true, () => () => {});
+  }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {});
   review.observeOwner(owner);
   try {
     await review.preview();

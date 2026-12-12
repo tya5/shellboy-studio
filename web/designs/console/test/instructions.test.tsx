@@ -15,7 +15,7 @@ it('shows one ordered Thread list and previews a disabled layer without a write'
   const local: InstructionLayer = { ...global, id: 'z', registration: 'z1', thread: 't', source: { kind: 'text', text: 'Thread rules' }, applied: true };
   const submit = vi.fn(() => false);
   const layerFilePage = vi.fn(() => { throw new Error('inline preview must not read a file'); });
-  const model = { t: signal(t), ops: { layerFilePage } };
+  const model = { t: signal(t), ops: { layerFilePage, threadContext: () => { throw new Error("Unexpected Thread lookup"); } } };
   const host = document.body.appendChild(document.createElement('div'));
   const named = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label);
   try {

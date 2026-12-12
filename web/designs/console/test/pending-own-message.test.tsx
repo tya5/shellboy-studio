@@ -180,7 +180,7 @@ it('keeps a lost-announcement draft and sends it again only on explicit action',
   await settle(f.t,f.db);
   expect(f.model.pendingOwnMessage.peek()).toMatchObject({phase:'unconfirmed',text:'Draft retained across a lost announcement'});
   expect(f.model.pendingOwnMessage.peek()?.receiptId).toBeUndefined();
-  const reading = f.model.ops.historyWindow({thread_id:'lead'});
+  const reading = f.model.ops.historyWindow(f.data.threadContext('lead'), {});
   await settle(f.t,f.db);
   const canonical = await reading;
   expect(canonical).toMatchObject({ok:true,value:{items:[{node_id:`applied-${first.id}`}]}});

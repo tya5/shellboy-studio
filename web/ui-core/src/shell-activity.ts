@@ -231,7 +231,7 @@ export class ShellActivity {
     const exactAtStart = this.shellFacts.peek().exactRevision;
     this.shellRead = attempt;
     const { handle, epoch } = scope;
-    const out = await this.ops.shellList({ thread_id: handle.threadId, limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel, context: handle.context });
+    const out = await this.ops.shellList(handle.context, { limit: SHELL_LIST_LIMIT }, { cancel: attempt.cancel });
     if (!out.ok || this.shellRead !== attempt || attempt.cancel.cancelled ||
         !scopeMatches(scope, this.handle.peek(), handle.liveEpoch()) || this.connection.peek() !== "connected") return;
     this.shellFacts.value = acceptShellList(this.shellFacts.peek(), scope, exactAtStart, out.value.items, this.placementDemand.peek());
@@ -271,7 +271,7 @@ export class ShellActivity {
         if (!current()) break;
         dirty.delete(id);
         if (!this.placementDemand.peek().has(id)) continue;
-        const out = await this.ops.shellPlacement(handle.threadId, id, { cancel, context: handle.context });
+        const out = await this.ops.shellPlacement(handle.context, id, { cancel });
         if (!current()) break;
         if (!out.ok || dirty.has(id)) continue;
         this.shellFacts.value = acceptShellPlacement(this.shellFacts.peek(), { handle, epoch }, id, out.value, this.placementDemand.peek());
@@ -365,7 +365,8 @@ export class ShellActivity {
   private async readOutputPages(id: string, read: OutputRead): Promise<void> {
     const { cancel } = read;
     const watch = this.watchedOutputs.get(id);
-    if (!watch || cancel.cancelled) return;
+    const context = read.scope.handle?.context;
+    if (!watch || !context || cancel.cancelled) return;
     const cur = this.outputs.peek().get(id);
     const stamp = this.outputStamp();
     const clearLoading = () => {
@@ -384,8 +385,8 @@ export class ShellActivity {
     try {
       while (!cancel.cancelled && read.walk) {
         const { receipt } = read.walk;
-        const out = await this.ops.shellRead({ execution_id: receipt.execution, segments: true,
-          ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel, context: read.scope.handle?.context });
+        const out = await this.ops.shellRead(context, { execution_id: receipt.execution, segments: true,
+          ...(receipt.cursor !== undefined && { cursor: receipt.cursor }) }, { cancel });
         const more = batch(() => {
           const walk = cancel.cancelled ? undefined : this.outputReads.get(id)?.walk;
           const step = settleOutput(walk, receipt, this.outputScope(), this.watchedOutputs.get(id), out, cur);

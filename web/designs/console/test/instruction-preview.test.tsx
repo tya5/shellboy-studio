@@ -74,7 +74,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
     let deliver!: (result: Outcome<InstructionPage>) => void;
     const receipt = new Promise<Outcome<InstructionPage>>(resolve => { deliver = resolve; });
     reserved = (thread, shownPath, instance, continuation, token) => {
-      expect({ thread, path: shownPath, instance }).toEqual(target);
+      expect({ thread: thread.threadId, path: shownPath, instance }).toEqual(target);
       expect(continuation).toEqual(expected);
       cancel = token;
       return receipt;
@@ -92,7 +92,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
     data: {
       owner: signal({ state: 'connected', info: { instance_id: target.instance, protocol_version: 94, capabilities: ['thread.settings'] } }),
     },
-    ops: { instructionPage: (...args) => {
+    ops: { threadContext: threadId => ({ owner: { endpoint: "test" }, threadId }), instructionPage: (...args) => {
       const read = reserved;
       reserved = undefined;
       if (!read) throw new Error('unreserved instruction page');

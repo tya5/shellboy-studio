@@ -1,3 +1,4 @@
+import { fixtureReadSession, fixtureThread } from "../../../data/test/read-session";
 import '@preact/signals';
 import {publicConversationFixture,CurrentSavedView} from './conversation-fixture';
 // @vitest-environment happy-dom
@@ -14,7 +15,7 @@ import { SavedConversationItems } from '../screens/Conversation';
 
 async function decode(rows:readonly HistoryItem[]){
   const transport=new FakeTransport(),link=new Link(transport);link.start();transport.open();
-  const pending=new Operations(link,()=> 'proposal', () => true).historyWindow({thread_id:'synthetic-thread'});
+  const pending=new Operations(link,()=> 'proposal', () => true, undefined, fixtureReadSession).historyWindow(fixtureThread('synthetic-thread'), {  });
   transport.ok(transport.calls()[0]!.id,JSON.parse(JSON.stringify({thread_id:'synthetic-thread',revision:7,total:rows.length,items:rows})));
   const result=await pending;link.stop();if(!result.ok)throw new Error(result.error.message);return result.value.items;
 }

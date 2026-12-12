@@ -19,7 +19,8 @@ function fixture() {
     const length = args.node_id ? 1 : 50;
     return { ok: true, value: { thread_id: args.thread_id, revision: args.thread_id, total: 1000, items: Array.from({ length }, (_, n) => ({ node_id: n === 0 ? args.node_id ?? args.expect_node_id : `${args.thread_id}-${start + n}`, selection: { ordinal: start + n }, kind: "user", excerpt: "saved" })) } };
   };
-  const ops = Object.fromEntries(["historyWindow"].map(kind => [kind, async (args: any, options: any) => {
+  const ops = Object.fromEntries(["historyWindow"].map(kind => [kind, async (context: typeof root, input: object, options: any) => {
+    const args = { ...input, thread_id: context.threadId };
     calls.push({ kind, args, cancel: options.cancel }); return handler ? handler(kind, args) : normal(kind, args);
   }])) as unknown as Operations;
   const c = new BranchCompare(ops, root.owner);

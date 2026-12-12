@@ -9,7 +9,7 @@ import { Markdown } from '../system/components/Message';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { closedInstructionPreview, transitionInstructionPreview, type InstructionPreviewState, type InstructionRead } from './instruction-preview-state';
 
-type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'instructionPage'> };
+type Model = { t: AppModel['t']; data: Pick<AppModel['data'], 'owner'>; ops: Pick<AppModel['ops'], 'threadContext' | 'instructionPage'> };
 
 /** One cancellable page driver for declared instruction previews. */
 export async function readInstructionPreview(state: InstructionPreviewState, cancel: Cancel,
@@ -44,7 +44,7 @@ export function InstructionPreview({ model, thread, path }: { model: Model; thre
     active.current = { owner, cancel };
     state.value = transitionInstructionPreview(state.peek(), { type: 'open', target: { thread, path, instance } });
     await readInstructionPreview(state.peek(), cancel, (read, cancel) =>
-      model.ops.instructionPage(read.thread, read.path, read.instance, read.cursor, cancel),
+      model.ops.instructionPage(model.ops.threadContext(read.thread), read.path, read.instance, read.cursor, cancel),
       next => { if (model.data.owner.peek() === owner) state.value = next; });
   };
   const view = state.value;

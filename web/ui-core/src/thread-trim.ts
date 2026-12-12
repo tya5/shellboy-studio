@@ -41,7 +41,7 @@ export class ThreadTrimReview {
   private stopOwner?: () => void;
 
   constructor(private readonly ops: Pick<Operations, "previewThreadTrim" | "confirmThreadTrim" | "askThread">, private readonly instance: string,
-              readonly threadId: string, private readonly isSelected: () => boolean,
+              private readonly context: import("../../data/src").ThreadContext, private readonly isSelected: () => boolean,
               private readonly observeAsk: (id: string, settle: (outcome: TrimAskSettlement) => void) => () => void,
               private readonly exporter?: typeof exportThread) {}
 
@@ -83,7 +83,7 @@ export class ThreadTrimReview {
   async export(): Promise<void> {
     const epoch = this.ownerScope.peek()?.epoch;
     if (!this.exporter || !epoch || this.state.peek().kind !== "ready") return;
-    await this.exportState.start(this.exporter, { instance: this.instance, epoch, thread_id: this.threadId }, () => this.current());
+    await this.exportState.start(this.exporter, { instance: this.instance, epoch, thread_id: this.context.threadId }, () => this.current());
   }
 
   invalidate(): void {
@@ -108,7 +108,7 @@ export class ThreadTrimReview {
     if (!this.current() || kind === "reading" || kind === "confirming" || ask?.kind === "sending" || ask?.kind === "awaiting") return;
     const read = this.read = new Cancel();
     this.state.value = { kind: "reading" };
-    const result = await this.ops.previewThreadTrim(this.threadId, this.instance, read);
+    const result = await this.ops.previewThreadTrim(this.context, this.instance, read);
     if (this.read !== read) return;
     this.read = undefined;
     if (!this.current()) return;
@@ -125,7 +125,7 @@ export class ThreadTrimReview {
     const sending: TrimExtractionState = { kind: "sending" };
     this.extraction.value = sending;
     const text = `Before any history trim, extract durable project knowledge from these exact original node IDs: ${JSON.stringify(accepted.sourceIds)}. Write notes only in the selected Docs source ${JSON.stringify({ name: source.name, path: source.path })}. Reply with what you wrote and any source nodes you could not read. Do not trim history.`;
-    const result = await this.ops.askThread(this.threadId, text, {
+    const result = await this.ops.askThread(this.context.threadId, text, {
       selectedInstance: this.instance,
       canSend: () => this.current() && this.generation === generation && sourceIsCurrent() && this.extraction.peek() === sending,
       onSent() {},

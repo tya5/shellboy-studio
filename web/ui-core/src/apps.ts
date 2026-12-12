@@ -145,12 +145,13 @@ export class AppsModel {
     if (current && current.thread === thread && current.owner === owner) return;
     this.leaveCatalogue();
     this.scope.value = { thread, owner };
-    this.catalogue.observe(thread ?? (notify => {
+    const context = thread === undefined ? undefined : this.data.threadContext(thread);
+    this.catalogue.observe(context ?? (notify => {
       const unsubscribe = this.data.listHint.subscribe(notify);
       return { close: unsubscribe };
     }), async (cursor, cancel, lease, refresh) => {
       if (refresh) this.data.reads.invalidate(thread ?? LIST_READ_SCOPE);
-      const out = await this.ops.appsList(thread, cursor, { retain: { scope: thread ?? LIST_READ_SCOPE, lease }, cancel });
+      const out = await this.ops.appsList(context, cursor, { retain: { scope: thread ?? LIST_READ_SCOPE, lease }, cancel });
       return out.ok ? { ok: true, value: { page: { items: [{ ...out.value, cursor }], next_cursor: out.value.next } } } : out;
     });
   }
@@ -334,7 +335,7 @@ export class AppsModel {
     const thread = str(out.value.thread);
     const made: OpenApp = { id, owner, name, title: str(out.value.title) ?? name, query, params: accepted, url, viewerSession: str(out.value.viewer_session), thread, threadTitle: undefined, threadState: thread ? "ok" : "unbound", errors: [], send: { kind: "idle" } };
     if (thread) {
-      const got = await this.ops.threadGet(thread);
+      const got = await this.data.operations.threadGet(this.data.threadContext(thread));
       if (got.ok) {
         made.threadTitle = got.value.title;
         if (got.value.archived_at) made.threadState = "archived";

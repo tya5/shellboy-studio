@@ -18,7 +18,7 @@ it("continues beyond the old count cap even when display pins exceed budget", as
     } };
   };
   const section = f.model.attachmentSection;
-  const stop = section.observe("lead");
+  const stop = section.observe(f.data.threadContext("lead"));
   try {
     await settle(f.t, f.db);
     const count = 1050; // Beyond the previous 1,000-row cap.

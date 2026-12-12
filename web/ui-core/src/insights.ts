@@ -156,9 +156,10 @@ export class UsageWalk {
     const p = this.period();
     this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
     for (let read = 0; read < MAX_WINDOWS; read++) {
-      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.context && { thread_id: this.context.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, context: this.context });
+      const out = await this.ops.usageGet(this.context, { group_by: this.groupBy, timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel });
       if (generation !== this.generation) return;
       if (!out.ok) {
+        if (out.error.kind === "cancelled") { this.stop(); return; }
         // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
         const expired = out.error.kind === "owner" && out.error.code === "cursor_expired";
         if (expired) this.cursor = undefined;
@@ -719,7 +720,7 @@ export class Insights {
   private readCompaction(context: ThreadContext, p: Period): ReadSource<CompactionRows> {
     const cancel = new Cancel();
     const state = signal<CompactionRows>({ ...emptyCompaction, status: "loading" });
-    void this.ops.compactList({ thread_id: context.threadId, since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel, context }).then(out => {
+    void this.ops.compactList(context, { since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel }).then(out => {
       if (cancel.cancelled) return;
       state.value = out.ok ? {
         status: "done",
@@ -808,7 +809,7 @@ export class Insights {
     const { threadId } = context;
     const generation = ++this.threadGeneration;
     this.thread.value = { ...this.thread.peek(), threadId, loading: true };
-    const out = await this.ops.threadGet(threadId, { cancel: this.reads, context });
+    const out = await this.ops.threadGet(context, { cancel: this.reads });
     if (generation !== this.threadGeneration) return;
     this.thread.value = out.ok ? { threadId, loading: false, value: readThreadSettings(out.value), error: undefined } : { threadId, loading: false, value: undefined, error: out.error };
   }

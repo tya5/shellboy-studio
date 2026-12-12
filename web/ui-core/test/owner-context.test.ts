@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { connected, details, FakeTransport } from "../../data/test/harness";
-import { ShellboyData } from "../../data/src";
+import { connectedWithHistory, details, FakeTransport } from "../../data/test/harness";
+import { Cancel, ShellboyData } from "../../data/src";
 import { ReadLease } from "../../data/src/read-cache";
 import { RetainedBudget } from "../../data/src/retained-budget";
 
@@ -13,7 +13,7 @@ function owner(endpoint: string) {
   } });
   data.start();
   transport.open();
-  const hello = () => transport.push({ t: "hello", bridge_version: "0.0.1", owner: connected });
+  const hello = () => transport.push({ t: "hello", bridge_version: "0.0.1", owner: connectedWithHistory });
   hello();
   return { data, transport, hello, thread: data.threadContext("same") };
 }
@@ -22,8 +22,8 @@ it.each(["success", "refusal", "invalid"])("isolates the cached read and retires
   const a = owner("ws://laptop.example/ws");
   const b = owner("wss://mini.example/ws");
   const lease = new ReadLease(true);
-  const read = (x: typeof a, context = x.thread) => x.data.operations.threadGet(context.threadId,
-    { context, retain: { scope: context.threadId, lease } });
+  const read = (x: typeof a, context = x.thread) => x.data.operations.threadGet(context,
+    { retain: { scope: context.threadId, lease } });
   const expectTitle = async (result: ReturnType<typeof read>, context: typeof a.thread, title: string) => {
     expect(await result).toMatchObject({ ok: true, source: { owner: context.owner, thread: context, availability: "connected" }, value: { title } });
   };
@@ -56,6 +56,18 @@ it.each(["success", "refusal", "invalid"])("isolates the cached read and retires
     a.transport.ok(a.transport.calls("thread.get")[2]!.id, details("same", { title: "New Laptop work" }));
     await expectTitle(fresh, a.thread, "New Laptop work");
     await expectTitle(read(b), b.thread, "Mini work");
+
+    const laptopHandle = a.data.openThread(a.thread, () => 0);
+    const miniHandle = b.data.openThread(b.thread, () => 0);
+    if (!laptopHandle.ok || !miniHandle.ok) throw new Error("Expected both Thread handles");
+    try {
+      const laptopWindow = laptopHandle.value.readWindow({ before: 0, after: 0 }, new Cancel());
+      const miniWindow = miniHandle.value.readWindow({ before: 0, after: 0 }, new Cancel());
+      a.transport.ok(a.transport.calls("history.window")[0]!.id, { thread_id: "same", revision: 1, total: 0, items: [] });
+      b.transport.ok(b.transport.calls("history.window")[0]!.id, { thread_id: "same", revision: 2, total: 0, items: [] });
+      expect(await laptopWindow).toMatchObject({ ok: true, source: { owner: a.thread.owner, thread: a.thread }, value: { revision: 1 } });
+      expect(await miniWindow).toMatchObject({ ok: true, source: { owner: b.thread.owner, thread: b.thread }, value: { revision: 2 } });
+    } finally { laptopHandle.value.close(); miniHandle.value.close(); }
   } finally {
     lease.close(); a.data.stop(); b.data.stop();
   }

@@ -1,3 +1,4 @@
+import { fixtureReadSession } from "../../data/test/read-session";
 import { describe, expect, it } from "vitest";
 import { Cancel, Operations, ShellboyData } from "../../data/src";
 import { RetainedBudget } from "../../data/src/retained-budget";
@@ -419,7 +420,7 @@ describe("owner-qualified Apps admission", () => {
   function owner() {
     const t = new FakeTransport();
     const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => t, retainedBudget: new RetainedBudget(), deferWatch: () => {} });
-    const apps = new AppsModel(new Operations(data.link, () => "id"), data);
+    const apps = new AppsModel(new Operations(data.link, () => "id", undefined, undefined, fixtureReadSession), data);
     const select = (instance_id: string) => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
     data.start();
     t.open();

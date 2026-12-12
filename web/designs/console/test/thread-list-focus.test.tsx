@@ -172,7 +172,7 @@ describe("screen-owned thread-list focus", () => {
       const [rowA, rowB] = rowLinks(rig);
       expect(rowA).toBeDefined();
       expect(rowB).toBeDefined();
-      rig.model.ops.threadDeletePreview = vi.fn((threadId: string) => new Promise((resolve) => pending.set(threadId, resolve))) as never;
+      rig.model.ops.threadDeletePreview = vi.fn(({ threadId }: import("../../../data/src").ThreadContext) => new Promise((resolve) => pending.set(threadId, resolve))) as never;
       rig.model.ops.threadDelete = vi.fn(async () => ({ ok: true, value: {} })) as never;
       const idA = threadIdOf(rowA!);
       const idB = threadIdOf(rowB!);

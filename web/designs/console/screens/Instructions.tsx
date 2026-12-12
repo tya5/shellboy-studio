@@ -18,7 +18,7 @@ import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPr
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
 
 type Model = Pick<AppModel, 't' | 'instructionLayers'> & { data: Pick<AppModel['data'], 'owner' | 'capabilities' | 'configChanged'>;
-  ops: Pick<AppModel['ops'], 'layerFilePage'> };
+  ops: Pick<AppModel['ops'], 'threadContext' | 'layerFilePage'> };
 type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' | 'preview'; row: InstructionLayer; opener: HTMLElement };
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
@@ -149,7 +149,7 @@ function Preview({ model, instance, intent, close, returnFocus }: { model: ViewM
   useLayoutEffect(() => {
     if (state.kind !== 'loading') return;
     const cancel = new Cancel();
-    void readInstructionPreview(state, cancel, (read, cancel) => model.ops.layerFilePage(row, instance, read.cursor, cancel), setState);
+    void readInstructionPreview(state, cancel, (read, cancel) => model.ops.layerFilePage(row.thread === undefined ? undefined : model.ops.threadContext(row.thread), row, instance, read.cursor, cancel), setState);
     return () => cancel.cancel();
   }, [instance, row]);
   return <InstructionPreviewSheet path={row.source.kind === 'file' ? row.source.path : nameOf(row)} t={model.t.value} {...{ state, description, returnFocus }} onClose={close} />;

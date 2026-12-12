@@ -24,7 +24,7 @@ export class LargeThreadReview {
   private attempt?: ReturnType<Operations["threadSize"]>;
   private readonly reads = new Cancel();
 
-  constructor(private readonly ops: Pick<Operations, "threadSize" | "threadList">,
+  constructor(private readonly ops: Pick<Operations, "threadSize" | "threadList" | "threadContext">,
               private readonly hint: ReadonlySignal<number>, private readonly instance: string,
               private readonly epoch: string, private readonly current: () => boolean) {
     let known = hint.peek();
@@ -184,7 +184,7 @@ export class LargeThreadReview {
           const row = this.rows.peek().get(id);
           if (!row) continue;
           this.pending.value = { threadId: id, name: row.title || id };
-          const attempt = this.attempt = this.ops.threadSize(id, this.instance, this.epoch, this.reads);
+          const attempt = this.attempt = this.ops.threadSize(this.ops.threadContext(id), this.instance, this.epoch, this.reads);
           const result = await attempt.promise;
           this.attempt = undefined;
           if (!this.live()) return;

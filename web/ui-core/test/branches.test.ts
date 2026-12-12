@@ -98,7 +98,7 @@ describe("Branches over the fake transport", () => {
       if (n === 3) return { ok: true, result: { ...fixtureBranches, items: fixtureBranches.items.slice(0, 2), next_cursor: "c2" } };
       return { ok: true, result: { ...fixtureBranches, items: fixtureBranches.items.slice(2) } };
     };
-    const read = readWholeFamily(model.ops, "lead");
+    const read = readWholeFamily(model.ops, model.data.threadContext("lead"));
     await settle(t, db);
     const out = await read;
     expect(out).toMatchObject({ ok: true });
@@ -109,7 +109,7 @@ describe("Branches over the fake transport", () => {
     const { t, db, model } = await fixtureModel({ route: "inbox" });
     const plain = db.answer;
     db.answer = (c) => (c.command === "thread.branches" ? { ok: false, code: "cursor_expired" } : plain(c));
-    const read = readWholeFamily(model.ops, "lead");
+    const read = readWholeFamily(model.ops, model.data.threadContext("lead"));
     await settle(t, db);
     expect(await read).toMatchObject({ ok: false, error: { code: "cursor_expired" } });
   });

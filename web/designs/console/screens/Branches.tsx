@@ -221,7 +221,7 @@ export function Branches({ model }: { model: AppModel }) {
       const item = family.items.find((i) => i.threadId === id);
       return side && item && side.item.tipNodeId === item.tipNodeId && side.item.pathNodes === item.pathNodes;
     });
-    if (!fresh && !compare.unavailable && family.threadId) void c.refresh(model.data.threadContext(family.threadId), family);
+    if (!fresh && !compare.unavailable && family.threadId) void c.refresh(family.context, family);
   }, [family, compare, supported]);
   const pairKey = compare.selected.join("|");
   for (const side of compare.sides) if (side.pages.length && !side.busy && !side.error) held.current.set(`${pairKey}|${side.item.threadId}`, side);

@@ -1,3 +1,4 @@
+import type { ThreadContext } from "./owner-context";
 import { PageRun } from "./page-run";
 import type { PendingReply } from "./protocol";
 import type { ShellboyData } from "./store";
@@ -19,10 +20,9 @@ export class ReplyPages {
     this.asked_by = this.runs.asked_by.state;
   }
 
-  observe(thread: string): () => void {
+  observe(thread: ThreadContext): () => void {
     const observeSide = (side: ReplySide) => this.runs[side].observe(thread, async (cursor, cancel, lease) => {
-      const filter = side === "owed_by" ? { owed_by: thread } : { asked_by: thread };
-      const out = await this.data.operations.messageList(filter, cursor, { context: this.data.threadContext(thread), cancel, retain: { scope: thread, lease } });
+      const out = await this.data.operations.messageList({ thread, side }, cursor, { cancel, retain: { scope: thread.threadId, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
     const stopOwed = observeSide("owed_by");
