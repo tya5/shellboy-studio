@@ -1,7 +1,7 @@
 {
   "fonts": {"sans":"Inter, \"Noto Sans JP\", \"Hiragino Sans\", \"Yu Gothic UI\", system-ui, sans-serif","mono":"\"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace","system":"system-ui, sans-serif"},
   "header": {"height":"size-header","maximum":86,"divider":1,"rows":[{"content":["size-control","size-touch"],"inset":"space-8"},{"content":["size-brand-mark","size-touch"],"inset":"space-12"}]},
-  "rail": {"width":"size-shell-rail","column":"size-shell-column","divider":1},
+  "rail": {"width":"size-shell-rail","column":"size-shell-column","divider":1,"coarseControl":"size-touch"},
   "contrast": {"minimum":4.5,"pairs":{"fg":["bg","panel","raised","inset","stage","accent-bg","wait-bg","bad-bg","note-bg","lead-bg","need-bg","err-bg","bad-soft","hover"],"muted":["bg","panel","raised","inset","stage","accent-bg","wait-bg","bad-bg","note-bg","lead-bg","need-bg","err-bg","bad-soft","hover"],"accent":["bg","panel","raised","inset","accent-bg"],"ok":["bg","panel"],"wait":["bg","panel","raised","wait-bg","need-bg"],"bad":["bg","panel","bad-bg","bad-soft","err-bg"],"on-accent":["accent"],"on-wait":["wait"],"on-bad":["bad"]}},
   "tokens": {
     "bg": {"kind":"color","value":"#0a1220","digits":6},

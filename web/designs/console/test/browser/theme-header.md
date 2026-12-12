@@ -5,7 +5,7 @@ UI and a fresh Chrome profile. Put the following in the fixture owner's
 `studio/themes/header-fit.json` under its data directory:
 
 ```json
-{"version":1,"tokens":{"size-touch":55,"space-12":15}}
+{"version":1,"tokens":{"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}}
 ```
 
 Run `node web/designs/console/test/browser/theme-header.mjs CHROME PROFILE URL`,

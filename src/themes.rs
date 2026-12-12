@@ -145,7 +145,13 @@ fn check_custom_rail(tokens: &BTreeMap<String, Value>) -> Result<(), String> {
         rail["column"].as_str().expect("generated column role"),
     );
     let divider = rail["divider"].as_f64().expect("generated rail divider");
-    if width < column + divider {
+    let coarse_control = theme_pixels(
+        tokens,
+        rail["coarseControl"]
+            .as_str()
+            .expect("generated coarse control role"),
+    );
+    if width != column + divider || column < coarse_control {
         return Err("rail_fit".into());
     }
     Ok(())
@@ -545,21 +551,37 @@ mod tests {
             Err("rail_fit".into())
         );
         assert_eq!(valid(r#"{"size-shell-rail":50}"#), Err("rail_fit".into()));
+        assert_eq!(
+            valid(r#"{"size-shell-rail":63.75}"#),
+            Err("rail_fit".into())
+        );
+        assert_eq!(
+            valid(r#"{"size-shell-rail":38.5,"size-shell-column":37.5,"size-touch":55}"#),
+            Err("rail_fit".into())
+        );
+        assert_eq!(
+            valid(r#"{"size-shell-rail":55,"size-shell-column":54,"size-touch":55}"#),
+            Err("rail_fit".into())
+        );
+        assert!(valid(r#"{"size-shell-rail":56,"size-shell-column":55,"size-touch":55}"#).is_ok());
         assert!(valid(r#"{"size-shell-rail":63.5,"size-shell-column":62.5}"#).is_ok());
     }
 
     #[test]
     fn custom_header_checks_composed_usable_height() {
         let file = |tokens: &str| format!(r#"{{"version":1,"tokens":{tokens}}}"#);
-        let tall = file(r#"{"size-touch":55,"space-12":15}"#);
+        let tall =
+            file(r#"{"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#);
         assert_eq!(
             validate(tall.as_bytes()).unwrap()["custom-header-min"],
             "86px"
         );
-        let short = file(r#"{"size-header":60,"size-touch":55,"space-12":15}"#);
+        let short = file(
+            r#"{"size-header":60,"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#,
+        );
         assert_eq!(validate(short.as_bytes()), Err("header_fit".into()));
         assert_eq!(
-            validate(file(r#"{"size-header":86,"size-touch":55,"space-12":15}"#).as_bytes())
+            validate(file(r#"{"size-header":86,"size-touch":55,"space-12":15,"size-shell-column":55,"size-shell-rail":56}"#).as_bytes())
                 .unwrap()["size-header"],
             "86px"
         );
