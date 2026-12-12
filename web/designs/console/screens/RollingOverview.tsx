@@ -1,6 +1,5 @@
-import { excludedUsageLabel } from "./usage-label";
 import { Disclosure } from "../system/components/Disclosure";
-import { formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
+import { excludedUsageLabel, formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { Chart } from "../system/components/Chart";
 import { Notice } from "../system/components/Notice";

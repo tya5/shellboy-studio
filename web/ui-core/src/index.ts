@@ -23,6 +23,7 @@ export * from "./embedding";
 export * from "./status";
 export * from "./threads";
 export * from "./usage";
+export * from "./usage-label";
 export * from "./window";
 
 export * from "./work";
