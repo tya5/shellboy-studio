@@ -148,10 +148,11 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
   }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent]);
   const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
   const cut = useMemo<ViewportCut | undefined>(() => !viewport || !indexed ? undefined : ({
-    keys: slots.map(slot => slot.key), scope: viewport.scope, measurementContext: viewport.scope,
+    keys: slots.map(slot => slot.key), scope: viewport.scope, measurementContext: viewport.measurementContext ?? viewport.scope,
     estimate: viewport.fallback, windowed: acceptedCount > 8,
-  }), [slots, !!indexed, viewport?.scope, viewport?.publication, viewport?.fallback, acceptedCount]);
-  const plan = cut && viewport?.planner.project(cut);
+  }), [slots, !!indexed, viewport?.scope, viewport?.measurementContext, viewport?.publication, viewport?.fallback, acceptedCount]);
+  const anchor = cut?.windowed ? viewport?.anchor?.() : undefined;
+  const plan = cut && viewport?.planner.project(cut, anchor);
   const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : (slot.item?.placedReply?.nodeId ?? slot.item?.source.nodeId)), [slots]);
   const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
   const mount = viewport?.mount;
@@ -165,7 +166,7 @@ export function ConversationItems({ items, toolSummaries = [], renderItem, rende
     // A keyed DOM move can blur its control in a browser. Never override real focus elsewhere.
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     if (!cut || !viewport) return;
-    viewport.commit({ cut, ordinals, nodeIds, spacers });
+    viewport.commit({ cut, anchor, ordinals, nodeIds, spacers });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {

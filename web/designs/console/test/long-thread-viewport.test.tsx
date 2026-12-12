@@ -75,6 +75,51 @@ it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i
   expect(observed.size).toBe(0);
 });
 
+it('keeps the mounted reading row and its position when Load Earlier prepends rows', async () => {
+  const row = (id: string) => ({node_id: id, kind: 'user' as const, excerpt: id});
+  const original = Array.from({length: 120}, (_, i) => row(`kept-${i}`));
+  const f = await publicConversationFixture({nodes: original});
+  const win = f.model.longReader.peek()!;
+  const host = document.createElement('div');
+  document.body.append(host);
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => win.acceptedView.peek().rows.length * 40);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const height = this.matches('.scroll') ? 160 : 40;
+    const scroll = this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0;
+    const index = win.acceptedView.peek().rows.findIndex(row => row.node_id === this.dataset.node);
+    const top = this.matches('.vspace') ? -scroll : index >= 0 ? index * 40 - scroll : 0;
+    return { top, bottom: top + height, height } as DOMRect;
+  });
+  try {
+    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
+    const box = host.querySelector<HTMLElement>('.scroll')!;
+    // A completed layout at the tail made no write. A real subpixel move must still detach.
+    await act(async () => {
+      box.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: -1 }));
+      box.scrollTop -= 0.5;
+      box.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    expect(win.following.peek()).toBe(false);
+    await act(async () => {
+      box.scrollTop = 330;
+      box.dispatchEvent(new Event('scroll', { bubbles: true }));
+    });
+    const current = () => box.querySelector<HTMLElement>('[data-node="kept-28"]');
+    const reading = current();
+    expect(reading?.getBoundingClientRect().top).toBe(-10);
+    expect(win.acceptedView.peek().rows[0]?.node_id).toBe('kept-20');
+    const earlier = host.querySelector<HTMLButtonElement>('.history-older button')!;
+    await act(async () => { earlier.click(); await settle(f.t, f.db); });
+    expect(win.acceptedView.peek().rows[0]?.node_id).toBe('kept-0');
+    expect(current()).toBe(reading);
+    expect(reading?.getBoundingClientRect().top).toBe(-10);
+    expect(win.following.peek()).toBe(false);
+  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
+});
+
 it('mounts only a slice of a single expanded Work group', async () => {
   const nodes = Array.from({length: 80}, (_, i) => ({ node_id: `work-${i}`, kind: 'assistant_response' as const,
     items: [{kind: 'reasoning_unavailable' as const, item_identity: `marker-${i}`}] }));

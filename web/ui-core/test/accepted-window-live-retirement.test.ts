@@ -491,7 +491,7 @@ it("retires adopted attempts skipped by the bounded tail without dropping unconf
   const adopted = canonicalAttemptId(1), unconfirmed = canonicalAttemptId(2), active = canonicalAttemptId(3);
   try {
     await f.settle();
-    f.w.following.value = false;
+    f.w.viewportPlanner.submit("detach");
     f.owner.append(8);
     f.producer.advance(adopted);
     f.t.push({ t: "attempt_end", thread_id: "t", attempt_id: adopted, outcome: "adopted", seq: 1 });
@@ -522,7 +522,7 @@ it("handles a detached burst beyond handoff capacity and retires only from the a
     f.w.changed();
     await f.settle();
     expect(live()).toEqual([first]);
-    f.w.following.value = false;
+    f.w.viewportPlanner.submit("detach");
     for (const [index, attempt] of burst.entries()) {
       f.owner.append(2);
       if (index > 0) f.producer.advance(attempt);
