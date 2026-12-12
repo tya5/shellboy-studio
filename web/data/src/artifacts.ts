@@ -1,4 +1,5 @@
-import { ownsThread, type OwnerContext, type ThreadContext } from "./owner-context";
+import type { PageFileEffects } from "./thread-export";
+import { type BoundThread, type OwnerBinding, type ThreadContext } from "./owner-context";
 import { PageRun } from "./page-run";
 import type { ArtifactSummary, ArtifactVersionStamp } from "./protocol";
 import type { ShellboyData } from "./store";
@@ -33,36 +34,48 @@ export class ArtifactObservation {
 
 export const CAPABILITY_ARTIFACTS = "artifact.list.page";
 
-export interface ArtifactContentTarget { thread: ThreadContext; artifact_id: string; version: number }
+type ArtifactKey = { artifact_id: string; version: number };
+export type ArtifactContentTarget = ArtifactKey & { thread: ThreadContext };
 
 export type ArtifactRevealPlatform = "finder" | "explorer" | "folder";
 export type ArtifactRevealError = "not_local" | "unknown_artifact" | "file_unavailable" | "busy" | "reveal_failed";
 
-export async function artifactRevealPlatform(signal: AbortSignal): Promise<ArtifactRevealPlatform | undefined> {
-  const response = await fetch("/artifact-reveal", { credentials: "same-origin", cache: "no-store", signal });
-  if (!response.ok) return;
-  const { platform } = await response.json();
-  if (platform === "finder" || platform === "explorer" || platform === "folder") return platform;
-}
-
 /** Same-origin artifact actions for this store, not an HTTP route to another owner. */
 export class ArtifactFiles {
-  constructor(private readonly owner: OwnerContext) {}
+  constructor(private readonly binding: OwnerBinding, private readonly request?: PageFileEffects["request"]) {}
+
+  async revealPlatform(signal: AbortSignal): Promise<ArtifactRevealPlatform | undefined> {
+    if (!this.request) return;
+    const response = await this.request("/artifact-reveal", { credentials: "same-origin", cache: "no-store", signal });
+    if (!response.ok) return;
+    const { platform } = await response.json();
+    if (platform === "finder" || platform === "explorer" || platform === "folder") return platform;
+  }
 
   /** The bridge resolves this key against the owner; this call never accepts a path. */
-  async artifactContent(target: ArtifactContentTarget, action: "preview" | "open", signal?: AbortSignal): Promise<Response> {
-    if (!ownsThread(this.owner, target.thread)) throw new Error("Artifact belongs to a different owner context");
-    return fetch("/artifact-content", {
-      method: "POST", credentials: "same-origin", cache: "no-store", signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: target.thread.threadId, artifact_id: target.artifact_id, version: target.version, action }),
+  async artifactContent({ thread, ...key }: ArtifactContentTarget, action: "preview" | "open", signal?: AbortSignal): Promise<Response> {
+    return this.binding.thread(thread, bound => this.content(bound, key, action, signal), () => {
+      throw new Error("Artifact belongs to a different owner context");
     });
   }
 
-  async revealArtifact(target: ArtifactContentTarget, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
-    if (!ownsThread(this.owner, target.thread)) return "not_local";
-    const response = await fetch("/artifact-reveal", {
+  private content(thread: BoundThread, key: ArtifactKey, action: "preview" | "open", signal?: AbortSignal): Promise<Response> {
+    if (!this.request) return Promise.reject(new Error("Artifact content is unavailable"));
+    return this.request("/artifact-content", {
       method: "POST", credentials: "same-origin", cache: "no-store", signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: target.thread.threadId, artifact_id: target.artifact_id, version: target.version }),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: thread.threadId, artifact_id: key.artifact_id, version: key.version, action }),
+    });
+  }
+
+  async revealArtifact({ thread, ...key }: ArtifactContentTarget, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
+    return this.binding.thread(thread, bound => this.reveal(bound, key, signal), () => "not_local" as const);
+  }
+
+  private async reveal(thread: BoundThread, key: ArtifactKey, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
+    if (!this.request) return "not_local";
+    const response = await this.request("/artifact-reveal", {
+      method: "POST", credentials: "same-origin", cache: "no-store", signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: thread.threadId, artifact_id: key.artifact_id, version: key.version }),
     });
     if (response.status === 204) return;
     const { code } = await response.json();

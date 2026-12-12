@@ -1,4 +1,4 @@
-import { ownsThread, type ThreadContext } from "./owner-context";
+import { type BoundThread, type ThreadContext } from "./owner-context";
 import { ReadLease } from "./read-cache";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel } from "./operations";
@@ -23,7 +23,13 @@ export class PageRun<T, H = never> {
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number, private readonly invalidContinuation: string) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
-    if (typeof hints !== "function" && !ownsThread(this.data.ownerContext, hints)) throw new Error("Page observer requires its Thread owner");
+    if (typeof hints === "function") return this.observeBound(hints, load);
+    return this.data.binding.thread(hints, thread => this.observeBound(thread, load), () => {
+      throw new Error("Page observer requires its Thread owner");
+    });
+  }
+
+  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>): () => void {
     this.close();
     const context = typeof hints === "function" ? undefined : hints;
     const notify = () => {

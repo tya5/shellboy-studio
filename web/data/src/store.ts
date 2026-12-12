@@ -1,6 +1,6 @@
 import { ArtifactFiles } from "./artifacts";
-import { ThreadExporter } from "./thread-export";
-import { ownsThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
+import { ThreadExporter, type PageFileEffects } from "./thread-export";
+import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
@@ -119,6 +119,8 @@ export interface DataOptions {
   ownerContext: OwnerContext;
   connect(endpoint: string): Transport;
   rescueSession?: string;
+  /** Only the page composition grants same-origin file effects; rescue has none. */
+  pageFiles?: PageFileEffects;
   retainedBudget: RetainedBudget;
   /** UUID source for client-local pending keys. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
@@ -206,6 +208,7 @@ export class ShellboyData {
     return Object.freeze({ owner: this.ownerContext, threadId });
   }
   readonly link: Link;
+  readonly binding: OwnerBinding;
   readonly operations: Operations;
   readonly artifactFiles: ArtifactFiles;
   readonly threadExporter: ThreadExporter;
@@ -334,7 +337,10 @@ export class ShellboyData {
   });
 
   trackChildTotals(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
-    if (!ownsThread(this.ownerContext, parent)) throw new Error("Child totals require their parent owner");
+    return this.binding.thread(parent, thread => this.trackBoundChildTotals(thread, archiveMode), () => { throw new Error("Child totals require their parent owner"); });
+  }
+
+  private trackBoundChildTotals(parent: BoundThread, archiveMode: "only" | "exclude"): Handle {
     const key = childPageKey(parent.threadId, archiveMode);
     const demand = { parent, archiveMode, cancel: new Cancel() };
     this.childTotalDemand.set(key, demand);
@@ -491,8 +497,9 @@ export class ShellboyData {
 
   constructor(options: DataOptions) {
     this.ownerContext = options.ownerContext;
-    this.artifactFiles = new ArtifactFiles(this.ownerContext);
-    this.threadExporter = new ThreadExporter(this.ownerContext);
+    this.binding = new OwnerBinding(this.ownerContext);
+    this.artifactFiles = new ArtifactFiles(this.binding, options.pageFiles?.request);
+    this.threadExporter = new ThreadExporter(this.binding, options.pageFiles);
     this.retainedBudget = options.retainedBudget;
     this.coreWorkCache = new RetainedMap(this.retainedBudget, undefined, true);
     this.reads = new ReadCache(this.retainedBudget, (scope, invalidate) => {
@@ -521,7 +528,7 @@ export class ShellboyData {
     this.deferWatch = options.deferWatch ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
     this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads, {
-      owner: this.ownerContext,
+      binding: this.binding,
       generation: () => this.readQualificationEpoch,
       availability: () => {
         const status = this.availability.peek();
@@ -645,7 +652,10 @@ export class ShellboyData {
 
   /** The sidebar aggregates visible occurrences before tracking each query once. */
   trackParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
-    if (!ownsThread(this.ownerContext, parent)) throw new Error("Child pager requires its parent owner");
+    return this.binding.thread(parent, thread => this.trackBoundParentChildren(thread, archiveMode), () => { throw new Error("Child pager requires its parent owner"); });
+  }
+
+  private trackBoundParentChildren(parent: BoundThread, archiveMode: "only" | "exclude"): Handle {
     const key = childPageKey(parent.threadId, archiveMode);
     const pages: ListPages & { parent: ThreadContext } = { key, parent, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
       args: () => ({ archived: archiveMode, limit: PAGE_LIMIT }) };
@@ -676,7 +686,10 @@ export class ShellboyData {
   }
 
   loadMoreParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
-    if (!ownsThread(this.ownerContext, parent)) return Promise.resolve(undefined);
+    return this.binding.thread(parent, thread => this.loadMoreBoundChildren(thread, archiveMode), () => { return Promise.resolve(undefined); });
+  }
+
+  private loadMoreBoundChildren(parent: BoundThread, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
     const pages = this.childPages.get(childPageKey(parent.threadId, archiveMode));
     if (!pages || pages.finishChildMore) return Promise.resolve(undefined);
     const state = pages.state.peek();
@@ -817,8 +830,11 @@ export class ShellboyData {
 
   /** Track one Thread (detail, history, live preview). */
   openThread(context: ThreadContext, nextOrdinal: () => number): Outcome<ThreadHandle> {
-    if (!ownsThread(this.ownerContext, context))
-      return { ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } };
+    return this.binding.thread(context, thread => this.openBoundThread(thread, nextOrdinal),
+      (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
+  }
+
+  private openBoundThread(context: BoundThread, nextOrdinal: () => number): Outcome<ThreadHandle> {
     const { threadId } = context;
     let entry = this.entries.get(threadId);
     if (!entry) {

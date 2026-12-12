@@ -344,7 +344,7 @@ export async function fixtureModel(options: { scheduler?: import("../src/design"
   }
   options.configure?.(db);
   let operationSequence = 0;
-  const data = new ShellboyData({ ownerContext: options.ownerContext ?? { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
+  const data = new ShellboyData({ pageFiles: { request: (path, init) => globalThis.fetch(path, init), download() { throw new Error("Unexpected download"); } }, ownerContext: options.ownerContext ?? { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, schedule: options.schedule, newId: () => `op-${++operationSequence}` });
   if (options.announceMutations !== false) {
     let receipt = 0;
     const mutations = new Set(["config.set", "credentials.set", "credentials.clear", "message.send", "message.reply", "message.cancel", "owner.shutdown", "run.retry", "run.stop", "schedule.enable", "schedule.disable", "schedule.remove", "service.start", "service.stop", "shell.background", "shell.stop", "thread.archive", "thread.create", "thread.delete", "thread.delete_set", "thread.fork", "thread.reparent", "thread.rewind", "thread.set", "thread.tag", "thread.unarchive", "turn.interrupt"]);

@@ -1,3 +1,5 @@
+import { handOffDownload } from "../data/src/file-links";
+import type { PageFileEffects } from "../data/src/thread-export";
 import { parseStandaloneLaunch } from "../ui-core/src/app-launch-route";
 import { browserScheduler } from "../ui-core/browser-scheduler";
 import { RetainedBudget } from "../data/src/retained-budget";
@@ -72,6 +74,11 @@ async function main(): Promise<void> {
   const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
   const data = new ShellboyData({
     ownerContext,
+    pageFiles: {
+      request: (path, init) => globalThis.fetch(path, init),
+      download: handOffDownload,
+      get pick() { return (globalThis as { showSaveFilePicker?: PageFileEffects["pick"] }).showSaveFilePicker?.bind(globalThis); },
+    },
     retainedBudget: new RetainedBudget(),
     connect: endpoint => new WebSocketTransport({ url: endpoint }),
     schedule: callback => void scheduler.frame(callback),

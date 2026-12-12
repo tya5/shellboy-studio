@@ -1155,7 +1155,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
     ? model.observeContextCommands(model.data.threadContext(threadId)) : undefined, [model, scheduleShown, owner, threadId]);
   const artifactId = detail?.kind === "artifact" ? detail.id : undefined;
   const artifactsShown = supportsArtifacts && (phone || panelVisible) && !panelCollapsed && model.panelTab.value === "possessions";
-  const artifactPlatform = useArtifactReveal(artifactsShown, owner);
+  const artifactPlatform = useArtifactReveal(model.data.artifactFiles, artifactsShown, owner);
   useEffect(() => artifactsShown && owner.state === "connected" && threadId
     ? model.artifacts.observeList(model.data.threadContext(threadId)) : undefined, [model, artifactsShown, owner, threadId]);
   useEffect(() => artifactsShown && owner.state === "connected" && threadId && artifactId

@@ -20,6 +20,14 @@ export type OwnerReadProvenance = ReadStamp & { readonly thread?: never };
 export type ThreadReadProvenance = ReadStamp & { readonly thread: ThreadContext };
 export type ReadProvenance = OwnerReadProvenance | ThreadReadProvenance;
 
-export function ownsThread(owner: OwnerContext, thread: ThreadContext): boolean {
-  return thread.owner === owner;
+declare const admittedThread: unique symbol;
+export type BoundThread = ThreadContext & { readonly [admittedThread]: true };
+
+/** The enrolled store grants access to a Thread only inside the admitted path. */
+export class OwnerBinding {
+  constructor(readonly owner: OwnerContext) {}
+
+  thread<A, R>(context: ThreadContext, admitted: (thread: BoundThread) => A, refused: () => R): A | R {
+    return context.owner === this.owner ? admitted(context as BoundThread) : refused();
+  }
 }

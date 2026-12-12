@@ -38,6 +38,7 @@ it.each(["success", "refusal", "invalid"])("isolates the cached read and retires
     expect(a.transport.calls("thread.get")).toHaveLength(1);
     expect(b.transport.calls("thread.get")).toHaveLength(1);
     expect(await read(a, b.thread)).toMatchObject({ ok: false, error: { kind: "not_applied" } });
+    expect(a.transport.calls("thread.get")).toHaveLength(1);
 
     a.transport.push({ t: "changed", thread_ids: ["same"], list: false, config_changed: false });
     const old = read(a);
