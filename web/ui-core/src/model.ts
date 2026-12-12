@@ -863,7 +863,7 @@ export class AppModel {
         const cancel = new Cancel();
         read.pending = cancel;
         reads.set(id, read);
-        void this.ops.messageGet(id, handle.threadId, { cancel }).then(out => {
+        void this.ops.messageGet(id, handle.threadId, { cancel, context: handle.context }).then(out => {
           if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
           read.pending = undefined;
           batch(() => {
@@ -1227,7 +1227,7 @@ export class AppModel {
       set({ text: cached?.text, loading: true, error: undefined, continuation: cursor });
       for (;;) {
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
-        const out = await this.ops.historyGet({ node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel });
+        const out = await this.ops.historyGet({ node_id: nodeId, ...(cursor !== undefined && { cursor }) }, { cancel: token.cancel, context: handle.context });
         if (token.cancel.cancelled || !current() || !qualified() || tokens.get(cacheKey) !== token) return;
         if (!out.ok) {
           if (out.error.kind !== "cancelled") set({ text: cursor === undefined ? undefined : text, loading: false, error: errorMessage(out.error), continuation: cursor });
@@ -1559,13 +1559,15 @@ export class AppModel {
   bindPanelPreference(preference: PanelPreference): () => void { return this.panel.bind(preference); }
   togglePanel(): void { this.panel.toggle(); }
 
-  observeThreadAnalytics(threadId: string) { return observeThreadAnalytics(this.data, threadId); }
+  observeThreadAnalytics(context: import("../../data/src").ThreadContext) { return observeThreadAnalytics(this.data, context); }
 
   setPanelTab(tab: RightPanelTab): void { this.panel.select(tab); }
 
-  observeContextCommands(threadId: string): () => void {
+  observeContextCommands(context: import("../../data/src").ThreadContext): () => void {
+    if (context.owner !== this.ownerContext) throw new Error("Context commands require their Thread owner");
+    const { threadId } = context;
     return this.contextCommands.observe(threadId, async (cursor, cancel, lease) => {
-      const read = await this.ops.contextList(threadId, cursor, { cancel, retain: { scope: threadId, lease } });
+      const read = await this.ops.contextList(threadId, cursor, { context, cancel, retain: { scope: threadId, lease } });
       return read.ok ? { ok: true, value: { page: read.value } } : read;
     });
   }

@@ -66,7 +66,7 @@ it.skipIf(!origin)("keeps the applied write in local escrow when gateway frames 
       return socket;
     },
   });
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => transport });
   const model = new AppModel({ data, scheduler: idleScheduler, pending: noPending });
   try {
     model.applyRoute({ view: "conversation", threadId: "t" });

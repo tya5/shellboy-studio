@@ -1,5 +1,5 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type Outcome, type OwnerView, type ShellboyData } from "../../data/src";
+import { Cancel, type Outcome, type OwnerView, type ShellboyData, type ThreadContext } from "../../data/src";
 import type { CompactListResult } from "../../data/src/protocol";
 import { settleCompactions, type CompactionRead } from "./thread-compactions";
 import { usageFacts, type UsageFacts } from "./usage";
@@ -30,7 +30,9 @@ export function transitionThreadAnalytics(state: State, event: Event): State {
       usageFailed: !event.usage } };
 }
 
-export function observeThreadAnalytics(data: Pick<ShellboyData, "connection" | "owner" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "usageGet" | "compactList"> }, threadId: string) {
+export function observeThreadAnalytics(data: Pick<ShellboyData, "availability" | "connection" | "owner" | "ownerContext" | "watchHints"> & { operations: Pick<ShellboyData["operations"], "usageGet" | "compactList"> }, context: ThreadContext) {
+  if (data.ownerContext !== context.owner) throw new Error("Analytics requires its Thread owner");
+  const { threadId } = context;
   const state = signal(initialThreadAnalytics);
   const readable = computed(() => {
     const owner = data.owner.value;
@@ -49,8 +51,8 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "connection" | "
     if (!receipt) return;
     const ownCancel = cancel = new Cancel();
     void Promise.all([
-      data.operations.usageGet({ thread_id: threadId }, { cancel: ownCancel }),
-      data.operations.compactList({ thread_id: threadId, limit: 3 }, { cancel: ownCancel }),
+      data.operations.usageGet({ thread_id: threadId }, { cancel: ownCancel, context }),
+      data.operations.compactList({ thread_id: threadId, limit: 3 }, { cancel: ownCancel, context }),
     ]).then(([totals, recent]) => advance({ type: "completed", receipt, owner: readable.peek(),
       ...(totals.ok && totals.value.thread_id === threadId && { usage: usageFacts(totals.value) }),
       recent,
@@ -60,6 +62,6 @@ export function observeThreadAnalytics(data: Pick<ShellboyData, "connection" | "
     if (kind === "data") advance({ type: "hint", owner: readable.peek() });
   });
   const stop = effect(() => { const owner = readable.value; untracked(() => advance({ type: "owner", owner })); });
-  return { usage: computed(() => output.value.usage), compactions: computed(() => output.value.compactions),
+  return { context, availability: data.availability, usage: computed(() => output.value.usage), compactions: computed(() => output.value.compactions),
     status: computed(() => output.value.status), close: () => { stop(); advance({ type: "close" }); hints?.close(); } };
 }

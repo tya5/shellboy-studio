@@ -116,7 +116,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     liveQueue.add(callback);
     queueMicrotask(() => { if (liveQueue.delete(callback)) callback(); });
   });
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => "id", schedule });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => "id", schedule });
   data.start();
   t.open();
   if (connected.state !== "connected") throw new Error("fixture");

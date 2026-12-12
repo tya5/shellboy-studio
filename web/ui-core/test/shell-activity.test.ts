@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { acceptShellList, acceptShellPlacement, beginOutput, initialShellFacts, settleOutput } from "../src/shell-activity";
 
+const outputContext = { owner: { endpoint: "test" }, threadId: "lead" };
+
 describe("Shell facts", () => {
   it("keeps newer exact placement across an older list and rejects carryover across epochs", () => {
     const stamp = { handle: {}, epoch: 1 };
@@ -17,7 +19,7 @@ describe("Shell facts", () => {
   });
 
   it("settles exact output pages and advances the issued cursor", () => {
-    const scope = { handle: {}, epoch: 1 };
+    const scope = { handle: { context: outputContext }, epoch: 1 };
     const watch = {};
     const root = beginOutput(scope, watch, "exec");
     const first = { ok: true, value: { execution_id: "exec", text: "out\n", cursor: "tail", output_complete: false } } as const;
@@ -38,7 +40,7 @@ describe("Shell facts", () => {
   });
 
   it("rejects held success and refusal across scope retirement and replacement", () => {
-    const scope = { handle: {}, epoch: 1 };
+    const scope = { handle: { context: outputContext }, epoch: 1 };
     const watch = {};
     const retired = beginOutput(scope, watch, "exec");
     const replacementScope = { ...scope, epoch: 2 };
@@ -47,7 +49,7 @@ describe("Shell facts", () => {
     const refusal = { ok: false, error: { kind: "owner", code: "output_expired", message: "expired" } } as const;
     for (const out of [success, refusal]) {
       expect(settleOutput(retired, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
-      expect(settleOutput(retired, retired.receipt, { ...scope, handle: {} }, watch, out)).toEqual({ kind: "obsolete" });
+      expect(settleOutput(retired, retired.receipt, { ...scope, handle: { context: outputContext } }, watch, out)).toEqual({ kind: "obsolete" });
       expect(settleOutput(retired, retired.receipt, scope, {}, out)).toEqual({ kind: "obsolete" });
       expect(settleOutput(replacement, retired.receipt, replacementScope, watch, out)).toEqual({ kind: "obsolete" });
     }

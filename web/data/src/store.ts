@@ -116,7 +116,8 @@ export interface ThreadHandle extends Handle {
 
 export interface DataOptions {
   ownerContext: OwnerContext;
-  transport: Transport;
+  connect(endpoint: string): Transport;
+  rescueSession?: string;
   retainedBudget: RetainedBudget;
   /** UUID source for client-local pending keys. Defaults to `crypto.randomUUID`. */
   newId?: () => string;
@@ -506,11 +507,17 @@ export class ShellboyData {
         }
       }
     }, true);
-    this.link = new Link(options.transport);
+    const endpoint = options.rescueSession === undefined ? this.ownerContext.endpoint
+      : this.ownerContext.endpoint.replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(options.rescueSession)}`);
+    this.link = new Link(options.connect(endpoint));
     this.schedule = options.schedule ?? microtaskSchedule;
     this.deferWatch = options.deferWatch ?? microtaskSchedule;
     const newId = options.newId ?? defaultNewId;
-    this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads);
+    this.operations = new Operations(this.link, newId, () => this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), this.reads, {
+      owner: this.ownerContext,
+      generation: () => this.readQualificationEpoch,
+      availability: () => this.availability.peek(),
+    });
     this.refresher = new Refresher((key, onSent) => this.read(key, onSent));
     this.connection = this.link.connection;
     this.failedAttempts = this.link.failedAttempts;

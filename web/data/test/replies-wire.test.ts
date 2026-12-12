@@ -6,14 +6,15 @@ import { FakeTransport, connected, flush, pendingReply } from "./harness";
 
 it("qualifies the owed page by the recipient and preserves the saved CLI sender", async () => {
   const transport = new FakeTransport();
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => transport });
   data.start(); transport.open();
   transport.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const row = { message_id: "m", asked_by: null, created_at: "2026-01-01T00:00:00Z",
     sender: { kind: "external_cli", label: "tool" }, recipient: { kind: "thread", thread_id: "t" }, excerpt: "Review" };
   const read = data.operations.messageList({ owed_by: "t" });
   await flush(); transport.ok(transport.calls("message.list").at(-1)!.id, { items: [row] });
-  expect(await read).toEqual({ ok: true, value: { items: [row], limit: 16, filters: { owed_by_thread_id: "t", asked_by_thread_id: null } }, ownerOperationId: "op" });
+  expect(await read).toEqual({ ok: true, value: { items: [row], limit: 16, filters: { owed_by_thread_id: "t", asked_by_thread_id: null } }, ownerOperationId: "op",
+    source: { owner: data.ownerContext, thread: data.threadContext("t"), availability: "connected", generation: expect.any(Number) } });
   const wrong = data.operations.messageList({ owed_by: "other" });
   await flush(); transport.ok(transport.calls("message.list").at(-1)!.id, { items: [row] });
   expect(await wrong).toMatchObject({ ok: false, error: { kind: "invalid_response" } });
@@ -22,7 +23,7 @@ it("qualifies the owed page by the recipient and preserves the saved CLI sender"
 
 it("pages only the requested direction and ignores a late continuation after switching Threads", async () => {
   const t = new FakeTransport();
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open();
   t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const pages = new ReplyPages(data);
@@ -48,7 +49,7 @@ it("pages only the requested direction and ignores a late continuation after swi
 });
 
 it("refreshes every loaded reply page after a change hint without dropping the prefix", async () => {
-  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const pages = new ReplyPages(data); const stop = pages.observe("thread"); await flush();
   const initial = t.calls("message.list");
@@ -74,7 +75,7 @@ it("refreshes every loaded reply page after a change hint without dropping the p
 });
 
 it("retains reply rows and allows More after a failed hint, until Core expires the cursor", async () => {
-  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const pages = new ReplyPages(data); const stop = pages.observe("thread"); await flush();
   const calls = t.calls("message.list"); const item = pendingReply("kept", "sender", { kind: "thread", thread_id: "thread" }, "kept");
@@ -106,7 +107,7 @@ it("retains reply rows and allows More after a failed hint, until Core expires t
 
 
 it("keeps a next cursor on an empty page and reads its continuation", async () => {
-  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t });
+  const t = new FakeTransport(); const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const pages = new ReplyPages(data); pages.observe("thread"); await flush();
   const [owed, asked] = t.calls("message.list");

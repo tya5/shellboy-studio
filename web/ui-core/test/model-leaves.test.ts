@@ -360,8 +360,9 @@ it("publishes exact analytics pairs without a lifecycle duplicate and admits one
     usageGet.mockImplementationOnce(args => { pair.usageSent.resolve(args); return pair.usage.promise; });
     compactList.mockImplementationOnce(args => { pair.compactSent.resolve(args); return pair.compact.promise; });
   }
-  const result = observeThreadAnalytics({ owner, connection: signal("open"), operations: { usageGet, compactList },
-    watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, "lead");
+  const context = { owner: { endpoint: "test" }, threadId: "lead" };
+  const result = observeThreadAnalytics({ owner, ownerContext: context.owner, availability: signal("connected"), connection: signal("open"), operations: { usageGet, compactList },
+    watchHints: (id, receive) => { expect(id).toBe("lead"); notify = receive; return { cool() {}, close() {} }; } }, context);
   const accepted = computed(() => ({ count: result.usage.value?.attempts, events: result.compactions.value.cut?.rows.map(row => row.id),
     status: result.status.value }));
   async function expectDispatch(pair: typeof pairs[number], total: number) {

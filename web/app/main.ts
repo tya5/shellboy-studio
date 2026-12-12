@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   const data = new ShellboyData({
     ownerContext,
     retainedBudget: new RetainedBudget(),
-    transport: new WebSocketTransport({ url: ownerContext.endpoint }),
+    connect: endpoint => new WebSocketTransport({ url: endpoint }),
     schedule: callback => void scheduler.frame(callback),
   });
   effect(() => data.retainedBudget.setLimit(prefs.value.retainedDataBudgetBytes ?? DEFAULT_RETAINED_BYTES));

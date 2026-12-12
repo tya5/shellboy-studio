@@ -137,7 +137,12 @@ Core would need, for the second group: a check of the caller's token (`Invocatio
 Each `ShellboyData` owns one enrolled `OwnerContext`, a link, session epochs,
 and read/cache namespaces. A `ThreadContext` combines this owner reference with
 an exact Thread ID. Bind per-owner reads to the store and do not share its
-cache entries with another store; local keys are not globally unique. A
+cache entries with another store; local keys are not globally unique. The
+store passes the enrolled endpoint to the transport factory (and derives the
+existing rescue path from it). Decoded reads carry endpoint, optional Thread,
+availability and read generation as `source`; this provenance is also attached
+on a retained hit, and a result from a retired generation cannot populate the
+cache. A
 Thread handle exposes its context and only accepts detail receipts qualified
 against that owner and the current read epoch. Connection availability is
 separate from an empty result. `AppModel` owns selection for its bound store;
@@ -145,7 +150,7 @@ the browser hash still names a Thread within the page's one enrolled owner.
 
 ```ts
 const ownerContext = Object.freeze({ endpoint: defaultBridgeUrl() });
-const data = new ShellboyData({ ownerContext, transport: new WebSocketTransport({ url: ownerContext.endpoint }), retainedBudget });
+const data = new ShellboyData({ ownerContext, connect: endpoint => new WebSocketTransport({ url: endpoint }), retainedBudget });
 data.start(); data.stop();
 // signals
 data.ownerContext; data.availability // endpoint provenance and owner availability

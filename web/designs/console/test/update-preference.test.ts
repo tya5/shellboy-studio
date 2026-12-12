@@ -7,7 +7,7 @@ import { createUpdatePreference } from "../../../app/update-preference";
 
 it("retires pending on disconnect and ignores the retired socket result", async () => {
   const transport = new FakeTransport();
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport, retainedBudget: new RetainedBudget() });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const updates = createUpdatePreference(data);
   const publish = () => transport.push({ t: "release_notice", state: { enabled: true, version: null } });
   const calls = () => transport.calls("bridge.release_preference.set");

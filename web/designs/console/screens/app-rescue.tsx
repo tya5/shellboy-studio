@@ -2,7 +2,7 @@ import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useContext, useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { defaultBridgeUrl, ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
+import { ShellboyData, WebSocketTransport, type CallReply, type RescueRequest, type RescueState, type Transport } from "../../../data/src";
 import { AppModel } from "../../../ui-core/src";
 import { OrderedHistory } from "./Conversation";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
@@ -52,7 +52,8 @@ export function AppRescueConversation({ main, session, thread, transport }: { ma
     const data = new ShellboyData({
       ownerContext: main.ownerContext,
       retainedBudget: main.data.retainedBudget,
-      transport: transport ?? new WebSocketTransport({ url: () => defaultBridgeUrl().replace(/\/ws$/, `/rescue-ws/${encodeURIComponent(session)}`) }),
+      connect: endpoint => transport ?? new WebSocketTransport({ url: endpoint }),
+      rescueSession: session,
       schedule: callback => void scheduler.frame(callback),
     });
     const model = new AppModel({ data, scheduler });

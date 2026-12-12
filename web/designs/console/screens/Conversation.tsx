@@ -901,7 +901,7 @@ function PanelReplies({ model, side, visible }: { model: AppModel; visible: bool
 function ThreadAnalytics({ model, threadId }: { model: AppModel; threadId: string }) {
   const [observation, setObservation] = useState<ReturnType<AppModel["observeThreadAnalytics"]>>();
   useEffect(() => {
-    const next = model.observeThreadAnalytics(threadId);
+    const next = model.observeThreadAnalytics(model.data.threadContext(threadId));
     setObservation(next);
     return () => next.close();
   }, [model, threadId]);
@@ -1151,7 +1151,7 @@ function RightPanel({ model, panelCollapsed = false, phone, destination, clearDe
   const scheduleShown = (phone || panelVisible) && !panelCollapsed && selectedTab === "work";
   useEffect(() => scheduleShown ? scheduleHandle?.observeDefinitions() : undefined, [scheduleShown, scheduleHandle]);
   useLayoutEffect(() => scheduleShown && owner.state === "connected" && threadId
-    ? model.observeContextCommands(threadId) : undefined, [model, scheduleShown, owner, threadId]);
+    ? model.observeContextCommands(model.data.threadContext(threadId)) : undefined, [model, scheduleShown, owner, threadId]);
   const artifactId = detail?.kind === "artifact" ? detail.id : undefined;
   const artifactsShown = supportsArtifacts && (phone || panelVisible) && !panelCollapsed && model.panelTab.value === "possessions";
   const artifactPlatform = useArtifactReveal(artifactsShown, owner);

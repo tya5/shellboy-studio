@@ -7,7 +7,7 @@ import { Cancel } from "../src/operations";
 import { connectedWithHistory, FakeTransport, flush } from "./harness";
 it("new ordinary saved nodes publish without waiting for publication lookup or status", async () => {
   const t = new FakeTransport(); let id = 0;
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => `saved-${++id}` });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => `saved-${++id}` });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "synthetic", owner: connectedWithHistory }); await flush();
   const view = mustOpen(data.openThread(data.threadContext("saved"), nextOrdinal()));
   const first = view.readWindow({}, new Cancel()); await flush();
@@ -23,7 +23,7 @@ it("new ordinary saved nodes publish without waiting for publication lookup or s
 
 it("preserves empty, partial text, zero-ID tool and whole deferred ordinary nodes in one immutable revision", async () => {
   const t = new FakeTransport(); let n = 0;
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => `ordinary-${++n}` });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => `ordinary-${++n}` });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "synthetic", owner: connectedWithHistory }); await flush();
   const view = mustOpen(data.openThread(data.threadContext("saved"), nextOrdinal())); const pending = view.readWindow({ items: true }, new Cancel()); await flush();
   const rows = [
@@ -46,7 +46,7 @@ it("preserves empty, partial text, zero-ID tool and whole deferred ordinary node
 
 it.each(["cancel", "pause", "close", "ABA"] as const)("rejects delayed saved results after %s without adding qualification work", async action => {
   const t = new FakeTransport(); let n = 0;
-  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), transport: t, newId: () => `stale-${++n}` });
+  const data = new ShellboyData({ ownerContext: { endpoint: "test" }, retainedBudget: new RetainedBudget(), connect: () => t, newId: () => `stale-${++n}` });
   data.start(); t.open(); t.push({ t: "hello", bridge_version: "synthetic", owner: connectedWithHistory }); await flush();
   const view = mustOpen(data.openThread(data.threadContext("saved"), nextOrdinal())); const pending = view.readWindow({ items: true }, new Cancel()); await flush();
   const held = t.calls("history.window").at(-1)!;

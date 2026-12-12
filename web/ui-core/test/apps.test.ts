@@ -418,7 +418,7 @@ describe("AppsModel over the fake transport", () => {
 describe("owner-qualified Apps admission", () => {
   function owner() {
     const t = new FakeTransport();
-    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, transport: t, retainedBudget: new RetainedBudget(), deferWatch: () => {} });
+    const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => t, retainedBudget: new RetainedBudget(), deferWatch: () => {} });
     const apps = new AppsModel(new Operations(data.link, () => "id"), data);
     const select = (instance_id: string) => t.push({ t: "hello", bridge_version: "test", owner: { state: "connected", info: { instance_id, protocol_version: 5, capabilities: [] } } });
     data.start();
