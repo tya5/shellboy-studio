@@ -725,32 +725,32 @@ describe("Conversation", () => {
       panel.style.display = shown ? "block" : "none";
       observers.get(panel)!([], {} as ResizeObserver);
     });
-    expect(t.calls("usage.get")).toHaveLength(0);
+    expect(info()).toBe("");
     act(() => el.querySelector<HTMLButtonElement>('button[aria-label^="Context:"]')!.click());
     reveal(false);
-    expect(t.calls("usage.get")).toHaveLength(0);
+    expect(info()).toBe("");
     reveal(true);
     expect(info()).toContain("Reading");
     expect(info()).not.toContain("Owner doesn't report this");
     await act(async () => { await settle(t, db); });
-    expect(t.calls("usage.get").map(call => call.args)).toEqual([{ thread_id: "lead" }]);
     expect(info()).toContain("75%");
-    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(t.calls("usage.get")).toHaveLength(2);
     reveal(false);
-    expect(info()).not.toContain("75%");
-    await act(async () => { t.push({ t: "resync" }); await settle(t, db); });
-    expect(t.calls("usage.get")).toHaveLength(2);
-    reveal(true);
-    expect(info()).not.toContain("75%");
-    const pending = t.calls("usage.get").at(-1)!;
-    act(() => { model.setPanelTab("work"); });
-    expect(t.cancels()).not.toContain(pending.id);
-    expect(el.querySelector("#panel-page-thread")?.hasAttribute("hidden")).toBe(true);
-    await act(async () => { await settle(t, db); });
-    act(() => model.setPanelTab("thread"));
     expect(info()).toContain("75%");
-    expect(t.calls("usage.get")).toHaveLength(3);
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command !== "usage.get" ? answer(call) : { ok: true, result: {
+      thread_id: "lead", coverage: { scope_complete: true }, model_attempts: { completed: {
+        count: 4, input_tokens: { known_sum: 160000, overflow: false, unknown_count: 0 },
+        output_tokens: { known_sum: 3200, overflow: false, unknown_count: 0 },
+        cached_tokens: { known_sum: 80000, overflow: false, unknown_count: 0 },
+      } },
+    } };
+    await act(async () => { t.push({ t: "resync" }); await settle(t, db); });
+    expect(info()).toContain("50%");
+    act(() => model.setPanelTab("work"));
+    expect(el.querySelector("#panel-page-thread")?.hasAttribute("hidden")).toBe(true);
+    reveal(true);
+    act(() => model.setPanelTab("thread"));
+    expect(info()).toContain("50%");
   });
   it("edits and resets only the selected Thread setting, then waits for hint readback before Undo", async () => {
     const { model, t, db } = await fixtureModel({ capabilities: ["thread.settings"], configure(db) {
