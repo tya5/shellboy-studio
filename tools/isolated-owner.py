@@ -84,7 +84,7 @@ def owner_ready(line):
 
 
 @contextmanager
-def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline", *, deadline=None, bridge_owner=None):
+def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline", *, deadline=None):
     with TemporaryDirectory(prefix='studio-isolated-') as scratch, ExitStack() as stack:
         root = Path(scratch).resolve(strict=True)
         env = scratch_environment(root)
@@ -104,8 +104,7 @@ def isolated_pair(core, studio, base_url="http://127.0.0.1:9/v1", model="offline
         endpoint = data / 'endpoint.json'
         if endpoint.is_symlink() or json.loads(endpoint.read_text(encoding='utf-8')).get('instance_id') != row['instance_id']:
             raise RuntimeError('scratch endpoint does not belong to the started Core')
-        bridge_data = stack.enter_context(bridge_owner(root, data, env, deadline)) if bridge_owner else data
-        bridge = stack.enter_context(child([studio, '--listen', '127.0.0.1:0', '--data-dir', bridge_data,
+        bridge = stack.enter_context(child([studio, '--listen', '127.0.0.1:0', '--data-dir', data,
                                                     '--config-dir', auth], root, env, events))
         opened = ready(events, bridge, lambda line: re.fullmatch(r'open (http://127\.0\.0\.1:\d+/)', line), deadline)
         if owner.poll() is not None or bridge.poll() is not None:

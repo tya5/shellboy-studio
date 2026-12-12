@@ -221,3 +221,22 @@ it.each([
   await expect(deferred).resolves.toEqual([3]);
   expect(life.state.cut?.value).toEqual([3]);
 });
+
+it("edits an accepted image and its lease together, but leaves a pending reconcile alone", async () => {
+  const machine = new ReadLifecycle<Rows>(() => {});
+  const original = lease(), replacement = lease();
+  await machine.request("hint", async () => ({ ...accepted([1], 2, "edge"), edits: new Map([["row", original]]) }),
+    { newScope: true, available: true });
+  expect(machine.summaryImage(() => ({ revise: () => [2], edits: new Map([["row", replacement]]) }))).toBe(true);
+  expect(machine.state.cut).toMatchObject({ value: [2], depth: 2, cursor: "edge", complete: false });
+  expect(original.close).toHaveBeenCalledOnce();
+  expect(replacement.close).not.toHaveBeenCalled();
+
+  let settle!: (result: ReadResult<Rows>) => void;
+  const reconcile = machine.request("reconcile", () => new Promise(resolve => { settle = resolve; }));
+  expect(machine.summaryImage(() => ({ revise: () => [3] }))).toBe(false);
+  expect(machine.state.cut?.value).toEqual([2]);
+  settle(accepted([4]));
+  await reconcile;
+  expect(machine.state.cut?.value).toEqual([4]);
+});

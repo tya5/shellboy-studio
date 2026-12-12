@@ -36,6 +36,7 @@ export interface Lifecycle<C> {
   readonly error?: OpError;
   readonly invalidated?: boolean;
 }
+type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean };
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean }
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
@@ -45,8 +46,8 @@ type Event<C> =
   | { type: "warm"; request?: Request<C> }
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
-  | { type: "revise"; revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean }
-  | { type: "summary-image"; replace: (value: C) => C; edits: ReadonlyMap<string, DisplayLease> }
+  | ({ type: "revise" } & CutEdit<C>)
+  | { type: "summary-image"; prepare: (value: C) => CutEdit<C> | undefined }
   | { type: "qualification-failed"; error: OpError };
 type Effect<C> =
   | { type: "start"; demand: Demand<C> }
@@ -61,8 +62,8 @@ export function initialLifecycle<C>(): Lifecycle<C> {
 }
 
 /** The sole writer of demand, coverage, availability, and retained-cut lifetimes. */
-export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lifecycle<C>; effects: Effect<C>[]; publish: boolean } {
-  let next = state, publish = false;
+export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lifecycle<C>; effects: Effect<C>[]; publish: boolean; edited: boolean } {
+  let next = state, publish = false, edited = false;
   const effects: Effect<C>[] = [];
   const update = (patch: Partial<Lifecycle<C>>, visible = true) => { next = { ...next, ...patch }; publish ||= visible; };
   const finish = (request: Request<C> | undefined, value?: C) => { if (request?.done) effects.push({ type: "finish", request, value }); };
@@ -165,26 +166,24 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       if (next.mode.attachment === "cooled" && next.cut?.token === event.token) drop();
       break;
     case "revise":
-      if (next.cut && next.mode.attachment === "active") {
-        const value = event.revise(next.cut.value);
-        const keyed = editLeases(next.cut.keyed, event.edits ?? new Map());
-        update({ invalidated: event.incomplete || next.invalidated,
-          cut: { ...next.cut, value, complete: !event.incomplete && next.cut.complete, keyed: keyed.leases } });
+    case "summary-image": {
+      const cut = next.cut;
+      const edit = event.type === "revise" ? event
+        : cut && canStart(next.mode) && !next.current && !next.invalidated && !next.error ? event.prepare(cut.value) : undefined;
+      if (cut && next.mode.attachment === "active" && edit) {
+        const keyed = editLeases(cut.keyed, edit.edits ?? new Map());
+        update({ invalidated: edit.incomplete || next.invalidated,
+          cut: { ...cut, value: edit.revise(cut.value), complete: !edit.incomplete && cut.complete, keyed: keyed.leases } });
         effects.push({ type: "close", leases: keyed.released });
-      } else if (event.edits) effects.push({ type: "close", leases: [...event.edits.values()].filter((lease): lease is DisplayLease => !!lease) });
+        edited = true;
+      } else if (edit?.edits) effects.push({ type: "close", leases: [...edit.edits.values()].filter((lease): lease is DisplayLease => !!lease) });
       break;
-    case "summary-image":
-      if (next.cut && canStart(next.mode) && !next.current && !next.invalidated && !next.error) {
-        const keyed = editLeases(next.cut.keyed, event.edits);
-        update({ cut: { ...next.cut, value: event.replace(next.cut.value), keyed: keyed.leases } });
-        effects.push({ type: "close", leases: keyed.released });
-      } else effects.push({ type: "close", leases: [...event.edits.values()] });
-      break;
+    }
     case "qualification-failed":
       if (next.cut && next.mode.attachment === "active") update({ error: event.error });
       break;
   }
-  return { next, effects, publish };
+  return { next, effects, publish, edited };
 }
 
 const indexIdle = {
@@ -219,14 +218,20 @@ export class ReadLifecycle<C> {
   private readonly events: Event<C>[] = [];
   constructor(private readonly publish: (state: Lifecycle<C>, accepted?: C) => void) {}
 
-  dispatch(event: Event<C>): void {
+  summaryImage(prepare: (value: C) => CutEdit<C> | undefined): boolean {
+    return !this.processing && this.dispatch({ type: "summary-image", prepare }) === true;
+  }
+
+  dispatch(event: Event<C>): boolean | undefined {
     this.events.push(event);
     if (this.processing) return;
     this.processing = true;
+    let outcome: boolean | undefined;
     try {
       while (this.events.length) {
         const event = this.events.shift()!;
-        const { next, effects, publish } = transition(this.state, event);
+        const { next, effects, publish, edited } = transition(this.state, event);
+        outcome ??= edited;
         const accepted = effects.find(effect => effect.type === "commit");
         this.state = next;
         batch(() => {
@@ -238,6 +243,7 @@ export class ReadLifecycle<C> {
         if (accepted?.type === "commit") accepted.result.afterNotify?.();
       }
     } finally { this.processing = false; }
+    return outcome;
   }
 
   request(intent: ReadIntent, execute: Request<C>["execute"], options?: { replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean; action?: IndexCommand; admits?: Request<C>["admits"] }): Promise<C | undefined> {
