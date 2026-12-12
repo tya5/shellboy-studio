@@ -1,3 +1,7 @@
+import { PanelTabs } from "../../designs/console/system/components/PanelTabs";
+import { ChildrenChip } from "../../designs/console/system/components/ChildrenChip";
+import { h, render } from "preact";
+import { StatusMark } from "../../designs/console/system/components/StatusMark";
 import { signal } from "@preact/signals-core";
 import { mount } from "../../designs/console";
 import { DESIGNS } from "../../designs/registry";
@@ -60,3 +64,29 @@ mount(document.getElementById("app")!, {
   setPrefs: change => { prefs.value = { ...prefs.value, ...change }; },
   submitToken: async () => false,
 });
+
+// Mount real semantic marks off-screen, for the screenshot-only overlay.
+const marks = document.createElement("div");
+marks.hidden = true;
+marks.id = "mock420-marks";
+render(h("div", null,
+  h(StatusMark, { status: "running", label: "Running" }),
+  h(StatusMark, { status: "awaiting", label: "Awaiting you" }),
+  h(StatusMark, { status: "waiting", label: "Held", feedback: true }),
+  h(StatusMark, { status: "error", label: "Failed" }),
+  h(ChildrenChip, { count: "2", label: "2 direct children", running: undefined, awaiting: undefined, runningLabel: "Running", awaitingLabel: "Awaiting", open: false }),
+), marks);
+document.body.append(marks);
+
+Object.assign(window, { mock420Tabs: (host: HTMLElement, selected: string, placement: "dock" | "sheet", sheetHeading?: HTMLElement) => {
+  render(h(PanelTabs, {
+    label: "Thread panel", selected, placement,
+    items: [
+      { id: "decisions", label: "Decisions", icon: "panel.reply_needed", count: 1 },
+      { id: "activity", label: "Activity", icon: "panel.work" },
+      { id: "thread", label: "Thread", icon: "panel.information" },
+    ],
+    onSelect: () => {},
+    onSheetActiveLabel: label => { if (sheetHeading) sheetHeading.textContent = label ? `Thread panel · ${label}` : "Thread panel"; },
+  }), host);
+} });

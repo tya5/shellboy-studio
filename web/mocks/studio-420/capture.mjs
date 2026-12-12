@@ -19,55 +19,48 @@ try {
       await panel.getByText('Nightly search check').waitFor({ timeout: 10000 });
       if (await panel.getByRole('tab').count() !== 6) throw Error('Baseline is not the current six-tab panel');
       if (view !== 'before') {
+        await page.locator('#mock420-marks').waitFor({ state: 'attached' });
         await page.addStyleTag({ content: css });
         await page.evaluate(({ view }) => {
           const { ask, shell, children, pages } = window.mock420;
           const root = document.querySelector('#conversation-right-panel');
-          const strip = document.createElement('nav');
-          strip.className = 'mock420-tabs';
-          strip.setAttribute('role', 'tablist');
-          strip.setAttribute('aria-label', 'Thread panel');
-          for (const label of ['Decisions', 'Activity', 'Thread']) {
-            const button = document.createElement('button');
-            button.setAttribute('role', 'tab');
-            button.setAttribute('aria-selected', String(label.toLowerCase() === view));
-            button.textContent = label;
-            if (label === 'Decisions') button.insertAdjacentHTML('beforeend', '<span class="mock420-count">1</span>');
-            strip.append(button);
-          }
+          const strip = document.createElement('div');
           const render = document.createElement('div');
           render.className = 'mock420-page';
           render.setAttribute('role', 'tabpanel');
-          render.setAttribute('aria-label', view[0].toUpperCase() + view.slice(1));
+          render.id = `panel-page-${view}`;
+          render.setAttribute('aria-labelledby', `panel-tab-${view}`);
           // The interpolated values are fixed synthetic fixture literals, never owner text.
-          const section = (name, content) => `<section class="mock420-section"><h3>${name}</h3>${content}</section>`;
-          const action = (label, classes = '') => `<button class="btn ${classes}">${label}</button>`;
-          const row = (title, hint, badge = '') => `<div class="mock420-row"><div class="mock420-line"><strong>${title}</strong>${badge ? `<small>${badge}</small>` : ''}</div><small>${hint}</small></div>`;
-          const disclosure = (label, contents, open = false) => `<details class="mock420-row" ${open ? 'open' : ''}><summary>${label}</summary>${contents}</details>`;
+          const childChip = document.querySelector('#mock420-marks .children-chip').outerHTML;
+          const section = (name, content, count) => `<section class="mock420-section"><h3>${name}${count === 2 ? childChip : ''}</h3>${content}</section>`;
+          const link = label => `<a class="nav-link mock420-link" href="#">${label}</a>`;
+          const mark = name => document.querySelector(`#mock420-marks [data-status="${name}"]`).outerHTML;
+          const row = (title, meta, state = '', code = false) => `<div class="mock420-row"><div class="mock420-line"><strong>${title}</strong>${state}</div>${meta ? `<${code ? 'code' : 'small'}>${meta}</${code ? 'code' : 'small'}>` : ''}</div>`;
+          const disclosure = (label, contents, open = false) => `<details ${open ? 'open' : ''}><summary>${label}</summary><div class="mock420-details">${contents}</div></details>`;
           if (view === 'decisions') render.innerHTML = [
-            section('For you', `<small>This Thread and its direct children</small><div class="mock420-row"><small>Direct child: ${children[0].title}</small><p>${ask}</p>${action('Open in Inbox')}</div>`),
-            section('Thread requests', '<small>Received and sent by this Thread, excluding requests already listed above.</small><p>No other open requests</p>'),
+            section('For you', `<div class="mock420-row"><strong>${ask}</strong><small>Child thread / ${children[0].title}</small>${link('Open in Inbox')}</div>`),
+            section('Thread requests', '<small>None</small>'),
           ].join('');
           if (view === 'activity') render.innerHTML = [
-            section('Now', '<p>Running tools</p>'),
-            section('Running', row('Run search tests', shell, 'Foreground') + action('Open execution')),
-            section('Queued message', '<small>Held by the foreground shell.</small>' + action('Jump to queued message', 'mock420-jump')),
-            section('Direct children <span class="mock420-count">2</span>',
-              row(children[0].title, 'Human request pending. See Decisions.', 'Waiting') +
-              row(children[1].title, children[1].excerpt, 'Failed')),
+            section('Work', row('Run search tests', shell, mark('running'), true) + link('Open execution') +
+              row('Queued message', `Held by: ${link('Run search tests')}`, mark('waiting')) + link('Jump to message')),
+            section('Direct children',
+              row(children[0].title, '', mark('awaiting')) + link('Decisions') +
+              row(children[1].title, children[1].excerpt, mark('error')), 2),
           ].join('');
           if (view === 'thread') render.innerHTML = [
-            section('Outputs & attachments', row(pages['artifact.list'][0].latest.title, 'Registered artifact', 'v1') + row('query-samples.txt', 'Input attachment', 'Applied')),
-            section('Usage', disclosure('Usage and recent compactions', '<p>Conversation usage, summary usage, and the latest three compactions</p>')),
-            section('Settings', disclosure('Thread settings', '<p>Instructions, General, Connections, Compaction</p>') + disclosure('Automation', `<p>${pages['service.list'][0].name} <small>Service · stopped</small></p><p>${pages['schedule.list'][0].description} <small>Schedule · on</small></p><p>${pages['context.list'][0].name} <small>Context command</small></p>`, true)),
+            section('Outputs & attachments', row(pages['artifact.list'][0].latest.title, 'Artifact / v1') + row('query-samples.txt', 'Input attachment / Applied')),
+            section('Usage', disclosure('Usage & compactions', '<dl><dt>Conversation</dt><dd>Unavailable</dd><dt>Summary</dt><dd>Unavailable</dd><dt>Recent compactions</dt><dd>None</dd></dl>')),
+            section('Settings', disclosure('Thread settings', '<p>Instructions / General / Connections / Compaction</p>') + disclosure('Automation', `<dl><dt>${pages['service.list'][0].name}</dt><dd>Stopped</dd><dt>${pages['schedule.list'][0].description}</dt><dd>On</dd><dt>${pages['context.list'][0].name}</dt><dd>Command</dd></dl>`, true)),
           ].join('');
           root.replaceChildren(strip, render);
           const sheetHeading = root.closest('dialog')?.querySelector('h2');
-          if (sheetHeading) sheetHeading.textContent = 'Thread panel';
+          window.mock420Tabs(strip, view, root.closest('dialog') ? 'sheet' : 'dock', sheetHeading);
         }, { view });
       }
       await page.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error(`Viewport overflow: ${size}/${view}`);
+      if (view !== 'before' && await panel.getByRole('tab').count() !== 3) throw Error('Shared three-tab panel did not mount');
       const pageScope = view === 'before' ? panel : panel.getByRole('tabpanel');
       if (view !== 'before') {
         const end = await pageScope.locator('section').last().boundingBox();
