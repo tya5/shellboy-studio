@@ -306,8 +306,34 @@ jobs:
             echo "Cannot create release draft: $notes_path is empty at tag $RELEASE_TAG." >&2
             exit 1
           fi
-          # Studio marks held notes with a status line, not mentions of drafts in feature copy.
-          if grep -Eiq '^[#*[:blank:]]*(draft[.:]|held draft([.:*[:blank:]]|$))' "$body"; then
+          # Read the status in the front matter only: a leading comment's first line,
+          # or the opening statement after the title and language navigation.
+          status=$(awk '
+            function held(line) {
+              return tolower(line) ~ /^[#*[:blank:]]*(draft[.,:]|held draft([.,:*[:blank:]]|$))/
+            }
+            {
+              line = $0
+              if (!comment && sub(/^[[:blank:]]*<!--[[:blank:]]*/, "", line)) {
+                comment = 1
+                first = 1
+              }
+              if (comment) {
+                closed = sub(/-->.*/, "", line)
+                if (first && line ~ /[^[:space:]]/) {
+                  if (held(line)) { print "held"; exit }
+                  first = 0
+                }
+                if (closed) comment = 0
+                next
+              }
+              if (held(line)) { print "held"; exit }
+              if (line ~ /^[[:space:]]*$/ || line ~ /^# / ||
+                  line ~ /^\[[^]]+\]\(#[^)]*\)[[:space:]]*$/ || line ~ /^## English[[:space:]]*$/) next
+              exit
+            }
+          ' "$body")
+          if [[ "$status" == held ]]; then
             echo "Cannot create release draft: $notes_path at tag $RELEASE_TAG is still marked as a held draft." >&2
             exit 1
           fi

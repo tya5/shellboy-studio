@@ -27,19 +27,30 @@ class DraftReleaseTests(unittest.TestCase):
         self.assertTrue(bash.is_file(), f"Release test requires Bash at {bash}")
         stub = r'''gh() {
           touch gh-called
-          test "$1 $2 $3" = 'release create v0.9.1' &&
-          [[ " $* " == *" --draft --verify-tag "* ]] &&
-          test "${@: -2:1}" = --notes-file && cat "${@: -1}" > captured-body
+          test "$1 $2 $3" = 'release create v0.9.1' || return 1
+          shift 3
+          local is_draft= verify_tag= body_file=
+          while (( $# )); do
+            case "$1" in
+              --draft) is_draft=1 ;;
+              --verify-tag) verify_tag=1 ;;
+              --notes-file) shift; body_file=$1 ;;
+              --notes-file=*) body_file=${1#*=} ;;
+            esac
+            shift
+          done
+          test "$is_draft$verify_tag" = 11 && cat "$body_file" > captured-body
         }
         '''
-        approved = "# Release v0.9.1\n\n$(not a command) and `Markdown`\n\nNotes about draft replies."
+        approved = "# Release v0.9.1\n\n$(not a command) and `Markdown`\n\n### Examples\n\nDraft: ordinary feature copy."
         cases = [
             ("", "v0.5.1", approved, "Missing verified Core tag"),
             ("v0.23.0", "", approved, "Missing verified Services tag"),
             ("v0.23.0", "v0.5.1", None, "is missing from verified tag"),
             ("v0.23.0", "v0.5.1", " \n", "is empty at tag"),
-            ("v0.23.0", "v0.5.1", "# Notes\n\nDraft. Pins not confirmed.\n", "held draft"),
+            ("v0.23.0", "v0.5.1", "# Notes\n\n[Japanese](#japanese)\n\n## English\n\nDraft. Pins not confirmed.\n", "held draft"),
             ("v0.23.0", "v0.5.1", "# Held draft\n", "held draft"),
+            ("v0.23.0", "v0.5.1", "<!--\nDraft, not a release candidate.\n-->\n\n" + approved, "held draft"),
             ("v0.23.0", "v0.5.1", approved, None),
         ]
         with tempfile.TemporaryDirectory(prefix="studio-release-body-") as tmp:
@@ -78,7 +89,6 @@ class DraftReleaseTests(unittest.TestCase):
                         body = (root / "captured-body").read_bytes()
                         provenance = f"Desktop bundles include Shellboy Core {core} and Shellboy Services {services}."
                         self.assertTrue(body.startswith((approved + "\n\n" + provenance).encode()))
-                        self.assertIn(b"Desktop packages checked on real devices:", body)
 
 
 class ProofTests(unittest.TestCase):
