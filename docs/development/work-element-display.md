@@ -25,29 +25,20 @@ classification, body joins, fake summary, inferred retry or invisible type fallb
 
 A tool with approved associated shell metadata may use the EXISTING shell-output
 adapter; none/unavailable never offers a false expansion. No generic actual-safe-
-typed body is emitted in this checkpoint. Unknown and notification rows explicitly
-say missing content; timestamps provide honest context, not a cause or summary.
+typed body is emitted in this checkpoint. Unknown rows explicitly say when content is missing; notifications require
+a supported saved descriptor; timestamps provide honest context, not a cause or summary.
 Actual wire/client state stays distinct. Generic live records remain unknown.
 
-## Supported Transient Activity (2026-11-13 Amendment)
+## Live Activity And Saved Notifications
 
-The adopted narrow amendment to the conversation Section 2/3 matrix adds
-`liveActivity`: Work / Notifications, state-change rendering, inbox icon, no tool
-membership or interruption, closed by default, no invented detail body. Only the
-live normalizer issues it for public Core v0.13.0 RunState `live`/`stopping` or
-TurnState `preparing`/`running`/`waiting` (protocol.rs RunState/TurnState, snake_case).
-`recovery_wait`, failures, terminal states, invalid kind/state combinations and
-future states retain the visible unknown/Problems path. Saved records named run
-or turn are unchanged. Scoped record identity and raw wire state are preserved.
-The dedicated display policy consumes that CASE; unknown-problem has no activity
-wording exception. No JSX reclassification or hidden records.
+Live Work status does not create Conversation rows or Notifications members.
+The selected active Turn supplies the separate Working cue; this does not widen
+fetches or infer completion from absence. Saved records named run or turn retain
+their existing saved classification.
 
-The bounded Work query still selects starting/running/stopping/accepted/held;
-this amendment does not widen fetching or infer status from page absence. The
-actual-App Run fixture injects the public native live state, not a claim that
-this unchanged query normally returns it. Turn running is query-reachable.
-Removal from a later active page is not proof of successful completion.
-Saved body authority, terminal live-off and receipt limits are unchanged.
+Work headings count the admitted rows in the accepted cut. If the first group
+can continue above that cut, the heading shows the admitted counts with `+`.
+The heading makes no off-cut History reads.
 
 Tests include every displayPolicy plus scope/copy/receipt negatives and existing
 CASE regressions. Initial missing test API names and fixture types are preserved

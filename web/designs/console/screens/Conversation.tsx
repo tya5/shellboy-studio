@@ -21,7 +21,6 @@ import { renderSpeakerFacts, SidePanelReplyRow, SidePanelReplySection, SidePanel
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
-import { readWorkSummaryEdges, workSummaryCounts, workSummaryEdges, type WorkSummaryCounts } from "../../../ui-core/src/work-summary-counts";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
 import { PanelSection, panelReadStatus, panelContinuation } from "./PanelSection";
@@ -200,44 +199,25 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const group = groupProjection.groupForItem.get(item.key);
     return group !== undefined && groupOpen.get(group.key) === false;
   };
-  const handle = model.handle.value;
-  const reader = model.longReader.value;
-  const countScope = useMemo(() => ({}), [snapshot, displayPlan, handle, reader]);
-  const [edgeResult, setEdgeResult] = useState<{ scope: object; counts: ReadonlyMap<string, WorkSummaryCounts | undefined> }>();
-  const edges = snapshot && displayPlan ? workSummaryEdges(snapshot, displayPlan) : undefined;
-  useEffect(() => {
-    if (!snapshot || !displayPlan || !handle || !reader || !(edges?.older || edges?.newer)) return;
-    const cancel = new Cancel();
-    const current = () => model.handle.peek() === handle && reader.acceptedView.isCurrent(snapshot);
-    void readWorkSummaryEdges(snapshot, displayPlan, handle.readWindow, model.data.retainedBudget, cancel, current, (key, counts) => {
-      setEdgeResult(previous => {
-        const next = new Map(previous?.scope === countScope ? previous.counts : undefined);
-        next.set(key, counts);
-        return { scope: countScope, counts: next };
-      });
-    });
-    return () => cancel.cancel();
-  }, [snapshot, displayPlan, handle, reader]);
   const renderWorkGroup = (group: ConversationWorkGroup, children: ComponentChildren, window?: import("./ConversationItems").WindowedWorkGroup) => {
     const groupKey = group.key;
     const steps = stepsByGroup.get(groupKey) ?? [];
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
-    const edge = edges?.older?.key === group.key || edges?.newer?.key === group.key;
-    const settled = edgeResult?.scope === countScope && edgeResult.counts.has(group.key);
-    const counts = edge ? (settled ? edgeResult?.counts?.get(group.key) : undefined)
-      : workSummaryCounts(group, groupProjection.itemsByGroup.get(groupKey) ?? []);
-    const pending = counts === undefined ? t(settled ? "work.summary.countUnavailable" : "work.summary.counting") : undefined;
-    const { tools = 0, reasoning = 0, notifications = 0, interrupted = 0, notShown = 0 } = counts ?? {};
+    const exact = workGroups[0] !== group || !snapshot.range?.first || group.continuationBefore === "closed";
+    const count = (n: number) => formatCount({ count: n, exact })!;
+    const interrupted = (groupProjection.itemsByGroup.get(groupKey) ?? []).filter(item => item.source.kind === "interruption").length;
+    const { Tools: tools = 0, Reasoning: reasoning = 0, Notifications: notifications = 0, Problems = 0 } = group.categoryCounts ?? {};
+    const notShown = Math.max(0, Problems - interrupted);
     const facts = [
-      {n:tools,icon:"work.tool",label:t(tools === 1 ? "tools.countOne" : "tools.count",{n:tools})},
-      {n:reasoning,icon:"work.reasoning",label:t(reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning",{n:reasoning})},
-      {n:notifications,icon:"work.notification",label:t(notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification",{n:notifications})},
-      {n:interrupted,icon:"work.interruption",label:t("work.summary.interrupted",{n:interrupted}),exception:true,problem:true},
-      {n:notShown,icon:"work.unsupported",label:t("work.summary.notShown",{n:notShown}),exception:true},
+      {n:tools,icon:"work.tool",label:t(exact && tools === 1 ? "tools.countOne" : "tools.count",{n:count(tools)})},
+      {n:reasoning,icon:"work.reasoning",label:t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning",{n:count(reasoning)})},
+      {n:notifications,icon:"work.notification",label:t(exact && notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification",{n:count(notifications)})},
+      {n:interrupted,icon:"work.interruption",label:t("work.summary.interrupted",{n:count(interrupted)}),exception:true,problem:true},
+      {n:notShown,icon:"work.unsupported",label:t("work.summary.notShown",{n:count(notShown)}),exception:true},
     ] as const;
     const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
-    const label = pending ?? (facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable"));
+    const label = facts.filter(f=>f.n).map(f=>f.label).join(" · ") || t("work.textUnavailable");
     const first = planByKey.get(group.firstMemberKey)?.entry.item;
     const open = groupOpen.get(group.key);
     const headingAnchor = window && !open ? first : undefined;
@@ -248,7 +228,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         next.set(group.key, open);
         return next;
       });
-    }}><summary ref={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{pending ? <span class="muted">{pending}</span> : null}{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
+    }}><summary ref={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? ` · ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
