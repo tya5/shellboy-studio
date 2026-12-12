@@ -94,7 +94,10 @@ export class BranchCompare {
       const { context } = sides[i]!;
       const point = await this.ops.historyWindow(context, { node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel });
       if (!this.valid(token)) return;
-      if (!point.ok) { this.update(i, { error: "anchorUnavailable" }); return; }
+      if (!point.ok) {
+        if (point.error.kind !== "cancelled") this.update(i, { error: "anchorUnavailable" });
+        return;
+      }
       const p = point.value; const node = p.items[0]; const ordinal = node?.selection?.ordinal;
       if (!revision(p.revision) || !compareInteger(p.total) || p.thread_id !== context.threadId || p.items.length !== 1 || node?.node_id !== anchor || !compareInteger(ordinal) || ordinal >= p.total) { this.update(i, { error: "anchorUnavailable" }); return; }
       this.update(i, { anchor, ordinal, revision: p.revision, total: p.total });
@@ -106,7 +109,10 @@ export class BranchCompare {
     const side = this.state.peek().sides[index]; if (!side) return;
     const out = await this.ops.historyWindow(side.context, { ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel });
     if (!this.valid(token)) return;
-    if (!out.ok) { this.update(index, { error: "pathChanged" }); return; }
+    if (!out.ok) {
+      if (out.error.kind !== "cancelled") this.update(index, { error: "pathChanged" });
+      return;
+    }
     const p: HistoryWindowResult = out.value;
     if (p.revision !== rev || p.total !== side.total || !compareInteger(p.total) || p.items.length > 50 || !p.items.length || p.thread_id !== side.item.threadId || p.items[0]?.node_id !== expected || p.items.some((x, n) => !compareInteger(x.selection?.ordinal) || x.selection!.ordinal !== ordinal + n || typeof x.node_id !== "string" || (x.excerpt ? [...x.excerpt].length : 0) > 256)) { this.update(index, { error: "pathChanged" }); return; }
     const last = p.items.at(-1)!.selection!.ordinal!;

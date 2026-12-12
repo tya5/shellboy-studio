@@ -1,9 +1,10 @@
+import { fixtureThread } from "../../data/test/read-session";
 import { expect, it } from "vitest";
 import { ThreadExportReview } from "../src/thread-export-review";
 
 it("differentiates completed picker save and browser handoff and drops a late receipt after close", async () => {
   const review = new ThreadExportReview();
-  const target = { instance: "a", epoch: "a.1", thread_id: "thread" };
+  const target = { instance: "a", epoch: "a.1", thread: fixtureThread("thread") };
   await review.start(async () => "handedOff", target, () => true);
   expect(review.kind).toBe("handedOff");
   await review.start(async () => "saved", target, () => true);

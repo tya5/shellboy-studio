@@ -83,7 +83,7 @@ export class ThreadTrimReview {
   async export(): Promise<void> {
     const epoch = this.ownerScope.peek()?.epoch;
     if (!this.exporter || !epoch || this.state.peek().kind !== "ready") return;
-    await this.exportState.start(this.exporter, { instance: this.instance, epoch, thread_id: this.context.threadId }, () => this.current());
+    await this.exportState.start(this.exporter, { instance: this.instance, epoch, thread: this.context }, () => this.current());
   }
 
   invalidate(): void {

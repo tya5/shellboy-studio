@@ -18,7 +18,7 @@ import { batch, computed, effect, signal, untracked, type ReadonlySignal, type S
 import type { OpError, Outcome } from "./errors";
 import { Link, type ConnectionState, type LinkEvent } from "./link";
 import { microtaskSchedule, type Preview, type PreviewDiscardReason, type Schedule } from "./live";
-import { Cancel, ownerReadKey, Operations } from "./operations";
+import { Cancel, ownerReadKey, Operations, type ListQuery } from "./operations";
 import { isActiveThreadActivity } from "./activity";
 
 import type {
@@ -26,7 +26,6 @@ import type {
   HistoryWindowArgs,
   HistoryWindowResult,
   ThreadDetails,
-  ThreadListArgs,
   ThreadSummary,
   WorkItem,
   Page,
@@ -61,8 +60,8 @@ interface ListPages {
   displayed: ReadLease[];
   readonly state: Signal<ThreadListState>;
   cancel: Cancel | undefined;
-  readonly args: (filter: ListFilter) => ThreadListArgs;
-  readonly parentId?: string;
+  readonly args: (filter: ListFilter) => ListQuery;
+  readonly parent?: ThreadContext;
 }
 
 type HintKind = "owner" | "data";
@@ -105,7 +104,7 @@ export interface ThreadHandle extends Handle {
   readonly historyTick: ReadonlySignal<number>;
   /** One positional read. Nothing is sent for a closed or paused Thread. */
   readonly readCache: ReadCache;
-  readWindow(args: Omit<HistoryWindowArgs, "thread_id">, cancel: Cancel): Promise<Outcome<HistoryWindowInput>>;
+  readWindow(args: Omit<HistoryWindowArgs, "thread_id">, cancel: Cancel): Promise<import("./errors").ThreadReadOutcome<HistoryWindowInput>>;
   /** Cancels this Thread's reads (what leaving the view does). */
   cancelReads(): void;
   refresh(): Promise<void>;
@@ -323,15 +322,16 @@ export class ShellboyData {
     }
   }
   private readonly listSig = signal<ThreadListState>(emptyPaged());
-  private readonly childTotalDemand = new Map<string, { parent: string; archiveMode: "only" | "exclude"; cancel: Cancel }>();
+  private readonly childTotalDemand = new Map<string, { parent: ThreadContext; archiveMode: "only" | "exclude"; cancel: Cancel }>();
   private readonly childTotalCuts = signal(new Map<string, ChildTotalCut>());
   readonly childTotals = computed(() => {
     const epoch = this.session.value.readEpoch, hint = this.listHint.value;
     return new Map(this.canRead() ? [...this.childTotalCuts.value].filter(([, cut]) => cut.epoch === epoch && cut.hint === hint) : []);
   });
 
-  trackChildTotals(parent: string, archiveMode: "only" | "exclude"): Handle {
-    const key = childPageKey(parent, archiveMode);
+  trackChildTotals(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
+    if (parent.owner !== this.ownerContext) throw new Error("Child totals require their parent owner");
+    const key = childPageKey(parent.threadId, archiveMode);
     const demand = { parent, archiveMode, cancel: new Cancel() };
     this.childTotalDemand.set(key, demand);
     this.refreshChildTotals();
@@ -364,25 +364,25 @@ export class ShellboyData {
       const cut = this.childTotalCuts.peek().get(key);
       if (cut?.epoch === epoch && cut.hint === hint) continue;
       const read = { selectedInstance: owner.info.instance_id, onSent, cancel: demand.cancel };
-      const count = await this.operations.childCount(this.threadContext(demand.parent), demand.archiveMode, undefined, read);
+      const count = await this.operations.childCount(demand.parent, demand.archiveMode, undefined, read);
       if (!admitsChildTotals(receipt, current(key))) continue;
-      const running = await this.operations.childCount(this.threadContext(demand.parent), demand.archiveMode, "running", read);
+      const running = await this.operations.childCount(demand.parent, demand.archiveMode, "running", read);
       const settled = settleChildTotals(receipt, current(key), { count, running });
       if (settled) this.childTotalCuts.value = new Map(this.childTotalCuts.peek()).set(key, settled);
     }
   }
 
-  private readonly childPages = new Map<string, ListPages>();
-  private readonly childCuts = signal<ReadonlyMap<string, ThreadListState>>(new Map());
+  private readonly childPages = new Map<string, ListPages & { parent: ThreadContext }>();
+  private readonly childCuts = signal<ReadonlyMap<string, { parent: ThreadContext; cut: ThreadListState }>>(new Map());
   readonly childLists = computed<ReadonlyMap<string, ChildPageState>>(() => {
     const cuts = this.childCuts.value;
     const canonical = this.threadRowsSig.value;
     const readable = this.canRead();
     const epoch = this.session.value.readEpoch, hint = this.listHint.value;
-    return new Map([...cuts].map(([key, cut]) => {
+    return new Map([...cuts].map(([key, { parent, cut }]) => {
       const { shape, leasedRows, exactRows, continuation, ...state } = cut;
       const cursor = this.childCursor(cut, epoch, hint);
-      return [key, { ...state, firstLoading: !state.loaded && state.loading, partial: !state.loaded || continuation !== undefined,
+      return [key, { ...state, parent, firstLoading: !state.loaded && state.loading, partial: !state.loaded || continuation !== undefined,
         nextCursor: readable ? cursor : undefined, action: this.childAction(cut, readable, cursor),
         rows: projectRows(state.items, shape, canonical, leasedRows, exactRows) }];
     }));
@@ -638,10 +638,11 @@ export class ShellboyData {
   }
 
   /** The sidebar aggregates visible occurrences before tracking each query once. */
-  trackParentChildren(parentId: string, archiveMode: "only" | "exclude"): Handle {
-    const key = childPageKey(parentId, archiveMode);
-    const pages: ListPages = { key, parentId, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
-      args: () => ({ parent: parentId, archived: archiveMode, limit: PAGE_LIMIT }) };
+  trackParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude"): Handle {
+    if (parent.owner !== this.ownerContext) throw new Error("Child pager requires its parent owner");
+    const key = childPageKey(parent.threadId, archiveMode);
+    const pages: ListPages & { parent: ThreadContext } = { key, parent, depth: 1, displayed: [], state: signal({ ...emptyPaged(), filter: {} }), cancel: undefined,
+      args: () => ({ archived: archiveMode, limit: PAGE_LIMIT }) };
     if (this.childPages.has(key)) throw new Error("Child query already tracked");
     this.childPages.set(key, pages);
     this.publishChildLists();
@@ -668,8 +669,9 @@ export class ShellboyData {
     if (cursor !== undefined) return "more";
   }
 
-  loadMoreParentChildren(parentId: string, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
-    const pages = this.childPages.get(childPageKey(parentId, archiveMode));
+  loadMoreParentChildren(parent: ThreadContext, archiveMode: "only" | "exclude"): Promise<readonly string[] | undefined> {
+    if (parent.owner !== this.ownerContext) return Promise.resolve(undefined);
+    const pages = this.childPages.get(childPageKey(parent.threadId, archiveMode));
     if (!pages || pages.finishChildMore) return Promise.resolve(undefined);
     const state = pages.state.peek();
     const action = this.childAction(state, this.canRead(), this.childCursor(state, this.readQualificationEpoch, this.listHint.peek()));
@@ -688,7 +690,7 @@ export class ShellboyData {
   }
 
   private publishChildLists(): void {
-    this.childCuts.value = new Map([...this.childPages].map(([key, pages]) => [key, pages.state.peek()]));
+    this.childCuts.value = new Map([...this.childPages].map(([key, pages]) => [key, { parent: pages.parent, cut: pages.state.peek() }]));
   }
 
   private invalidateChildReads(): void {
@@ -748,7 +750,7 @@ export class ShellboyData {
   }
 
   private indexKey(target: ListPages): string {
-    return target.parentId ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
+    return target.parent ? `children:${target.key}` : target === this.listPages ? "list" : "archive";
   }
 
   private requestHintedIndex(key: string, refreshIdle = true): boolean {
@@ -1631,9 +1633,9 @@ export class ShellboyData {
 
   private async readList(target: ListPages, onSent: () => void, shapeOnly = false): Promise<void> {
     const main = target === this.listPages;
-    const applied = () => target.parentId ? {} : main ? this.filterSig.peek() : this.bandFilter();
+    const applied = () => target.parent ? {} : main ? this.filterSig.peek() : this.bandFilter();
     const filter = applied(), epoch = this.readQualificationEpoch, generation = this.listFactGeneration;
-    if (!this.listRefs || !filter || target.parentId && this.childPages.get(target.key!) !== target) return;
+    if (!this.listRefs || !filter || target.parent && this.childPages.get(target.key!) !== target) return;
     target.cancel?.cancel();
     const previous = target.state.peek();
     const hint = this.listHint.peek();
@@ -1644,7 +1646,7 @@ export class ShellboyData {
     const pages: ReadLease[] = [];
     const off = cancel.add(() => { for (const page of pages) page.close(); });
     target.state.value = pending;
-    if (target.parentId) this.publishChildLists();
+    if (target.parent) this.publishChildLists();
     const observation = this.beginIndexCut(epoch, generation, cancel);
     let cursor = append, depth = 0;
     const seen = new Set<string>();
@@ -1653,10 +1655,11 @@ export class ShellboyData {
         if (cursor !== undefined) seen.add(cursor);
         const lease = new ReadLease(true);
         pages.push(lease);
-        const args = target.args(filter);
-        const out = await this.operations.threadList({ ...args, ...(cursor ? { cursor } : {}) }, { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+        const args = { ...target.args(filter), ...(cursor ? { cursor } : {}) };
+        const read = { onSent, cancel, retain: { scope: LIST_READ_SCOPE, lease } };
+        const out = await (target.parent ? this.operations.childList(target.parent, args, read) : this.operations.threadList(args, read));
 
-        const attached = !target.parentId || this.childPages.get(target.key!) === target;
+        const attached = !target.parent || this.childPages.get(target.key!) === target;
         const page = nextListPage(receipt, { request: target.request, epoch: this.readQualificationEpoch,
           hint: this.listHint.peek(), filter: applied(), leased: this.listRefs > 0 && attached && !cancel.cancelled }, seen, out);
         if (page.kind === "obsolete" || page.kind === "superseded") return;
@@ -1666,7 +1669,7 @@ export class ShellboyData {
             this.finishChildMore(target);
           }
           target.state.value = failList(target.state.peek(), page.kind === "refused" ? page.error : undefined);
-          if (target.parentId) this.publishChildLists();
+          if (target.parent) this.publishChildLists();
           return;
         }
         cursor = page.cursor;
@@ -1677,10 +1680,10 @@ export class ShellboyData {
       if (!qualified) {
         target.state.value = failList(target.state.peek(), INDEX_RETENTION_REFUSAL);
         this.finishChildMore(target);
-        if (target.parentId) this.publishChildLists();
+        if (target.parent) this.publishChildLists();
         return;
       }
-      const cut = settleCut(target.state.peek(), receipt, qualified.rows, append ? "append" : shape ? "shape" : "replace", cursor, !!target.parentId, qualified.exactRows);
+      const cut = settleCut(target.state.peek(), receipt, qualified.rows, append ? "append" : shape ? "shape" : "replace", cursor, !!target.parent, qualified.exactRows);
       batch(() => {
         const index = cut.release === "none" ? target.displayed.length : 0;
         const replaced = target.displayed.splice(index, cut.release === "none" ? 0 : cut.release === "first" ? 1 : target.displayed.length, ...pages);
@@ -1693,7 +1696,7 @@ export class ShellboyData {
         this.finishChildMore(target, cut.state.items.filter(id => !prior.has(id)));
         this.pinRows();
         this.admitRows([...qualified.rows.values()].filter(row => !qualified.exactRows.has(row.thread_id)), generation);
-        if (target.parentId) this.publishChildLists();
+        if (target.parent) this.publishChildLists();
         for (const old of replaced) old.close();
       });
       if (main && (!sameScope || !previous.loaded)) {
@@ -1862,7 +1865,7 @@ function canLoadMore(pages: ListPages): boolean {
   return cur.continuation !== undefined;
 }
 
-function listArgs(filter: ListFilter): ThreadListArgs {
+function listArgs(filter: ListFilter): ListQuery {
   return {
     ...(filter.query !== undefined ? { query: filter.query } : {}),
     ...(filter.archived !== undefined ? { archived: filter.archived } : {}),

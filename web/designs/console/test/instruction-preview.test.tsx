@@ -77,7 +77,7 @@ it('binds the saved path to exact pages, renders complete content or refusal, an
       expect({ thread: thread.threadId, path: shownPath, instance }).toEqual(target);
       expect(continuation).toEqual(expected);
       cancel = token;
-      return receipt;
+      return receipt.then(result => ({ ...result, source: { owner: thread.owner, thread, generation: 0, availability: "connected" as const } }));
     };
     return {
       token() { expect(cancel).toBeDefined(); return cancel!; },

@@ -140,7 +140,7 @@ export class HumanInbox implements PendingAdapter {
       this.hint = notify;
       return { close: () => { if (this.hint === notify) this.hint = undefined; } };
     }, async (cursor, cancel) => {
-      const page = await this.data.operations.messageList({ to: "human" }, cursor, { cancel });
+      const page = await this.data.operations.namedReplyList("human", cursor, { cancel });
       if (!page.ok) return page;
       if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
       return { ok: true, value: { page: page.value } };

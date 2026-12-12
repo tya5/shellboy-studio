@@ -60,7 +60,7 @@ type RevealStatus = ArtifactRevealError | "busy_request" | "revealed";
 
 function useRevealAction(owner: AppModel["data"]["owner"]["value"], target: ArtifactContentTarget | undefined, platform?: ArtifactRevealPlatform) {
   const scheduler = useContext(SchedulerContext);
-  const scope = useMemo(() => ({}), [owner, target?.thread_id, target?.artifact_id, target?.version, platform]);
+  const scope = useMemo(() => ({}), [owner, target?.thread.threadId, target?.artifact_id, target?.version, platform]);
   const read = useSignal<ArtifactRead<ArtifactRevealError | "revealed">>(undefined);
   const timer = useRef<() => void>();
   const abortRef = useRef<AbortController>();
@@ -101,7 +101,7 @@ function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealP
 type ArtifactListProps = { model: AppModel; platform: ArtifactRevealPlatform | undefined; onSelect: (id: string, opener: HTMLButtonElement) => void };
 
 function ArtifactRow({ model, platform, onSelect, row }: ArtifactListProps & { row: ArtifactSummary }) {
-  const target = { thread_id: row.thread_id, artifact_id: row.artifact_id, version: row.latest.version };
+  const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
   const localPlatform = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
   const { status, reveal } = useRevealAction(model.data.owner.value, target, localPlatform);
   const opener = model.panelOpener.value.possessions;
@@ -232,7 +232,7 @@ export function ArtifactDetail({ model, platform }: { model: AppModel; platform:
   const result = artifactReadIn(versionState.read, versionScope)?.result;
   const version = selectedArtifactVersion(versionState, versionScope, row);
   const action = version ? artifactAction(version, model.data.desktop.value) : undefined;
-  const target = thread && artifact && version ? { thread_id: thread, artifact_id: artifact, version: version.version } : undefined;
+  const target = thread && artifact && version ? { thread: model.data.threadContext(thread), artifact_id: artifact, version: version.version } : undefined;
   const localPlatform = version && platform && fileArtifact(version.uri, platform) ? platform : undefined;
   const reveal = useRevealAction(owner, target, localPlatform);
   const mime = action?.kind === "preview" ? action.mime : undefined;

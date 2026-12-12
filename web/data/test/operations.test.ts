@@ -551,9 +551,10 @@ describe("Reads for Analytics and Settings", () => {
   });
 
   it("preserves unrelated memory read errors instead of calling them invalid responses", async () => {
-    const { ops } = setup();
-    (ops as unknown as { run: () => Promise<unknown> }).run = async () => ({ ok: false, error: { kind: "busy", message: "synthetic" } });
-    expect(await ops.memoryStatus()).toEqual({ ok: false, error: { kind: "busy", message: "synthetic" } });
+    const { t, ops } = setup();
+    const result = ops.memoryStatus();
+    t.push({ t: "result", id: t.calls("status")[0]!.id, error: { code: "busy", message: "synthetic" } });
+    expect(await result).toEqual({ ok: false, source: fixtureSource, error: { kind: "busy", message: "synthetic" } });
   });
 
   it("recognizes only a definite owner admission refusal as owner busy", () => {

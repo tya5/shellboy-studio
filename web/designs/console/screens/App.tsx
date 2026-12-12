@@ -278,10 +278,10 @@ function AppSurface({ context }: { context: DesignContext }) {
       current.owner = model.data;
     }
     for (const [key, query] of childDemand) {
-      if (!current.handles.has(key)) current.handles.set(key, current.owner.trackParentChildren(query.parent, query.archiveMode));
+      if (!current.handles.has(key)) current.handles.set(key, current.owner.trackParentChildren(current.owner.threadContext(query.parent), query.archiveMode));
     }
     for (const [key, query] of totalDemand) {
-      if (!current.handles.has(`total:${key}`)) current.handles.set(`total:${key}`, current.owner.trackChildTotals(query.parent, query.archiveMode));
+      if (!current.handles.has(`total:${key}`)) current.handles.set(`total:${key}`, current.owner.trackChildTotals(current.owner.threadContext(query.parent), query.archiveMode));
     }
     for (const [key, handle] of current.handles) {
       if (key.startsWith("total:") ? totalDemand.has(key.slice(6)) : childDemand.has(key)) continue;
@@ -437,7 +437,7 @@ function AppSurface({ context }: { context: DesignContext }) {
                 };
                 return <AppSidebarBand key={group.key} label={label} count={count} loading={!pages.loaded && pages.loading} open={open} t={t}
                   onFold={add => setFold("sidebarClosedBands", group.key, add)}
-                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(parent, archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+                  rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
                   continuation={open && group.key !== "pins" && pages.nextCursor ? <div class="side-note">{(group.key === "archive" ? model.data.canLoadMoreArchived() : model.data.canLoadMoreThreads())
                     ? <Button variant="list-action" disabled={pages.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => void (group.key === "archive" ? model.data.loadMoreArchived() : model.data.loadMoreThreads())}>{t("threads.more")}</Button>
                     : t("threads.capped")}</div> : null} />;

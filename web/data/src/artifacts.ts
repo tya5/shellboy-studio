@@ -33,13 +33,13 @@ export class ArtifactObservation {
 
 export const CAPABILITY_ARTIFACTS = "artifact.list.page";
 
-export interface ArtifactContentTarget { thread_id: string; artifact_id: string; version: number }
+export interface ArtifactContentTarget { thread: ThreadContext; artifact_id: string; version: number }
 
 /** The bridge resolves this key against the owner; this call never accepts a path. */
 export function artifactContent(target: ArtifactContentTarget, action: "preview" | "open", signal?: AbortSignal): Promise<Response> {
   return fetch("/artifact-content", {
     method: "POST", credentials: "same-origin", cache: "no-store", signal,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...target, action }),
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: target.thread.threadId, artifact_id: target.artifact_id, version: target.version, action }),
   });
 }
 
@@ -56,7 +56,7 @@ export async function artifactRevealPlatform(signal: AbortSignal): Promise<Artif
 export async function revealArtifact(target: ArtifactContentTarget, signal: AbortSignal): Promise<ArtifactRevealError | undefined> {
   const response = await fetch("/artifact-reveal", {
     method: "POST", credentials: "same-origin", cache: "no-store", signal,
-    headers: { "Content-Type": "application/json" }, body: JSON.stringify(target),
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ thread_id: target.thread.threadId, artifact_id: target.artifact_id, version: target.version }),
   });
   if (response.status === 204) return;
   const { code } = await response.json();

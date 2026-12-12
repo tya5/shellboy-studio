@@ -58,7 +58,7 @@ function LargeThreadsBinding({ model, instance, epoch, onBack }: { model: AppMod
           if (out) review.settleArchive(id, out);
         });
       },
-      export: id => void exportReview.start(exportThread, { instance, epoch, thread_id: id },
+      export: id => void exportReview.start(exportThread, { instance, epoch, thread: model.data.threadContext(id) },
         () => current() && review.rows.peek().has(id), outcome => { if (outcome === "notFound") missing(id, t("thread.trimExport.notFound")); }),
       startDelete: row => {
         if (!current() || !actions.startSelection()) return false;

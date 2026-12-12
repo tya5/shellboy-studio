@@ -1,15 +1,16 @@
+import { fixtureSource } from "../../data/test/read-session";
 const owner = { endpoint: "test" };
 import { describe, expect, it, vi } from 'vitest';
 import { RetainedBudget } from '../../data/src/retained-budget';
 import { SenderTitles, SENDER_TITLE_LIMIT } from '../src/sender-titles';
-import type { Operations, Outcome, ThreadDetails, ThreadSummary } from '../../data/src';
+import type { Operations, ThreadReadOutcome, ThreadDetails, ThreadSummary } from '../../data/src';
 const flush=async()=>{for(let n=0;n<12;n++)await Promise.resolve();};
 function rig(){
-  const calls:{id:string;resolve:(out:Outcome<ThreadDetails>)=>void;cancel?:{cancelled:boolean}}[]=[];
+  const calls:{id:string;resolve:(out:ThreadReadOutcome<ThreadDetails>)=>void;cancel?:{cancelled:boolean}}[]=[];
   const ops:Pick<Operations,'threadGet'>={threadGet:(id,options)=>new Promise(resolve=>calls.push({id: id.threadId,resolve,cancel:options?.cancel}))};
   const budget=new RetainedBudget();
   const resolver=new SenderTitles(ops, owner, budget);
-  const ok=(index:number,id=calls[index]!.id,title='Current title')=>calls[index]!.resolve({ok:true,value:{thread_id:id,title} as ThreadDetails});
+  const ok=(index:number,id=calls[index]!.id,title='Current title')=>calls[index]!.resolve({ok:true,source:{...fixtureSource, owner, thread:{owner,threadId:id}},value:{thread_id:id,title} as ThreadDetails});
   return {resolver,calls,ok,budget};
 }
 describe('bounded current sender title resolution',()=>{
@@ -110,7 +111,7 @@ describe('bounded current sender title resolution',()=>{
   });
   it('reserves cancellation and attempt ownership before reentrant transport code',async()=>{
     let resolver:SenderTitles;let calls=0;
-    resolver=new SenderTitles({threadGet:()=>{calls++;resolver.close();return Promise.resolve({ok:true,value:{thread_id:'one',title:'late'} as ThreadDetails});}}, owner);
+    resolver=new SenderTitles({threadGet:()=>{calls++;resolver.close();return Promise.resolve({ok:true,source:{...fixtureSource, owner, thread:{owner,threadId:'one'}},value:{thread_id:'one',title:'late'} as ThreadDetails});}}, owner);
     resolver.update('owner/view',['one']);await flush();expect(calls).toBe(1);expect(resolver.values.value.size).toBe(0);
   });
 });
@@ -123,7 +124,7 @@ it('does not free candidate slots merely because background membership churned',
 
 it.each(['scope','eviction'])('cancel reentrancy gives the newest %s update ownership of candidates and cache',async mode=>{
   let cancelAction:(()=>void)|undefined;
-  let finish!: (out:Outcome<ThreadDetails>)=>void;
+  let finish!: (out:ThreadReadOutcome<ThreadDetails>)=>void;
   const budget = new RetainedBudget();
   const resolver=new SenderTitles({threadGet:(_id,options)=>{
     options!.cancel!.add(()=>cancelAction?.());
@@ -136,12 +137,12 @@ it.each(['scope','eviction'])('cancel reentrancy gives the newest %s update owne
   expect([...resolver.values.value.keys()]).toEqual(['winner']);
   expect(resolver.values.value.get('winner')).toEqual({state:'ready',title:'Winner title'});
   expect(resolver.inFlight).toBe(1);
-  finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();
+  finish({ok:true,source:{...fixtureSource, owner, thread:{owner,threadId:'pending'}},value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();
   expect([...resolver.values.value.keys()]).toEqual(['winner']);expect(resolver.inFlight).toBe(0);
 });
 
 it.each(['ABA','leave','close'])('cancel callback %s cannot be overwritten by outer update or start a second RPC',async mode=>{
-  let resolver:SenderTitles,finish!:(out:Outcome<ThreadDetails>)=>void,calls=0;
+  let resolver:SenderTitles,finish!:(out:ThreadReadOutcome<ThreadDetails>)=>void,calls=0;
   resolver=new SenderTitles({threadGet:(_id,options)=>{
     calls++;options!.cancel!.add(()=>{
       if(mode==='close')resolver.close();else resolver.update(mode==='leave'?undefined:'B',['winner'],[{thread_id:'winner',title:'Winner'} as ThreadSummary]);
@@ -151,7 +152,7 @@ it.each(['ABA','leave','close'])('cancel callback %s cannot be overwritten by ou
   resolver.update('A',['pending']);await flush();resolver.update('B',['stale'],[{thread_id:'stale',title:'Stale'} as ThreadSummary]);
   expect(observed).not.toContain('Stale');expect(calls).toBe(1);expect(resolver.inFlight).toBe(1);
   if(mode==='ABA')expect(resolver.values.value.get('winner')).toEqual({state:'ready',title:'Winner'});else expect(resolver.values.value.size).toBe(0);
-  finish({ok:true,value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();expect(calls).toBe(1);expect(resolver.inFlight).toBe(0);stop();
+  finish({ok:true,source:{...fixtureSource, owner, thread:{owner,threadId:'pending'}},value:{thread_id:'pending',title:'Late'} as ThreadDetails});await flush();expect(calls).toBe(1);expect(resolver.inFlight).toBe(0);stop();
 });
 
 it('publish callbacks can close or replace the scope before any queued RPC enters transport',async()=>{

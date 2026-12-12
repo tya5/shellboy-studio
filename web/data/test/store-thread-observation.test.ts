@@ -1,3 +1,4 @@
+import { fixtureSource, fixtureThread } from "./read-session";
 import { describe, expect, it } from "vitest";
 import { HistoryWindowInput } from "../src/history-input";
 import { advancesLiveEpoch, beginDefinition, beginDetail, currentDetail, definitionsNeeded, initObservation, retireObservation,
@@ -89,7 +90,7 @@ describe("Thread observation transitions", () => {
     const state = opened();
     const receipt = { thread: "a", ownerEpoch: 2, liveEpoch: 4, hint: state.readHint };
     const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
-    const response = HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] });
+    const response = { ...HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] }), source: { ...fixtureSource, thread: fixtureThread("a") } };
     expect(response.ok).toBe(true);
     expect(settleWindow(state, receipt, now, response)).toBe(response);
     for (const change of [{ ownerEpoch: 3 }, { liveEpoch: 5 }, { handleOpen: false }, { attached: false }, { cancelled: true }, { readable: false }]) {

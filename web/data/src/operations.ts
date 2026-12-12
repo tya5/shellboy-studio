@@ -1,4 +1,5 @@
-import type { OwnerAvailability, OwnerContext, ReadProvenance, ThreadContext } from "./owner-context";
+import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
+import type { OwnerAvailability, OwnerContext, OwnerReadProvenance, ReadProvenance, ThreadContext, ThreadReadProvenance } from "./owner-context";
 import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
 import { renderableAnswerSchema, type ReplyInput } from "./typed-answer";
 import { decodeAppLaunchSpec, decodeAppPage, type AppLaunchSpec, type AppPage } from "./app-catalogue";
@@ -651,6 +652,10 @@ export interface DispatchHooks {
 export type InstructionCursor = { offset: number; hash: string };
 export type InstructionPage = { text: string; offset: number; bytes: number; hash: string; next?: InstructionCursor };
 
+export type ListQuery = Omit<ThreadListArgs, "parent"> & { parent?: never };
+
+type Mutation = { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks };
+
 export class Operations {
   constructor(
     private readonly link: Link,
@@ -667,51 +672,53 @@ export class Operations {
   /** Client-local reservation key, never passed to Link. */
   localMutationKey(): string { return this.newId(); }
 
-  private run<T>(
-    command: string,
-    args: unknown,
-    decode: (raw: unknown) => Outcome<T>,
-    mutation?: { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks },
-    read?: ReadOptions,
-    context?: ThreadContext,
-  ): Promise<Outcome<T>> {
+  private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: undefined): Promise<AdmittedRead<T, OwnerReadProvenance>>;
+  private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: ThreadContext): Promise<ThreadReadOutcome<T>>;
+  private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: ThreadContext | undefined): Promise<ReadOutcome<T>>;
+  private read<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, read: ReadOptions | undefined, scope: ThreadContext | undefined): Promise<ReadOutcome<T>> {
     const { retain, ...options } = read ?? {};
-    if (mutation) return this.dispatch(command, args, decode, mutation, options);
-    if (context && context.owner !== this.session.owner) return Promise.resolve(this.foreignRead());
-    const source = this.readReceipt(context);
+    if (scope && scope.owner !== this.session.owner) return Promise.resolve(this.foreignRead());
+    const source = this.readReceipt(scope);
+    const settle = (out: Outcome<T>) => this.settle(source, out);
     if (retain && this.cache) {
       return this.cache.read(retain.scope, ownerReadKey(command, args), retain.lease,
-        () => this.dispatch(command, args, decode, undefined, options), () => this.current(source))
-        .then(out => this.settle(source, out));
+        () => this.dispatch(command, args, decode, undefined, options, out => out), () => this.current(source))
+        .then(settle);
     }
-    return this.dispatch(command, args, decode, undefined, options, source);
+    return this.dispatch(command, args, decode, undefined, options, settle);
   }
 
-  private foreignRead(): Outcome<never> {
+  private mutate<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>, mutation: Mutation): Promise<Outcome<T>> {
+    return this.dispatch(command, args, decode, mutation, {}, out => out);
+  }
+
+  private foreignRead(): ReadRejection {
     return { ok: false, error: { kind: "not_applied", message: "Read belongs to a different owner context" } };
   }
 
+  private readReceipt(context: ThreadContext): ThreadReadProvenance;
+  private readReceipt(context: ThreadContext | undefined): ReadProvenance;
   private readReceipt(context: ThreadContext | undefined): ReadProvenance {
-    return { owner: this.session.owner, ...(context && { thread: context }), generation: this.session.generation(), availability: this.session.availability() };
+    const stamp = { owner: this.session.owner, generation: this.session.generation(), availability: this.session.availability() };
+    return context ? { ...stamp, thread: context } : stamp;
   }
 
   private current(source: ReadProvenance): boolean { return source.generation === this.session.generation(); }
 
-  private settle<T>(source: ReadProvenance, out: Outcome<T>): Outcome<T> {
+  private settle<T, Source extends ReadProvenance>(source: Source, out: Outcome<T>): AdmittedRead<T, Source> {
     return this.current(source) ? { ...out, source }
       : { ok: false, error: { kind: "cancelled", message: "Read session retired" }, source };
   }
 
-  private async dispatch<T>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>,
-    mutation: { operationId?: string; onOperationId?: (id: string) => void; dispatch?: DispatchHooks } | undefined,
-    { cancel, ...options }: Omit<ReadOptions, "retain">, source?: ReadProvenance): Promise<Outcome<T>> {
+  private async dispatch<T, R>(command: string, args: unknown, decode: (raw: unknown) => Outcome<T>,
+    mutation: Mutation | undefined, { cancel, ...options }: Omit<ReadOptions, "retain">,
+    finish: (out: Outcome<T>) => R): Promise<R> {
     let announcedId = mutation?.operationId;
     const handle = this.link.call(command, args, mutation ? { ...(announcedId ? { operationId: announcedId } : {}), mutation: true, ...mutation.dispatch, onOperationId: id => { announcedId = id; mutation.onOperationId?.(id); } } : options);
     const forget = cancel?.add(() => handle.cancel());
     const reply = await handle.promise;
     forget?.();
     const extra = mutation ? { operationId: announcedId } : {};
-    const finish = (out: Outcome<T>) => source ? this.settle(source, out) : out;
     if (!reply.ok) return finish({ ok: false, error: reply.error, ...extra, ...(reply.error.kind === "unconfirmed" && reply.error.operationId ? { operationId: reply.error.operationId } : {}) });
     const ownerOperationId = reply.response.operation_id;
     return finish({ ...unwrap(reply.response, decode), ...extra,
@@ -719,138 +726,146 @@ export class Operations {
   }
 
   // ---- reads ----
-  definitions(kind: DefinitionKind, context: ThreadContext, read?: ReadOptions): Promise<Outcome<ReadonlyMap<string, ShellDefinition>>> {
+  definitions(kind: DefinitionKind, context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<ReadonlyMap<string, ShellDefinition>>> {
     const threadId = context.threadId;
-    return this.run(`${kind}.list`, { thread_id: threadId }, outcomeDecoder(raw => {
+    return this.read(`${kind}.list`, { thread_id: threadId }, outcomeDecoder(raw => {
       const value = decodeDefinitions(raw, kind, threadId);
       return value ? { ok: true, value } : { ok: false, reason: "invalid schedule or service list" };
-    }), undefined, read, context);
+    }), read, context);
   }
   scheduleAction(action: "enable" | "disable" | "remove", id: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run(`schedule.${action}`, { schedule_id: id }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate(`schedule.${action}`, { schedule_id: id }, outcomeDecoder(decodeRecord), { operationId });
   }
   serviceAction(action: "start" | "stop", id: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run(`service.${action}`, { service_id: id }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate(`service.${action}`, { service_id: id }, outcomeDecoder(decodeRecord), { operationId });
   }
 
-  threadList(args: ThreadListArgs = {}, read?: ReadOptions): Promise<Outcome<Page<ThreadSummary, ThreadListFilters>>> {
-    return this.run("thread.list", args, outcomeDecoder(decodeThreadPage), undefined, read);
+  threadList(args: ListQuery = {}, read?: ReadOptions): Promise<AdmittedRead<Page<ThreadSummary, ThreadListFilters>, OwnerReadProvenance>> {
+    return this.read("thread.list", args, outcomeDecoder(decodeThreadPage), read, undefined);
   }
-  childCount(context: ThreadContext, archived: "only" | "exclude", state: "running" | undefined, read: ReadOptions): Promise<Outcome<number>> {
+  childList(parent: ThreadContext, args: ListQuery, read?: ReadOptions): Promise<ThreadReadOutcome<Page<ThreadSummary, ThreadListFilters>>> {
+    return this.read("thread.list", { ...args, parent: parent.threadId }, outcomeDecoder(decodeThreadPage), read, parent);
+  }
+  childCount(context: ThreadContext, archived: "only" | "exclude", state: "running" | undefined, read: ReadOptions): Promise<ThreadReadOutcome<number>> {
     const parent = context.threadId;
-    return this.run("thread.list", { parent, archived, count_only: true, ...(state && { state }) }, outcomeDecoder(raw => {
+    return this.read("thread.list", { parent, archived, count_only: true, ...(state && { state }) }, outcomeDecoder(raw => {
       const total = isObject(raw) && Array.isArray(raw.items) && raw.items.length === 0 && raw.next_cursor === undefined ? raw.total : undefined;
       return typeof total === "number" && Number.isSafeInteger(total) && total >= 0
         ? { ok: true, value: total } : { ok: false, reason: "Invalid child count result" };
-    }), undefined, read, context);
+    }), read, context);
   }
 
   measurementBlocked(instance: string): boolean { return this.link.measurementBlocked(instance); }
 
-  threadSize(context: ThreadContext, selectedInstance: string, epoch: string, lifetime: Cancel) {
+  threadSize(context: ThreadContext, selectedInstance: string, epoch: string, lifetime: Cancel): { promise: Promise<ThreadReadOutcome<ThreadSize | null>>; stop(): void | Promise<Outcome<Record<string, unknown>>> } {
     if (context.owner !== this.session.owner) return { promise: Promise.resolve(this.foreignRead()), stop: () => {} };
     const threadId = context.threadId;
     const source = this.readReceipt(context);
     const operationId = `${epoch}:${this.newId()}`;
     const call = this.link.measurementCall(threadId, selectedInstance, operationId);
     const forget = lifetime.add(call.cancelUnsent);
-    const promise = call.promise.then((reply): Outcome<ThreadSize | null> => {
+    const promise = call.promise.then((reply): ThreadReadOutcome<ThreadSize | null> => {
       forget();
       return this.settle(source, reply.ok ? unwrap(reply.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : reply);
     });
     return { promise, stop: () => {
       if (!call.wasSent()) { call.cancelUnsent(); return; }
-      return this.run("operation.cancel", { operation_id: operationId }, outcomeDecoder(decodeRecord), undefined, { selectedInstance, waits: true });
+      return this.read("operation.cancel", { operation_id: operationId }, outcomeDecoder(decodeRecord), { selectedInstance, waits: true }, undefined);
     } };
   }
   /** Distinct tag names in byte order. Names only: the owner reports no counts. Needs `thread.tags`. */
-  threadTags(args: NamesArgs = {}, read?: ReadOptions): Promise<Outcome<Page<string, NameListFilters>>> {
-    return this.run("thread.tags", args, outcomeDecoder(decodeNames), undefined, read);
+  threadTags(args: NamesArgs = {}, read?: ReadOptions): Promise<AdmittedRead<Page<string, NameListFilters>, OwnerReadProvenance>> {
+    return this.read("thread.tags", args, outcomeDecoder(decodeNames), read, undefined);
   }
   /**
    * Distinct working directories. Shellboy `thread.cwds` mirrors
    * `thread.tags` (`{limit, cursor}` in, a page of strings out). This is the only place that says so.
    * Needs `thread.cwds`.
    */
-  threadCwds(args: NamesArgs = {}, read?: ReadOptions): Promise<Outcome<Page<string, NameListFilters>>> {
-    return this.run("thread.cwds", args, outcomeDecoder(decodeNames), undefined, read);
+  threadCwds(args: NamesArgs = {}, read?: ReadOptions): Promise<AdmittedRead<Page<string, NameListFilters>, OwnerReadProvenance>> {
+    return this.read("thread.cwds", args, outcomeDecoder(decodeNames), read, undefined);
   }
   attachmentRemove(threadId: string, attachmentId: string, dispatch: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("attachment.remove", { thread_id: threadId, attachment_id: attachmentId }, outcomeDecoder(raw =>
+    return this.mutate("attachment.remove", { thread_id: threadId, attachment_id: attachmentId }, outcomeDecoder(raw =>
       isObject(raw) && raw.attachment_id === attachmentId && raw.removed === true
         ? { ok: true, value: raw } : { ok: false, reason: "Invalid attachment removal result" }), { dispatch });
   }
   collectRawStorage(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
-    return this.run("storage.collect", { category: "raw" }, outcomeDecoder(raw => decodeCollection("raw", raw)), { dispatch });
+    return this.mutate("storage.collect", { category: "raw" }, outcomeDecoder(raw => decodeCollection("raw", raw)), { dispatch });
   }
-  previewThreadTrim(context: ThreadContext, selectedInstance: string, cancel: Cancel): Promise<Outcome<ThreadTrimPreview>> {
+  previewThreadTrim(context: ThreadContext, selectedInstance: string, cancel: Cancel): Promise<ThreadReadOutcome<ThreadTrimPreview>> {
     const threadId = context.threadId;
-    return this.run("thread.prune", { thread_id: threadId, dry_run: true },
-      outcomeDecoder(raw => decodeTrimPreview(threadId, raw)), undefined, { selectedInstance, cancel }, context);
+    return this.read("thread.prune", { thread_id: threadId, dry_run: true },
+      outcomeDecoder(raw => decodeTrimPreview(threadId, raw)), { selectedInstance, cancel }, context);
   }
   confirmThreadTrim(preview: ThreadTrimPreview, dispatch: DispatchHooks): Promise<Outcome<{ gcJobId: string }>> {
-    return this.run("thread.prune", { thread_id: preview.threadId, preview_marker: preview.marker },
+    return this.mutate("thread.prune", { thread_id: preview.threadId, preview_marker: preview.marker },
       outcomeDecoder(raw => isObject(raw) && raw.thread_id === preview.threadId && raw.before_node_id === null
         && raw.preview_marker === preview.marker && raw.dry_run === false
         && typeof raw.gc_job_id === "string" && raw.gc_job_id.length > 0
         ? { ok: true, value: { gcJobId: raw.gc_job_id } }
         : { ok: false, reason: "Invalid Thread trim confirmation" }), { dispatch });
   }
-  previewIndexRemoval(space_id: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
-    return this.run("index.remove", { space_id, dry_run: true }, outcomeDecoder(raw =>
+  previewIndexRemoval(space_id: string, selectedInstance: string, cancel: Cancel): Promise<AdmittedRead<MutationResult, OwnerReadProvenance>> {
+    return this.read("index.remove", { space_id, dry_run: true }, outcomeDecoder(raw =>
       isObject(raw) && raw.space_id === space_id && raw.dry_run === true && typeof raw.removable === "boolean"
-        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal preview" }), undefined, { selectedInstance, cancel });
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index removal preview" }), { selectedInstance, cancel }, undefined);
   }
   removeIndexSpace(space_id: string, dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
-    return this.run("index.remove", { space_id, dry_run: false }, outcomeDecoder<CleanupResult>(raw =>
+    return this.mutate("index.remove", { space_id, dry_run: false }, outcomeDecoder<CleanupResult>(raw =>
       isObject(raw) && raw.space_id === space_id && raw.removed === true
         ? { ok: true, value: { kind: "remove", space: space_id } } : invalidCleanup), { dispatch });
   }
-  previewIndexShrink(revert: boolean, selectedInstance: string, cancel: Cancel): Promise<Outcome<MutationResult>> {
-    return this.run("index.shrink", { dry_run: true, revert }, outcomeDecoder(raw =>
+  previewIndexShrink(revert: boolean, selectedInstance: string, cancel: Cancel): Promise<AdmittedRead<MutationResult, OwnerReadProvenance>> {
+    return this.read("index.shrink", { dry_run: true, revert }, outcomeDecoder(raw =>
       isObject(raw) && raw.dry_run === true && (raw.revert === true) === revert && typeof raw.state === "string"
-        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index shrink preview" }), undefined, { selectedInstance, cancel });
+        ? { ok: true, value: raw } : { ok: false, reason: "Invalid index shrink preview" }), { selectedInstance, cancel }, undefined);
   }
   changeIndexShrink(action: "run" | "revert" | "cancel", dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
-    return this.run("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(raw => decodeShrink(action, raw)), { dispatch });
+    return this.mutate("index.shrink", { revert: action === "revert", cancel: action === "cancel" }, outcomeDecoder(raw => decodeShrink(action, raw)), { dispatch });
   }
   collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
-    return this.run("storage.collect", { category: "managed_images" }, outcomeDecoder(raw => decodeCollection("managed", raw)), { dispatch });
+    return this.mutate("storage.collect", { category: "managed_images" }, outcomeDecoder(raw => decodeCollection("managed", raw)), { dispatch });
   }
-  attachmentList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
+  attachmentList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
     const threadId = context.threadId;
-    return this.run("attachment.list", { thread_id: threadId, limit: ATTACHMENT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(attachmentPage(threadId)), undefined, read, context);
+    return this.read("attachment.list", { thread_id: threadId, limit: ATTACHMENT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(attachmentPage(threadId)), read, context);
   }
-  contextList(context: ThreadContext, cursor: string | undefined, read: ReadOptions): Promise<Outcome<Page<ContextCommand>>> {
+  contextList(context: ThreadContext, cursor: string | undefined, read: ReadOptions): Promise<ThreadReadOutcome<Page<ContextCommand>>> {
     const threadId = context.threadId;
     const decode: Decoder<Page<ContextCommand>> = value => isObject(value) && value.thread_id === threadId
       ? contextPage(value) : { ok: false, reason: "Context commands belong to a different Thread" };
-    return this.run("context.list", { thread_id: threadId, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decode), undefined, read, context);
+    return this.read("context.list", { thread_id: threadId, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decode), read, context);
   }
-  artifactList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<ArtifactSummary, ThreadScopeFilter>>> {
+  artifactList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<Page<ArtifactSummary, ThreadScopeFilter>>> {
     const threadId = context.threadId;
-    return this.run("artifact.list", { thread_id: threadId, limit: ARTIFACT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeArtifactList(threadId)), undefined, read, context);
+    return this.read("artifact.list", { thread_id: threadId, limit: ARTIFACT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeArtifactList(threadId)), read, context);
   }
-  artifactHistory(context: ThreadContext, artifactId: string, cursor?: string, read?: ReadOptions): Promise<Outcome<ArtifactHistory>> {
+  artifactHistory(context: ThreadContext, artifactId: string, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<ArtifactHistory>> {
     const threadId = context.threadId;
-    return this.run("artifact.get", { artifact_id: artifactId, limit: ARTIFACT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeArtifactHistory(threadId, artifactId)), undefined, read, context);
+    return this.read("artifact.get", { artifact_id: artifactId, limit: ARTIFACT_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeArtifactHistory(threadId, artifactId)), read, context);
   }
-  artifactVersion(context: ThreadContext, artifactId: string, version: number, read?: ReadOptions): Promise<Outcome<ArtifactSelected>> {
+  artifactVersion(context: ThreadContext, artifactId: string, version: number, read?: ReadOptions): Promise<ThreadReadOutcome<ArtifactSelected>> {
     const threadId = context.threadId;
-    return this.run("artifact.get", { artifact_id: artifactId, version }, outcomeDecoder(decodeArtifactVersion(threadId, artifactId, version)), undefined, read, context);
+    return this.read("artifact.get", { artifact_id: artifactId, version }, outcomeDecoder(decodeArtifactVersion(threadId, artifactId, version)), read, context);
   }
-  threadGet(context: ThreadContext, read?: ReadOptions): Promise<Outcome<ThreadDetails>> {
+  threadGet(context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<ThreadDetails>> {
     const threadId = context.threadId;
-    return this.run("thread.get", { thread_id: threadId }, outcomeDecoder(decodeDetails), undefined, read, context);
+    return this.read("thread.get", { thread_id: threadId }, outcomeDecoder(decodeDetails), read, context);
   }
-  instructionPage(context: ThreadContext, path: string, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<Outcome<InstructionPage>> {
+  instructionPage(context: ThreadContext, path: string, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ThreadReadOutcome<InstructionPage>> {
     return this.readInstruction({ thread_id: context.threadId, id: "agents", expected_path: path }, instance, cursor, cancel, context);
   }
-  layerFilePage(context: ThreadContext | undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<Outcome<InstructionPage>> {
+  layerFilePage(context: ThreadContext, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ThreadReadOutcome<InstructionPage>>;
+  layerFilePage(context: undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage, OwnerReadProvenance>>;
+  layerFilePage(context: ThreadContext | undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage>>;
+  layerFilePage(context: ThreadContext | undefined, row: Omit<InstructionLayer, "thread">, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel): Promise<ReadOutcome<InstructionPage>> {
     if (row.source.kind !== "file") return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Expected a file-backed layer" } });
     return this.readInstruction({ ...layerTarget({ ...row, thread: context?.threadId }), expected_path: row.source.path, ...(row.launch && { launch_provided: true }) }, instance, cursor, cancel, context);
   }
-  private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel, context: ThreadContext | undefined): Promise<Outcome<InstructionPage>> {
+  private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel, context: ThreadContext): Promise<ThreadReadOutcome<InstructionPage>>;
+  private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel, context: ThreadContext | undefined): Promise<ReadOutcome<InstructionPage>>;
+  private readInstruction(target: Record<string, unknown>, instance: string, cursor: InstructionCursor | undefined, cancel: Cancel, context: ThreadContext | undefined): Promise<ReadOutcome<InstructionPage>> {
     const decode: Decoder<InstructionPage> = raw => {
       if (isObject(raw) && typeof raw.text === "string" && typeof raw.offset === "number" && Number.isSafeInteger(raw.offset)
         && typeof raw.bytes === "number" && Number.isSafeInteger(raw.bytes) && typeof raw.hash === "string" && /^[a-f0-9]{64}$/.test(raw.hash)) {
@@ -862,126 +877,132 @@ export class Operations {
       }
       return { ok: false, reason: "Invalid instruction file page" };
     };
-    return this.run("layer.read", { ...target, ...(cursor && { cursor }) },
-      outcomeDecoder(decode), undefined, { selectedInstance: instance, cancel }, context);
+    return this.read("layer.read", { ...target, ...(cursor && { cursor }) },
+      outcomeDecoder(decode), { selectedInstance: instance, cancel }, context);
   }
-  instructionLayers(context: ThreadContext | undefined, cursor: string | undefined, read: ReadOptions): Promise<Outcome<LayerPage>> {
+  instructionLayers(context: ThreadContext, cursor: string | undefined, read: ReadOptions): Promise<ThreadReadOutcome<LayerPage>>;
+  instructionLayers(context: undefined, cursor: string | undefined, read: ReadOptions): Promise<AdmittedRead<LayerPage, OwnerReadProvenance>>;
+  instructionLayers(context: ThreadContext | undefined, cursor: string | undefined, read: ReadOptions): Promise<ReadOutcome<LayerPage>>;
+  instructionLayers(context: ThreadContext | undefined, cursor: string | undefined, read: ReadOptions): Promise<ReadOutcome<LayerPage>> {
     const thread = context?.threadId;
-    return this.run("layer.list", { limit: 50, ...(thread && { thread_id: thread }), ...(cursor && { cursor }) }, outcomeDecoder(raw => {
+    return this.read("layer.list", { limit: 50, ...(thread && { thread_id: thread }), ...(cursor && { cursor }) }, outcomeDecoder(raw => {
       const value = readLayerPage(raw, thread);
       return value ? { ok: true, value } : { ok: false, reason: "Invalid instruction layer page" };
-    }), undefined, read, context);
+    }), read, context);
   }
   writeInstruction(change: LayerWrite, dispatch: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
     const source = (input: Extract<LayerWrite, { source: unknown }>["source"]) => input.kind === "file" ? { file: input.path } : { text: input.text };
     const command = change.kind === "add" ? "layer.add" : change.kind === "remove" ? "layer.remove" : "layer.update";
     const args = change.kind === "add" ? { id: change.id, ...source(change.source) }
       : { ...(change.kind === "remove" ? layerTarget(change.row) : { id: change.row.id, owner: change.row.owner, ...(change.row.thread && { thread_id: change.row.thread }) }), ...(change.kind === "edit" ? source(change.source) : change.kind === "toggle" ? { enabled: change.enabled } : {}) };
-    return this.run(command, args, outcomeDecoder(decodeRecord), { dispatch });
+    return this.mutate(command, args, outcomeDecoder(decodeRecord), { dispatch });
   }
-  historyWindow(context: ThreadContext, input: Omit<HistoryWindowArgs, "thread_id">, read?: ReadOptions): Promise<Outcome<HistoryWindowInput>> {
+  historyWindow(context: ThreadContext, input: Omit<HistoryWindowArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryWindowInput>> {
     const args = { ...input, thread_id: context.threadId };
     if (!this.historyWindowSupported?.()) return Promise.resolve({ ok: false, error: { kind: "invalid_response", message: "Core does not support positional history" } });
-    return this.run<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), undefined, read, context);
+    return this.read<HistoryWindowInput>("history.window", args, raw => HistoryWindowInput.decode(raw), read, context);
   }
-  historyGet(context: ThreadContext, args: HistoryReadArgs, read?: ReadOptions): Promise<Outcome<HistoryBody>> {
-    return this.run("history.read", args, outcomeDecoder(decodeBody), undefined, read, context);
+  historyGet(context: ThreadContext, args: HistoryReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryBody>> {
+    return this.read("history.read", args, outcomeDecoder(decodeBody), read, context);
   }
-  shellList(context: ThreadContext, input: Omit<ShellListArgs, "thread_id">, read?: ReadOptions): Promise<Outcome<Page<ShellEntry, ShellListFilters>>> {
+  shellList(context: ThreadContext, input: Omit<ShellListArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Page<ShellEntry, ShellListFilters>>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.run("shell.list", args, outcomeDecoder(decodeShellPage), undefined, read, context);
+    return this.read("shell.list", args, outcomeDecoder(decodeShellPage), read, context);
   }
-  shellPlacement(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<Outcome<Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">>> {
+  shellPlacement(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<ThreadReadOutcome<Pick<ShellEntry, "execution_id" | "thread_id" | "state" | "exit_code" | "foreground">>> {
     const threadId = context.threadId;
-    return this.run("shell.get", { execution_id: executionId }, outcomeDecoder(raw => {
+    return this.read("shell.get", { execution_id: executionId }, outcomeDecoder(raw => {
       if (!isObject(raw) || raw.execution_id !== executionId || raw.thread_id !== threadId || typeof raw.state !== "string"
         || (raw.foreground != null && typeof raw.foreground !== "boolean") || (raw.exit_code != null && (typeof raw.exit_code !== "number" || !Number.isSafeInteger(raw.exit_code))))
         return { ok: false, reason: "shell.get did not return placement for this Thread and execution" };
       return { ok: true, value: { execution_id: executionId, thread_id: threadId, state: raw.state, foreground: raw.foreground, exit_code: raw.exit_code } };
-    }), undefined, read, context);
+    }), read, context);
   }
-  shellCommand(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<Outcome<string>> {
-    return this.run("shell.get", { execution_id: executionId }, outcomeDecoder(raw =>
+  shellCommand(context: ThreadContext, executionId: string, read?: ReadOptions): Promise<ThreadReadOutcome<string>> {
+    return this.read("shell.get", { execution_id: executionId }, outcomeDecoder(raw =>
       isObject(raw) && raw.execution_id === executionId && typeof raw.command === "string" && raw.command.length > 0
         ? { ok: true, value: raw.command }
-        : { ok: false, reason: "shell.get did not return the command for this execution" }), undefined, read, context);
+        : { ok: false, reason: "shell.get did not return the command for this execution" }), read, context);
   }
-  shellRead(context: ThreadContext, args: ShellReadArgs, read?: ReadOptions): Promise<Outcome<ShellOutput>> {
-    return this.run("shell.read", args, outcomeDecoder(decodeShellOutput), undefined, read, context);
+  shellRead(context: ThreadContext, args: ShellReadArgs, read?: ReadOptions): Promise<ThreadReadOutcome<ShellOutput>> {
+    return this.read("shell.read", args, outcomeDecoder(decodeShellOutput), read, context);
   }
   shellBackground(executionId: string, operationId?: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("shell.background", { execution_id: executionId }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("shell.background", { execution_id: executionId }, outcomeDecoder(decodeRecord), { operationId });
   }
   shellStop(executionId: string, operationId?: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("shell.stop", { execution_id: executionId }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("shell.stop", { execution_id: executionId }, outcomeDecoder(decodeRecord), { operationId });
   }
 
   /** Saved usage totals, or one page of a grouped scan when `group_by` is set. No provider call. */
-  usageGet(context: ThreadContext | undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
+  usageGet(context: ThreadContext, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>>;
+  usageGet(context: undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>>;
+  usageGet(context: ThreadContext | undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<ReadOutcome<Record<string, unknown>>>;
+  usageGet(context: ThreadContext | undefined, input: Omit<UsageGetArgs, "thread_id"> & { thread_id?: never }, read?: ReadOptions): Promise<ReadOutcome<Record<string, unknown>>> {
     const args = { ...input, ...(context && { thread_id: context.threadId }) };
-    return this.run("usage.get", args, outcomeDecoder(decodeRecord), undefined, read, context);
+    return this.read("usage.get", args, outcomeDecoder(decodeRecord), read, context);
   }
   /** Compaction observations of one Thread, newest first. */
-  compactList(context: ThreadContext, input: Omit<CompactListArgs, "thread_id">, read?: ReadOptions): Promise<Outcome<CompactListResult>> {
+  compactList(context: ThreadContext, input: Omit<CompactListArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<CompactListResult>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.run("compact.list", args, outcomeDecoder(raw => {
+    return this.read("compact.list", args, outcomeDecoder(raw => {
       if (!isObject(raw) || !Array.isArray(raw.items) || typeof raw.more !== "boolean" || Object.hasOwn(raw, "next_cursor")
         || !isObject(raw.period) || !isObject(raw.coverage) || !validPageFacts(raw, recordFilters.compactions(args.thread_id)))
         return { ok: false, reason: "invalid compaction report" };
       return { ok: true, value: raw as CompactListResult };
-    }), undefined, read, context);
+    }), read, context);
   }
-  storageStatus(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("storage.status", {}, outcomeDecoder(decodeRecord), undefined, read);
+  storageStatus(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("storage.status", {}, outcomeDecoder(decodeRecord), read, undefined);
   }
-  indexStatus(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("index.status", {}, outcomeDecoder(decodeRecord), undefined, read);
+  indexStatus(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("index.status", {}, outcomeDecoder(decodeRecord), read, undefined);
   }
   /** `status --memory`: request-scoped cache/process facts; no separate capability is advertised. */
-  memoryStatus(read?: ReadOptions): Promise<Outcome<MemoryFacts>> {
-    return this.run("status", { memory: true }, outcomeDecoder(decodeMemoryStatus), undefined, read);
+  memoryStatus(read?: ReadOptions): Promise<AdmittedRead<MemoryFacts, OwnerReadProvenance>> {
+    return this.read("status", { memory: true }, outcomeDecoder(decodeMemoryStatus), read, undefined);
   }
-  threadWork(context: ThreadContext, read?: ReadOptions): Promise<Outcome<Page<WorkItem, StatusFilters>>> {
+  threadWork(context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<Page<WorkItem, StatusFilters>>> {
     const threadId = context.threadId;
     const decode=decodeThreadWorkPage(threadId);
     const owned=(raw:unknown)=>captureDecode(raw,(value)=>{const out=decode(value);if(!out.ok)throw new InputCaptureError('invalid-input');
       Object.freeze(out.value.items); for(const item of out.value.items){if(item.response_nodes)Object.freeze(item.response_nodes);Object.freeze(item);} Object.freeze(out.value); return out.value;});
-    return this.run("status", { thread_id: threadId, state: ["starting", "running", "stopping", "accepted", "held"], limit: 200 }, owned, undefined, read, context);
+    return this.read("status", { thread_id: threadId, state: ["starting", "running", "stopping", "accepted", "held"], limit: 200 }, owned, read, context);
   }
-  coreStatus(instance: string, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<WorkItem, StatusFilters>>> {
-    return this.run("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(raw => {
+  coreStatus(instance: string, cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<WorkItem, StatusFilters>, OwnerReadProvenance>> {
+    return this.read("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(raw => {
       const page = workPage(raw);
       return isObject(raw) && raw.instance_id === instance && page.ok && page.value.items.length <= ACTIVE_STATUS_PAGE_LIMIT
         ? page : { ok: false, reason: "invalid work status for this Core instance" };
-    }), undefined, read);
+    }), read, undefined);
   }
   ownerShutdown(instance: string, operationId?: string): Promise<Outcome<true>> {
-    return this.run("owner.shutdown", { instance_id: instance }, outcomeDecoder(raw =>
+    return this.mutate("owner.shutdown", { instance_id: instance }, outcomeDecoder(raw =>
       isObject(raw) && raw.instance_id === instance && raw.state === "accepted" && raw.shutdown_complete === false
         ? { ok: true, value: true as const } : { ok: false, reason: "Invalid shutdown receipt from Core" }), { operationId });
   }
-  statusSummary(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("status", { limit: 1 }, outcomeDecoder(decodeRecord), undefined, read);
+  statusSummary(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("status", { limit: 1 }, outcomeDecoder(decodeRecord), read, undefined);
   }
-  activeStatus(cursor?: string, read?: ReadOptions): Promise<Outcome<Page<WorkItem, StatusFilters>>> {
-    return this.run("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(workPage), undefined, read);
+  activeStatus(cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<WorkItem, StatusFilters>, OwnerReadProvenance>> {
+    return this.read("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(workPage), read, undefined);
   }
   /** Asks the connection's endpoint for its model list (one GET). No conversation request. */
-  modelList(args: ModelListArgs = {}, read?: ReadOptions): Promise<Outcome<ModelListResult>> {
-    return this.run("model.list", args, outcomeDecoder(decodeModelList), undefined, read);
+  modelList(args: ModelListArgs = {}, read?: ReadOptions): Promise<AdmittedRead<ModelListResult, OwnerReadProvenance>> {
+    return this.read("model.list", args, outcomeDecoder(decodeModelList), read, undefined);
   }
   /** One field at a time. In particular, cwd and title must be standalone owner calls. */
   setThreadSetting(threadId: string, field: "title" | "cwd" | "agents" | "connection" | "model" | "effort" | "max_tokens" | "auto_compact_at" | "auto_compact_target_percent" | "summary_max_chars" | "spill", value: string): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), {});
+    return this.mutate("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), {});
   }
   /** Update only model settings for this Thread; owner validates values. */
   setThreadModel(threadId: string, changes: { model?: string; connection?: string; effort?: string; agents?: string; auto_compact_at?: string; max_tokens?: string }, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), { dispatch });
+    return this.mutate("thread.set", { thread_id: threadId, ...changes }, outcomeDecoder(decodeDetails), { dispatch });
   }
   /** One page of a Thread's family: ancestors, then breadth first. */
-  threadBranches(context: ThreadContext, input: Omit<ThreadBranchesArgs, "thread_id">, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
+  threadBranches(context: ThreadContext, input: Omit<ThreadBranchesArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.run("thread.branches", args, outcomeDecoder(raw => {
+    return this.read("thread.branches", args, outcomeDecoder(raw => {
       const decoded = decodeRecord(raw);
       if (!decoded.ok) return decoded;
       const page = decoded.value;
@@ -991,35 +1012,38 @@ export class Operations {
           || (row.divergence != null && (!isObject(row.divergence) || !validRevision(row.divergence.parent_selection_revision))))
       ) return { ok: false, reason: "invalid branch page metadata or selection revision" };
       return decoded;
-    }), undefined, read, context);
+    }), read, context);
   }
   /** `dry_run`: runs in a rolled-back savepoint and writes nothing, so it carries no operation id. */
-  threadRewindPreview(context: ThreadContext, input: Omit<ThreadRewindArgs, "thread_id">, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
+  threadRewindPreview(context: ThreadContext, input: Omit<ThreadRewindArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     const args = { ...input, thread_id: context.threadId };
-    return this.run("thread.rewind", { ...args, dry_run: true }, outcomeDecoder(decodeRecord), undefined, read, context);
+    return this.read("thread.rewind", { ...args, dry_run: true }, outcomeDecoder(decodeRecord), read, context);
   }
   /** The bridge's own process memory, as the OS reports it. */
-  bridgeMemory(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("bridge.memory", {}, outcomeDecoder(decodeRecord), undefined, read);
+  bridgeMemory(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("bridge.memory", {}, outcomeDecoder(decodeRecord), read, undefined);
   }
   /** The bridge's own: one Core page of a Thread's `shellboy-app:` artifacts, read through the owner. */
-  appsList(context: ThreadContext | undefined, cursor?: string, read?: ReadOptions): Promise<Outcome<AppPage>> {
+  appsList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<AppPage>>;
+  appsList(context: undefined, cursor?: string, read?: ReadOptions): Promise<AdmittedRead<AppPage, OwnerReadProvenance>>;
+  appsList(context: ThreadContext | undefined, cursor?: string, read?: ReadOptions): Promise<ReadOutcome<AppPage>>;
+  appsList(context: ThreadContext | undefined, cursor?: string, read?: ReadOptions): Promise<ReadOutcome<AppPage>> {
     const thread = context?.threadId;
-    return this.run("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), undefined, read, context);
+    return this.read("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(decodeAppPage), read, context);
   }
-  appsLaunchSpec(name: string, read?: ReadOptions): Promise<Outcome<AppLaunchSpec>> {
-    return this.run("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), undefined, read);
+  appsLaunchSpec(name: string, read?: ReadOptions): Promise<AdmittedRead<AppLaunchSpec, OwnerReadProvenance>> {
+    return this.read("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), read, undefined);
   }
-  appsResolveLink(folder: string, read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.link.resolve", { folder }, outcomeDecoder(decodeRecord), undefined, read);
+  appsResolveLink(folder: string, read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("apps.link.resolve", { folder }, outcomeDecoder(decodeRecord), read, undefined);
   }
   /** A one-time URL that opens an app on its own origin. */
-  appsOpen(name: string, params?: Readonly<Record<string, string>>, read?: ReadOptions, portable?: { folderKey: string; focusOnly?: boolean }): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.open", { name, ...(params === undefined ? {} : { params }), ...(portable ? { folder_key: portable.folderKey, ...(portable.focusOnly ? { focus_only: true } : {}) } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
+  appsOpen(name: string, params?: Readonly<Record<string, string>>, read?: ReadOptions, portable?: { folderKey: string; focusOnly?: boolean }): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("apps.open", { name, ...(params === undefined ? {} : { params }), ...(portable ? { folder_key: portable.folderKey, ...(portable.focusOnly ? { focus_only: true } : {}) } : {}) }, outcomeDecoder(decodeRecord), read, undefined);
   }
   /** One API call from an app's page, for the app the caller named. */
-  appsCall(name: string, op: string, args: unknown, read?: ReadOptions, session?: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("apps.call", { name, op, args, ...(session ? { session } : {}) }, outcomeDecoder(decodeRecord), undefined, read);
+  appsCall(name: string, op: string, args: unknown, read?: ReadOptions, session?: string): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("apps.call", { name, op, args, ...(session ? { session } : {}) }, outcomeDecoder(decodeRecord), read, undefined);
   }
   async mutationReceipt<T>(operationId: string, decode: Decoder<T>, atomic = false): Promise<Outcome<T>> {
     const found = await this.operationGet(operationId);
@@ -1044,29 +1068,29 @@ export class Operations {
   sendReceipt(id: string, threadId: string) { return this.mutationReceipt(id, decodeSendFor(threadId), true); }
   replyReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeReplyFor(messageId)); }
   cancelReceipt(id: string, messageId: string) { return this.mutationReceipt(id, decodeCancelFor(messageId)); }
-  operationGet(operationId: string): Promise<Outcome<OperationReceiptDetails>> {
-    return this.run("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)));
+  operationGet(operationId: string): Promise<AdmittedRead<OperationReceiptDetails, OwnerReadProvenance>> {
+    return this.read("operation.get", { operation_id: operationId }, outcomeDecoder(decodeOperationReceipt(operationId)), undefined, undefined);
   }
 
   // ---- mutations: pass `operationId` to retry the same logical mutation idempotently ----
   threadCreate(args: ThreadCreateArgs = {}, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.create", args, outcomeDecoder(decodeDetails), { operationId, dispatch });
+    return this.mutate("thread.create", args, outcomeDecoder(decodeDetails), { operationId, dispatch });
   }
   /** Sender identity (`human`, `sender_label: "web"`) is set by the bridge, not here. */
-  messageReceipt(messageId: string, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
-    return this.run("message.get", { message_id: messageId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read);
+  messageReceipt(context: ThreadContext, messageId: string, read?: ReadOptions): Promise<ThreadReadOutcome<MessageDetails>> {
+    return this.read("message.get", { message_id: messageId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), read, context);
   }
-  messageGet(messageId: string, context: ThreadContext, read?: ReadOptions): Promise<Outcome<MessageDetails>> {
+  messageGet(messageId: string, context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<MessageDetails>> {
     const sourceThreadId = context.threadId;
-    return this.run("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), undefined, read, context);
+    return this.read("message.get", { message_id: messageId, source_thread_id: sourceThreadId }, outcomeDecoder(decodeMessageDetailsFor(messageId)), read, context);
   }
   addPathAttachment(thread_id: string, path: string, kind: "image" | "file", dispatch: DispatchHooks, operationId?: string, onOperationId?: (id: string) => void): Promise<Outcome<boolean>> {
-    return this.run("attachment.add", { thread_id, paths: [path], kind }, outcomeDecoder(raw =>
+    return this.mutate("attachment.add", { thread_id, paths: [path], kind }, outcomeDecoder(raw =>
       Array.isArray(raw) && raw.length === 1 && isObject(raw[0]) && typeof raw[0].attachment_id === "string"
         ? { ok: true, value: true } : { ok: false, reason: "Core did not confirm the attachment" }), { dispatch, operationId, onOperationId });
   }
   browsePath(instance_id: string, path: string | undefined, hidden: boolean): Promise<Outcome<PathListing>> {
-    return this.run("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
+    return this.mutate("bridge.path_browse", { instance_id, path, hidden }, outcomeDecoder(raw => {
       const entry = (value: unknown): value is PathEntry => isObject(value)
         && typeof value.name === "string" && typeof value.path === "string" && typeof value.folder === "boolean"
         && (value.folder ? value.kind === null : value.kind === "image" || value.kind === "file")
@@ -1080,60 +1104,65 @@ export class Operations {
     }), {});
   }
   draftImage(instance_id: string, draft_id: string, action: Record<string, unknown>): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
+    return this.mutate("draft.image", { instance_id, draft_id, action }, outcomeDecoder(raw => isObject(raw) ? { ok: true, value: raw } : { ok: false, reason: "Invalid draft image result" }), {});
   }
   submitAttachmentDraft(thread_id: string, instance: string, draft: Record<string, unknown>, current: () => boolean, onOperationId: (id: string) => void, operationId?: string): Promise<Outcome<MessageAccepted>> {
-    return this.run("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
+    return this.mutate("draft.submit", { thread_id, create: {}, deliver: "next", draft }, outcomeDecoder(decodeSendFor(thread_id)), { onOperationId, operationId, dispatch: { selectedInstance: instance, canSend: current, onSent() {} } });
   }
   askThread(thread_id: string, text: string, dispatch: DispatchHooks): Promise<Outcome<MessageAccepted>> {
-    return this.run("message.ask", { thread_id, text }, outcomeDecoder(decodeSendFor(thread_id)), { dispatch });
+    return this.mutate("message.ask", { thread_id, text }, outcomeDecoder(decodeSendFor(thread_id)), { dispatch });
   }
-  askReplyBody(context: ThreadContext, nodeId: string, selectedInstance: string, cancel: Cancel): Promise<Outcome<HistoryBody>> {
-    return this.run("history.read", { node_id: nodeId, limit_bytes: 16_384 }, outcomeDecoder(raw => {
+  askReplyBody(context: ThreadContext, nodeId: string, selectedInstance: string, cancel: Cancel): Promise<ThreadReadOutcome<HistoryBody>> {
+    return this.read("history.read", { node_id: nodeId, limit_bytes: 16_384 }, outcomeDecoder(raw => {
       const body = decodeBody(raw);
       return !body.ok || (body.value.node_id === nodeId && body.value.kind === "assistant_response")
         ? body : { ok: false, reason: "Unexpected Ask reply node" };
-    }), undefined, { selectedInstance, cancel }, context);
+    }), { selectedInstance, cancel }, context);
   }
   messageSend(args: MessageSendArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MessageAccepted>> {
-    return this.run("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
+    return this.mutate("message.send", args, outcomeDecoder(decodeSendFor(args.thread_id)), { operationId, onOperationId, dispatch });
   }
-  messageRecipients(cursor?: string, read?: ReadOptions): Promise<Outcome<Page<NamedRecipient, NameListFilters>>> {
-    return this.run("message.recipients", { limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => {
+  messageRecipients(cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<NamedRecipient, NameListFilters>, OwnerReadProvenance>> {
+    return this.read("message.recipients", { limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => {
       const page = recipientPage(raw);
       if (page.ok && (page.value.items.length > REPLY_PAGE_SIZE || new Set(page.value.items.map(row => row.name)).size !== page.value.items.length))
         return { ok: false, reason: "invalid named recipient page" };
       return page;
-    }), undefined, read);
+    }), read, undefined);
   }
-  messageList(scope: { to: string } | { thread: ThreadContext; side: "owed_by" | "asked_by" }, cursor?: string, read?: ReadOptions): Promise<Outcome<Page<PendingReply, MessageListFilters>>> {
-    const context = "thread" in scope ? scope.thread : undefined;
-    const direction: ReplyDirection = "to" in scope ? scope : scope.side === "owed_by"
+  namedReplyList(name: string, cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<PendingReply, MessageListFilters>, OwnerReadProvenance>> {
+    return this.read("message.list", this.replyListArgs({ to: name }, cursor), outcomeDecoder(replyPage({ to: name })), read, undefined);
+  }
+  messageList(scope: { thread: ThreadContext; side: "owed_by" | "asked_by" }, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<Page<PendingReply, MessageListFilters>>> {
+    const direction: ReplyDirection = scope.side === "owed_by"
       ? { owed_by: scope.thread.threadId } : { asked_by: scope.thread.threadId };
+    return this.read("message.list", this.replyListArgs(direction, cursor), outcomeDecoder(replyPage(direction)), read, scope.thread);
+  }
+  private replyListArgs(direction: ReplyDirection, cursor: string | undefined) {
     const selector = "owed_by" in direction ? { owed_by_thread_id: direction.owed_by }
       : "asked_by" in direction ? { asked_by_thread_id: direction.asked_by } : { to: direction.to };
-    return this.run("message.list", { ...selector, limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(replyPage(direction)), undefined, read, context);
+    return { ...selector, limit: REPLY_PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) };
   }
   messageReply(messageId: string, input: ReplyInput, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("message.reply", { message_id: messageId, ...(typeof input === "string" ? { text: input } : input) }, outcomeDecoder(decodeReplyFor(messageId)), { operationId });
+    return this.mutate("message.reply", { message_id: messageId, ...(typeof input === "string" ? { text: input } : input) }, outcomeDecoder(decodeReplyFor(messageId)), { operationId });
   }
   messageCancel(messageId: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("message.cancel", { message_ids: [messageId] }, outcomeDecoder(decodeCancelFor(messageId)), { operationId });
+    return this.mutate("message.cancel", { message_ids: [messageId] }, outcomeDecoder(decodeCancelFor(messageId)), { operationId });
   }
   runStop(runId: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("run.stop", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("run.stop", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
   }
   turnInterrupt(turnId: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("turn.interrupt", { turn_id: turnId }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("turn.interrupt", { turn_id: turnId }, outcomeDecoder(decodeRecord), { operationId });
   }
   runRetry(runId: string, operationId?: string): Promise<Outcome<MutationResult>> {
-    return this.run("run.retry", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("run.retry", { run_id: runId }, outcomeDecoder(decodeRecord), { operationId });
   }
   threadFork(args: ThreadForkArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId, dispatch });
+    return this.mutate("thread.fork", args, outcomeDecoder(decodeDetails), { operationId, onOperationId, dispatch });
   }
-  guideSources(read: ReadOptions): Promise<Outcome<readonly GuideSource[]>> {
-    return this.run("docs.source.list", {}, outcomeDecoder(raw => {
+  guideSources(read: ReadOptions): Promise<AdmittedRead<readonly GuideSource[], OwnerReadProvenance>> {
+    return this.read("docs.source.list", {}, outcomeDecoder(raw => {
       const record = decodeRecord(raw);
       const items = record.ok ? record.value.items : undefined;
       if (!Array.isArray(items)) return { ok: false, reason: "invalid source list" };
@@ -1145,17 +1174,17 @@ export class Operations {
         value.push({ name: row.name, path: row.path, readOnly: row.read_only === true || row.launch_provided === true });
       }
       return { ok: true, value };
-    }), undefined, read);
+    }), read, undefined);
   }
   addGuideSource(name: string, path: string, dispatch: DispatchHooks): Promise<Outcome<{ kind: "accepted" }>> {
-    return this.run("docs.source.add", { name, path }, outcomeDecoder<{ kind: "accepted" }>(raw => {
+    return this.mutate("docs.source.add", { name, path }, outcomeDecoder<{ kind: "accepted" }>(raw => {
       if (!isObject(raw) || typeof raw.written !== "boolean" || !guideReceiptSource(raw.source, name))
         return { ok: false, reason: "invalid guide source add receipt" };
       return { ok: true, value: { kind: "accepted" } };
     }), { dispatch });
   }
   removeGuideSource(source: GuideSource, dispatch: DispatchHooks): Promise<Outcome<{ kind: "removed" | "changed" }>> {
-    return this.run("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder<{ kind: "removed" | "changed" }>(raw => {
+    return this.mutate("docs.source.remove", { name: source.name, expected_path: source.path }, outcomeDecoder<{ kind: "removed" | "changed" }>(raw => {
       const identity = isObject(raw) && guideReceiptSource(raw.source, source.name);
       if (!identity || !isObject(raw) || typeof raw.removed !== "boolean" || raw.written !== raw.removed
         || (raw.removed && identity.path !== source.path)) return { ok: false, reason: "invalid guide source remove receipt" };
@@ -1164,49 +1193,49 @@ export class Operations {
   }
   /** `parent: ""` detaches. Needs an owner and bridge with the `thread.reparent` capability. */
   /** Needs an owner newer than v0.10.0; see `CAPABILITY_CONFIG`. */
-  configGet(read?: ReadOptions): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("config.get", {}, outcomeDecoder(decodeRecord), undefined, read);
+  configGet(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
+    return this.read("config.get", {}, outcomeDecoder(decodeRecord), read, undefined);
   }
   onConfigWrite?: (fields: readonly string[]) => ((result: Record<string, unknown>) => void) | undefined;
   /** Not cancellable: a started write finishes and is reported. A missing `value` removes the key. */
   async configSet(expectedHash: string, changes: { field: string; value?: unknown }[], operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<Record<string, unknown>>> {
     const settle = this.onConfigWrite?.(changes.map(change => change.field));
-    const out = await this.run("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId, dispatch });
+    const out = await this.mutate("config.set", { expected_hash: expectedHash, changes }, outcomeDecoder(decodeRecord), { operationId, dispatch });
     if (out.ok) settle?.(out.value);
     return out;
   }
   /** One model-list GET against a saved connection or a candidate. Needs the `connection.setup` capability. */
-  connectionTest(target: TestTarget, read?: ReadOptions): Promise<Outcome<TestFacts>> {
-    return this.run("connection.test", encodeTest(target), outcomeDecoder(decodeTest), undefined, read);
+  connectionTest(target: TestTarget, read?: ReadOptions): Promise<AdmittedRead<TestFacts, OwnerReadProvenance>> {
+    return this.read("connection.test", encodeTest(target), outcomeDecoder(decodeTest), read, undefined);
   }
   settingsConnectionTest(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<TestFacts>> {
-    return this.run("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeTest), { dispatch });
+    return this.mutate("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeTest), { dispatch });
   }
   agentConnectionTest(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<AgentCheckFacts>> {
-    return this.run("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentCheck), { dispatch });
+    return this.mutate("connection.test", { connection, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentCheck), { dispatch });
   }
   agentTryReply(connection: string, dispatch: DispatchHooks, expectedHash?: string): Promise<Outcome<AgentReplyResult>> {
-    return this.run("connection.test", { connection, try_reply: true, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentReply), { dispatch });
+    return this.mutate("connection.test", { connection, try_reply: true, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentReply), { dispatch });
   }
   /** Write-only. The value is sent once and never returned. */
   credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {
-    return this.run("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
+    return this.mutate("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
   }
   credentialsClear(connection: string, operationId?: string, guard?: { dispatch: DispatchHooks; expectedHash?: string }): Promise<Outcome<CredentialsClearResult>> {
-    return this.run("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard?.expectedHash !== undefined && { expected_hash: guard.expectedHash }) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
+    return this.mutate("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard?.expectedHash !== undefined && { expected_hash: guard.expectedHash }) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
   }
   threadSetTitle(threadId: string, title: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });
+    return this.mutate("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });
   }
   threadSetParent(threadId: string, parent: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
-    return this.run("thread.set", { thread_id: threadId, parent_thread_id: parent }, outcomeDecoder(decodeDetails), { operationId });
+    return this.mutate("thread.set", { thread_id: threadId, parent_thread_id: parent }, outcomeDecoder(decodeDetails), { operationId });
   }
   /** Add and remove tags on several Threads at once. Needs `thread.tags`. */
   threadTag(args: ThreadTagArgs, operationId?: string): Promise<Outcome<TagResult>> {
-    return this.run("thread.tag", args, outcomeDecoder(decodeTagResult), { operationId });
+    return this.mutate("thread.tag", args, outcomeDecoder(decodeTagResult), { operationId });
   }
   threadRewind(args: ThreadRewindArgs, operationId?: string, onOperationId?: (id: string) => void, dispatch?: DispatchHooks): Promise<Outcome<MutationResult>> {
-    return this.run("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId, dispatch });
+    return this.mutate("thread.rewind", args, outcomeDecoder(decodeRewind(args)), { operationId, onOperationId, dispatch });
   }
   threadUnarchive(
     threadIds: string[],
@@ -1215,21 +1244,21 @@ export class Operations {
   ): Promise<Outcome<ArchiveResult>> {
     const args: Record<string, unknown> = { thread_ids: threadIds };
     if (options.descendants) args.descendants = true;
-    return this.run("thread.unarchive", args, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("thread.unarchive", args, outcomeDecoder(decodeRecord), { operationId });
   }
-  threadDeleteSetPreview(threadIds: readonly string[]): Promise<Outcome<ThreadDeleteSetPreview>> {
-    return this.run("thread.delete_set_preview", { thread_ids: threadIds }, outcomeDecoder(decodeDeleteSetPreview(threadIds)));
+  threadDeleteSetPreview(threadIds: readonly string[]): Promise<AdmittedRead<ThreadDeleteSetPreview, OwnerReadProvenance>> {
+    return this.read("thread.delete_set_preview", { thread_ids: threadIds }, outcomeDecoder(decodeDeleteSetPreview(threadIds)), undefined, undefined);
   }
   threadDeleteSet(threadIds: readonly string[], marker: DeleteMarker, operationId?: string): Promise<Outcome<{ accepted: true }>> {
-    return this.run("thread.delete_set", { thread_ids: threadIds, preview_marker: marker }, outcomeDecoder(raw =>
+    return this.mutate("thread.delete_set", { thread_ids: threadIds, preview_marker: marker }, outcomeDecoder(raw =>
       isObject(raw) && raw.accepted === true ? { ok: true, value: { accepted: true as const } } : { ok: false, reason: "missing delete acceptance" }), { operationId });
   }
-  threadDeletePreview(context: ThreadContext): Promise<Outcome<ThreadDeletePreview>> {
+  threadDeletePreview(context: ThreadContext): Promise<ThreadReadOutcome<ThreadDeletePreview>> {
     const threadId = context.threadId;
-    return this.run("thread.delete_preview", { thread_id: threadId, descendants: false }, outcomeDecoder(decodeThreadDeletePreview), undefined, undefined, context);
+    return this.read("thread.delete_preview", { thread_id: threadId, descendants: false }, outcomeDecoder(decodeThreadDeletePreview), undefined, context);
   }
   threadDelete(threadId: string, previewMarker: { thread_count: number; ids_hash: string }, operationId?: string): Promise<Outcome<Record<string, unknown>>> {
-    return this.run("thread.delete", { thread_id: threadId, descendants: false, preview_marker: previewMarker }, outcomeDecoder(decodeRecord), { operationId });
+    return this.mutate("thread.delete", { thread_id: threadId, descendants: false, preview_marker: previewMarker }, outcomeDecoder(decodeRecord), { operationId });
   }
 
   threadArchive(
@@ -1240,7 +1269,7 @@ export class Operations {
   ): Promise<Outcome<ArchiveResult>> {
     const args: Record<string, unknown> = { thread_ids: threadIds };
     if (options.descendants) args.descendants = true;
-    return this.run("thread.archive", args, outcomeDecoder(decodeRecord), { operationId, dispatch });
+    return this.mutate("thread.archive", args, outcomeDecoder(decodeRecord), { operationId, dispatch });
   }
 }
 

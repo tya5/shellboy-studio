@@ -1,5 +1,5 @@
 export * from "./connection-setup";
-export type { OwnerAvailability, OwnerContext, ReadProvenance, ThreadContext } from "./owner-context";
+export type { OwnerAvailability, OwnerContext, OwnerReadProvenance, ReadProvenance, ThreadContext, ThreadReadProvenance } from "./owner-context";
 export * from "./errors";
 export * from "./link";
 export * from "./live";

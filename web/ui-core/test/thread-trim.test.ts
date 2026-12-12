@@ -1,3 +1,5 @@
+import { fixtureSource, fixtureThread } from "../../data/test/read-session";
+import type { ThreadReadOutcome } from "../../data/src/errors";
 import { signal } from "@preact/signals-core";
 import type { ThreadExportOutcome } from "../../data/src/thread-export";
 import { expect, it } from "vitest";
@@ -6,6 +8,7 @@ import { ThreadTrimReview, type TrimAskSettlement } from "../src/thread-trim";
 import { guideDestinationKey, writableGuideDestination } from "../src/guide-sources";
 
 
+const trimSource = { ...fixtureSource, thread: fixtureThread("thread") };
 const cut = (marker: string): ThreadTrimPreview => ({
   threadId: "thread", marker, sourceIds: ["original"], timeSpan: null, logicalBytes: 1,
   summaries: 1, spills: 0, protectedSources: 0, sharedSummaries: 0, sharedSpills: 0, spillRetrievalLost: false,
@@ -19,7 +22,7 @@ function deferred<T>() {
 }
 
 it.each(["answered", "failed"] as const)("qualifies the exact marker after a delayed Ask: %s", async kind => {
-  const held = deferred<Outcome<ThreadTrimPreview>>();
+  const held = deferred<ThreadReadOutcome<ThreadTrimPreview>>();
   let next = held.result;
   let observed: ((settlement: TrimAskSettlement) => void) | undefined;
   let bound = "";
@@ -47,12 +50,12 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
   const retired = cut("retired");
   const inflight = review.preview();
   review.invalidate();
-  held.settle({ ok: true, value: retired });
+  held.settle({ ok: true, source: trimSource, value: retired });
   await inflight;
   expect(review.view.value.kind).toBe("stale");
   await review.confirm(retired);
   const before = cut("before-ask");
-  next = Promise.resolve({ ok: true, value: before });
+  next = Promise.resolve({ ok: true, source: trimSource, value: before });
   await review.preview();
   await review.extract(before, source, () => true);
   expect(bound).toBe("ask-id");
@@ -63,7 +66,7 @@ it.each(["answered", "failed"] as const)("qualifies the exact marker after a del
     : { kind, error: { kind: "invalid_response", message: "fixture refusal" } });
   expect(review.askView.value?.kind).toBe(kind);
   const fresh = cut("fresh");
-  next = Promise.resolve({ ok: true, value: fresh });
+  next = Promise.resolve({ ok: true, source: trimSource, value: fresh });
   await review.preview();
   await review.confirm(before);
   await review.confirm(fresh);
@@ -83,7 +86,7 @@ it("rejects a stale or substituted Docs destination before Ask reaches Core", as
   const proceed = deferred<void>();
   let requests = 0;
   const review = new ThreadTrimReview({
-    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async previewThreadTrim() { return { ok: true, source: trimSource, value: preview }; },
     async confirmThreadTrim() { throw new Error("Unexpected Trim"); },
     async askThread(_thread, _text, dispatch) {
       requests++;
@@ -122,7 +125,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
   const commits: ThreadTrimPreview[] = [];
   let preview = before;
   const review = new ThreadTrimReview({
-    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async previewThreadTrim() { return { ok: true, source: trimSource, value: preview }; },
     async askThread() { throw new Error("Unexpected Ask"); },
     async confirmThreadTrim(cut, dispatch) {
       expect(dispatch.canSend()).toBe(true);
@@ -130,7 +133,7 @@ it.each(["saved", "handedOff", "cancelled", "failed", "retired"] as const)("owns
       return { ok: true, value: { gcJobId: "job" } };
     },
   }, "core", { owner: { endpoint: "test" }, threadId: "thread" }, () => true, () => () => {}, (target, abort) => {
-    expect(target).toEqual({ instance: "core", epoch: "first", thread_id: "thread" });
+    expect(target).toEqual({ instance: "core", epoch: "first", thread: { owner: { endpoint: "test" }, threadId: "thread" } });
     called.settle(abort);
     return held.result;
   });
@@ -173,7 +176,7 @@ it.each([true, false])("settles a sent Trim after a same-instance epoch roll (ac
   const sent = deferred<void>();
   const failure = { kind: "invalid_response", message: "fixture refusal" } as const;
   const review = new ThreadTrimReview({
-    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async previewThreadTrim() { return { ok: true, source: trimSource, value: preview }; },
     async askThread() { throw new Error("Unexpected Ask"); },
     confirmThreadTrim(marker, dispatch) {
       expect(marker).toBe(preview);
@@ -210,7 +213,7 @@ it("retires an unsent Trim on epoch roll without overwriting the fresh review", 
   let preview = before;
   const sends: ThreadTrimPreview[] = [];
   const review = new ThreadTrimReview({
-    async previewThreadTrim() { return { ok: true, value: preview }; },
+    async previewThreadTrim() { return { ok: true, source: trimSource, value: preview }; },
     async askThread() { throw new Error("Unexpected Ask"); },
     async confirmThreadTrim(cut, dispatch) {
       entered.settle(undefined);
