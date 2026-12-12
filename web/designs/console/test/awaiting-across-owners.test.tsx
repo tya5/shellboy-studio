@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+import "@preact/signals";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+import { summary } from "../../../data/test/harness";
+import { render } from "../../../test/mounted-render";
+import { domPublication } from "../../../test-support/dom-publication";
+import { translator } from "../../../ui-core/src/i18n";
+import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import { AwaitingSection } from "../screens/Awaiting";
+
+it("announces first-load only and keeps the accepted row during scoped Refresh and More", async () => {
+  const endpoint = "https://studio.example";
+  const held = () => {
+    let arrive!: (release: (reply: unknown) => void) => void;
+    const arrival = new Promise<(reply: unknown) => void>(resolve => { arrive = resolve; });
+    return { arrival, arrive };
+  };
+  const reads = new Map([[undefined, held()], ["next-duty", held()]] as const);
+  const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+    if (path === "owner") return { owner: endpoint };
+    const { awaiting_human, cursor } = body as { awaiting_human?: boolean; cursor?: string };
+    if (path !== "thread-list" || awaiting_human !== true || (cursor !== undefined && cursor !== "next-duty")) return;
+    return new Promise(resolve => reads.get(cursor as "next-duty" | undefined)?.arrive(resolve));
+  });
+  await owners.discover();
+  const owner = owners.remote.peek()!;
+  owners.enableAwaiting(owner);
+  const data = owners.session.peek()!.data;
+  const t = translator("en");
+  const host = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent?.endsWith(label))!;
+  const reply = async (cursor: "next-duty" | undefined, id: string, title: string, next_cursor?: string) => {
+    const release = await reads.get(cursor)!.arrival;
+    reads.set(cursor, held());
+    release({ owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [summary(id, { title })], next_cursor } });
+  };
+  const published = (title: string) => domPublication(host, () => host.textContent?.includes(title) === true);
+  const first = published("First duty"), later = published("Later duty"), refreshed = published("Updated duty");
+  try {
+    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => void data.awaitingHuman.refreshPrefix() }} />, host));
+    expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
+    await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
+    await first.promise;
+    act(() => button("More from Studio B").click());
+    expect(host.textContent).toContain("First duty");
+    expect(host.querySelector("[role=status]")).toBeNull();
+    expect(button("More from Studio B").getAttribute("aria-busy")).toBe("true");
+    await act(async () => { await reply("next-duty", "later", "Later duty"); });
+    await later.promise;
+    act(() => button("Refresh Studio B").click());
+    expect(host.querySelector("[role=status]")).toBeNull();
+    await act(async () => { await reply(undefined, "first", "Updated duty", "next-duty"); });
+    expect(host.textContent).toContain("Later duty");
+    expect(button("Refresh Studio B").getAttribute("aria-busy")).toBe("true");
+    await act(async () => { await reply("next-duty", "later", "Later duty"); });
+    await refreshed.promise;
+    expect(host.textContent).toContain("Later duty");
+    expect(button("Refresh Studio B").disabled).toBe(false);
+  } finally {
+    first.dispose(); refreshed.dispose(); later.dispose();
+    act(() => render(null, host)); host.remove(); data.retireReadOwner();
+  }
+});

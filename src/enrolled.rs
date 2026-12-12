@@ -185,6 +185,8 @@ struct Grant {
 #[serde(deny_unknown_fields)]
 struct PageRequest {
     cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    awaiting_human: bool,
 }
 
 fn digest(secret: &str) -> String {
@@ -275,6 +277,7 @@ async fn page<O: Owner>(
         Command::ThreadList(ThreadListArgs {
             limit: Some(LIMIT),
             cursor: request.cursor,
+            awaiting: request.awaiting_human.then(|| "human".to_owned()),
             ..Default::default()
         }),
     )

@@ -1,4 +1,5 @@
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
+import { PageRun } from "./page-run";
 import { ThreadPanelReads } from "./thread-panel-reads";
 import { ArtifactFiles } from "./artifacts";
 import { ThreadExporter, type PageFileEffects } from "./thread-export";
@@ -581,6 +582,7 @@ export class ShellboyData {
   /** Retire the selected store after an explicit grant denial. */
   retireReadOwner(): void {
     batch(() => {
+      this.awaitingHuman.deny();
       this.retireOwnerIndex();
       this.stop();
     });
@@ -643,6 +645,41 @@ export class ShellboyData {
   }
 
   // ---- tracking ----
+
+  readonly awaitingHuman = new PageRun<ThreadSummary>(this, row => row.thread_id, "Invalid human attention continuation");
+  private awaitingHumanRefs = 0;
+
+  acceptedAwaitingThread(thread: ThreadContext): ThreadSummary | undefined {
+    const page = this.awaitingHuman.state.peek();
+    if (thread.owner !== this.ownerContext || this.awaitingHumanRefs === 0 || page.error || !page.transportReady) return;
+    return page.items.find(row => row.thread_id === thread.threadId);
+  }
+
+  trackAwaitingHuman(): Handle {
+    if (++this.awaitingHumanRefs === 1) {
+      if (!this.awaitingHuman.resume()) this.awaitingHuman.observeOwner(notify => {
+        let seen = this.listHint.peek();
+        const close = effect(() => {
+          const hint = this.listHint.value;
+          if (hint === seen) return;
+          seen = hint;
+          untracked(notify);
+        });
+        return { close };
+      }, async (cursor, cancel, lease) => {
+        const out = await this.operations.threadList({ order: "created", limit: PAGE_LIMIT, awaiting: "human", ...(cursor !== undefined && { cursor }) },
+          { cancel, retain: { scope: LIST_READ_SCOPE, lease } });
+        return out.ok ? { ok: true, value: { page: out.value } } : out;
+      });
+      this.scheduleWatch();
+    }
+    let closed = false;
+    return { close: () => {
+      if (closed) return;
+      closed = true;
+      if (--this.awaitingHumanRefs === 0) { this.awaitingHuman.cool(); this.scheduleWatch(); }
+    } };
+  }
 
   /** Show the Thread list: re-read on list hints until the handle is closed. */
   trackThreadList(): Handle {
@@ -1273,7 +1310,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
-      list: this.listRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
+      list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
   }
 
