@@ -13,3 +13,11 @@ accepted cut, not to the loading or unsupported state.
 Do not use the surface to admit a Thread, qualify a publication, bind viewport
 or body observation, or own phone visibility. The screen binding supplies those
 facts and callbacks, including return focus for the sheets.
+
+With footer Apps, the surface declares one composite extent for the fixed
+Conversation column: history placeholders, status and stop note, unconfirmed
+send, composer and its recovery/outbox/queue, and the compact panel opener.
+Put new in-flow neighbors of History in that block, not beside it. The bound
+History viewport declares its own minimum; its rows and banners scroll inside
+it. Out-of-flow announcements, diagnostics and inspector sheets are not part
+of the composite extent.

@@ -586,7 +586,7 @@ describe("Conversation live text", () => {
     }
     expect(box.textContent).toContain("word word word");
     expect(box.textContent).toContain("Writing");
-    expect(el.querySelector(".convo > .conversation-status")?.textContent).toContain("Running");
+    expect(el.querySelector(".conversation-column-chrome > .conversation-status")?.textContent).toContain("Running");
     expect(box.querySelector(".conversation-status")).toBeNull();
     expect(el.querySelectorAll(".conversation-status")).toHaveLength(1);
   });

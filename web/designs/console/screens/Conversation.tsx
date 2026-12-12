@@ -1651,6 +1651,7 @@ function ConversationContent({ model, ownerLabel, inspectorTabs = defaultConsole
     else model.openModelPicker();
   };
   const diagnostic = win?.diagnostic.value;
+  const historyFallback = !model.historySupported ? "unsupported" : !win ? "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
   const jumpQueued = (id: string) => {
@@ -1663,9 +1664,10 @@ function ConversationContent({ model, ownerLabel, inspectorTabs = defaultConsole
   return <RequestShellStop.Provider value={requestShellStop}>
     <ConversationSurfaceView t={t} root={root} admitted={!!handle} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
-      history={handle ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
+      history={handle && !historyFallback ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
         <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} /></PhoneMessageActions.Provider>
       </OpenPhonePanelIfHidden.Provider> : undefined}
+      historyFallback={historyFallback && <ConversationHistoryView t={t} history={{kind: historyFallback}} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} />}
       unconfirmed={handle && <UnconfirmedSendNotice model={model} />}
       composer={handle && <><ConversationOutbox model={model} /><QueuedConversationMessages model={model} /><ConversationComposer model={model} allowImages allowStop
