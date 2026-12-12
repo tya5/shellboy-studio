@@ -41,8 +41,15 @@ async function exchangeToken(token: string): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  await showAuthMode();
   const standalone = location.pathname.startsWith("/standalone/");
+  // Install Studio from the origin root even before login; standalone Apps own their manifests.
+  if (!standalone) {
+    const manifest = document.createElement("link");
+    manifest.rel = "manifest";
+    manifest.href = "/assets/manifest.webmanifest";
+    document.head.append(manifest);
+  }
+  await showAuthMode();
   const pair = standalone ? null : /^#pair=([a-f0-9]{64})$/.exec(location.hash);
   if (pair?.[1]) {
     history.replaceState(null, "", location.pathname);
@@ -128,10 +135,6 @@ async function main(): Promise<void> {
     if (launch) data.start();
     return;
   }
-  const manifest = document.createElement("link");
-  manifest.rel = "manifest";
-  manifest.href = "/assets/manifest.webmanifest";
-  document.head.append(manifest);
   let unmount: (() => void) | undefined;
   let mounted: string | undefined;
   // Switching design replaces it in place. Its folder is fetched once, on selection.
