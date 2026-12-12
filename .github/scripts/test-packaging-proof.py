@@ -43,6 +43,8 @@ class DraftReleaseTests(unittest.TestCase):
         }
         '''
         approved = "# Release v0.9.1\n\n$(not a command) and `Markdown`\n\n### Examples\n\nDraft: ordinary feature copy."
+        relative = "development/third-party-notices.md"
+        approved += f"\n\n[Notices]({relative})\n[Licenses]({relative})\n"
         cases = [
             ("", "v0.5.1", approved, "Missing verified Core tag"),
             ("v0.23.0", "", approved, "Missing verified Services tag"),
@@ -87,8 +89,14 @@ class DraftReleaseTests(unittest.TestCase):
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         body = (root / "captured-body").read_bytes()
-                        provenance = f"Desktop bundles include Shellboy Core {core} and Shellboy Services {services}."
-                        self.assertTrue(body.startswith((approved + "\n\n" + provenance).encode()))
+                        pinned = f"https://github.com/{REPO}/blob/{env['RELEASE_TAG']}/docs/{relative}"
+                        for label in ("Notices", "Licenses"):
+                            self.assertIn(f"[{label}]({pinned})".encode(), body)
+                        self.assertNotIn(f"]({relative})".encode(), body)
+                        self.assertNotIn(b"Draft. Built from tag", body)
+                        self.assertNotIn(b"Desktop packages checked on real devices: not recorded", body)
+                        print("RELEASE_BODY_OK")
+                        print("RELEASE_DRAFT_OK")
 
 
 class ProofTests(unittest.TestCase):
