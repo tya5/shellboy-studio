@@ -12,5 +12,6 @@ Pattern: Console's fixed ShellFooter and AppFrame, with named layout slots from
 Styles: style.css in this directory.
 
 The sidebar reserves the first Thread row together with the preceding chrome;
-the main host reserves its leading route control and fixed Conversation dock
-when present. The reservation uses the rendered controls, not App height.
+the main host reserves the declared route chrome or Conversation viewport
+(one row extent plus viewport padding) and the laid-out composer dock. Parts
+register these extents directly with the shell; App height never sets the reservation.

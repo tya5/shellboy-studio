@@ -1,3 +1,4 @@
+import { useShellExtent } from "../system/shell-extent";
 import { useRef } from "preact/hooks";
 import type { ComponentChildren, ComponentProps, Ref } from "preact";
 import { formatRoute, readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
@@ -48,17 +49,20 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
   sheetLabel?: string | undefined; focusSheetClose: boolean;
   shellStop?: ShellStopTarget | undefined; closeShellStop(): void; returnShellFocus(): HTMLElement | null; confirmShellStop(executionId: string): void;
 }) {
+  const emptyExtent = useShellExtent<HTMLButtonElement>("leading");
+  const dockExtent = useShellExtent<HTMLDivElement>("block");
+  const footerExtent = useShellExtent<HTMLDivElement>("block");
   return <>
     <div ref={root} class="convo" data-conversation-panel={panelView.kind}>
       {diagnostic ? <output hidden data-window-diagnostic="true"
         data-reason={diagnostic.reason} data-generation={diagnostic.generation}
         data-revision={diagnostic.revision ?? ""} data-owner-epoch={diagnostic.ownerEpoch} /> : null}
       {admitted ? history : <EmptyState role="empty.noThread" title={t("convo.noThread")} body={t("convo.noThreadBody")}>
-        <Button variant="primary" onClick={createThread}>{t("action.new")}</Button>
+        <Button variant="primary" buttonRef={emptyExtent} onClick={createThread}>{t("action.new")}</Button>
       </EmptyState>}
       {status}
-      {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
-      {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
+      {admitted ? <>{unconfirmed}<div class="dock" ref={dockExtent}>{composer}</div></> : null}
+      {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer" ref={footerExtent}><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
     </div>
     {panelView.kind === "docked" && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
       width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}

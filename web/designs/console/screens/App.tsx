@@ -7,7 +7,7 @@ import { MessageExternalImages } from "../system/components/Message";
 import { ThreadInstructionsBinding } from "./thread-settings-destination";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { SchedulerContext } from "../system/scheduler-context";
-import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
+import { AppFrame, AppSidebar, AppSidebarBand, AppSidebarTools, AppSidebarListStatus, AppSidebarOccurrence, sidebarLinkId } from "./AppFrame";
 import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, transitionFrame, type SidebarPosition } from "./app-frame-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
@@ -397,16 +397,17 @@ function AppSurface({ context }: { context: DesignContext }) {
   </Notice>;
   if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
+  const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
   const sidebarParts: Record<SidebarPart, () => ComponentChildren> = {
     "thread-tools": () => <>
-      <div class="side-search">
+      <AppSidebarTools>
         <div class="side-controls">
           <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
           <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={activeFilters.length} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
           <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
         </div>
         <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
-      </div>
+      </AppSidebarTools>
       {threadSelection.bar()}
     </>,
     "thread-list": () =>
@@ -434,7 +435,7 @@ function AppSurface({ context }: { context: DesignContext }) {
               const { summary: live } = presentation;
               const id = live.thread_id;
               const unread = model.sidebarUnread(live);
-              return <AppSidebarOccurrence key={occurrence} node={node} presentation={presentation} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
+              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} flat={flat} selected={sidebarSelected} t={t} lang={model.lang.value}
                 unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
                 onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                 onSelect={() => setDrawer(false)}

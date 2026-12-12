@@ -1,3 +1,4 @@
+import { useShellExtent } from "../system/shell-extent";
 import type { ComponentChildren } from "preact";
 import type { StartupStage } from "../../../data/src/protocol";
 import type { StartupProgressRecord } from "../../../data/src/startup-progress";
@@ -12,7 +13,8 @@ import { transitionAppConnection, type AppConnectionState, type projectAppConnec
 type View = ReturnType<typeof projectAppConnection>;
 
 export function AppConnectionFooter({ view: { status, refusal }, t, coreStatus }: { view: View; t: Translate; coreStatus?: ComponentChildren }) {
-  return <footer class={`status${status === "connected" ? "" : " status-attention"}`}>
+  const extent = useShellExtent<HTMLElement>("block");
+  return <footer ref={extent} class={`status${status === "connected" ? "" : " status-attention"}`}>
     {status === "connected" && coreStatus ? coreStatus : <StatusMark feedback
       status={status === "connected" ? "completed" : status === "disconnected" || status === "mismatch" ? "recovery" : "waiting"}
       label={t(`conn.${status}`)} />}
