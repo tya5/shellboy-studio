@@ -264,10 +264,11 @@ If you lose a paired device, revoke its access in the Tailscale admin console fi
 
 After pairing, use the phone browser at the same private HTTPS address. Open the Thread sidebar to navigate, then **Thread panel** to switch between Decisions, Activity, and Thread. Keep Studio and the private tunnel running on the host; the phone is a browser client, not a separate Core installation.
 
-## Read another Studio's Thread list
+## Read Threads from another Studio
 
-This opt-in standalone bridge API is separate from phone pairing. It reads one
-other Studio's Thread list; there is no owner picker or merged list in Console.
+Enrolling another standalone Studio is opt-in and separate from phone pairing.
+Console keeps its Threads in a separate sidebar section; the local and enrolled
+lists are not merged.
 
 1. Start the remote standalone Studio with `--enrolled-read-issuer`. Start the
    laptop's standalone Studio with `--enrolled-read-upstream https://REMOTE-HOST`,
@@ -280,12 +281,17 @@ other Studio's Thread list; there is no owner picker or merged list in Console.
    `POST /enrolled-read/connect` with JSON `{ "code": "<one-use code>" }`.
    The laptop bridge keeps the remote grant in memory, bound to that laptop
    browser session; it does not expose the bearer to the page.
-4. In the same laptop session, `POST /enrolled-read/thread-list` with JSON `{}`
-   for the first page. The response identifies the remote Studio origin and
-   returns up to 50 Thread summaries in `page`. Continue only when
-   `page.next_cursor` is present and not `null`; pass that value as `cursor` in
-   the next request. This grant cannot read conversations or write, send,
-   or run actions on the remote Core.
+4. In Console, open the enrolled owner's section in the Thread sidebar and select a
+   Thread to see its read-only History. The composer shows the owner; sending and
+   running actions on the enrolled owner are unavailable. **Refresh** updates that
+   owner's list and its History if its conversation is selected.
+
+For a direct list-only request in the same laptop session, send
+`POST /enrolled-read/thread-list` with JSON `{}` for the first page. The response
+identifies the remote Studio origin and returns up to 50 Thread summaries in
+`page`. Continue only when `page.next_cursor` is present and not `null`; pass
+that value as `cursor` in the next request. This endpoint only returns Thread
+summaries; it does not return History or perform writes.
 
 To revoke, sign in to the issuing Studio and `POST /enrolled-read/revoke` from
 its authenticated same-origin session. The next laptop Thread-list read returns
@@ -537,14 +543,16 @@ Studio はループバックのまま、別の端末から届くプライベー�
 
 ペアリング後はスマホのブラウザで同じ非公開 HTTPS アドレスを使います。スレッド一覧から会話を開き、**スレッドパネル** で **判断**、**動作**、**スレッド** を切り替えます。ホスト側で Studio と非公開トンネルを動かしておいてください。スマホに Core を別途インストールする必要はありません。
 
-### 別の Studio のスレッド一覧を読む
+### 別の Studio のスレッドを読む
 
-スマホとのペアリングとは別の、スタンドアロン Studio のブリッジ API です。別の Studio 一台のスレッド一覧だけを読み取れます。Console には所有者を切り替える画面や統合一覧はありません。
+スマホとのペアリングとは別に、別のスタンドアロン Studio 一台を登録できます。Console のサイドバーでは、この Studio と登録先のスレッドが別々のセクションに表示されます。一覧は統合されません。
 
 1. 接続先の Studio は `--enrolled-read-issuer`、ノート PC 側は `--enrolled-read-upstream https://REMOTE-HOST` を指定して起動します。接続先にはパスを含まない非公開 HTTPS オリジンを指定し、両方で認証を有効にします。
 2. 接続先にサインインし、同じオリジンの認証済みセッションから `POST /enrolled-read/issue` で一回限りの `code` を発行します。有効時間は 120 秒です。コードを公開しないでください。
 3. ノート PC 側にサインインし、そのセッションから `POST /enrolled-read/connect` に JSON `{ "code": "<発行したコード>" }` を送ります。許可のトークンはブリッジのメモリ内に保持され、ページには渡りません。
-4. ノート PC 側の同じセッションから `POST /enrolled-read/thread-list` に初回は `{}` を送ります。応答には接続先のオリジンと、最大 50 件のスレッド概要を含む `page` が返ります。`page.next_cursor` があり、`null` でない場合だけ、その値を次のリクエストの `cursor` に指定します。会話の読み込み、設定変更、送信や実行はできません。
+4. Console のスレッド一覧で登録先のセクションを開き、スレッドを選ぶと読み取り専用の会話履歴が表示されます。入力欄には接続先が表示され、登録先への送信や実行はできません。**更新** はその接続先の一覧と、その接続先の会話が選択されている場合は会話履歴も更新します。
+
+一覧だけを直接取得するには、ノート PC 側の同じセッションから `POST /enrolled-read/thread-list` に初回は `{}` を送ります。応答には接続先のオリジンと、最大 50 件のスレッド概要を含む `page` が返ります。`page.next_cursor` があり、`null` でない場合だけ、その値を次のリクエストの `cursor` に指定します。このエンドポイントが返すのはスレッドの概要だけです。会話履歴の取得や書き込みは行いません。
 
 取り消すには、発行側の Studio の認証済みセッションから `POST /enrolled-read/revoke` を送ります。ノート PC 側の次の一覧取得は `sign_in_needed` を返します。ノート PC 自身の Core とローカル一覧には影響しません。再接続には新しいコードが必要です。
 

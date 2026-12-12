@@ -60,7 +60,7 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
     { owner: local, label: t("owners.local"), data: model.data,
       open: thread => {
         if (!model.data.acceptedAwaitingThread(thread)) return;
-        batch(() => { owners.select(); model.openThread(thread.threadId); });
+        batch(() => { owners.selectLocal(); model.openThread(thread.threadId); });
         close();
       } },
     { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,

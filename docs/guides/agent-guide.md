@@ -124,7 +124,7 @@ unavailable; do not substitute another request.
 ## Read another Studio's Thread list
 
 Standalone Studio can host a person-enrolled, read-only Thread-list session to
-one configured upstream Studio. See [enrollment and revocation](user-guide.md#read-another-studios-thread-list)
+one configured upstream Studio. See [enrollment and revocation](user-guide.md#read-threads-from-another-studio)
 for the authenticated operator steps (`shellboy-studio guide user` prints the
 bundled copy). This is a bridge API, not an owner picker
 or a way to open another owner's history or send it messages. Do not enroll or
