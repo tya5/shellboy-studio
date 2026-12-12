@@ -108,3 +108,86 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
       listed.dispose(); accepted.dispose(); model.select(); data.retireReadOwner();
     }
   });
+
+test("awaiting observers share one enrolled cut, and only that cut authorizes its exact History", async () => {
+  let unavailable = false, revalidated = false, resumedOld = false, openingLater = false;
+  const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+    if (path === "owner") return { owner: owner.endpoint };
+    if (path === "history" && "thread_id" in args) {
+      if (openingLater && args.thread_id === "ordinary") resumedOld = true;
+      return history(String(args.thread_id));
+    }
+    if (path !== "thread-list") return;
+    if (!("awaiting_human" in args)) return page("ordinary");
+    if (unavailable) return;
+    return "cursor" in args && args.cursor === "awaiting-next" ? page(revalidated ? "revalidated-later-duty" : "later-duty") : page("first-duty", "awaiting-next");
+  });
+  await model.discover();
+  model.enableAwaiting(model.remote.peek()!);
+  const { data, historyView: reader } = model.session.peek()!;
+  const first = data.trackAwaitingHuman(), second = data.trackAwaitingHuman();
+  const initial = signalArrival(() => data.awaitingHuman.state.value.items.find(item => item.thread_id === "first-duty"));
+  const next = signalArrival(() => data.awaitingHuman.state.value.items.find(item => item.thread_id === "later-duty"));
+  const old = signalArrival(() => reader.value.items[0]?.excerpt === "Saved remote text for ordinary" || undefined);
+  const exact = signalArrival(() => reader.value.items[0]?.excerpt === "Saved remote text for later-duty" || undefined);
+  const ordinary = signalArrival(() => data.threadList.value.items.find(row => row.thread_id === "ordinary"));
+  const warmed = signalArrival(() => data.awaitingHuman.state.value.items.find(item => item.thread_id === "revalidated-later-duty"));
+  let reopened: ReturnType<typeof data.trackAwaitingHuman> | undefined;
+  try {
+    await initial.promise;
+    first.close();
+    await data.awaitingHuman.more();
+    await next.promise;
+    model.select(model.remote.peek());
+    await ordinary.promise;
+    model.open("ordinary");
+    await old.promise;
+    model.select();
+    openingLater = true;
+    expect(model.openAwaiting({ owner, threadId: "later-duty" })).toBe(false);
+    expect(model.selected.peek()).toBeUndefined();
+    expect(model.openAwaiting(data.threadContext("later-duty"))).toBe(true);
+    expect(model.title.peek()).toBe("later-duty");
+    await exact.promise;
+    expect(resumedOld).toBe(false);
+    second.close();
+    revalidated = true;
+    reopened = data.trackAwaitingHuman();
+    expect(data.awaitingHuman.state.peek().items.map(row => row.thread_id)).toContain("later-duty");
+    await warmed.promise;
+    unavailable = true;
+    await data.awaitingHuman.refreshPrefix();
+    expect(data.awaitingHuman.state.peek().error).toBeDefined();
+    model.openAwaiting(data.threadContext("first-duty"));
+    expect(model.thread.peek()?.threadId).toBe("later-duty");
+  } finally {
+    initial.dispose(); next.dispose(); old.dispose(); exact.dispose(); ordinary.dispose(); warmed.dispose(); first.close(); second.close(); reopened?.close(); data.retireReadOwner();
+  }
+});
+
+test("the exact target title follows the list that admitted navigation", async () => {
+  const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+    if (path === "owner") return { owner: owner.endpoint };
+    if (path === "history") return history("shared");
+    if (path === "thread-list") return reply({ limit: 50, filters: {}, items: [
+      { ...row("shared"), title: "awaiting_human" in args ? "Awaiting title" : "Renamed ordinary title" },
+    ] });
+  });
+  await model.discover();
+  model.enableAwaiting(model.remote.peek()!);
+  const { data } = model.session.peek()!;
+  const handle = data.trackAwaitingHuman();
+  const awaiting = signalArrival(() => data.awaitingHuman.state.value.items.find(row => row.title === "Awaiting title"));
+  const ordinary = signalArrival(() => data.threadList.value.acceptedRows?.find(row => row.title === "Renamed ordinary title"));
+  try {
+    await awaiting.promise;
+    expect(model.openAwaiting(data.threadContext("shared"))).toBe(true);
+    await ordinary.promise;
+    expect(model.title.peek()).toBe("Awaiting title");
+    handle.close();
+    model.open("shared");
+    expect(model.title.peek()).toBe("Renamed ordinary title");
+  } finally {
+    awaiting.dispose(); ordinary.dispose(); handle.close(); data.retireReadOwner();
+  }
+});

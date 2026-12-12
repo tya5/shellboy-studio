@@ -1,3 +1,4 @@
+import { AwaitingPlacement } from "./Awaiting";
 import { OwnerPicker, RemoteConversation, RemoteThreadList } from "./OwnerSwitch";
 import { resolveConsoleLayout, type SidebarPart } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
@@ -462,15 +463,16 @@ function AppSurface({ context }: { context: DesignContext }) {
           selection={remote ? undefined : threadSelection.start()}
           footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
           <OwnerPicker context={context} />
+          <AwaitingPlacement context={context} close={closeDrawer} />
           {remote ? <RemoteThreadList context={context} owners={remote} close={closeDrawer} /> : layout.leftSidebar.map(part => <Fragment key={part}>{sidebarParts[part]()}</Fragment>)}
         </AppSidebar>
         <div class="main">
           {layout.header.map(part => <Fragment key={part}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
             <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
-            <div class="crumb"><b>{remote ? remote.session.value?.data.threadList.value.items.find(row => row.thread_id === remote.thread.value?.threadId)?.title : title ?? ""}</b></div>
+            <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
             {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
           </header>}</Fragment>)}
-          {remote ? <section class="view" aria-label={t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <>
+          {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <>
           {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
           <div class="alerts">
             <ReleaseNotice context={context} t={t} />

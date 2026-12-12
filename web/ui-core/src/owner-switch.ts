@@ -23,7 +23,14 @@ function enrolledHistory(data: ShellboyData) {
 export class OwnerSwitch {
   readonly remote = signal<OwnerContext | undefined>(undefined);
   readonly selected = signal<OwnerContext | undefined>(undefined);
-  readonly thread = signal<ThreadContext | undefined>(undefined);
+  private readonly target = signal<{ thread: ThreadContext; admittedBy: "list" | "awaiting" } | undefined>(undefined);
+  readonly thread = computed(() => this.target.value?.thread);
+  readonly title = computed(() => {
+    const target = this.target.value, data = this.session.value?.data;
+    if (!data || !target || target.thread.owner !== data.ownerContext) return undefined;
+    const rows = target.admittedBy === "awaiting" ? data.awaitingHuman.state.value.items : data.threadList.value.acceptedRows;
+    return rows?.find(row => row.thread_id === target.thread.threadId)?.title;
+  });
   readonly session = signal<({ data: ShellboyData; sidebar?: Handle } & ReturnType<typeof enrolledHistory>) | undefined>(undefined);
   readonly signInNeeded = signal(false);
 
@@ -60,14 +67,34 @@ export class OwnerSwitch {
         batch(() => { this.deny(); this.signInNeeded.value = true; });
       }),
     });
-    this.session.value = { data, ...enrolledHistory(data), sidebar: data.trackThreadList() };
+    this.session.value = { data, ...enrolledHistory(data), sidebar: this.selected.peek() === owner ? data.trackThreadList() : undefined };
     data.start();
+  }
+
+  enableAwaiting(owner: OwnerContext) {
+    if (this.remote.peek() !== owner || this.session.peek()) return;
+    batch(() => {
+      this.signInNeeded.value = false;
+      this.start(owner);
+    });
+  }
+
+  openAwaiting(thread: ThreadContext): boolean {
+    const session = this.session.peek();
+    if (!session?.data.acceptedAwaitingThread(thread)) return false;
+    batch(() => {
+      const switching = this.selected.peek() !== thread.owner;
+      this.selected.value = thread.owner;
+      if (switching) session.sidebar = session.data.trackThreadList();
+      this.openQualified(session, thread, "awaiting", switching);
+    });
+    return true;
   }
 
   private deny() {
     const session = this.session.peek();
     this.session.value = undefined;
-    this.thread.value = undefined;
+    this.target.value = undefined;
     session?.history.deny();
     session?.data.retireReadOwner();
     session?.sidebar?.close();
@@ -83,17 +110,23 @@ export class OwnerSwitch {
 
   open(threadId: string) {
     const session = this.session.peek();
-    if (!this.selected.peek() || !session?.data.threadList.peek().items.some(row => row.thread_id === threadId)) return;
-    if (this.thread.peek()?.threadId === threadId) { session.history.reread(); return; }
-    const { data, history } = session;
-    const thread = data.threadContext(threadId);
-    batch(() => {
-      this.thread.value = thread;
-      history.observe(thread, async (_cursor, cancel, lease) => {
-        const args = { before: 49, after: 0, excerpt_chars: 4000 };
-        const out = await data.operations.historyWindow(thread, args, { cancel, retain: { scope: threadId, lease } });
-        return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
-      });
+    if (!this.selected.peek() || !session?.data.threadList.peek().acceptedRows?.some(row => row.thread_id === threadId)) return;
+    batch(() => this.openQualified(session, session.data.threadContext(threadId), "list"));
+  }
+
+  private openQualified({ data, history }: NonNullable<OwnerSwitch["session"]["value"]>, thread: ThreadContext,
+    admittedBy: "list" | "awaiting", switching = false) {
+    const { threadId } = thread;
+    const sameThread = this.thread.peek()?.threadId === threadId;
+    this.target.value = { thread, admittedBy };
+    if (sameThread) {
+      if (!switching || !history.resume()) history.reread();
+      return;
+    }
+    history.observe(thread, async (_cursor, cancel, lease) => {
+      const args = { before: 49, after: 0, excerpt_chars: 4000 };
+      const out = await data.operations.historyWindow(thread, args, { cancel, retain: { scope: threadId, lease } });
+      return out.ok ? { ok: true, value: { page: { items: [{ items: out.value.items, total: out.value.total }] } } } : out;
     });
   }
 }

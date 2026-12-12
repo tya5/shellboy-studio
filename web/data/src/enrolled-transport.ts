@@ -30,8 +30,9 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       if (frame.t === "cancel") { abort(frame.id); return true; }
       if (frame.t !== "call") return false;
       const args = frame.args as Record<string, unknown> | undefined;
-      const route = frame.command === "thread.list" && args?.order === "created" && !args.state && !args.archived && !args.parent && !args.thread_ids
-        ? { path: "thread-list", body: { cursor: args.cursor } }
+      const route = frame.command === "thread.list" && args?.order === "created" && Object.keys(args).every(key => ["order", "limit", "cursor", "awaiting"].includes(key))
+        && args.limit === 50 && (args.awaiting === undefined || args.awaiting === "human")
+        ? { path: "thread-list", body: { cursor: args.cursor, ...(args.awaiting === "human" && { awaiting_human: true }) } }
         : frame.command === "history.window" && typeof args?.thread_id === "string" && args.before === 49 && args.after === 0 && args.excerpt_chars === 4000
           ? { path: "history", body: { thread_id: args.thread_id } } : undefined;
       if (!route) {
