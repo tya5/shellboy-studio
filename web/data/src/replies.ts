@@ -22,7 +22,7 @@ export class ReplyPages {
   observe(thread: string): () => void {
     const observeSide = (side: ReplySide) => this.runs[side].observe(thread, async (cursor, cancel, lease) => {
       const filter = side === "owed_by" ? { owed_by: thread } : { asked_by: thread };
-      const out = await this.data.operations.messageList(filter, cursor, { cancel, retain: { scope: thread, lease } });
+      const out = await this.data.operations.messageList(filter, cursor, { context: this.data.threadContext(thread), cancel, retain: { scope: thread, lease } });
       return out.ok ? { ok: true, value: { page: out.value } } : out;
     });
     const stopOwed = observeSide("owed_by");

@@ -673,17 +673,14 @@ export class Operations {
   ): Promise<Outcome<T>> {
     const { retain, cancel, context, ...options } = read ?? {};
     const session = mutation ? undefined : this.session;
-    const wireThread = isObject(args) ? [args.thread_id, args.owed_by_thread_id, args.asked_by_thread_id]
-      .find((id): id is string => typeof id === "string") : undefined;
-    const thread = context ?? (session && wireThread !== undefined ? { owner: session.owner, threadId: wireThread } : undefined);
+    if (context && context.owner !== session?.owner)
+      return { ok: false, error: { kind: "not_applied", message: "Read belongs to a different owner context" } };
     const source: ReadProvenance | undefined = session && {
-      owner: session.owner, ...(thread && { thread }), generation: session.generation(), availability: session.availability(),
+      owner: session.owner, ...(context && { thread: context }), generation: session.generation(), availability: session.availability(),
     };
-    if (context && (context.owner !== session?.owner || (wireThread !== undefined && context.threadId !== wireThread)))
-      return { ok: false, error: { kind: "not_applied", message: "Read belongs to a different Thread context" } };
     const settle = (out: Outcome<T>): Outcome<T> => {
       if (!source || !session) return out;
-      if (out.ok && source.generation !== session.generation())
+      if (source.generation !== session.generation())
         return { ok: false, error: { kind: "cancelled", message: "Read session retired" }, source };
       return { ...out, source };
     };

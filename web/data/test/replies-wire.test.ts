@@ -11,7 +11,7 @@ it("qualifies the owed page by the recipient and preserves the saved CLI sender"
   transport.push({ t: "hello", bridge_version: "test", data_dir: "/synthetic", owner: connected });
   const row = { message_id: "m", asked_by: null, created_at: "2026-01-01T00:00:00Z",
     sender: { kind: "external_cli", label: "tool" }, recipient: { kind: "thread", thread_id: "t" }, excerpt: "Review" };
-  const read = data.operations.messageList({ owed_by: "t" });
+  const read = data.operations.messageList({ owed_by: "t" }, undefined, { context: data.threadContext("t") });
   await flush(); transport.ok(transport.calls("message.list").at(-1)!.id, { items: [row] });
   expect(await read).toEqual({ ok: true, value: { items: [row], limit: 16, filters: { owed_by_thread_id: "t", asked_by_thread_id: null } }, ownerOperationId: "op",
     source: { owner: data.ownerContext, thread: data.threadContext("t"), availability: "connected", generation: expect.any(Number) } });

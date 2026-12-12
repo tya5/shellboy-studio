@@ -18,7 +18,7 @@ function owner(endpoint: string) {
   return { data, transport, hello, thread: data.threadContext("same") };
 }
 
-it("keeps the named cached read separate and rejects a result delivered before session retirement", async () => {
+it.each(["success", "refusal", "invalid"])("isolates the cached read and retires a delivered %s", async delivery => {
   const a = owner("ws://laptop.example/ws");
   const b = owner("wss://mini.example/ws");
   const lease = new ReadLease(true);
@@ -39,16 +39,19 @@ it("keeps the named cached read separate and rejects a result delivered before s
     expect(b.transport.calls("thread.get")).toHaveLength(1);
     expect(await read(a, b.thread)).toMatchObject({ ok: false, error: { kind: "not_applied" } });
 
-    a.data.reads.invalidate("same");
+    a.transport.push({ t: "changed", thread_ids: ["same"], list: false, config_changed: false });
     const old = read(a);
     // The Link accepts the frame now; the awaiting data-source continuation has not settled yet.
-    a.transport.ok(a.transport.calls("thread.get")[1]!.id, details("same", { title: "Retired result" }));
+    const oldId = a.transport.calls("thread.get")[1]!.id;
+    if (delivery === "success") a.transport.ok(oldId, details("same", { title: "Retired result" }));
+    else if (delivery === "refusal") a.transport.ownerError(oldId, "not_found");
+    else a.transport.okRaw(oldId, {});
     a.transport.drop();
     expect(a.data.availability.value).toBe("connecting");
     expect(b.data.availability.value).toBe("connected");
     a.transport.open();
     a.hello();
-    expect(await old).toMatchObject({ ok: false, error: { kind: "cancelled", message: "Read session retired" }, source: { thread: a.thread } });
+    expect(await old).toMatchObject({ ok: false, error: { kind: "cancelled" }, source: { thread: a.thread } });
     const fresh = read(a);
     a.transport.ok(a.transport.calls("thread.get")[2]!.id, details("same", { title: "New Laptop work" }));
     await expectTitle(fresh, a.thread, "New Laptop work");
