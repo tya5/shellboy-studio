@@ -1,6 +1,6 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
-import { ViewportGeometry } from "./viewportGeometry";
+import { ViewportGeometry } from "../../../ui-core/src/viewport-geometry";
 import { Fragment, type ComponentChildren, type RefCallback } from 'preact';
 import { canonicalSavedItemKey } from "../../../ui-core/src/conversation-items";
 import type { PendingOwnMessage } from '../../../ui-core/src/model';
