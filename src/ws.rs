@@ -312,6 +312,7 @@ pub async fn session<O: Owner>(
                         config_changed: pending.config_changed,
                         index_changed: pending.index_changed,
                         retention_changed: pending.retention_changed,
+                        summaries: pending.summaries,
                     }).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {

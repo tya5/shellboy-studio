@@ -67,6 +67,14 @@ pub enum OwnerEvent {
     Restarted,
 }
 
+/// One in-flight Core page. Coalescing may discard it and retain only hints.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SummaryPage {
+    pub from: String,
+    pub to: String,
+    pub changes: Vec<shellboy_protocol::event_reply::EventChange>,
+}
+
 /// A failure of the bridge itself (not an owner reply).
 #[derive(Debug, Serialize)]
 pub struct BridgeError {
@@ -145,6 +153,8 @@ pub enum ServerFrame {
         config_changed: bool,
         index_changed: bool,
         retention_changed: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        summaries: Option<SummaryPage>,
     },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):
     /// a gap qualifies the held text, not whether the attempt was adopted.

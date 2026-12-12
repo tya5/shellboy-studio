@@ -1860,3 +1860,55 @@ it("publishes sidebar Empty only for the settled complete accepted cut", async (
     expect(view()).toMatchObject({ loaded: true, complete: false, emptyAllowed: false, nextCursor: undefined });
   } finally { empty.dispose(); sidebar.close(); data.stop(); }
 });
+
+it("publishes a joined sidebar image without a list read and reconciles a lost segment", async () => {
+  const { data, t, db } = await setup({ capabilities: ["events.thread_summary"] });
+  const idle = summary("lead", { activity: "idle" });
+  db.threads.lead = idle;
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+    call.command === "thread.list" && (call.args as { thread_ids?: string[] }).thread_ids?.includes("lead") === true;
+  const childRead = (call: ReturnType<FakeTransport["calls"]>[number]) =>
+    call.command === "thread.list" && (call.args as { parent?: string }).parent === "other";
+  respondAsOwner(t, db, call => !exact(call) && !childRead(call));
+  const baseline = t.request("thread.list", exact);
+  const list = data.trackThreadList();
+  const firstChild = t.request("thread.list", childRead);
+  const children = data.trackParentChildren(data.threadContext("other"), "exclude");
+  const sidebar = (activity: string) => signalArrival(() => data.threadList.value.items[0]?.activity === activity ? true : undefined);
+  let stop = () => {};
+  try {
+    const base = await baseline;
+    const initial = sidebar("idle");
+    t.ok(base.id, { items: [idle], change_cursor: "one" });
+    await initial.promise;
+    const child = await firstChild;
+    expect(data.threadList.value.items).toMatchObject([{ thread_id: "lead", activity: "idle" }]);
+    const publications: string[] = [];
+    stop = effect(() => {
+      const cut = data.threadList.value;
+      publications.push(cut.loading ? "loading" : cut.items[0]?.activity ?? "empty");
+    });
+    const reads = () => t.calls("thread.list").filter(call => exact(call) || indexBand("main")(call)).length;
+    const before = reads();
+    const image = (from: string, to: string, activity: string) => t.push({
+      t: "changed", thread_ids: ["lead"], list: true, config_changed: false,
+      summaries: { from, to, changes: [{ thread_id: "lead", summary: { ...idle, activity } }] },
+    });
+    const running = sidebar("running");
+    const replanChild = t.request("thread.list", childRead);
+    image("one", "two", "running");
+    await running.promise;
+    expect(publications).toEqual(["idle", "running"]);
+    expect(reads()).toBe(before);
+    t.ok(child.id, { items: [] });
+    t.ok((await replanChild).id, { items: [] });
+    const recovery = t.request("thread.list", exact);
+    image("lost", "later", "tools");
+    const requested = await recovery;
+    expect(data.threadList.value.items[0]?.activity).toBe("running");
+    const settled = sidebar("tools");
+    t.ok(requested.id, { items: [{ ...idle, activity: "tools" }], change_cursor: "later" });
+    await settled.promise;
+    expect(data.threadList.value.items[0]?.activity).toBe("tools");
+  } finally { stop(); children.close(); list.close(); data.stop(); }
+});

@@ -313,7 +313,18 @@ const decodeDeleteSetPreview = (ids: readonly string[]): Decoder<ThreadDeleteSet
   return { ok: true, value: v as unknown as ThreadDeleteSetPreview };
 };
 
-const decodeThreadPage = pageOf<ThreadSummary, ThreadListFilters>(summaryProblem, recordFilters.threads);
+const threadPage = pageOf<ThreadSummary, ThreadListFilters>(summaryProblem, recordFilters.threads);
+const decodeThreadPage: Decoder<Page<ThreadSummary, ThreadListFilters>> = raw => {
+  const page = threadPage(raw);
+  if (page.ok && isObject(raw) && typeof raw.change_cursor === "string" && raw.change_cursor) {
+    page.value.change_cursor = raw.change_cursor;
+  }
+  return page;
+};
+
+export function decodeSummaryImage(raw: unknown): ThreadSummary | undefined {
+  return summaryProblem(raw) === undefined ? raw as ThreadSummary : undefined;
+}
 /** Optional Core list (protocol 43): omitted when empty, else `{message_id, blocking_message_id}` pairs. */
 const validAwaitingOwnAsk = (replies: unknown): boolean => {
   if (!isObject(replies) || replies.awaiting_own_ask === undefined) return true;

@@ -46,6 +46,7 @@ type Event<C> =
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
   | { type: "revise"; revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean }
+  | { type: "summary-image"; replace: (value: C) => C; edits: ReadonlyMap<string, DisplayLease> }
   | { type: "qualification-failed"; error: OpError };
 type Effect<C> =
   | { type: "start"; demand: Demand<C> }
@@ -171,6 +172,13 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
           cut: { ...next.cut, value, complete: !event.incomplete && next.cut.complete, keyed: keyed.leases } });
         effects.push({ type: "close", leases: keyed.released });
       } else if (event.edits) effects.push({ type: "close", leases: [...event.edits.values()].filter((lease): lease is DisplayLease => !!lease) });
+      break;
+    case "summary-image":
+      if (next.cut && canStart(next.mode) && !next.current && !next.invalidated && !next.error) {
+        const keyed = editLeases(next.cut.keyed, event.edits);
+        update({ cut: { ...next.cut, value: event.replace(next.cut.value), keyed: keyed.leases } });
+        effects.push({ type: "close", leases: keyed.released });
+      } else effects.push({ type: "close", leases: [...event.edits.values()] });
       break;
     case "qualification-failed":
       if (next.cut && next.mode.attachment === "active") update({ error: event.error });

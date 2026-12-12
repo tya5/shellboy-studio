@@ -133,7 +133,7 @@ export type ServerFrame =
   | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean }
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
   | { t: "attempt_end"; thread_id: string; attempt_id: string; reply_id?: string; outcome: "adopted" | "not_adopted"; output_limit?: AttemptOutputLimit | null; seq: number }
@@ -326,6 +326,7 @@ export interface ContextCommand {
 export interface Page<T, Filters = unknown> {
   items: T[];
   next_cursor?: string;
+  change_cursor?: string;
   limit?: number;
   filters?: Filters;
 }
