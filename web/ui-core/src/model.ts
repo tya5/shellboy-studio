@@ -450,7 +450,7 @@ export class AppModel {
       const selected = this.selectedId.value;
       return family && selected && family.threadId === selected ? branchMarks(family, selected) : new Map();
     });
-    this.branchCompare = new BranchCompare(this.ops);
+    this.branchCompare = new BranchCompare(this.ops, this.data.ownerContext);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
       const route = this.route.value;
@@ -638,7 +638,7 @@ export class AppModel {
       if (!this.longReader.value) this.retainToolState(this.conversation.value);
     }));
     this.disposers.push(bindRouteTools({
-      route: this.route, connection: this.connection, data: this.data, selectedId: this.selectedId,
+      route: this.route, connection: this.connection, data: this.data, selectedThreadContext: this.selectedThreadContext,
       setup: this.setup, embedding: this.embedding, insights: this.insights, apps: this.apps, branches: this.branches,
       navigate: route => this.navigate(route),
     }));

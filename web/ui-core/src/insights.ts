@@ -1,7 +1,7 @@
 // Screen logic of Analytics, Resources and Settings: which owner reads run, and when. Reads run on
 // opening a view or on request, never per render, and each has a stated bound.
 import { batch, computed, effect, signal, type Signal } from "@preact/signals-core";
-import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions } from "../../data/src";
+import { Cancel, lostConnection, memoryReadIssue, type MemoryFacts, type ModelListResult, type Operations, type OpError, type Outcome, type ReadOptions, type ThreadContext } from "../../data/src";
 import {
   addCoverage,
   EMPTY_COVERAGE,
@@ -70,7 +70,7 @@ export class UsageWalk {
     private readonly ops: Operations,
     private readonly groupBy: "day" | "hour" | "thread" | "model",
     private readonly period: () => Pick<Period, "since" | "until" | "zone">,
-    private readonly threadId?: string,
+    private readonly context?: ThreadContext,
   ) {}
 
   reset(): void {
@@ -97,7 +97,7 @@ export class UsageWalk {
     const accepted = this.state.peek();
     if (accepted.status !== "done") return;
     this.cancelReplacement();
-    const walk = new UsageWalk(this.ops, this.groupBy, () => bounds, this.threadId);
+    const walk = new UsageWalk(this.ops, this.groupBy, () => bounds, this.context);
     this.replacement = walk;
     await walk.start();
     if (this.replacement !== walk) return;
@@ -156,7 +156,7 @@ export class UsageWalk {
     const p = this.period();
     this.state.value = { ...this.state.peek(), status: "loading", error: undefined, canContinue: false };
     for (let read = 0; read < MAX_WINDOWS; read++) {
-      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.threadId !== undefined && { thread_id: this.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel });
+      const out = await this.ops.usageGet({ group_by: this.groupBy, ...(this.context && { thread_id: this.context.threadId }), timezone: p.zone, since: p.since, until: p.until, limit: GROUP_LIMIT, ...(this.cursor !== undefined && { cursor: this.cursor }) }, { cancel, context: this.context });
       if (generation !== this.generation) return;
       if (!out.ok) {
         // A cursor doesn't survive an owner restart: continuing can't help, only a new walk can.
@@ -400,7 +400,7 @@ type BucketBounds = Pick<Period, "since" | "until" | "zone">;
 interface BucketKey {
   bucket: string;
   owner: string;
-  threadId: string | undefined;
+  context: ThreadContext | undefined;
   admitted?: { epoch: number; bounds: BucketBounds };
 }
 type BucketReading = { state: "reading"; walk: UsageWalk };
@@ -423,11 +423,11 @@ export class Insights {
   private readonly bucketPanel = signal<BucketPanel | undefined>(undefined);
   readonly bucketDrilldown = computed(() => this.bucketPanel.value);
   private readonly ownerScope = signal<string | undefined>(undefined);
-  private readonly drilldownThread = signal<string | undefined>(undefined);
+  private readonly drilldownThread = signal<ThreadContext | undefined>(undefined);
   private readonly disposeDrilldown: () => void;
-  private readonly compactionThread = signal<string | undefined>(undefined);
+  private readonly compactionThread = signal<ThreadContext | undefined>(undefined);
   private readonly compactionRead: EpochReader<CompactionRows, ReadSource<CompactionRows>>;
-  readonly compaction = computed(() => ({ ...this.compactionRead.state.value, threadId: this.compactionThread.value }));
+  readonly compaction = computed(() => ({ ...this.compactionRead.state.value, threadId: this.compactionThread.value?.threadId }));
 
   readonly memory: Signal<ReadState<MemoryFacts>> = signal(nothing);
   readonly storage: Signal<ReadState<StorageFacts>> = signal(nothing);
@@ -458,14 +458,14 @@ export class Insights {
     this.byThread = new UsageReader(epoch, ops, "thread", period);
     this.compactionRead = new EpochReader(() => {
       const thread = this.compactionThread.value;
-      return thread === undefined ? undefined : `${epoch()}:${thread}`;
+      return thread === undefined ? undefined : `${epoch()}:${thread.threadId}`;
     }, emptyCompaction, () => this.readCompaction(this.compactionThread.peek()!, this.sel.peek()));
     this.disposeDrilldown = effect(() => {
       const owner = this.ownerScope.value;
       const epoch = this.epoch.value;
       const admitted = this.rolling.admitted.value;
       const key = this.rolling.selectedKey.value;
-      const threadId = this.drilldownThread.value;
+      const context = this.drilldownThread.value;
       if (!owner || !key) {
         this.clearBucketThreads();
         this.drilldownThread.value = undefined;
@@ -475,13 +475,13 @@ export class Insights {
       const target = hour && admitted ? { epoch, bounds: { since: hour.since, until: hour.until, zone: admitted.zone } } : undefined;
       const prior = this.bucketPanel.peek();
       const old = prior?.key.admitted;
-      const same = prior?.key.owner === owner && prior.key.bucket === key && prior.key.threadId === threadId &&
+      const same = prior?.key.owner === owner && prior.key.bucket === key && prior.key.context?.threadId === context?.threadId && prior.key.context?.owner === context?.owner &&
         old?.epoch === target?.epoch && old?.bounds.since === target?.bounds.since &&
         old?.bounds.until === target?.bounds.until && old?.bounds.zone === target?.bounds.zone;
       if (same) return;
       this.cancelBucketRead(prior);
       const next: BucketPanel = {
-        key: { bucket: key, owner, threadId, admitted: target },
+        key: { bucket: key, owner, context, admitted: target },
         displayed: undefined,
         attempt: { state: "idle" },
       };
@@ -509,7 +509,7 @@ export class Insights {
   }
 
   /** Route activation is the only input that opens period readers. */
-  activate(section: AnalyticsSection | undefined, threadId?: string): void {
+  activate(section: AnalyticsSection | undefined, context?: ThreadContext): void {
     const returning = section !== undefined && this.periodSection === undefined && section === this.lastSection;
     const changed = section !== undefined && section !== this.lastSection;
     this.periodSection = section;
@@ -523,7 +523,7 @@ export class Insights {
       }
       this.epoch.value;
       const rolling = section === "overview" && this.sel.value.kind === "rolling";
-      if (section === "compaction") this.compactionThread.value = threadId;
+      if (section === "compaction") this.compactionThread.value = context;
       this.daily.reconcile(section === "tokens" || section === "compaction" || section === "overview");
       this.byThread.reconcile(section === "threads");
       this.compactionRead.reconcile(section === "compaction");
@@ -615,8 +615,8 @@ export class Insights {
     }
   }
 
-  modelWalk(threadId: string, period: Period): UsageWalk {
-    return new UsageWalk(this.ops, "model", () => period, threadId);
+  modelWalk(context: ThreadContext, period: Period): UsageWalk {
+    return new UsageWalk(this.ops, "model", () => period, context);
   }
 
   /** Owner identity scopes the optional bucket drill-down; list hints do not refresh Analytics. */
@@ -643,10 +643,10 @@ export class Insights {
     });
   }
 
-  setBucketThread(threadId: string | undefined): void {
+  setBucketThread(context: ThreadContext | undefined): void {
     const current = this.bucketDrilldown.peek();
-    if (!current || (threadId !== undefined && !current.displayed?.rows.has(threadId))) return;
-    this.drilldownThread.value = threadId;
+    if (!current || (context && !current.displayed?.rows.has(context.threadId))) return;
+    this.drilldownThread.value = context;
   }
 
   dispose(): void {
@@ -676,8 +676,8 @@ export class Insights {
   private readBucket(panel: BucketPanel, continuation?: UsageWalk): void {
     const bounds = panel.key.admitted?.bounds;
     if (!bounds) return;
-    const { threadId } = panel.key;
-    const walk = continuation ?? new UsageWalk(this.ops, threadId === undefined ? "thread" : "model", () => bounds, threadId);
+    const { context } = panel.key;
+    const walk = continuation ?? new UsageWalk(this.ops, context === undefined ? "thread" : "model", () => bounds, context);
     const attempt: BucketReading = { state: "reading", walk };
     this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt };
     void (continuation ? walk.continue() : walk.start()).then(() => this.settleBucket(attempt));
@@ -716,10 +716,10 @@ export class Insights {
   }
 
   /** One bounded history read; cancelling also removes its source from the reader. */
-  private readCompaction(threadId: string, p: Period): ReadSource<CompactionRows> {
+  private readCompaction(context: ThreadContext, p: Period): ReadSource<CompactionRows> {
     const cancel = new Cancel();
     const state = signal<CompactionRows>({ ...emptyCompaction, status: "loading" });
-    void this.ops.compactList({ thread_id: threadId, since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel }).then(out => {
+    void this.ops.compactList({ thread_id: context.threadId, since: p.since, until: p.until, limit: COMPACTION_ROWS }, { cancel, context }).then(out => {
       if (cancel.cancelled) return;
       state.value = out.ok ? {
         status: "done",
@@ -786,7 +786,7 @@ export class Insights {
   }
 
   /** A Settings section opened. `thread.get` doesn't open the Thread's history. */
-  ensureSettings(section: SettingsSection, threadId: string | undefined): void {
+  ensureSettings(section: SettingsSection, context: ThreadContext | undefined): void {
     const opened = this.showing(`settings:${section}`);
     switch (section) {
       case "index":
@@ -800,14 +800,15 @@ export class Insights {
       case "general":
         return;
       default:
-        if (threadId !== undefined && this.thread.peek().threadId !== threadId) void this.readThread(threadId);
+        if (context && this.thread.peek().threadId !== context.threadId) void this.readThread(context);
     }
   }
 
-  async readThread(threadId: string): Promise<void> {
+  async readThread(context: ThreadContext): Promise<void> {
+    const { threadId } = context;
     const generation = ++this.threadGeneration;
     this.thread.value = { ...this.thread.peek(), threadId, loading: true };
-    const out = await this.ops.threadGet(threadId, { cancel: this.reads });
+    const out = await this.ops.threadGet(threadId, { cancel: this.reads, context });
     if (generation !== this.threadGeneration) return;
     this.thread.value = out.ok ? { threadId, loading: false, value: readThreadSettings(out.value), error: undefined } : { threadId, loading: false, value: undefined, error: out.error };
   }

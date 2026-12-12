@@ -101,7 +101,7 @@ function ModelUsage({ model, threadId, title, onClose, nested = false }: { model
   const t = model.t.value;
   const i = model.insights;
   const period = i.period.value;
-  const walk = useMemo(() => i.modelWalk(threadId, period), [i, threadId, period, i.usageEpoch]);
+  const walk = useMemo(() => i.modelWalk(model.data.threadContext(threadId), period), [i, model, threadId, period, i.usageEpoch]);
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });

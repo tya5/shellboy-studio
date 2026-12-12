@@ -4,6 +4,7 @@ import { BranchCompare, anchorCandidate } from "../src/branch-compare";
 import { readFamily } from "../src/branches";
 import type { Operations } from "../../data/src";
 
+const root = { owner: { endpoint: "test" }, threadId: "a" };
 const family = () => readFamily([{ thread_id: "a", root_thread_id: "a", items: [
   { selection_revision: 1, thread_id: "a", branch_kind: "unknown", tip: { node_id: "a-tip" } },
   { selection_revision: 1, thread_id: "b", parent_thread_id: "a", branch_kind: "fork", divergence: { parent_selection_revision: 1, node_id: "anchor", ordinal: 2 }, tip: { node_id: "b-tip" } },
@@ -21,7 +22,7 @@ function fixture() {
   const ops = Object.fromEntries(["historyWindow"].map(kind => [kind, async (args: any, options: any) => {
     calls.push({ kind, args, cancel: options.cancel }); return handler ? handler(kind, args) : normal(kind, args);
   }])) as unknown as Operations;
-  const c = new BranchCompare(ops);
+  const c = new BranchCompare(ops, root.owner);
   c.context("owner-a/branches/a", true); c.choose("a"); c.choose("b");
   return { c, calls, normal, handle: (fn: typeof handler) => { handler = fn; } };
 }
@@ -39,7 +40,7 @@ describe("limited Branches compare contracts", () => {
     for (const flag of ["familyTruncated", "ancestorsTruncated", "rootParentUnavailable"]) expect(anchorCandidate(a!, b!, { ...f, [flag]: true })).toBeUndefined();
   });
   it("verifies each local ordinal and revision independently with exactly four initial calls", async () => {
-    const { c, calls } = fixture(); await c.refresh(family());
+    const { c, calls } = fixture(); await c.refresh(root, family());
     expect(calls).toHaveLength(4); expect(calls.filter(x => x.args.ordinal !== undefined).map(x => x.args.ordinal)).toEqual([2, 7]);
     expect(c.state.value.sides.map(x => [x.ordinal, x.revision, x.pages.length])).toEqual([[2, "a", 1], [7, "b", 1]]);
     expect(calls.every(x => x.kind === "historyWindow")).toBe(true);
@@ -48,43 +49,43 @@ describe("limited Branches compare contracts", () => {
     const { c, calls } = fixture(); c.choose("b"); c.choose("c"); c.choose("b");
     expect(c.state.value.selected).toEqual(["a", "c"]);
     const f = family(); f.items[1]!.divergence = undefined; f.items[2]!.divergence = undefined;
-    await c.refresh(f); expect(calls).toHaveLength(0); expect(c.state.value.unavailable).toBe(true);
+    await c.refresh(root, f); expect(calls).toHaveLength(0); expect(c.state.value.unavailable).toBe(true);
   });
   it.each(["owner-b", "owner-a/route/new", ""])("cancels and discards delayed anchor success after context %s", async context => {
     const { c, calls, handle, normal } = fixture(); const release: (() => void)[] = [];
     handle((kind, args) => new Promise(resolve => release.push(() => resolve(normal(kind, args)))));
-    const pending = c.refresh(family()); expect(calls).toHaveLength(2);
+    const pending = c.refresh(root, family()); expect(calls).toHaveLength(2);
     c.context(context, context !== ""); for (const done of release) done(); await pending;
     expect(calls).toHaveLength(2); expect(c.state.value.sides).toEqual([]); expect(calls.every(x => x.cancel.cancelled)).toBe(true);
   });
   it("owner ABA and leaving discard late errors without new requests", async () => {
     const { c, calls, handle } = fixture(); const release: (() => void)[] = [];
     handle(() => new Promise(resolve => release.push(() => resolve({ ok: false, error: { message: "late" } }))));
-    const p = c.refresh(family()); c.context("B", true); c.context("owner-a/branches/a", true); c.leave();
+    const p = c.refresh(root, family()); c.context("B", true); c.context("owner-a/branches/a", true); c.leave();
     release.forEach(f => f()); await p; expect(c.state.value.sides).toEqual([]); expect(calls).toHaveLength(2);
   });
   it("keeps two outstanding cancelled calls counted; reentry cannot refill or multiply RPCs", async () => {
     const { c, calls, handle, normal } = fixture(); const release: (() => void)[] = [];
     handle((kind, args) => new Promise(resolve => release.push(() => resolve(normal(kind, args)))));
-    const p = c.refresh(family()); await c.refresh(family()); c.context("B", true); c.choose("a"); c.choose("b"); await c.refresh(family());
+    const p = c.refresh(root, family()); await c.refresh(root, family()); c.context("B", true); c.choose("a"); c.choose("b"); await c.refresh(root, family());
     expect(calls).toHaveLength(2); release.forEach(f => f()); await p;
-    handle(undefined); await c.refresh(family()); expect(calls).toHaveLength(6);
+    handle(undefined); await c.refresh(root, family()); expect(calls).toHaveLength(6);
   });
   it("holds a 4-page/50-row cache and requests one guarded page per explicit more", async () => {
-    const { c, calls } = fixture(); await c.refresh(family()); for (let i = 0; i < 7; i++) await c.more(0);
+    const { c, calls } = fixture(); await c.refresh(root, family()); for (let i = 0; i < 7; i++) await c.more(0);
     expect(c.state.value.sides[0]!.pages).toHaveLength(4); expect(c.state.value.sides[0]!.pages.every(p => p.length === 50)).toBe(true);
     expect(calls).toHaveLength(11); expect(calls.slice(4).every(x => x.args.after === 49 && x.args.expect_node_id)).toBe(true);
   });
   it("rejects changed revisions/unsafe ordinals and never copies left ordinal", async () => {
     const { c, calls, handle, normal } = fixture();
     handle((kind, args) => { const out = normal(kind, args); if (args.ordinal !== undefined) out.value.revision = "changed"; return out; });
-    await c.refresh(family()); expect(c.state.value.sides.every(s => s.error === "pathChanged" && !s.pages.length)).toBe(true);
+    await c.refresh(root, family()); expect(c.state.value.sides.every(s => s.error === "pathChanged" && !s.pages.length)).toBe(true);
     expect(calls).toHaveLength(4);
   });
   it("wrong-side anchor response and unsafe ordinal stop before excerpt RPC", async () => {
     const { c, calls, handle, normal } = fixture();
     handle((kind, args) => { const out = normal(kind, args); out.value.items[0].selection.ordinal = Number.MAX_SAFE_INTEGER + 1; return out; });
-    await c.refresh(family()); expect(calls).toHaveLength(2); expect(c.state.value.sides.every(x => x.error === "anchorUnavailable")).toBe(true);
+    await c.refresh(root, family()); expect(calls).toHaveLength(2); expect(c.state.value.sides.every(x => x.error === "anchorUnavailable")).toBe(true);
   });
 
   it.each(["initial", "busy", "metadata"])("rejects synchronous owner reentry at %s publication before next RPC", async boundary => {
@@ -94,7 +95,7 @@ describe("limited Branches compare contracts", () => {
       const hit = boundary === "initial" ? sides.length > 0 : boundary === "busy" ? sides.some(s => s.busy) : sides.some(s => s.anchor);
       if (!triggered && hit) { triggered = true; c.context("owner-b", true); }
     });
-    try { await c.refresh(family()); expect(triggered).toBe(true); expect(calls).toHaveLength(boundary === "metadata" ? 2 : 0); expect(c.state.value.sides).toEqual([]); } finally { stop(); }
+    try { await c.refresh(root, family()); expect(triggered).toBe(true); expect(calls).toHaveLength(boundary === "metadata" ? 2 : 0); expect(c.state.value.sides).toEqual([]); } finally { stop(); }
   });
 
   it.each(["pair", "leave", "route"])("initial side publication invalidation by %s starts zero RPCs", async boundary => {
@@ -102,24 +103,24 @@ describe("limited Branches compare contracts", () => {
     const stop = effect(() => {
       if (!triggered && c.state.value.sides.length) { triggered = true; if (boundary === "pair") c.choose("b"); else if (boundary === "leave") c.leave(); else c.context("owner-a/another-route", true); }
     });
-    try { await c.refresh(family()); expect(calls).toHaveLength(0); expect(c.state.value.sides).toEqual([]); } finally { stop(); }
+    try { await c.refresh(root, family()); expect(calls).toHaveLength(0); expect(c.state.value.sides).toEqual([]); } finally { stop(); }
   });
 
   it("old settlements cannot clear fresh busy/capacity after owner transition", async () => {
     const { c, calls, handle, normal } = fixture(); const old: (() => void)[] = [];
     handle((kind,args) => new Promise(resolve => old.push(() => resolve(normal(kind,args)))));
-    const pending = c.refresh(family()); c.context("B",true); c.choose("a"); c.choose("b");
+    const pending = c.refresh(root, family()); c.context("B",true); c.choose("a"); c.choose("b");
     old.forEach(f => f()); await pending;
     const fresh: (() => void)[] = [];
     handle((kind,args) => new Promise(resolve => fresh.push(() => resolve(normal(kind,args)))));
-    const p = c.refresh(family()); await tick(); expect(c.state.value.sides.every(s => s.busy)).toBe(true);
-    await c.refresh(family()); expect(calls).toHaveLength(4);
+    const p = c.refresh(root, family()); await tick(); expect(c.state.value.sides.every(s => s.busy)).toBe(true);
+    await c.refresh(root, family()); expect(calls).toHaveLength(4);
     c.leave(); fresh.forEach(f => f()); await p; expect(c.state.value.sides).toEqual([]);
   });
   it("owner ABA during initial publish does not revive old invocation", async () => {
     const { c, calls } = fixture(); let once = false;
     const stop = effect(() => { if (!once && c.state.value.sides.length) { once = true; c.context("B",true); c.context("owner-a/branches/a",true); } });
-    try { await c.refresh(family()); expect(calls).toHaveLength(0); } finally { stop(); }
+    try { await c.refresh(root, family()); expect(calls).toHaveLength(0); } finally { stop(); }
   });
 
   it.each(["initial", "busy", "point", "window"].flatMap(boundary => ["B", "ABA", "leave", "pair", "unknownSame", "unchanged"].map(transition => ({ boundary, transition }))))("inventory $boundary x $transition keeps old dispatch/projection fenced", async ({ boundary, transition }) => {
@@ -139,7 +140,7 @@ describe("limited Branches compare contracts", () => {
       }
     });
     try {
-      await c.refresh(family());
+      await c.refresh(root, family());
       expect(hit).toBe(true);
       if (transition === "unchanged") expect(calls).toHaveLength(4);
       else {
@@ -150,14 +151,14 @@ describe("limited Branches compare contracts", () => {
   });
   it("notification refresh reentry issues only the explicit new invocation, not old pair continuation", async () => {
     const { c, calls } = fixture(); let once = false; let fresh: Promise<void> | undefined;
-    const stop = effect(() => { if (!once && c.state.value.sides.length) { once = true; fresh = c.refresh(family()); } });
-    try { await c.refresh(family()); await fresh; expect(calls).toHaveLength(4); const cancel = calls[0]!.cancel; expect(calls.every(x => x.cancel === cancel)).toBe(true); expect(cancel.cancelled).toBe(false); } finally { stop(); c.leave(); }
+    const stop = effect(() => { if (!once && c.state.value.sides.length) { once = true; fresh = c.refresh(root, family()); } });
+    try { await c.refresh(root, family()); await fresh; expect(calls).toHaveLength(4); const cancel = calls[0]!.cancel; expect(calls.every(x => x.cancel === cancel)).toBe(true); expect(cancel.cancelled).toBe(false); } finally { stop(); c.leave(); }
   });
 
   it.each(["error", "finally", "resetState", "cancelCallback"].flatMap(boundary => ["B", "ABA", "leave", "pair", "unknownSame", "unchanged"].map(transition => ({ boundary, transition }))))("inventory terminal/reset $boundary x $transition owns only its admission", async ({ boundary, transition }) => {
     const { c, calls, handle, normal } = fixture();
     const reset = boundary === "resetState" || boundary === "cancelCallback";
-    if (reset) await c.refresh(family());
+    if (reset) await c.refresh(root, family());
     if (boundary === "error") handle(() => ({ ok:false, error:{ message:"read failed" } }));
     let hit = false; let cleared = false;
     const transitionNow = () => {
@@ -175,7 +176,7 @@ describe("limited Branches compare contracts", () => {
       if (!hit && reached) transitionNow();
     });
     try {
-      if (reset) c.context("owner-a/branches/other", true); else await c.refresh(family());
+      if (reset) c.context("owner-a/branches/other", true); else await c.refresh(root, family());
       expect(hit).toBe(true);
       if (transition !== "unchanged") { expect(cleared).toBe(true); expect(c.state.value.sides).toEqual([]); }
       const expected = boundary === "error" ? 2 : 4;

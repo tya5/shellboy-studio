@@ -939,7 +939,7 @@ describe("rolling Overview", () => {
     it("key change clears the old heading and rows before starting the new scope", async () => {
       const f = await panelFixture();
       await f.initial();
-      f.insights.setBucketThread("lead");
+      f.insights.setBucketThread(f.model.data.threadContext("lead"));
       expect(f.panel()?.displayed).toBeUndefined();
       expect(f.call().args).toMatchObject({ group_by: "model", thread_id: "lead" });
       f.model.dispose();

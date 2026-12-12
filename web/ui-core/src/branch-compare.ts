@@ -1,7 +1,7 @@
 // Limited read-only comparison of two lines from their confirmed shared node: excerpts after it, nothing more.
 // A verified node is not proof of a common prefix/LCA.
 import { signal } from "@preact/signals-core";
-import { Cancel, type HistoryItem, type HistoryWindowResult, type Operations } from "../../data/src";
+import { Cancel, type HistoryItem, type HistoryWindowResult, type Operations, type OwnerContext, type ThreadContext } from "../../data/src";
 import type { BranchFamily, BranchItem } from "./branches";
 
 export const compareInteger = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
@@ -15,7 +15,7 @@ export function anchorCandidate(a: BranchItem, b: BranchItem, family: BranchFami
   return;
 }
 export interface CompareSide {
-  item: BranchItem; anchor?: string; ordinal?: number; revision?: number; total?: number;
+  item: BranchItem; context: ThreadContext; anchor?: string; ordinal?: number; revision?: number; total?: number;
   pages: HistoryItem[][]; next?: number; busy: boolean; error?: string;
 }
 export interface CompareState { selected: string[]; sides: CompareSide[]; stale: boolean; unavailable: boolean }
@@ -35,7 +35,7 @@ export class BranchCompare {
   private cancel = new Cancel();
   // Cancelled requests still occupy capacity until their promises settle.
   private active = new Map<number, CompareInvocation>();
-  constructor(private readonly ops: Operations) {}
+  constructor(private readonly ops: Operations, private readonly owner: OwnerContext) {}
   context(key: string, ready: boolean): void {
     if (key === this.contextKey && ready === this.ready) return;
     this.contextKey = key; this.ready = ready; this.invalidate(true);
@@ -75,7 +75,8 @@ export class BranchCompare {
     return this.ready && token.epoch === this.epoch && token.context === this.contextKey && token.cancel === this.cancel && !token.cancel.cancelled && token.pair.join("\0") === this.state.peek().selected.join("\0");
   }
 
-  async refresh(family: BranchFamily): Promise<void> {
+  async refresh(context: ThreadContext, family: BranchFamily): Promise<void> {
+    if (context.owner !== this.owner || context.threadId !== family.threadId) return;
     // An explicit refresh, not a hint, may refill budgets. Reentry while busy does not.
     if (!this.ready || this.active.size || this.state.peek().selected.length !== 2) return;
     const selected = [...this.state.peek().selected];
@@ -86,16 +87,16 @@ export class BranchCompare {
     const token = this.capture();
     if (!pair[0] || !pair[1]) { this.state.value = { selected, sides: [], stale: false, unavailable: true }; return; }
     const anchor = anchorCandidate(pair[0], pair[1], family);
-    const sides = pair.map(item => ({ item: Object.freeze({ ...item! }), pages: [], busy: false } as CompareSide));
+    const sides = pair.map(item => ({ item: Object.freeze({ ...item! }), context: { owner: context.owner, threadId: item!.threadId }, pages: [], busy: false } as CompareSide));
     this.state.value = { selected, sides, stale: false, unavailable: !anchor };
     if (!anchor || !this.valid(token)) return;
     await Promise.all(sides.map((_, i) => this.run(i, async token => {
-      const item = sides[i]!.item;
-      const point = await this.ops.historyWindow({ thread_id: item.threadId, node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel });
+      const { context } = sides[i]!;
+      const point = await this.ops.historyWindow({ thread_id: context.threadId, node_id: anchor, before: 0, after: 0, excerpt_chars: 0 }, { cancel: token.cancel, context });
       if (!this.valid(token)) return;
       if (!point.ok) { this.update(i, { error: "anchorUnavailable" }); return; }
       const p = point.value; const node = p.items[0]; const ordinal = node?.selection?.ordinal;
-      if (!revision(p.revision) || !compareInteger(p.total) || p.thread_id !== item.threadId || p.items.length !== 1 || node?.node_id !== anchor || !compareInteger(ordinal) || ordinal >= p.total) { this.update(i, { error: "anchorUnavailable" }); return; }
+      if (!revision(p.revision) || !compareInteger(p.total) || p.thread_id !== context.threadId || p.items.length !== 1 || node?.node_id !== anchor || !compareInteger(ordinal) || ordinal >= p.total) { this.update(i, { error: "anchorUnavailable" }); return; }
       this.update(i, { anchor, ordinal, revision: p.revision, total: p.total });
       await this.window(i, token, ordinal, anchor, p.revision);
     }, token)));
@@ -103,7 +104,7 @@ export class BranchCompare {
   private async window(index: number, token: CompareInvocation, ordinal: number, expected: string, rev: number): Promise<void> {
     if (!this.valid(token)) return;
     const side = this.state.peek().sides[index]; if (!side) return;
-    const out = await this.ops.historyWindow({ thread_id: token.pair[index]!, ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel });
+    const out = await this.ops.historyWindow({ thread_id: side.context.threadId, ordinal, expect_node_id: expected, before: 0, after: 49, excerpt_chars: 256 }, { cancel: token.cancel, context: side.context });
     if (!this.valid(token)) return;
     if (!out.ok) { this.update(index, { error: "pathChanged" }); return; }
     const p: HistoryWindowResult = out.value;

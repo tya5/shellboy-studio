@@ -104,13 +104,14 @@ export function RollingOverview({ context }: { context: DesignContext }) {
         <IconButton glyph="analytics.nextBucket" label={t("analytics.nextBucket")} onClick={() => model.insights.stepBucket(1)} />
       </div>}
     />
-    {drilldown ? <BucketDrilldown key={JSON.stringify([drilldown.key.owner, drilldown.key.bucket, drilldown.key.threadId])} model={model} t={t} bucket={drilldown} /> : null}
+    {drilldown ? <BucketDrilldown key={JSON.stringify([drilldown.key.owner, drilldown.key.bucket, drilldown.key.context?.threadId])} model={model} t={t} bucket={drilldown} /> : null}
   </div>;
 }
 
 function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; bucket: NonNullable<AppModel["insights"]["bucketDrilldown"]["value"]> }) {
   const [rankLimit, setRankLimit] = useState(25);
-  const { displayed, attempt, key: { threadId } } = bucket;
+  const { displayed, attempt, key: { context } } = bucket;
+  const threadId = context?.threadId;
   const bounds = displayed?.bounds ?? bucket.key.admitted?.bounds;
   const groups = [...(displayed?.rows.values() ?? [])].sort((a, b) => b.requests - a.requests || a.key.localeCompare(b.key));
   const max = Math.max(1, ...groups.map(group => group.requests));
@@ -134,7 +135,7 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     {attempt.state === "settled" && attempt.stopped ? <Notice tone="wait" actions={attempt.continuation ? <Button variant="ghost" onClick={() => model.insights.continueBucket()}>{t("analytics.continue")}</Button> : undefined}>{t("analytics.stopped", { n: attempt.windows })}</Notice> : null}
     {attempt.state === "failed" ? <Notice tone="bad" actions={<Button variant="ghost" onClick={() => model.insights.retryBucket()}>{t("analytics.retry")}</Button>}>{t("analytics.failed", { message: attempt.error?.message ?? "" })}</Notice> : null}
     <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onSelectChange={threadId => {
-      model.insights.setBucketThread(threadId || undefined);
+      model.insights.setBucketThread(threadId ? model.data.threadContext(threadId) : undefined);
     }} />
     {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} · {t("analytics.bucketPartial")}</Notice> : null}
     {rows.length ? <DataTable caption={title} columns={[{ label: isThreadScope ? t("usage.model") : t("analytics.bucketThreads") }, { label: t("analytics.bucketRequests"), numeric: true }]} rows={rows} /> : null}

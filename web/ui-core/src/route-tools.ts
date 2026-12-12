@@ -1,5 +1,5 @@
 import { batch, computed, effect, untracked, type ReadonlySignal } from "@preact/signals-core";
-import type { ShellboyData } from "../../data/src";
+import type { ShellboyData, ThreadContext } from "../../data/src";
 import type { AppsModel } from "./apps";
 import type { Branches } from "./branching";
 import type { EmbeddingSetup } from "./embedding";
@@ -9,7 +9,7 @@ import { analyticsSection, settingsSection, type Route } from "./route";
 import { CAPABILITY_CONNECTION_SETUP, type ConnectionSetup } from "./setup";
 
 type Ports = { route: ReadonlySignal<Route>; connection: ReadonlySignal<ConnectionView>; data: ShellboyData;
-  selectedId: ReadonlySignal<string | undefined>; setup: ConnectionSetup; embedding: EmbeddingSetup;
+  selectedThreadContext: ReadonlySignal<ThreadContext | undefined>; setup: ConnectionSetup; embedding: EmbeddingSetup;
   insights: Insights; apps: AppsModel; branches: Branches; navigate(route: Route): void };
 
 export function bindRouteTools(ports: Ports) {
@@ -26,9 +26,9 @@ export function bindRouteTools(ports: Ports) {
     batch(() => {
       if (connected) ports.insights.observePeriodOwner(owner.info.instance_id);
       const section = connected && route.view === "analytics" ? analyticsSection(route) : undefined;
-      ports.insights.activate(section, route.threadId);
+      ports.insights.activate(section, route.threadId === undefined ? undefined : ports.data.threadContext(route.threadId));
       if (section) ports.insights.ensureAnalytics(section);
-      else if (connected && route.view === "settings") ports.insights.ensureSettings(settingsSection(route), ports.selectedId.value);
+      else if (connected && route.view === "settings") ports.insights.ensureSettings(settingsSection(route), ports.selectedThreadContext.value);
       else ports.insights.showing(undefined);
     });
   }));
@@ -65,7 +65,7 @@ export function bindRouteTools(ports: Ports) {
   );
   const selectedFamily = computed(() => {
     const view = ports.route.value.view;
-    return ports.connection.value === "connected" && (view === "conversation" || view === "branches") ? ports.selectedId.value : undefined;
+    return ports.connection.value === "connected" && (view === "conversation" || view === "branches") ? ports.selectedThreadContext.value?.threadId : undefined;
   });
   disposers.push(effect(() => {
     const id = selectedFamily.value;
@@ -87,7 +87,7 @@ export function bindRouteTools(ports: Ports) {
     effect(() => {
       const route = ports.route.value;
       if (route.view !== "branches") { routedNode = undefined; return; }
-      const selected = ports.selectedId.value;
+      const selected = ports.selectedThreadContext.value?.threadId;
       const scope = ports.branches.familyScope.value;
       if (!scope || ports.branches.family.value?.threadId !== selected) { routedNode = undefined; return; }
       const key = JSON.stringify([scope, route.nodeId]);
