@@ -179,7 +179,9 @@ export class EnrolledAnswers {
     const reply = object(await this.request(checking ? "check-answer" : "answer", checking ? target : { target, text }).catch(() => undefined));
     const qualified = reply?.owner === endpoint ? reply : undefined;
     const value = qualified?.state === "ready" ? qualified.result : qualified?.state;
-    const stillBound = this.binding.peek() === binding;
+    const focus = this.focus.peek(), header = this.state.peek()?.header;
+    const stillBound = this.binding.peek() === binding && !!focus && key(focus) === id
+      && sameScope(focus, target) && (!header || sameScope(header, target));
     const denied = value === "sign_in_needed" || value === "read_only" || value === "grant_changed";
     const result: Result = !stillBound || denied && checking ? "verify_on_owner"
       : value === "answered" ? value
