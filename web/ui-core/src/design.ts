@@ -19,16 +19,16 @@ export interface DesignScheduler {
   frame(callback: (timestamp: number) => void): () => void;
 }
 
-export type ThemeFile = { id: string } & ({ status: "ready"; tokens: Readonly<Record<string, string>> } | { status: "invalid"; reason: string });
+export type ThemeFile = { id: string } & ({ status: "ready"; revision: string; tokens: Readonly<Record<string, string>> } | { status: "invalid"; reason: string });
 
 export interface CustomThemes {
   files: ReadonlySignal<readonly ThemeFile[]>;
   unavailable: ReadonlySignal<boolean>;
   previewId: ReadonlySignal<string | undefined>;
-  refresh(): Promise<void>;
+  watch(): () => void;
   preview(id: string): void;
   cancel(): void;
-  select(): void;
+  select(): Promise<void>;
 }
 
 export interface DesignContext {

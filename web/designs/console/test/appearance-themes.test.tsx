@@ -15,12 +15,12 @@ it("offers built-ins, custom preview and selection, and a file-specific rejectio
   const setPrefs = (change: Partial<Prefs>) => { prefs.value = { ...prefs.value, ...change }; };
   const previewId = signal<string>();
   const customThemes = {
-    files: signal<ThemeFile[]>([{ id: "marine", status: "ready", tokens: {} }, { id: "washed", status: "invalid", reason: "contrast:fg/bg" }]),
+    files: signal<ThemeFile[]>([{ id: "marine", status: "ready", revision: "a".repeat(64), tokens: {} }, { id: "washed", status: "invalid", reason: "contrast:fg/bg" }]),
     unavailable: signal(false), previewId,
-    refresh: vi.fn(async () => {}),
+    watch: vi.fn(() => () => {}),
     preview: (id: string) => { previewId.value = id; },
     cancel: () => { previewId.value = undefined; },
-    select: () => { setPrefs({ customTheme: previewId.value }); previewId.value = undefined; },
+    select: async () => { setPrefs({ customTheme: previewId.value }); previewId.value = undefined; },
   };
   const context = { model, prefs, designs, setPrefs, customThemes, submitToken: async () => false };
   const t = model.t.value;
