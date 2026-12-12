@@ -6,7 +6,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Query, State},
+    extract::State,
     http::{HeaderMap, StatusCode, header},
     response::{
         IntoResponse, Response, Sse,
@@ -517,7 +517,7 @@ async fn source<O: Owner>(state: &AppState<O>) -> std::io::Result<&Source> {
 pub(crate) async fn verify<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
-    Query(selection): Query<Selection>,
+    Json(selection): Json<Selection>,
 ) -> Response {
     if !authorized(&state, &headers) {
         return StatusCode::UNAUTHORIZED.into_response();

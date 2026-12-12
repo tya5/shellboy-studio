@@ -122,7 +122,7 @@ fn bridge_router<O: Owner>(state: AppState<O>, team: bool) -> Router {
         )
         .route("/auth", post(auth_exchange::<O>))
         .route("/auth-mode", get(auth_mode::<O>))
-        .route("/themes/verify", get(crate::themes::verify::<O>))
+        .route("/themes/verify", post(crate::themes::verify::<O>))
         .route("/themes/changes", get(crate::themes::changes::<O>))
         .route("/pairing", get(pairing_hosts::<O>).post(pairing_issue::<O>))
         .route("/pairing/exchange", post(pairing_exchange::<O>))
