@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals-core";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { loadPrefs, type Prefs, type ThemeFile } from "../../../ui-core/src";
 import { AppearanceChoices } from "../screens/Appearance";
@@ -17,8 +17,7 @@ it("offers built-ins, custom preview and selection, and a file-specific rejectio
   const customThemes = {
     files: signal<ThemeFile[]>([{ id: "marine", status: "ready", revision: "a".repeat(64), tokens: {} }, { id: "washed", status: "invalid", reason: "contrast:fg/bg" }]),
     unavailable: signal(false), previewId,
-    watch: vi.fn(() => () => {}),
-    preview: (id: string) => { previewId.value = id; },
+      preview: (id: string) => { previewId.value = id; },
     cancel: () => { previewId.value = undefined; },
     select: async () => { setPrefs({ customTheme: previewId.value }); previewId.value = undefined; },
   };

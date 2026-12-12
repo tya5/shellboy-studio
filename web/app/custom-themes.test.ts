@@ -16,17 +16,17 @@ function fixture(saved: Partial<Prefs> = {}) {
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("EventSource", class { constructor() { return source; } });
   const themes = customThemes(root, prefs, set);
-  themes.watch();
-  const publish = (value: unknown) => source.onmessage({ data: JSON.stringify(value) });
+  themes.connect();
+  const publish = (sequence: number, files: unknown) => source.onmessage({ data: JSON.stringify({ sequence, files }) });
   const onRead = (value: unknown) => fetch.mockResolvedValue({ ok: true, json: async () => value });
   return { prefs, root, set, themes, publish, onRead };
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("discovers without adopting and commits a preview only after a current revision read", async () => {
+it("commits a preview only after the corresponding source publication", async () => {
   const { prefs, root, themes, publish, set, onRead } = fixture();
-  publish(ready);
+  publish(1, ready);
   expect(root.dataset.ds).toBe("light");
   themes.preview("marine");
   expect(root.style.getPropertyValue("--size-control")).toBe("34px");
@@ -34,10 +34,12 @@ it("discovers without adopting and commits a preview only after a current revisi
   themes.cancel();
   expect(root.style.getPropertyValue("--size-control")).toBe("");
   themes.preview("marine");
-  onRead(ready);
+  onRead({ sequence: 2, confirmed: true });
   await themes.select();
+  expect(prefs.value.customTheme).toBeUndefined();
+  publish(2, ready);
   expect(prefs.value).toMatchObject({ design: "console", theme: "light", customTheme: "marine" });
-  publish(invalid);
+  publish(3, invalid);
   expect(themes.files.value).toEqual([{ id: "marine", ...invalid.marine }]);
   expect(root.style.getPropertyValue("--accent")).toBe("#50cdfa");
   set({ theme: "light", customTheme: undefined });
@@ -45,26 +47,33 @@ it("discovers without adopting and commits a preview only after a current revisi
   expect(root.style.getPropertyValue("--accent")).toBe("");
 });
 
-it("rejects a file changed before selecting, even before its event arrives", async () => {
+it("ignores an older publication arriving after the source rejected a preview", async () => {
   const { prefs, root, themes, publish, onRead } = fixture();
-  publish(ready);
+  publish(1, ready);
   themes.preview("marine");
-  onRead(invalid);
+  onRead({ sequence: 3, confirmed: false });
   await themes.select();
+  // A stale same-file snapshot would publish a different ready value if accepted.
+  publish(2, { marine: { ...ready.marine, revision: "b".repeat(64) } });
+  expect(themes.files.value).toEqual([{ id: "marine", ...ready.marine }]);
+  publish(3, invalid);
   expect(prefs.value.customTheme).toBeUndefined();
   expect(themes.previewId.value).toBeUndefined();
   expect(themes.files.value).toEqual([{ id: "marine", ...invalid.marine }]);
   expect(root.dataset.ds).toBe("light");
 });
 
-it("invalidates an active preview on publication and does not switch when a replacement appears", () => {
-  const { root, themes, publish } = fixture({ customTheme: "marine" });
-  publish(invalid);
-  expect(root.dataset.ds).toBe("light");
-  publish(ready);
+it("invalidates the preview when the stream observes replacement before the receipt", async () => {
+  const { prefs, root, themes, publish, onRead } = fixture({ customTheme: "marine" });
+  publish(1, invalid);
+  publish(2, ready);
   expect(root.dataset.ds).toBe("light");
   themes.preview("marine");
-  publish({ marine: { ...ready.marine, revision: "b".repeat(64) } });
+  onRead({ sequence: 3, confirmed: true });
+  const selection = themes.select();
+  publish(4, { marine: { ...ready.marine, revision: "b".repeat(64) } });
+  await selection;
   expect(themes.previewId.value).toBeUndefined();
+  expect(prefs.value.customTheme).toBe("marine");
   expect(root.dataset.ds).toBe("light");
 });
