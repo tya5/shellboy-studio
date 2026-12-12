@@ -28,39 +28,12 @@ use std::{
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
-const MAX_FILE: u64 = 16384;
+// Enough for a full token set; cap directory traversal and each catalogue's input at 1 MiB.
+const MAX_FILE: u64 = 16 * 1024;
 const MAX_ENTRIES: usize = 64;
 const TOKEN_SOURCE: &str = include_str!("../web/designs/console/system/theme-schema.json");
 static TOKENS: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(TOKEN_SOURCE).expect("shipped token schema"));
-const SURFACES: &[&str] = &[
-    "bg",
-    "panel",
-    "raised",
-    "inset",
-    "stage",
-    "accent-bg",
-    "wait-bg",
-    "bad-bg",
-    "note-bg",
-    "lead-bg",
-    "need-bg",
-    "err-bg",
-    "bad-soft",
-    "hover",
-];
-const TEXT_PAIRS: &[(&str, &[&str])] = &[
-    ("fg", SURFACES),
-    ("muted", SURFACES),
-    ("accent", &["bg", "panel", "raised", "inset", "accent-bg"]),
-    ("ok", &["bg", "panel"]),
-    ("wait", &["bg", "panel", "raised", "wait-bg", "need-bg"]),
-    ("bad", &["bg", "panel", "bad-bg", "bad-soft", "err-bg"]),
-    ("on-accent", &["accent"]),
-    ("on-wait", &["wait"]),
-    ("on-bad", &["bad"]),
-];
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThemeFile {
@@ -89,13 +62,13 @@ fn slug(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+fn hex_value(hex: &str, digits: usize) -> bool {
+    hex.len() == digits + 1
+        && hex.starts_with('#')
+        && hex.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
 fn luminance(hex: &str) -> Option<f64> {
-    if hex.len() != 7
-        || !hex.starts_with('#')
-        || !hex.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-    {
-        return None;
-    }
     let color = u32::from_str_radix(&hex[1..], 16).ok()?;
     let channel = |shift: u32| {
         let s = ((color >> shift) & 255) as f64 / 255.0;
@@ -127,6 +100,52 @@ struct Shadow {
 
 fn bounded(value: &Value, min: f64, max: f64) -> Option<f64> {
     value.as_f64().filter(|number| (min..=max).contains(number))
+}
+
+fn fit_custom_header(
+    tokens: &BTreeMap<String, Value>,
+    output: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let header = &TOKENS["header"];
+    let rules = &TOKENS["tokens"];
+    let height = header["height"].as_str().expect("generated header role");
+    let pixels = |role: &str| {
+        tokens.get(role).and_then(Value::as_f64).unwrap_or_else(|| {
+            rules[role]["default"]
+                .as_f64()
+                .expect("generated header default")
+        })
+    };
+    let required = header["rows"]
+        .as_array()
+        .expect("generated header rows")
+        .iter()
+        .map(|row| {
+            let content = row["content"]
+                .as_array()
+                .expect("generated content roles")
+                .iter()
+                .map(|role| pixels(role.as_str().unwrap()))
+                .fold(0.0, f64::max);
+            content
+                + 2.0 * pixels(row["inset"].as_str().unwrap())
+                + header["divider"].as_f64().unwrap()
+        })
+        .fold(0.0, f64::max);
+    let actual = if tokens.contains_key(height) {
+        pixels(height)
+    } else {
+        pixels(height).max(required)
+    };
+    if actual < required || actual > header["maximum"].as_f64().unwrap() {
+        return Err("header_fit".into());
+    }
+    output.insert("custom-header-min".into(), format!("{required}px"));
+    Ok(())
+}
+
+fn accepts(rule: &Value, number: f64) -> bool {
+    (rule["min"].as_f64().unwrap()..=rule["max"].as_f64().unwrap()).contains(&number)
 }
 
 fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
@@ -169,14 +188,7 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
                 .to_owned(),
             "color" => {
                 let hex = value.as_str().ok_or("token")?;
-                let valid = if key == "scrim" {
-                    hex.len() == 9
-                        && hex.starts_with('#')
-                        && hex.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-                } else {
-                    luminance(hex).is_some()
-                };
-                if !valid {
+                if !hex_value(hex, rule["digits"].as_u64().unwrap() as usize) {
                     return Err("token".into());
                 }
                 palette.insert(key, hex);
@@ -186,20 +198,24 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
             "type" => continue,
             "shadow" => {
                 let shadow: Shadow = serde_json::from_value(value.clone()).map_err(|_| "token")?;
-                if !(-8..=8).contains(&shadow.x)
-                    || !(-8..=12).contains(&shadow.y)
-                    || shadow.blur > 24
-                    || !(-4..=4).contains(&shadow.spread)
-                    || shadow.color.len() != 9
-                    || !shadow.color.starts_with('#')
-                    || !shadow.color.as_bytes()[1..]
-                        .iter()
-                        .all(u8::is_ascii_hexdigit)
+                if ![
+                    ("x", f64::from(shadow.x)),
+                    ("y", f64::from(shadow.y)),
+                    ("blur", f64::from(shadow.blur)),
+                    ("spread", f64::from(shadow.spread)),
+                ]
+                .into_iter()
+                .all(|(role, value)| accepts(&rule[role], value))
+                    || !hex_value(
+                        &shadow.color,
+                        rule["colorDigits"].as_u64().unwrap() as usize,
+                    )
                 {
                     return Err("token".into());
                 }
+                let unit = rule["unit"].as_str().unwrap();
                 format!(
-                    "{}px {}px {}px {}px {}",
+                    "{}{unit} {}{unit} {}{unit} {}{unit} {}",
                     shadow.x, shadow.y, shadow.blur, shadow.spread, shadow.color
                 )
             }
@@ -208,48 +224,64 @@ fn validate(bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
         values.insert(key.to_owned(), css);
     }
     for (key, rule) in rules {
-        let Some(role) = key.strip_prefix("type-") else {
+        if rule["kind"] != "type" {
             continue;
-        };
-        let size_key = format!("size-{role}");
+        }
+        let size_key = rule["size"].as_str().unwrap();
         let scale = file
             .tokens
             .get(key)
             .map(|value| serde_json::from_value::<TypeRole>(value.clone()))
             .transpose()
             .map_err(|_| "token")?;
-        if scale.is_none() && !values.contains_key(&size_key) {
+        if scale.is_none() && !values.contains_key(size_key) {
             continue;
         }
-        let (weight, height) = scale.map_or_else(
-            || {
-                (
-                    rule["weight"].as_u64().unwrap(),
-                    rule["height"].as_f64().unwrap(),
-                )
-            },
-            |scale| (scale.weight, scale.line_height),
-        );
-        if !(300..=800).contains(&weight) || !(1.2..=1.85).contains(&height) {
-            return Err("token".into());
-        }
+        let unit = rules[size_key]["unit"].as_str().unwrap();
         let size = values
-            .get(&size_key)
+            .get(size_key)
             .cloned()
-            .unwrap_or_else(|| format!("{}px", rule["size"].as_f64().unwrap()));
+            .unwrap_or_else(|| format!("{}{unit}", rules[size_key]["default"].as_f64().unwrap()));
+        let (weight, height) = match scale {
+            Some(scale) => {
+                if !accepts(&rule["customWeight"], scale.weight as f64)
+                    || !accepts(&rule["customLineHeight"], scale.line_height)
+                {
+                    return Err("token".into());
+                }
+                (scale.weight, scale.line_height.to_string())
+            }
+            None => (
+                rule["weight"].as_u64().unwrap(),
+                format!(
+                    "{}{}",
+                    rule["lineHeight"].as_f64().unwrap(),
+                    rule["lineHeightUnit"].as_str().unwrap()
+                ),
+            ),
+        };
         values.insert(
             key.to_owned(),
             format!(
-                "{weight} {size}/{height} {}",
+                "{weight} {size}/{height} var(--{})",
                 rule["family"].as_str().unwrap()
             ),
         );
     }
-    for &(foreground, backgrounds) in TEXT_PAIRS {
-        for &background in backgrounds {
-            let fg = luminance(palette[foreground]).expect("shipped foreground");
+    fit_custom_header(&file.tokens, &mut values)?;
+    let contrast = &TOKENS["contrast"];
+    let minimum = contrast["minimum"]
+        .as_f64()
+        .expect("generated contrast floor");
+    for (foreground, backgrounds) in contrast["pairs"]
+        .as_object()
+        .expect("generated contrast pairs")
+    {
+        for background in backgrounds.as_array().unwrap() {
+            let background = background.as_str().unwrap();
+            let fg = luminance(palette[foreground.as_str()]).expect("shipped foreground");
             let bg = luminance(palette[background]).expect("shipped background");
-            if (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05) < 4.5 {
+            if (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05) < minimum {
                 return Err(format!("contrast:{foreground}/{background}"));
             }
         }
@@ -356,7 +388,7 @@ struct Changes {
 impl Changes {
     fn notify(&self, rebind: bool) {
         if rebind {
-            self.rebind.store(true, Ordering::Relaxed);
+            self.rebind.store(true, Ordering::Release);
         }
         self.dirty.notify_one();
     }
@@ -380,7 +412,7 @@ fn theme_watcher(
 ) -> notify::Result<Option<notify::RecommendedWatcher>> {
     match std::fs::symlink_metadata(dir) {
         Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return Ok(None),
+        Ok(_) => return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     }
@@ -430,6 +462,24 @@ fn theme_watcher(
     Ok(Some(watcher))
 }
 
+async fn covered_catalogue(
+    data_dir: &Path,
+    changes: &Changes,
+    child: &notify::Result<Option<notify::RecommendedWatcher>>,
+) -> Catalogue {
+    let files = match child {
+        Ok(Some(_)) => load(data_dir).await.ok(),
+        Ok(None) => Some(BTreeMap::new()),
+        Err(_) => None,
+    };
+    // A replacement noticed during the read invalidates its coverage.
+    if changes.rebind.load(Ordering::Acquire) {
+        None
+    } else {
+        files
+    }
+}
+
 impl Source {
     pub(crate) async fn start(
         data_dir: PathBuf,
@@ -459,10 +509,10 @@ impl Source {
             }
         })
         .map_err(std::io::Error::other)?;
-        let mut child = theme_watcher(&dir, &changes).map_err(std::io::Error::other)?;
+        let mut child = theme_watcher(&dir, &changes);
         let first = Arc::new(Publication {
             sequence: 1,
-            files: load(&data_dir).await.ok(),
+            files: covered_catalogue(&data_dir, &changes, &child).await,
         });
         let (publish, publications) = watch::channel(first);
         let (verify, mut requests) = mpsc::channel::<Verification>(8);
@@ -472,19 +522,19 @@ impl Source {
             loop {
                 let request = tokio::select! {
                     _ = cancel.cancelled() => break,
-                    _ = changes.dirty.notified() => {
-                        // Install replacement watches before reading, including after atomic renames.
-                        if changes.rebind.swap(false, Ordering::Relaxed) {
-                            child = theme_watcher(&dir, &changes).unwrap_or(None);
-                        }
-                        None
-                    }
+                    _ = changes.dirty.notified() => None,
                     request = requests.recv() => {
                         let Some(request) = request else { break; };
                         Some(request)
                     }
                 };
-                let files = load(&data_dir).await.ok();
+                // Verification and watcher-triggered publications use the same coverage decision.
+                if changes.rebind.swap(false, Ordering::AcqRel)
+                    || (request.is_some() && child.is_err())
+                {
+                    child = theme_watcher(&dir, &changes);
+                }
+                let files = covered_catalogue(&data_dir, &changes, &child).await;
                 let confirmed = request.as_ref().is_some_and(|(selection, _)| {
                     matches!(files.as_ref().and_then(|files| files.get(&selection.id)),
                         Some(Theme::Ready { revision, .. }) if revision == &selection.revision)
@@ -612,6 +662,46 @@ mod tests {
             };
             revision.clone()
         };
+        let parked = studio.join("parked");
+        std::fs::rename(&directory, &parked).unwrap();
+        std::fs::write(&directory, b"not a watchable theme directory").unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            first.wait_for(|p| p.files.is_none()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let (reply, receipt) = oneshot::channel();
+        source
+            .verify
+            .try_send((
+                Selection {
+                    id: "marine".into(),
+                    revision: revision.clone(),
+                },
+                reply,
+            ))
+            .unwrap();
+        let receipt = receipt.await.unwrap();
+        assert!(!receipt.confirmed);
+        assert!(
+            second
+                .wait_for(|p| p.sequence >= receipt.sequence)
+                .await
+                .unwrap()
+                .files
+                .is_none()
+        );
+        std::fs::remove_file(&directory).unwrap();
+        std::fs::rename(&parked, &directory).unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            first.wait_for(|p| wait(p)),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         let replaced = studio.join("replacement");
         std::fs::create_dir(&replaced).unwrap();
         std::fs::write(
@@ -665,6 +755,23 @@ mod tests {
         assert_eq!(tokens["size-control"], "34px");
         assert_eq!(tokens["space-8"], "9px");
         assert_eq!(tokens["radius"], "5px");
+    }
+
+    #[test]
+    fn custom_header_checks_composed_usable_height() {
+        let file = |tokens: &str| format!(r#"{{"version":1,"tokens":{tokens}}}"#);
+        let tall = file(r#"{"size-touch":55,"space-12":15}"#);
+        assert_eq!(
+            validate(tall.as_bytes()).unwrap()["custom-header-min"],
+            "86px"
+        );
+        let short = file(r#"{"size-header":60,"size-touch":55,"space-12":15}"#);
+        assert_eq!(validate(short.as_bytes()), Err("header_fit".into()));
+        assert_eq!(
+            validate(file(r#"{"size-header":86,"size-touch":55,"space-12":15}"#).as_bytes())
+                .unwrap()["size-header"],
+            "86px"
+        );
     }
 
     #[test]

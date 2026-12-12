@@ -1,14 +1,14 @@
 /* The application frame and its regions (README "Layout"). Container queries, so the same
    components work in any frame. Container queries can't read custom properties, so 900px and
    1179px are written here, once. */
+:root{--custom-header-min:0px}
 .app{container:app / inline-size;--conversation-viewport-height:100dvh;height:min(100dvh,var(--conversation-viewport-height));display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
-/* Keep the desktop headers aligned while fitting their content and vertical insets. */
-.shell{--header-fit:max(var(--size-header), var(--size-control) + 2 * var(--space-8) + 1px, var(--size-brand-mark) + 2 * var(--space-12) + 1px);flex:1;min-height:0;display:grid;grid-template-columns:var(--size-sidebar) minmax(0,1fr)}
+.shell{flex:1;min-height:0;display:grid;grid-template-columns:var(--size-sidebar) minmax(0,1fr)}
 
 .side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .side-header{flex:none}
 .side-middle{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-.brand{box-sizing:border-box;flex:none;height:var(--header-fit,var(--size-header));min-height:var(--header-fit,var(--size-header));display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
+.brand{box-sizing:border-box;flex:none;height:max(var(--size-header),var(--custom-header-min));min-height:max(var(--size-header),var(--custom-header-min));display:flex;align-items:center;gap:var(--space-8);padding:var(--space-12) var(--space-16);padding-inline-start:calc((var(--size-shell-column) - var(--size-brand-mark)) / 2);font:var(--type-heading);border-bottom:1px solid var(--line)}
 .brand .brand-logo{width:var(--size-brand-mark);height:var(--size-brand-mark)}
 .brand>.btn{margin-inline-start:auto}
 .side-middle>.nav{border-bottom:1px solid var(--line)}
@@ -26,7 +26,7 @@
 @container app (width < 900px){.shell-footer-left{display:none}}
 
 .main{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
-.top{box-sizing:border-box;flex:none;height:var(--header-fit,var(--size-header));min-height:var(--header-fit,var(--size-header));display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
+.top{box-sizing:border-box;flex:none;height:max(var(--size-header),var(--custom-header-min));min-height:max(var(--size-header),var(--custom-header-min));display:flex;align-items:center;gap:var(--space-12);padding:var(--space-8) var(--space-16);border-bottom:1px solid var(--line);background:var(--panel)}
 .crumb{min-width:0;display:flex;gap:var(--space-8);color:var(--muted);font:var(--type-label);white-space:nowrap}
 .crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-24)}
@@ -45,7 +45,7 @@
 .tabbar .more-panel .nav-item[aria-current=page]{background:var(--accent-bg);color:var(--fg);box-shadow:inset 0 0 0 0 var(--accent)}
 .tabbar .count{position:absolute;margin:0;top:6px;left:calc(50% + 8px)}
 
-.panel{position:absolute;top:var(--header-fit);right:var(--space-16);z-index:20;width:min(320px,calc(100% - 2 * var(--space-16)));display:flex;flex-direction:column;gap:var(--space-12);padding:var(--space-16);border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel)}
+.panel{position:absolute;top:max(var(--size-header),var(--custom-header-min));right:var(--space-16);z-index:20;width:min(320px,calc(100% - 2 * var(--space-16)));display:flex;flex-direction:column;gap:var(--space-12);padding:var(--space-16);border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--panel)}
 .panel h3{margin:0;font:var(--type-label);font-weight:600}
 .panel .opts{display:flex;flex-wrap:wrap;gap:var(--space-8)}
 
@@ -170,8 +170,7 @@
   .status:not(.status-attention){display:none}
   .apps-section-layout{grid-template-rows:minmax(0,1fr)}
   .tabbar{display:grid}
-  .main{--header-fit:calc(max(var(--size-header), var(--size-touch) + 2 * var(--space-8) + 1px) + env(safe-area-inset-top));}
-  .top{padding-top:calc(var(--space-8) + env(safe-area-inset-top));padding-left:max(var(--space-8),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
+  .top{height:calc(max(var(--size-header),var(--custom-header-min)) + env(safe-area-inset-top));padding-top:calc(var(--space-8) + env(safe-area-inset-top));padding-left:max(var(--space-8),env(safe-area-inset-left));padding-right:max(var(--space-8),env(safe-area-inset-right))}
   .scroll,.mon{padding:var(--space-12)}
   .alerts{padding-inline:var(--space-12)}
   .convo>.empty-state-root{padding:var(--space-12)}

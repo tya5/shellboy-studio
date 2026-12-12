@@ -7,26 +7,29 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+const numberCss = (token, value = token.value) => token.alias ? `var(--${token.alias})` : `${value}${token.custom.unit}`;
+
 function declarations(tokens, themeId, add, comment) {
-  for (const c of tokens.color.tokens) add(c.name, c.value[themeId]);
+  for (const c of tokens.color.tokens) add(c.name, c.value[themeId], { kind: "color", value: c.value.console, digits: c.alpha ? 8 : 6 });
   const families = tokens.type.families;
-  add("font-mono", families.mono);
-  add("font-sans", themeId === "terminal" ? "var(--font-mono)" : families.sans);
+  add("font-mono", families.mono, { kind: "font" });
+  add("font-sans", themeId === "terminal" ? "var(--font-mono)" : families.sans, { kind: "font" });
   for (const group of tokens.type.groups)
     for (const s of group.styles) {
-      const family = group.family === "mono" ? "var(--font-mono)" : "var(--font-sans)";
-      add(`type-${s.name}`, `${s.fontWeight} ${s.fontSize}/${s.lineHeight} ${family}`);
-      add(`size-${s.name}`, s.fontSize);
+      const family = `font-${group.family}`;
+      const size = `size-${s.name}`;
+      add(`type-${s.name}`, `${s.fontWeight} ${s.fontSize}${s.customSize.unit}/${s.lineHeight}${s.lineHeightUnit} var(--${family})`, {
+        kind: "type", weight: s.fontWeight, lineHeight: s.lineHeight, lineHeightUnit: s.lineHeightUnit,
+        family, size, customWeight: tokens.type.customWeight, customLineHeight: tokens.type.customLineHeight,
+      });
+      add(size, `${s.fontSize}${s.customSize.unit}`, { ...s.customSize, default: s.fontSize });
     }
-  for (const s of tokens.spacing.tokens) add(s.name, s.value);
-  for (const l of tokens.letter.tokens) add(l.name, l.value);
-  for (const r of tokens.radius.tokens) add(r.name, tokens.radius[themeId]?.[r.name] ?? r.value);
-  for (const m of tokens.motion.tokens) add(m.name, m.value);
-  for (const l of tokens.layout.tokens) {
-    comment(l.usage);
-    add(l.name, l.value);
-  }
-  for (const e of tokens.elevation.tokens) add(e.name, e.value[themeId] ?? e.value);
+  for (const group of ["spacing", "letter", "radius", "motion", "layout"])
+    for (const token of tokens[group].tokens) {
+      if (group === "layout") comment(token.usage);
+      add(token.name, numberCss(token, tokens[group][themeId]?.[token.name]), { ...token.custom, default: token.value, alias: token.alias });
+    }
+  for (const e of tokens.elevation.tokens) add(e.name, e.value[themeId] ?? e.value, e.custom);
 }
 
 export function tokenCss(tokens, themeId, isDefault) {
@@ -47,31 +50,13 @@ export function allTokenFiles(tokens) {
 
 // Generate the runtime data contract from the same declarations as built-in CSS.
 export function themeSchema(tokens) {
-  const colors = new Set(tokens.color.tokens.map(token => token.name));
-  const radii = new Set(tokens.radius.tokens.map(token => token.name));
-  const schema = { fonts: { ...tokens.type.families, system: "system-ui, sans-serif" }, tokens: {} };
-  declarations(tokens, "console", (name, value) => {
-    if (colors.has(name)) schema.tokens[name] = { kind: "color", value };
-    else if (name.startsWith("font-")) schema.tokens[name] = { kind: "font" };
-    else if (name.startsWith("type-")) {
-      const [weight, scale, family] = value.split(" ");
-      const [size, height] = scale.split("/");
-      schema.tokens[name] = { kind: "type", weight: Number(weight), size: parseFloat(size), height: height.endsWith("px") ? parseFloat(height) / parseFloat(size) : Number(height), family };
-    } else if (name === "shadow-popover") schema.tokens[name] = { kind: "shadow" };
-    else {
-      // Geometry stays near Studio's shipped proportions; never shrink a touch target.
-      const base = name === "size-right-panel" ? Number.parseFloat(tokens.layout.tokens.find(t => t.name === "size-details").value) : parseFloat(value);
-      const unit = name === "size-right-panel" ? "px" : String(value).slice(String(base).length);
-      if (!Number.isFinite(base) || !["px", "em", "s", ""].includes(unit)) throw new Error(`No theme token schema: ${name}`);
-      const typeSize = schema.tokens[`type-${name.slice(5)}`]?.kind === "type";
-      const min = radii.has(name) ? 0 : name === "size-touch" ? 44 : typeSize ? Math.max(11, base * 0.85) : base * 0.75;
-      const max = radii.has(name) ? 16 : base * 1.25;
-      const kind = tokens.layout.tokens.find(t => t.name === name)?.valueType ?? "number";
-      schema.tokens[name] = { kind, min, max, unit };
-    }
-  }, () => {});
-  const rows = Object.entries(schema.tokens).map(([name, rule]) => `    ${JSON.stringify(name)}: ${JSON.stringify(rule)}`);
-  return `{\n  "fonts": ${JSON.stringify(schema.fonts)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
+  const rules = {};
+  declarations(tokens, "console", (name, _css, rule) => { rules[name] = rule; }, () => {});
+  const header = tokens.layout.customHeader;
+  rules[header.height].max = header.maximum;
+  const fonts = { ...tokens.type.families, ...tokens.type.additionalLocalStacks };
+  const rows = Object.entries(rules).map(([name, rule]) => `    ${JSON.stringify(name)}: ${JSON.stringify(rule)}`);
+  return `{\n  "fonts": ${JSON.stringify(fonts)},\n  "header": ${JSON.stringify(header)},\n  "contrast": ${JSON.stringify(tokens.color.contrast)},\n  "tokens": {\n${rows.join(",\n")}\n  }\n}\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

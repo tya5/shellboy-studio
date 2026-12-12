@@ -19,7 +19,7 @@ function fixture(saved: Partial<Prefs> = {}) {
   themes.connect();
   const publish = (sequence: number, files: unknown) => source.onmessage({ data: JSON.stringify({ sequence, files }) });
   const onRead = (value: unknown) => fetch.mockResolvedValue({ ok: true, json: async () => value });
-  return { prefs, root, set, themes, publish, onRead };
+  return { prefs, root, set, themes, publish, onRead, fetch };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -76,4 +76,29 @@ it("invalidates the preview when the stream observes replacement before the rece
   expect(themes.previewId.value).toBeUndefined();
   expect(prefs.value.customTheme).toBe("marine");
   expect(root.dataset.ds).toBe("light");
+});
+
+it("retires an in-flight selection when the same file is previewed again", async () => {
+  const { prefs, themes, publish, onRead, fetch } = fixture();
+  publish(1, ready);
+  themes.preview("marine");
+  let respond!: (value: unknown) => void;
+  const response = new Promise(resolve => { respond = resolve; });
+  fetch.mockReturnValue(response);
+  const retired = themes.select();
+  themes.cancel();
+  themes.preview("marine");
+  respond({ ok: true, json: async () => ({ sequence: 2, confirmed: true }) });
+  await retired;
+  publish(2, ready);
+  expect(prefs.value.customTheme).toBeUndefined();
+  expect(themes.previewId.value).toBe("marine");
+  fetch.mockRejectedValue(new Error("transport"));
+  await themes.select();
+  expect(themes.verificationFailed.value).toBe(true);
+  expect(themes.unavailable.value).toBe(false);
+  onRead({ sequence: 3, confirmed: true });
+  await themes.select();
+  publish(3, ready);
+  expect(prefs.value.customTheme).toBe("marine");
 });

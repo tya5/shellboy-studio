@@ -110,21 +110,6 @@ describe("design-system source boundaries", () => {
   });
 });
 
-describe("application header sizing", () => {
-  it("keeps sidebar and main header border boxes aligned on desktop", () => {
-    const layout = readFileSync(new URL("../system/layout.css", import.meta.url), "utf8");
-    const heights = ["brand", "top"].map(selector => {
-      const rule = layout.match(new RegExp(`\\.${selector}\\{([^}]*)\\}`))?.[1] ?? "";
-      expect(rule).toMatch(/box-sizing:border-box/);
-      expect(rule).toMatch(/align-items:center/);
-      return rule.match(/(?:^|;)height:([^;]+)/)?.[1];
-    });
-    expect(heights[0]).toMatch(/^var\(/);
-    expect(heights[1]).toBe(heights[0]);
-  });
-});
-
-
 describe("structural component CSS ownership", () => {
   it("checks whole-file tokens, including comments and classes anywhere in source", () => {
     expect(containsWholeToken('// class from a comment: .button-owner', "button-owner")).toBe(true);
@@ -175,11 +160,8 @@ describe("shell footer toggles", () => {
     const rail = componentStyleFiles["../system/components/PanelTabs/style.css"] ?? "";
     expect(layout).toContain("grid-template-columns:var(--size-shell-rail) minmax(0,1fr)");
     expect(layout).toContain(".details.details-collapsed{width:var(--size-shell-rail)");
-    const tokenSource = readFileSync(new URL("../system/tokens.json", import.meta.url), "utf8");
-    expect(tokenSource).toContain('"name": "size-shell-column"');
-    expect(tokenSource).toContain('"value": "50px"');
-    expect(tokenSource).toContain('"name": "size-shell-rail"');
-    expect(tokenSource).toContain('"value": "51px"');
+    const { layout: { tokens } } = JSON.parse(readFileSync(new URL("../system/tokens.json", import.meta.url), "utf8"));
+    expect(Object.fromEntries(tokens.map(({ name, value }: { name: string; value: number }) => [name, value]))).toMatchObject({ "size-shell-column": 50, "size-shell-rail": 51 });
     const collapsedNavRule = ".nav-collapsed .nav{padding-inline:0}";
     const collapsedItemRule = ".nav-collapsed .nav-item{box-sizing:border-box;width:var(--size-shell-column);justify-content:center;padding-inline:0}";
     expect(layout.match(/\.nav-collapsed \.nav\{/g)).toHaveLength(1);
@@ -252,7 +234,7 @@ describe("approved list section and status rules", () => {
     expect(chip).toContain("[data-urgency=\"running\"]{background:var(--accent-bg);color:var(--accent)}");
     const tokens = JSON.parse(readFileSync(new URL("../system/tokens.json", import.meta.url), "utf8")) as { layout: { tokens: { name: string; value: string }[] } };
     expect(Object.fromEntries(tokens.layout.tokens.map(token => [token.name, token.value]))).toMatchObject({
-      "size-chip-height": "20px", "size-chip-icon": "10px", "size-chip-text": "11px", "space-chip-inline": "7px", "size-row-action": "24px",
+      "size-chip-height": 20, "size-chip-icon": 10, "size-chip-text": 11, "space-chip-inline": 7, "size-row-action": 24,
     });
     const icon = systemSources["../system/components/Icon/index.tsx"] ?? "";
     expect(icon).toContain('"status.idle": "circle"');

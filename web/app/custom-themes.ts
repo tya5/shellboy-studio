@@ -1,11 +1,11 @@
-import { effect, signal, type ReadonlySignal } from "@preact/signals-core";
+import { computed, effect, signal, type ReadonlySignal } from "@preact/signals-core";
 import { isCustomThemeId, type CustomThemes, type Prefs, type ThemeFile } from "../ui-core/src";
 
 type Ready = Extract<ThemeFile, { status: "ready" }>;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 function catalog(value: unknown): ThemeFile[] {
-  if (!record(value) || Object.keys(value).length > 64) throw new Error("invalid theme catalog");
+  if (!record(value)) throw new Error("invalid theme catalog");
   return Object.entries(value).map(([id, row]) => {
     if (!isCustomThemeId(id) || !record(row)) throw new Error("invalid theme entry");
     if (row.status === "invalid" && typeof row.reason === "string") return { id, status: "invalid", reason: row.reason };
@@ -22,38 +22,36 @@ function catalog(value: unknown): ThemeFile[] {
 export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, setPrefs: (change: Partial<Prefs>) => void): CustomThemes & { connect(): () => void } {
   const files = signal<ThemeFile[]>([]);
   const unavailable = signal(false);
-  const preview = signal<Ready>();
-  const previewId = signal<string>();
+  type Attempt = { row: Ready; stage: "preview" | "checking" | "failed" } | { row: Ready; stage: "receipt"; sequence: number; confirmed: boolean };
+  const attempt = signal<Attempt>();
+  const previewId = computed(() => attempt.value?.row.id);
+  const verificationFailed = computed(() => attempt.value?.stage === "failed");
+  const verifying = computed(() => attempt.value?.stage === "checking" || attempt.value?.stage === "receipt");
   const applied = signal<Ready>();
   const startup = prefs.peek().customTheme;
   let restore = startup !== undefined;
   let sequence = 0;
   let minimumSequence = 0;
-  let receipt: { sequence: number; confirmed: boolean; candidate: Ready } | undefined;
   let properties: string[] = [];
 
   effect(() => {
     const settings = prefs.value;
     const selected = applied.value;
-    const theme = settings.design === "console" ? (preview.value ?? (selected?.id === settings.customTheme ? selected : undefined)) : undefined;
+    const theme = settings.design === "console" ? (attempt.value?.row ?? (selected?.id === settings.customTheme ? selected : undefined)) : undefined;
     for (const key of properties) root.style.removeProperty(`--${key}`);
     root.dataset.ds = theme ? "console" : settings.theme;
     properties = Object.keys(theme?.tokens ?? {});
     for (const [key, value] of Object.entries(theme?.tokens ?? {})) root.style.setProperty(`--${key}`, value);
   });
 
-  function cancel() {
-    receipt = undefined;
-    preview.value = undefined;
-    previewId.value = undefined;
-  }
+  function cancel() { attempt.value = undefined; }
 
   function settle() {
-    const answer = receipt;
-    if (!answer || sequence < answer.sequence) return;
-    if (answer.confirmed && files.peek().some(row => sameRevision(answer.candidate, row))) {
-      applied.value = answer.candidate;
-      setPrefs({ customTheme: answer.candidate.id });
+    const answer = attempt.peek();
+    if (answer?.stage !== "receipt" || sequence < answer.sequence) return;
+    if (answer.confirmed && files.peek().some(row => sameRevision(answer.row, row))) {
+      applied.value = answer.row;
+      setPrefs({ customTheme: answer.row.id });
     }
     cancel();
   }
@@ -71,7 +69,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       const row = rows.find(row => row.id === startup);
       if (row?.status === "ready" && prefs.peek().customTheme === startup) applied.value = row;
     }
-    const candidate = preview.peek();
+    const candidate = attempt.peek()?.row;
     if (candidate && !rows.some(row => sameRevision(candidate, row))) cancel();
     settle();
   }
@@ -82,7 +80,7 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
   }
 
   return {
-    files, unavailable, previewId, cancel,
+    files, unavailable, previewId, cancel, verifying, verificationFailed,
     connect() {
       sequence = minimumSequence = 0;
       const source = new EventSource("/themes/changes");
@@ -97,13 +95,14 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
       const row = files.peek().find(file => file.id === id);
       if (row?.status !== "ready" || unavailable.peek() || sequence < minimumSequence) return;
       restore = false;
-      receipt = undefined;
-      preview.value = row;
-      previewId.value = row.id;
+      attempt.value = { row, stage: "preview" };
     },
     async select() {
-      const candidate = preview.peek();
-      if (!candidate || unavailable.peek()) return;
+      const action = attempt.peek();
+      if (!action || (action.stage !== "preview" && action.stage !== "failed") || unavailable.peek()) return;
+      const candidate = action.row;
+      const checking = { row: candidate, stage: "checking" } as const;
+      attempt.value = checking;
       try {
         const response = await fetch("/themes/verify", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -111,13 +110,13 @@ export function customThemes(root: HTMLElement, prefs: ReadonlySignal<Prefs>, se
         });
         if (!response.ok) throw new Error("cannot verify theme");
         const answer: unknown = await response.json();
-        if (preview.peek() !== candidate) return;
+        if (attempt.peek() !== checking) return;
         if (!record(answer) || typeof answer.sequence !== "number" || !Number.isSafeInteger(answer.sequence) || typeof answer.confirmed !== "boolean") throw new Error("invalid receipt");
         minimumSequence = Math.max(minimumSequence, answer.sequence);
-        receipt = { sequence: answer.sequence, confirmed: answer.confirmed, candidate };
+        attempt.value = { stage: "receipt", sequence: answer.sequence, confirmed: answer.confirmed, row: candidate };
         settle();
       } catch {
-        if (preview.peek() === candidate) failed();
+        if (attempt.peek() === checking) attempt.value = { row: candidate, stage: "failed" };
       }
     },
   };
