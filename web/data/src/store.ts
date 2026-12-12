@@ -1283,7 +1283,7 @@ export class ShellboyData {
       if (prior && same && prior.exact === exact) { this.retainedRows.touch(id); continue; }
       const accepted = same && prior?.row ? prior.row : row;
       if (!this.retainedRows.set(id, { row: accepted, exact }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
-      else if (!exact?.fenceOnly && !sameRow(this.threadRowsSig.peek().get(id), accepted)) changed.set(id, accepted);
+      else if (!exact?.fenceOnly && !sameRow(accepted, this.threadRowsSig.peek().get(id))) changed.set(id, accepted);
     }
     if (changed.size) {
       const next = new Map(this.threadRowsSig.peek());
