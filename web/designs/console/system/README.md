@@ -76,6 +76,18 @@ Approved by the user on 2026-11-23 with the v2 sheet (shellboy-studio #97). Thes
 
 Never write raw pixel values: see the Layout contract above for the only exceptions.
 
+### Scannable panels and lists
+
+Apply this rule to every screen: panels, sheets, lists, and settings sections. Put the information people scan in the structure, not in sentences explaining the interface.
+
+- **Hierarchy.** Use `type-heading` for sections, `type-label` (600 for the primary row label), and `type-caption` for secondary facts. Group with spacing and `line` separators; don't frame each repeated row. A title names the subject. Don't append a sentence explaining what the title includes or how the UI deduplicates it.
+- **State and counts.** Put the existing semantic `StatusMark` beside a short label on the affected row. Use existing badge/count-chip patterns for scoped, known counts; show partial coverage explicitly, never turn unknown into zero. Color or an unlabeled icon must not be the only carrier of meaning.
+- **Provenance and links.** Use one subdued secondary token for the exact source or scope (e.g. `Child thread` plus the source's name), and short label/value pairs for facts (e.g. `Held by` / `Run search tests`). Link or disclose the exact record instead of repeating its content elsewhere. Keep user-authored questions, errors, and other meaningful content verbatim where needed; these aren't UI explanation.
+- **Empty states.** Omit optional empty groups when their absence is unambiguous; use a short `None` under an expected group when a complete accepted result is empty. Keep loading, unavailable, partial, and failure distinct. If recovery or a necessary next step would otherwise be unclear, show the shortest useful instruction and a direct action.
+- **Actions and detail.** Use a frame-free text link for navigation, or a ghost text/icon button for an action. Keep accessible names, visible focus, and 44px phone targets. Use disclosure for secondary details and keyboard/touch access; use tooltips for supplementary labels only, never for status, scope, or instructions required to act. Keep necessary consequences or warnings visible.
+
+References: [Linear issue fields](https://linear.app/docs/creating-issues) and [Inbox](https://linear.app/docs/inbox) (properties, grouping and badge count); [GitHub PR sidebar](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/assigning-issues-and-pull-requests-to-other-github-users) and [status checks](https://docs.github.com/en/pull-requests/reference/status-checks) (labeled properties and distinct check states); [Vercel Deployments](https://vercel.com/docs/deployments/managing-deployments) (branch, status and environment as separate dimensions); [Raycast List](https://developers.raycast.com/api-reference/user-interface/list) (title, subtitle, trailing accessories and selected detail); [Apple HIG Writing](https://developer.apple.com/design/human-interface-guidelines/writing) and [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) (direct actions and section disclosure); [Material badges](https://developer.android.com/develop/ui/compose/components/badges) (status and numeric values); [Atlassian writing guidelines](https://atlassian.design/content/writing-guidelines) and [NN/g on scanning](https://www.nngroup.com/articles/how-users-read-on-the-web/) (short labels and scannable hierarchy).
+
 ### Action strength (操作の強さ)
 
 A bordered or filled box means "press me", so use as few as possible. Six action strengths, plus two non-action surfaces:
