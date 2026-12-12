@@ -141,16 +141,20 @@ default design** clears the selection without affecting the theme.
 
 Version 1 has five named regions. Keep the required parts once in their shown
 regions. To move `awaiting` or `remote-thread-list`, place each once in the
-sidebar before any Apps. If omitted, Awaiting goes first and the enrolled
+sidebar. If omitted, Awaiting goes first and the enrolled
 owner list follows the local `thread-list`. The previous `owner-picker`
-placement no longer renders: select a Thread in its owner section instead. `tabs` arranges the three inspector parts; `horizontal` and `vertical`
-are reserved. There are at most 64 nodes and two levels of containers. Append
-`app` parts after the built-in sidebar or footer parts. Use
+placement no longer renders: select a Thread in its owner section instead.
+In `leftSidebar`, `rightSidebar` and `main`, use `horizontal` for equal-width
+sections, `vertical` for stacked sections, or `tabs` for keyboard-navigable
+pages. On phones, horizontal sections stack in the same order; tabs stay
+as tabs. Keep `route-content` exactly once. A layout has at most 64 nodes
+and two levels of containers. Apps may be children of those containers, or
+follow `connection-status` in the footer. Use
 an installed App's registered artifact ID as `name`, its owning Thread ID, and only its
 declared string launch values. Use `compact` or `regular` for height. There are
 no owner URLs, permissions, CSS, free positioning, or file-viewer slots.
 
-For example, pin a usage monitor below the scrollable Thread list (replace the
+For example, stack the inspector tabs above a usage monitor (replace the
 example Thread ID with the ID of the App's owning Thread):
 
 ```json
@@ -159,10 +163,12 @@ example Thread ID with the ID of the App's owning Thread):
   "regions": {
     "leftSidebar": [
       {"part":"awaiting"},
-      {"part":"thread-tools"}, {"part":"thread-list"}, {"part":"remote-thread-list"},
-      {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
+      {"part":"thread-tools"}, {"part":"thread-list"}, {"part":"remote-thread-list"}
     ],
-    "rightSidebar": [{"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]}],
+    "rightSidebar": [{"container":"vertical","children":[
+      {"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]},
+      {"part":"app","name":"usage-monitor","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
+    ]}],
     "main": [{"part":"route-content"}],
     "header": [{"part":"route-header"}],
     "footer": [{"part":"connection-status"}]

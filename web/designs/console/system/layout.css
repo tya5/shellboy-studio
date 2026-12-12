@@ -32,6 +32,23 @@
 .alerts{display:flex;flex-direction:column;gap:var(--space-8);padding:var(--space-8) var(--space-24)}
 .alerts:empty{display:none}
 
+.layout-container{min-inline-size:0;min-block-size:0;display:flex;flex:1;gap:var(--space-8)}
+.layout-horizontal>.layout-cell{flex:1 1 0}
+.layout-vertical,.layout-tabs{flex-direction:column}
+.layout-cell{min-inline-size:0;min-block-size:0;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain}
+.layout-cell[hidden]{display:none}
+.layout-vertical>.layout-cell,.layout-tabs>.layout-cell{flex:1 1 auto}
+.layout-tablist{display:flex;flex:none;overflow:auto}
+.layout-tablist>button{flex:none;max-inline-size:100%;min-block-size:var(--size-touch);overflow-wrap:anywhere;padding:var(--space-4) var(--space-8);font:var(--type-label);color:var(--muted);background:none;border:0;border-bottom:var(--space-2) solid transparent;cursor:pointer}
+.layout-tablist>button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+.main-region{display:flex;flex-direction:column;flex:1;min-block-size:0;min-inline-size:0;overflow:auto}
+.nav-collapsed .side-middle>.layout-container{display:none}
+@container app (width < 900px){
+.layout-horizontal{flex-direction:column}
+.layout-horizontal>.layout-cell{flex:1 1 auto}
+.nav-collapsed .side-middle>.layout-container{display:flex}
+}
+
 .view{flex:1;min-height:0;display:flex}
 /* Required controls reserve their laid-out extent before slots take space. */
 .shell-priority{--shell-required-space:0px}
