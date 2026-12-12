@@ -1,22 +1,23 @@
-import { ScrollIntent as NumericScrollIntent } from "../../../ui-core/src/scroll-intent";
+import { initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, scrollTarget } from "../../../ui-core/src/scroll-intent";
 
-/** Bind numeric intent to the Console scroller without owning a second intent state. */
+/** Bind numeric intent to the Console scroller. */
 export class ScrollIntent {
-  private readonly intent = new NumericScrollIntent();
+  private intent = initialScrollIntent;
 
   get following(): boolean { return this.intent.following; }
-  set following(following: boolean) { this.intent.following = following; }
+  set following(following: boolean) { this.intent = { ...this.intent, following }; }
 
   program(box: HTMLElement, top: number): void {
-    const target = this.intent.programTarget(box, top);
+    const target = scrollTarget(box, top);
     if (target !== undefined) box.scrollTop = target;
-    this.intent.recordProgram(box);
+    this.intent = recordProgramScroll(this.intent, box);
   }
 
-  touchStart(y: number): void { this.intent.touchStart(y); }
-  touchMove(y: number): void { this.intent.touchMove(y); }
-  key(key: string): void { this.intent.key(key); }
-  wheel(deltaY: number): void { this.intent.wheel(deltaY); }
+  touchStart(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-start", y }); }
+  touchMove(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-move", y }); }
+  key(key: string): void { this.upward(["PageUp", "Home", "ArrowUp"].includes(key)); }
+  wheel(deltaY: number): void { this.upward(deltaY < 0); }
+  private upward(upward: boolean): void { this.intent = scrollGesture(this.intent, { kind: "upward", upward }); }
 
   detachBeforeLayout(box: HTMLElement, onUserMove?: () => void): boolean {
     return this.following && !this.observe(box, onUserMove);
@@ -27,9 +28,10 @@ export class ScrollIntent {
   }
 
   private observe(box: HTMLElement, onUserMove?: () => void): boolean {
-    const { moved } = this.intent.observe(box);
+    const { state, moved } = observeScroll(this.intent, box);
+    this.intent = state;
     if (moved) onUserMove?.();
-    return this.intent.following;
+    return this.following;
   }
 }
 
