@@ -21,7 +21,7 @@ export function PanelSection({ label, count, action, resource, disconnected, par
   const loaded = resource?.value !== undefined;
   const readStatus = panelReadStatus(resource, disconnected, partial);
   const status = readStatus === undefined ? undefined : { loading: loadingLabel, unavailable: unavailableLabel, refreshFailed: refreshFailedLabel }[readStatus];
-  return <Section headingRef={headingRef} title={label} count={partial && count !== undefined ? `${count}+` : count} actions={action} compactActions={!!action}>
+  return <Section inspectorHeading headingRef={headingRef} title={label} count={partial && count !== undefined ? `${count}+` : count} actions={action} compactActions={!!action}>
     <SectionBody>
     {status ? <p class="caption muted" role="status">{status}</p> : null}
     {children}
