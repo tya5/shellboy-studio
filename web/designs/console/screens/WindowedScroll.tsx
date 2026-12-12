@@ -11,7 +11,6 @@ import { Notice } from "../system/components/Notice";
 
 import { scrollTarget } from "../../../ui-core/src/scroll-intent";
 import { conversationViewport, type MountedViewport } from "./conversationViewport";
-import { measureAcceptedRows } from "./acceptedRowMeasure";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import { CurrentScrollSync, type ScrollViewPort } from "./scrollTransaction";
 import { HeadingAnchor, ReadingAnchor, ScrollIntent, type ReadingContext } from "./scrollIntent";
@@ -83,10 +82,16 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const anchor = useCallback(() => {
     const plan = planner.result.peek();
     if (plan?.cut.measurementContext !== measurementContext || plan.following) return;
-    const key = plan.visibleMeasuredKeys.find(key => byKey.current.has(key));
-    if (key === undefined) return;
-    const index = plan.cut.keys.indexOf(key);
-    return { key, viewportOffset: plan.offsets[index]! - plan.observedOffset };
+    const box = el.current;
+    if (!box) return;
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const bottom = top + box.clientHeight;
+    for (const key of plan.visibleMeasuredKeys) {
+      const row = byKey.current.get(key);
+      if (!row || !box.contains(row)) continue;
+      const rect = row.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > top && rect.top < bottom) return { key, viewportOffset: rect.top - top };
+    }
   }, [planner, measurementContext]);
   const viewport = useMountedViewport({ planner, scope: win, measurementContext, anchor,
     publication: accepted ?? win, fallback, focusedKey }, active, mounted, byKey, dirty, resize);
@@ -164,12 +169,12 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
               if (key !== undefined) measurements.push([key, node.getBoundingClientRect().height]);
             }
             dirty.current.clear();
-          } else {
+          } else if (legacy) {
             const changes: [number, number][] = [];
-            if (!renderAcceptedView) for (const child of box.querySelectorAll<HTMLElement>("[data-o]"))
+            for (const child of box.querySelectorAll<HTMLElement>("[data-o]")) {
               changes.push([Number(child.dataset.o), child.getBoundingClientRect().height]);
-            const measured = renderAcceptedView ? measureAcceptedRows(box, accepted!.rows) : changes;
-            if (measured.length) win.measure(measured);
+            }
+            if (changes.length) win.measure(changes);
           }
         },
         plan: (_ref, request) => {

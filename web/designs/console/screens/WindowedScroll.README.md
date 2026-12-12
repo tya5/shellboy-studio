@@ -16,7 +16,8 @@ semantic read demand; it does not measure the same keyed slots. Focus pins
 and exact paragraph/heading qualification remain at the DOM boundary.
 The planner alone writes follow; Window submits Jump/restore/tail-unavailable
 intents. Before projecting a replacement slice, the adapter supplies the
-surviving candidate from the last mounted measured slice and its signed
-viewport offset. The transaction distinguishes measurement from a scroll
+qualified mounted row and measures its signed viewport offset from the
+native row and scrollport rectangles. A keyed mount gap supplies no row
+measurements; ordinal measurements only run on the ordinal surface. The transaction distinguishes measurement from a scroll
 write that actually changes the native offset. The older ordinal-only path
 is selected explicitly, never as a fallback during a keyed mount gap.

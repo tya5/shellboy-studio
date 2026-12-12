@@ -42,7 +42,6 @@ export type ViewportPlan = {
   readonly following: boolean;
   readonly anchor: "none" | "preserved" | "displaced" | "lost" | "unresolved";
   readonly offsets: readonly number[];
-  readonly observedOffset: number;
   readonly topIndex: number | undefined;
   readonly visibleMeasuredKeys: readonly string[];
 };
@@ -85,7 +84,6 @@ function plan(frame: Frame, following: boolean): ViewportPlan {
       : !frame.sample || anchorTarget === undefined ? "unresolved"
       : !following && offset === anchorTarget ? "preserved" : "displaced",
     offsets: Array.from({ length: cut.keys.length + 1 }, (_, i) => geometry.offset(i)),
-    observedOffset: top,
     topIndex: cut.keys.length ? geometry.locate(top) : undefined,
     visibleMeasuredKeys: frame.observed
       ? geometry.visibleIndices(top, sample.clientHeight).map(i => cut.keys[i]!)
