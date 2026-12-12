@@ -37,7 +37,7 @@ pub fn random_hex() -> Result<String, String> {
 }
 
 /// Constant-time comparison for equal-length secrets.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;
@@ -141,15 +141,16 @@ impl Auth {
 
     /// Does a `Cookie` header carry a live session?
     pub fn cookie_valid(&self, name: &str, cookie_header: Option<&str>) -> bool {
-        let Some(header) = cookie_header else {
-            return false;
-        };
+        self.live_session(name, cookie_header).is_some()
+    }
+
+    pub(crate) fn live_session(&self, name: &str, header: Option<&str>) -> Option<String> {
         let sessions = self.sessions.lock().unwrap_or_else(|p| p.into_inner());
-        header
+        header?
             .split(';')
             .filter_map(|part| part.trim().split_once('='))
             .filter(|(cookie, _)| *cookie == name)
-            .any(|(_, value)| sessions.iter().any(|s| same(s, value)))
+            .find_map(|(_, value)| sessions.iter().find(|s| same(s, value)).cloned())
     }
 }
 

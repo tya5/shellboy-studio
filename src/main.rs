@@ -33,12 +33,18 @@ struct Args {
     no_auth: bool,
     /// Serve the team entry and route requests using this JSON config.
     #[cfg(unix)]
-    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug", "data_dir", "config_dir", "allow_host", "team_backend_socket"])]
+    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug", "data_dir", "config_dir", "allow_host", "team_backend_socket", "enrolled_read_issuer", "enrolled_read_upstream"])]
     team_config: Option<PathBuf>,
     /// Serve a team backend on its provisioned Unix socket instead of TCP.
     #[cfg(unix)]
-    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug"])]
+    #[arg(long, conflicts_with_all = ["listen", "no_auth", "debug", "enrolled_read_issuer", "enrolled_read_upstream"])]
     team_backend_socket: Option<PathBuf>,
+    /// Allow authenticated enrollment for one read-only Studio client.
+    #[arg(long, conflicts_with = "no_auth")]
+    enrolled_read_issuer: bool,
+    /// Fixed upstream Studio origin for enrolled Thread-list reads.
+    #[arg(long, conflicts_with = "no_auth")]
+    enrolled_read_upstream: Option<String>,
     /// Enable the /debug page (off by default).
     #[arg(long)]
     debug: bool,
@@ -474,7 +480,13 @@ async fn run(args: Args) -> Result<(), String> {
         config_dir,
         debug: args.debug,
     };
-    let state = bridge_state(config, auth, cancel.clone(), None);
+    let mut state = bridge_state(config, auth, cancel.clone(), None);
+    Arc::get_mut(&mut state)
+        .expect("new server state")
+        .configure_enrolled_read(
+            args.enrolled_read_issuer,
+            args.enrolled_read_upstream.as_deref(),
+        )?;
     install_guides(&state.config.data_dir);
     if let Err(error) = startup_probe(state.owner.as_ref()).await {
         eprintln!("{}", owner_problem(&state.config.data_dir, &error));
