@@ -11,3 +11,5 @@ For a collapsible fact group, supply `disclosure` so Section uses the card title
 Only accepted facts admit a card. Complete-empty Outputs and Automation lists hide their fact cards without hiding Settings. An admitted card owns its coverage via `headingStatus` and its continuation. Before admission, the parent group owns coverage and any continuation; keep the subject visible in a frameless continuation action. Do not manufacture placeholder cards (#431).
 
 For retained paged facts, keep the continuation visible through transport loss. Use the reader’s admission state for its disabled reason; do not substitute a view-local connection check.
+
+For a link that can carry an in-app handoff, `onNavigate` handles only an unmodified primary click (including keyboard activation). Modified clicks keep the native `href` behavior and open the bare route without handoff authority.

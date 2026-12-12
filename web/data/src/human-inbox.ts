@@ -75,7 +75,7 @@ export class HumanInbox implements PendingAdapter {
   /** The owner the retained pages belong to; any new owner value is a new scope. */
   private scope: Connected | undefined;
   private scopeEpoch = 0;
-  private handoffSource?: PendingItem;
+  private handoffSource?: { item: PendingItem; initialRows: readonly PendingReply[] };
   private handoffRead?: Cancel;
   private readonly exactSig = signal<ExactQuestion | undefined>(undefined);
   readonly exact: ReadonlySignal<ExactQuestion | undefined> = this.exactSig;
@@ -131,10 +131,11 @@ export class HumanInbox implements PendingAdapter {
       const s = state.value;
       const items = this.items.value;
       untracked(() => {
-        this.resolveHandoff(items);
+        if (this.handoffExcluded()) this.clearHandoff();
+        else this.resolveHandoff(items);
         if (!s.loaded || s.loading || s.error) return;
         const ids = new Set(items.map(i => i.id));
-        if (this.handoffSource) ids.add(this.handoffSource.id);
+        if (this.handoffSource) ids.add(this.handoffSource.item.id);
         for (const [id, attempt] of this.attempts) if (!ids.has(id) && attempt.settled && attempt.outcomeShown && !attempt.uncertain) this.attempts.delete(id);
       });
     });
@@ -154,14 +155,16 @@ export class HumanInbox implements PendingAdapter {
     this.clearHandoff();
     if (!this.scope || this.scope !== this.currentScope()) return;
     const items = this.items.peek();
-    this.handoffSource = items.find(item => item.id === id) ?? (
+    const item = items.find(item => item.id === id) ?? (
       source?.context.owner === this.data.ownerContext && source.context.threadId === source.row.asked_by && source.row.message_id === id
         ? humanQuestion(source.row) : undefined);
+    if (!item) return;
+    this.handoffSource = { item, initialRows: this.pages.state.peek().items };
     this.resolveHandoff(items);
   }
 
   keepHandoff(id: string | undefined): void {
-    if (this.handoffSource?.id !== id) this.clearHandoff();
+    if (this.handoffSource?.item.id !== id) this.clearHandoff();
   }
 
   private clearHandoff(): void {
@@ -173,7 +176,7 @@ export class HumanInbox implements PendingAdapter {
   }
 
   private resolveHandoff(items: readonly PendingItem[]): void {
-    const item = this.handoffSource;
+    const item = this.handoffSource?.item;
     const scope = this.scope;
     if (!item || !scope || scope !== this.currentScope()) return;
     if (items.some(row => row.id === item.id)) {
@@ -194,9 +197,16 @@ export class HumanInbox implements PendingAdapter {
     });
   }
 
+  private handoffExcluded(): boolean {
+    const source = this.handoffSource;
+    const cut = this.pages.state.peek();
+    return !!source && cut.items !== source.initialRows && cut.loaded === true && cut.complete === true
+      && !cut.loading && !cut.error && !cut.items.some(row => row.message_id === source.item.id);
+  }
+
   private acceptedItem(id: string): PendingItem | undefined {
     const exact = this.exactSig.peek();
-    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
+    return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact && !this.handoffExcluded() ? exact.item : undefined);
   }
 
   /** Re-read the loaded pages, or start the first one for this scope. */
@@ -298,7 +308,7 @@ export class HumanInbox implements PendingAdapter {
           return fail(failure);
         }
       }
-      if (out.ok && handoff?.id === id && this.handoffSource === handoff && this.scope === scope && this.scopeEpoch === epoch) {
+      if (out.ok && handoff?.item.id === id && this.handoffSource === handoff && this.scope === scope && this.scopeEpoch === epoch) {
         this.clearHandoff();
       }
       return out;

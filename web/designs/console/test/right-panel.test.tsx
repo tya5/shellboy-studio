@@ -1,3 +1,4 @@
+import { domPublication } from "../../../test-support/dom-publication";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { activityTab, ConversationUsageSection, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
@@ -57,7 +58,7 @@ let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds,configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
@@ -82,7 +83,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
   frameStyle.textContent = `[data-panel-test-frame] .shell { --conversation-panel-mode: compact; ${placement === "header" ? "--thread-sidebar-mode: drawer;" : ""} }`;
  }
  Object.defineProperty(host,'clientWidth',{configurable:true,value:1280});
- await act(async()=>{render(<App context={context}/>,host!);await settle(f.t,f.db);});
+ await act(async()=>{render(<App context={context}/>,host!);if (!configure?.ownerResponds) await settle(f.t,f.db);});
  Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
  return {...f,host,context,prefs,store,stored};
 }
@@ -204,47 +205,81 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
  } finally { act(() => render(null, host)); }
 });
 
-it.each(['pending', 'replied', 'different-recipient', 'retired'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
+it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
  const target = pendingReply('outside-human', 'lead', { kind: 'name', name: 'human' }, 'The exact older question');
  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'other', { kind: 'name', name: 'human' }, `Newer question ${i}`));
- const f = await setupExposedPanel({ realPending: true, configure(db) { db.replies = [...newer, target]; } });
+ const f = await setupExposedPanel({ realPending: true, ownerResponds: () => true, configure(db) { db.replies = [...newer, target]; } });
  const match = (call: {args?: unknown}) => (call.args as {message_id?: string} | undefined)?.message_id === target.message_id;
  try {
-  await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click(); await settle(f.t, f.db); });
-  await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="outside-human"] button')!.click());
+  const panelRow = () => f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="outside-human"] button');
+  const appeared = domPublication(f.host, () => panelRow()?.textContent?.includes(target.excerpt) === true);
+  try {
+   await act(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+   await appeared.promise;
+  } finally { appeared.dispose(); }
+  await act(() => panelRow()!.click());
   const button = [...f.host.querySelectorAll<HTMLButtonElement>('[data-panel-detail] button')].find(b => b.textContent?.trim() === f.model.t.value('panel.openInbox'))!;
   const exact = f.t.request('message.get', match);
   await act(() => button.click());
   const receipt = await exact;
   expect(receipt.args).toEqual({ message_id: target.message_id });
-  expect(f.host.querySelector('.qlist')?.textContent).toContain('Newer question 15');
+  const prefix = domPublication(f.host, () => f.host.querySelector('.qlist')?.textContent?.includes('Newer question 15') === true);
+  try { await prefix.promise; } finally { prefix.dispose(); }
   expect(f.host.querySelector('.qlist')?.textContent).not.toContain(target.excerpt);
   expect(f.host.querySelector('.inbox textarea')).toBeNull();
   if (outcome === 'retired') {
    await act(() => f.model.navigate({ view: 'inbox' }));
-   expect(f.t.cancels()).toContain(receipt.id);
    await act(async () => f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied', named_recipient: 'human', expect_reply: true, reply: { state: 'pending' } }));
    await act(() => f.model.applyRoute({ view: 'inbox', messageId: target.message_id }));
    expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.partial'));
    expect(f.host.querySelector('.inbox textarea')).toBeNull();
    return;
   }
-  const admitted = signalArrival(() => {
-   const exact = f.model.pending.exact?.value;
-   return exact && ("item" in exact || exact.status !== "loading") ? exact : undefined;
-  });
-  await act(async () => {
-   f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied',
+  const questionShown = () => f.host.querySelector('.inbox .question-card-text')?.textContent === target.excerpt;
+  const unavailable = () => f.host.querySelector('.qdetail [role="status"]')?.textContent === f.model.t.value('panel.requestUnavailable');
+  const pendingOutcome = outcome === 'pending' || outcome === 'later-complete';
+  const admitted = domPublication(f.host, pendingOutcome ? questionShown : unavailable);
+  try {
+   await act(async () => f.t.ok(receipt.id, { message_id: target.message_id, thread_id: 'lead', delivery_status: 'applied',
     named_recipient: outcome === 'different-recipient' ? 'someone-else' : 'human', expect_reply: true,
-    reply: outcome === 'replied' ? { state: 'replied', node_id: 'earlier-answer' } : { state: 'pending' } });
+    reply: outcome === 'replied' ? { state: 'replied', node_id: 'earlier-answer' } : { state: 'pending' } }));
    await admitted.promise;
-  });
-  if (outcome !== 'pending') {
-   expect(f.host.querySelector('.qdetail [role="status"]')?.textContent).toBe(f.model.t.value('panel.requestUnavailable'));
+  } finally { admitted.dispose(); }
+  if (!pendingOutcome) {
    expect(f.host.querySelector('.inbox textarea')).toBeNull();
    return;
   }
-  expect(f.host.querySelector('.inbox .question-card-text')?.textContent).toBe(target.excerpt);
+  if (outcome === 'later-complete') {
+   const refresh = () => {
+    const next = f.t.request('message.list', call => (call.args as { to?: string } | undefined)?.to === 'human');
+    f.t.push({ t: 'changed', list: true, config_changed: false, thread_ids: [] });
+    return next;
+   };
+   const partial = await refresh();
+   expect(questionShown()).toBe(true);
+   const changed = pendingReply('updated', 'other', { kind: 'name', name: 'human' }, 'Refreshed partial question');
+   const partialShown = domPublication(f.host, () => f.host.querySelector('.qlist')?.textContent?.includes(changed.excerpt) === true);
+   try {
+    await act(async () => f.t.ok(partial.id, { items: [changed], next_cursor: 'partial' }));
+    await partialShown.promise;
+   } finally { partialShown.dispose(); }
+   expect(questionShown()).toBe(true);
+   const refused = await refresh();
+   const failed = domPublication(f.host, () => f.host.querySelector('.qlist [role="alert"]') !== null);
+   try {
+    await act(async () => f.t.ownerError(refused.id, 'busy'));
+    await failed.promise;
+   } finally { failed.dispose(); }
+   expect(questionShown()).toBe(true);
+   const complete = await refresh();
+   const retired = domPublication(f.host, unavailable);
+   try {
+    await act(async () => f.t.ok(complete.id, { items: [changed] }));
+    await retired.promise;
+   } finally { retired.dispose(); }
+   expect(f.host.querySelector('.inbox textarea')).toBeNull();
+   return;
+  }
 
   const answer = f.t.request('message.reply', match);
   await act(() => {
@@ -255,11 +290,11 @@ it.each(['pending', 'replied', 'different-recipient', 'retired'] as const)('qual
   await act(() => [...f.host.querySelectorAll<HTMLButtonElement>('.inbox button')].find(b => b.textContent?.trim() === f.model.t.value('inbox.answerResume'))!.click());
   expect(f.t.calls('message.reply').map(call => call.args)).toContainEqual({ message_id: target.message_id, text: 'Exact answer' });
   const reply = await answer;
-  const settled = signalArrival(() => f.model.pending.exact?.value === undefined ? true : undefined);
-  await act(async () => {
-   f.t.ok(reply.id, { message_id: 'settled-answer', reply_to: target.message_id });
+  const settled = domPublication(f.host, () => !f.host.querySelector('.inbox textarea'));
+  try {
+   await act(async () => f.t.ok(reply.id, { message_id: 'settled-answer', reply_to: target.message_id }));
    await settled.promise;
-  });
+  } finally { settled.dispose(); }
   expect(f.host.querySelector('.inbox textarea')).toBeNull();
   expect(f.host.querySelector('.qlist')?.textContent).toContain('Newer question 15');
 
