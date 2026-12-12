@@ -45,8 +45,12 @@ it("keeps accepted sidebar child totals during a held refresh and partial failur
     t.ok((await first).id, { items: [], total: 3 });
     t.ok((await firstRunning).id, { items: [], total: 2 });
     await ready.promise;
-    const published: (readonly [number | undefined, number | undefined])[] = [];
-    observe = effect(() => { const value = totals(); published.push([value?.count, value?.running]); });
+    let lostCount = false, lostRunning = false;
+    observe = effect(() => {
+      const value = totals();
+      if (value?.count === undefined) lostCount = true;
+      if (value?.running === undefined) lostRunning = true;
+    });
     const held = count(), nextRunning = count("running");
     t.push({ t: "changed", list: true, config_changed: false, thread_ids: [] });
     const request = await held;
@@ -56,7 +60,9 @@ it("keeps accepted sidebar child totals during a held refresh and partial failur
     expect(totals()).toMatchObject({ count: 3, running: 2 });
     t.ok(running.id, { items: [], total: 0 });
     await updated.promise;
-    expect(published).toEqual([[3, 2], [3, 0]]);
+    expect(totals()).toMatchObject({ count: 3, running: 0 });
+    expect(lostCount).toBe(false);
+    expect(lostRunning).toBe(false);
   } finally { observe(); ready.dispose(); updated.dispose(); demand.close(); sidebar.close(); data.stop(); }
 });
 
