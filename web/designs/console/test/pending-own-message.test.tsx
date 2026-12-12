@@ -1537,8 +1537,8 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    const anchorRead = anchor ? read(terminal, anchor) : undefined;
    const work = f.t.request('status', isWork);
    const settled = domPublication(host, () => {
-     if (live) return !!writing(live) && cue().length === 1;
-     if (revision === 2) return !writing(firstReply) && cue().length === 1 && !!host.querySelector(`[data-node="${firstReply}"]`);
+     if (live) return !!writing(live) && cue().length === 1 && savedNotice().length === 0;
+     if (revision === 2) return !writing(firstReply) && cue().length === 1 && !!host.querySelector(`[data-node="${firstReply}"]`) && savedNotice().length === 1;
      return savedAnswer()?.textContent?.trim() === "answer" && !writing(nextReply) && cue().length === 0 && savedNotice().length === 1;
    });
    try {
@@ -1557,7 +1557,6 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
        f.t.ok((await tail).id, { thread_id: thread, total: items.length, revision, items, placement: {
          instance_id: 'i1', read_sequence: revision,
          ...(live ? { live: { reply_id: live, position: { ordinal: items.length, revision } } } : {}),
-         ...(terminal && revision === 2 ? { terminal: { reply_id: terminal, state: 'saved', position: { ordinal: items.length - 1, revision } } } : {}),
        } });
      });
      await settled.promise;
@@ -1570,10 +1569,12 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    await publish(2, [input, savedToolCall], undefined, firstReply, input.node_id);
    expect(writing(firstReply)).toBeUndefined();
    expect(cue()).toHaveLength(1);
-   await publish(3, [input, savedToolCall], nextReply, undefined, savedToolCall.node_id);
+   expect(savedNotice()).toHaveLength(1);
+   // A is still the queried receipt even while B is the presented attempt.
+   await publish(3, [input, savedToolCall], nextReply, firstReply, savedToolCall.node_id);
    expect(writing(nextReply)).toBeDefined();
    expect(cue()).toHaveLength(1);
-   await publish(4, [input, savedToolCall, answer], undefined, nextReply, savedToolCall.node_id);
+   await publish(4, [input, savedToolCall, answer], undefined, firstReply, savedToolCall.node_id);
    expect(writing(nextReply)).toBeUndefined();
    expect(savedAnswer()?.textContent?.trim()).toBe("answer");
    expect(host.querySelector(`[data-node="${firstReply}"]`)!.compareDocumentPosition(savedAnswer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
