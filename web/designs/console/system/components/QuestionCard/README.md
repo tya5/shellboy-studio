@@ -24,3 +24,9 @@ Numeric fields distinguish a blank optional value from unfinished native number 
 Typed mode requires the saved schema and active translator in one prop. The card owns the localized field labels and guidance. Date-time submission reads the native input, distinguishes incomplete input from an intentional clear, and sends an untouched default verbatim; an edit uses the time zone at the entered date, requiring an explicit choice between the two UTC offsets in an overlap and showing a field error for a gap.
 
 Place the reason at the affected Answer or Withdraw action, keeping it focusable while blocked. Explain missing answer text at Answer only. Use the card read-only note, not disabled controls, when the viewer has no answer action.
+
+In an enrolled Inbox, place `QuestionItem` in the remote owner's question list
+and show the accepted selection in `QuestionCard`, labeled with that owner.
+Use `textControl` when the caller owns the draft for the exact question; the
+card edits that draft but does not own admission or receipt recovery. Show held
+outcomes separately from the editor and pending question list.
