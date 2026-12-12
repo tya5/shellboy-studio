@@ -650,8 +650,10 @@ export class ConversationWindow {
     const showEdge = !!placement && this.following.peek();
     const selectedTail = coversSelectedTail(selection);
     const receipt = placement?.terminal;
+    // The terminal query can still name an older reply than the one presented.
+    const presented = sameOwner ? prior.replyRows?.find(row => row.writing)?.nodeId : undefined;
     const membership = planReplyRows({ ...selection, selectedTail }, savedReply, observedReply,
-      sameOwner ? prior.outstandingReplyId ?? prior.observedReply?.reply_id : undefined, receipt?.state === 'saved' ? receipt.reply_id : undefined);
+      presented, receipt?.state === 'saved' ? receipt.reply_id : undefined);
     const replyRows = membership.rows.filter(row => !row.edge || showEdge);
     return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, selectedTail, promotedReply: membership.saved, disposed: false };
   }
