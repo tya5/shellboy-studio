@@ -75,7 +75,7 @@ function ThemeFiles({ context }: { context: DesignContext }) {
   useEffect(() => themes.cancel, [themes]);
   const reason = (code: string) => code.startsWith("contrast:")
     ? t("settings.themeContrast", { pair: code.slice("contrast:".length) })
-    : t(code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
+    : t(code === "header_fit" ? "settings.themeHeaderFit" : code === "read" ? "settings.themeRead" : code === "version" ? "settings.themeVersion" : code === "format" ? "settings.themeFormat" : "settings.themeToken");
   return <div role="group" aria-label={t("settings.themeFiles")}>
     {themes.unavailable.value ? <div role="status">{t("settings.themeUnavailable")}</div> : null}
     {!themes.unavailable.value && selected && !files.some(file => file.id === selected) ? <div role="status">{t("settings.themeMissing", { name: selected })}</div> : null}
@@ -84,7 +84,8 @@ function ThemeFiles({ context }: { context: DesignContext }) {
         onClick={() => themes.preview(file.id)}>{file.id}</Button> : <div role="status">{file.id}: {reason(file.reason)}</div>}
     </div>)}
     {preview ? <>
-      <Button variant="ghost" disabled={themes.unavailable.value} onClick={() => void themes.select()}>{t("settings.themeUse")}</Button>
+      {themes.verificationFailed.value ? <div role="status">{t("settings.themeVerificationFailed")}</div> : null}
+      <Button variant="ghost" disabled={themes.unavailable.value || themes.verifying.value} onClick={() => void themes.select()}>{t("settings.themeUse")}</Button>
       <Button variant="ghost" onClick={() => themes.cancel()}>{t("settings.themeCancel")}</Button>
     </> : null}
   </div>;

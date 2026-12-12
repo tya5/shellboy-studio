@@ -24,6 +24,8 @@ export type ThemeFile = { id: string } & ({ status: "ready"; revision: string; t
 export interface CustomThemes {
   files: ReadonlySignal<readonly ThemeFile[]>;
   unavailable: ReadonlySignal<boolean>;
+  verifying: ReadonlySignal<boolean>;
+  verificationFailed: ReadonlySignal<boolean>;
   previewId: ReadonlySignal<string | undefined>;
   preview(id: string): void;
   cancel(): void;
