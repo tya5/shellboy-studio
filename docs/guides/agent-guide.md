@@ -46,7 +46,9 @@ tokens. A type role takes `weight` and `lineHeight`; `size-<role>` sets its pixe
 size. `shadow-popover` takes `x`, `y`, `blur`, `spread` and `color` (`#RRGGBBAA`).
 For `size-header`, allow room for the touch target, top and bottom padding,
 and divider; omit it to let the shared Layout fit the controls. Set
-`size-shell-rail` to at least `size-shell-column` plus the 1px divider. The shipped
+`size-shell-rail` to exactly `size-shell-column` plus the 1px divider. The
+column must be at least `size-touch` so the coarse-pointer footer toggle fits.
+The shipped
 Console token catalogue defines the supported names. Studio rejects
 unknown keys, low text contrast, and out-of-range values as a whole. Do not put
 CSS, assets, layout or code in the file. The person selects it in Appearance, which validates the file again before
