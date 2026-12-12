@@ -1,3 +1,4 @@
+import type { DisplayLease } from "./read-display";
 import type { Cut } from "./read-cut";
 import type { ThreadContext } from "./owner-context";
 import type { OpError, Outcome } from "./errors";
@@ -57,7 +58,10 @@ export function projectRows(ids: readonly string[], shape: readonly RowShape[] |
   });
 }
 
+export type IndexPage = { rows: readonly ThreadSummary[]; lease: DisplayLease };
+
 export interface IndexValue {
+  pages?: readonly IndexPage[];
   items: string[];
   boundary?: CutReceipt;
   shape?: readonly RowShape[];
@@ -108,27 +112,29 @@ export function nextListPage(receipt: CutReceipt, scope: CutScope, seen: Readonl
   return { kind: "page", cursor, rows: out.value.items } as const;
 }
 
-export function settleCut(previous: IndexValue, receipt: CutReceipt, freshRows: ReadonlyMap<string, ThreadSummary>,
+function pageRows(pages: readonly IndexPage[]) {
+  const leasedRows = new Map<string, ThreadSummary>();
+  for (const page of pages) for (const row of page.rows) if (!leasedRows.has(row.thread_id)) leasedRows.set(row.thread_id, row);
+  return { leasedRows, items: [...leasedRows.keys()], shape: [...leasedRows.values()].map(rowShape) };
+}
+
+export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: readonly IndexPage[],
   mode: "append" | "shape" | "replace", cursor: string | undefined, exact = new Map<string, CutExact>()) {
-  const fresh = [...freshRows.keys()];
-  const items = mode === "append" ? [...new Set([...previous.items, ...fresh])] : mode === "shape" ? [...new Set([...fresh, ...previous.items])] : fresh;
-  const prior = new Map(mode === "replace" ? [] : (previous.shape ?? []).map(row => [row.thread_id, row]));
-  const shape = items.flatMap(id => {
-    const fresh = freshRows.get(id);
-    const row = fresh ? rowShape(fresh) : prior.get(id);
-    return row ? [row] : [];
-  });
-  const leasedRows = new Map([...(mode === "replace" ? [] : previous.leasedRows ?? []), ...freshRows]);
+  const fresh = pageRows(incoming);
+  const pages = mode === "append" ? [...previous.pages ?? [], ...incoming]
+    : mode === "shape" ? [...incoming, ...previous.pages?.slice(1) ?? []] : incoming;
+  const rows = pageRows(pages);
   const exactRows = new Map(mode === "replace" ? [] : previous.exactRows);
-  for (const id of fresh) exactRows.delete(id);
+  for (const id of exactRows.keys()) if (!rows.leasedRows.has(id) || fresh.leasedRows.has(id)) exactRows.delete(id);
   for (const [id, fact] of exact) exactRows.set(id, fact);
+  const shape = rows.shape.map(row => exactRows.get(row.thread_id)?.shape ?? row);
   const boundary = mode === "shape" ? previous.boundary : cursor === undefined ? undefined : receipt;
-  const state: IndexValue = { filter: receipt.filter, items, boundary, shape, leasedRows, exactRows };
+  const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, shape, exactRows };
   return { state, release: mode === "append" ? "none" : mode === "shape" ? "first" : "all" } as const;
 }
 
 export const INDEX_RETENTION_REFUSAL: OpError = { kind: "busy", message: "Thread cut could not retain exact row qualification" };
-export type CutExact = { receipt: ExactReceipt; row: ThreadSummary };
+export type CutExact = { receipt: ExactReceipt; row: ThreadSummary; shape?: RowShape };
 export type CutObservation = { kind: "absent" } | { kind: "refused" } | { kind: "present"; fact: CutExact };
 
 export function settleDisplayedObservation(cut: IndexValue, id: string, observation: Exclude<CutObservation, { kind: "refused" }>): IndexValue {
@@ -139,7 +145,8 @@ export function settleDisplayedObservation(cut: IndexValue, id: string, observat
     return { ...cut, exactRows };
   }
   exactRows.delete(id);
-  return { ...cut, items: cut.items.filter(item => item !== id), shape: cut.shape?.filter(row => row.thread_id !== id),
+  const pages = cut.pages?.map(page => ({ ...page, rows: page.rows.filter(row => row.thread_id !== id) }));
+  return { ...cut, pages, items: cut.items.filter(item => item !== id), shape: cut.shape?.filter(row => row.thread_id !== id),
     exactRows, leasedRows: cut.leasedRows && new Map([...cut.leasedRows].filter(([key]) => key !== id)) };
 }
 
