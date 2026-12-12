@@ -1,59 +1,86 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useState } from "preact/hooks";
 import type { DesignContext } from "../../../ui-core/src";
-import type { Translate } from "../../../ui-core/src/i18n";
 import type { ConsoleNode, ConsolePart, LayoutApp } from "../../../ui-core/src/layout";
 import { LayoutAppHost } from "../screens/LayoutApp";
+import { PanelTabs, type PanelTabItem } from "../system/components/PanelTabs";
+import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 
-export type TreeContainer<P extends ConsolePart> = Extract<ConsoleNode<P>, { container: string }>;
-export function Region<P extends ConsolePart>({ nodes, render, app, label, t, tabs, activePart, onActivate }: {
-  nodes: readonly ConsoleNode<P>[]; render(part: P, visible: boolean): ComponentChildren; app(spec: LayoutApp): ComponentChildren;
-  label(part: P): string; t: Translate; activePart?: P; onActivate?(part: P): void; tabs?(node: TreeContainer<P>): ComponentChildren | undefined;
+type TabBranch<P extends ConsolePart> = { item: PanelTabItem; parts: readonly P[] };
+type TabOwner<P extends ConsolePart> = {
+  selected(branches: readonly TabBranch<P>[]): string | undefined;
+  select(branch: TabBranch<P>, branches: readonly TabBranch<P>[]): void;
+  placement?: "sheet" | "dock";
+  collapsed?: boolean;
+  onSheetActiveLabel?: (label: string | undefined) => void;
+};
+
+export function Region<P extends ConsolePart>({ nodes, render, app, describe, label, available, appAvailable = true, owner, exposed = true }: {
+  nodes: readonly ConsoleNode<P>[];
+  render(part: P, visible: boolean): ComponentChildren;
+  app(spec: LayoutApp): ComponentChildren;
+  describe(part: P): PanelTabItem;
+  label: string;
+  available?(part: P): boolean;
+  appAvailable?: boolean;
+  owner?: TabOwner<P>;
+  exposed?: boolean;
 }) {
-  const describe = (node: ConsoleNode<P>): string => typeof node === "string" ? label(node)
-    : "name" in node ? node.name || t("layout.container") : node.children.map(describe).join(" / ");
-  const contains = (node: ConsoleNode<P>, part: P): boolean => node === part
-    || typeof node !== "string" && "container" in node && node.children.some(child => contains(child, part));
-  const children = (tree: readonly ConsoleNode<P>[], visible = true): ComponentChildren => tree.map((node, index) => <Fragment key={typeof node === "string" ? node : index}>
-    {typeof node === "string" ? render(node, visible) : "name" in node ? app(node)
-      : node.container === "tabs" ? tabs?.(node) ?? <RegionTabs t={t} labels={node.children.map(describe)}
-          target={activePart === undefined ? -1 : node.children.findIndex(child => contains(child, activePart))}
-          onSelect={i => { const nodePart = node.children[i]; if (typeof nodePart === "string") onActivate?.(nodePart); }}
-          render={(i, active) => children([node.children[i]!], visible && active)} />
-      : <div class={`layout-container layout-${node.container}`}>{node.children.map((child, i) => <div class="layout-cell" key={i}>{children([child], visible)}</div>)}</div>}
-  </Fragment>);
-  return <>{children(nodes)}</>;
+  const prefix = useId();
+  const eligible = (node: ConsoleNode<P>): boolean => typeof node === "string" ? available?.(node) ?? true
+    : "name" in node ? appAvailable : node.children.some(eligible);
+  const parts = (node: ConsoleNode<P>): P[] => typeof node === "string" ? [node]
+    : "name" in node ? [] : node.children.filter(eligible).flatMap(parts);
+  const description = (node: ConsoleNode<P>): string => typeof node === "string" ? describe(node).label
+    : "name" in node ? node.name : node.children.filter(eligible).map(description).join(" / ");
+  function renderNodes(tree: readonly ConsoleNode<P>[], visible: boolean, path: string): ComponentChildren {
+    return tree.map((node, index) => eligible(node) && <Fragment key={typeof node === "string" ? node : index}>
+      {renderNode(node, visible, `${path}-${index}`)}
+    </Fragment>);
+  }
+  function renderNode(node: ConsoleNode<P>, visible: boolean, path: string): ComponentChildren {
+    if (typeof node === "string") return render(node, visible);
+    if ("name" in node) return app(node);
+    const entries = node.children.flatMap((child, i) => eligible(child) ? [{ child, path: `${path}-${i}` }] : []);
+    if (node.container !== "tabs") return <div class={`layout-container layout-${node.container}`}>
+      {entries.map(entry => <div class="layout-cell" key={entry.path}>{renderNode(entry.child, visible, entry.path)}</div>)}
+    </div>;
+    const branches = entries.map(entry => ({
+      item: typeof entry.child === "string" && owner ? describe(entry.child) : { id: owner ? `inspector${entry.path}` : `${prefix}${entry.path}`, label: description(entry.child) },
+      parts: parts(entry.child),
+    }));
+    const renderBranch = (i: number, active: boolean) => renderNode(entries[i]!.child, visible && active, entries[i]!.path);
+    return owner ? <TabGroup label={label} branches={branches} render={renderBranch} owner={owner} exposed={visible} />
+      : <LocalTabs label={label} branches={branches} render={renderBranch} exposed={visible} />;
+  }
+  return <>{renderNodes(nodes, exposed, "")}</>;
 }
 
-function RegionTabs({ t, labels, target, onSelect, render }: {
-  t: Translate; labels: readonly string[]; target: number; onSelect(index: number): void;
-  render(index: number, active: boolean): ComponentChildren;
-}) {
-  const id = useId();
-  const [state, setState] = useState(() => ({ choice: Math.max(target, 0), visited: new Set([Math.max(target, 0)]) }));
-  const { choice, visited } = state;
-  const reveal = (index: number) => setState(prior => prior.choice === index ? prior : ({ choice: index, visited: new Set([...prior.visited, index]) }));
-  useLayoutEffect(() => { if (target >= 0) reveal(target); }, [target]);
-  const select = (index: number) => { reveal(index); onSelect(index); };
-  const selected = choice < labels.length ? choice : 0;
+type TabsProps<P extends ConsolePart> = { label: string; branches: readonly TabBranch<P>[]; exposed: boolean; render(index: number, visible: boolean): ComponentChildren };
+function LocalTabs<P extends ConsolePart>(props: TabsProps<P>) {
+  const [selected, select] = useState<string>();
+  return <TabGroup {...props} owner={{ selected: () => selected, select: ({ item }) => select(item.id) }} />;
+}
+
+function TabGroup<P extends ConsolePart>({ label, branches, render, exposed, owner }: TabsProps<P> & { owner: TabOwner<P> }) {
+  const selected = owner.selected(branches) ?? branches[0]?.item.id;
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => {
+    if (exposed && selected) setVisited(prior => prior.has(selected) ? prior : new Set([...prior, selected]));
+  }, [exposed, selected]);
   return <div class="layout-container layout-tabs">
-    <div class="layout-tablist" role="tablist" aria-label={t("layout.container")} onKeyDown={event => {
-      if (event.defaultPrevented) return;
-      const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(":scope > [role=tab]")];
-      const current = tabs.indexOf(event.target as HTMLButtonElement);
-      if (current < 0) return;
-      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-        : event.key === "ArrowLeft" ? (current + tabs.length - 1) % tabs.length
-        : event.key === "ArrowRight" ? (current + 1) % tabs.length : -1;
-      if (next < 0) return;
-      event.preventDefault(); select(next); tabs[next]?.focus();
-    }}>
-      {labels.map((label, i) => <button type="button" role="tab" id={`${id}-tab-${i}`} key={i} aria-controls={`${id}-page-${i}`} aria-selected={i === selected} tabIndex={i === selected ? 0 : -1} onClick={() => select(i)}>{label}</button>)}
+    {!owner.collapsed && <PanelTabs label={label} items={branches.map(branch => branch.item)} selected={selected ?? ""}
+      placement={owner.placement} onSheetActiveLabel={owner.onSheetActiveLabel}
+      onSelect={id => { const branch = branches.find(candidate => candidate.item.id === id); if (branch) owner.select(branch, branches); }} />}
+    <div class="panel-pages" hidden={owner.collapsed}>
+      {branches.map(({ item }, i) => <PanelPage id={item.id} key={item.id} hidden={!exposed || selected !== item.id}>
+        {(exposed && selected === item.id) || visited.has(item.id) ? render(i, exposed && selected === item.id) : null}
+      </PanelPage>)}
     </div>
-    {labels.map((_, i) => <div class="layout-cell" key={i} role="tabpanel" id={`${id}-page-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={selected !== i} tabIndex={0}>{i === selected || visited.has(i) ? render(i, i === selected) : null}</div>)}
   </div>;
 }
 
+export function layoutAppsAvailable(context: DesignContext) { return !context.owners?.selected.value; }
 export function layoutApp(context: DesignContext, spec: LayoutApp) {
-  return context.owners?.selected.value ? null : <LayoutAppHost key={`${spec.threadId}:${spec.name}`} context={context} spec={spec} />;
+  return layoutAppsAvailable(context) ? <LayoutAppHost key={`${spec.threadId}:${spec.name}`} context={context} spec={spec} /> : null;
 }

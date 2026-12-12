@@ -40,3 +40,10 @@ and dismissal.
 The Console layout supplies inspector tab order (#435). Use stable tab IDs and
 leave focus, counts, dock, rail, and sheet behavior in the existing tabs and
 host; do not use visual order to identify an inspector action.
+
+Authored layout groups use the same `PanelTabs` and `PanelPage`. An App or
+layout section can supply text without an icon; the strip retains all labels
+and can scroll when it runs out of room. Built-in inspector leaves still pass
+their normal icon, accessible name and count. The inspector destination owns
+selection even when an App shares the group; a layout does not own the detail
+lifecycle or Back focus.

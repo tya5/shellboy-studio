@@ -1,5 +1,5 @@
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
-import { Region, layoutApp } from "../layout/region";
+import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
 import { workRegions } from "../../../ui-core/src/work";
@@ -1192,10 +1192,9 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const ordered = (nodes: ConsoleLayout["rightSidebar"]): InspectorTabPart[] => nodes.flatMap(node =>
     typeof node === "string" ? [node] : "container" in node ? ordered(node.children) : []);
   const allTabs = (node: ConsoleLayout["rightSidebar"][number]) => typeof node !== "string" && "container" in node
-    && node.container === "tabs" && node.children.length === 3 && node.children.every(child => typeof child === "string");
+    && node.container === "tabs" && node.children.filter(child => typeof child === "string").length === 3;
   const tabs = ordered(layout).map(part => tabParts[part]);
   const composed = layout.length !== 1 || !allTabs(layout[0]!);
-  const activePart = ordered(layout).find(part => tabParts[part].id === selected);
   const containsStandardTabs = (nodes: ConsoleLayout["rightSidebar"]): boolean => nodes.some(node => allTabs(node)
     || typeof node !== "string" && "container" in node && containsStandardTabs(node.children));
   const splitInspector = composed && !containsStandardTabs(layout);
@@ -1217,10 +1216,8 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
     shown && (splitInspector || selected === "thread") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
-    compose={composed ? (standardTabs, leaf) => <Region nodes={layout} t={t} label={part => tabParts[part].label}
-      activePart={activePart} onActivate={part => select(tabParts[part].id)}
-      render={(part, visible) => leaf(tabParts[part].id, visible)} tabs={node => allTabs(node) ? standardTabs : undefined}
-      app={spec => layoutContext ? layoutApp(layoutContext, spec) : null} /> : undefined}
+    layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
+    appsAvailable={!!layoutContext && layoutAppsAvailable(layoutContext)} renderApp={spec => layoutContext && layoutApp(layoutContext, spec)}
     onSelect={select} onCloseDetail={() => model.closePanelDetail()}
     onToggle={() => model.togglePanel()}
     renderList={(id, visible) => Object.hasOwn(conversationInspectorLayout, id) ?

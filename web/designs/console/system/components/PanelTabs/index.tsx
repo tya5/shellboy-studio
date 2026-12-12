@@ -6,7 +6,7 @@ export interface PanelTabItem {
   readonly id: string;
   readonly label: string;
   readonly heading?: string;
-  readonly icon: IconRole;
+  readonly icon?: IconRole;
   readonly count?: number | `${number}+`;
 }
 
@@ -40,10 +40,12 @@ export function PanelTabs(props: {
     return () => observer.disconnect();
   }, [props.rail]);
   const active = props.items.find(item => item.id === props.selected);
-  const activeLabel = mode === "icons" ? active?.heading ?? active?.label : undefined;
+  const textRequired = props.items.some(item => !item.icon);
+  const labels = textRequired ? "all" : mode;
+  const activeLabel = labels === "icons" ? active?.heading ?? active?.label : undefined;
   useLayoutEffect(() => { props.onSheetActiveLabel?.(activeLabel); }, [props.onSheetActiveLabel, activeLabel]);
   const parts = (item: PanelTabItem) => {
-    const icon = <Icon role={item.icon} size="small" />;
+    const icon = item.icon ? <Icon role={item.icon} size="small" /> : null;
     const label = <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>;
     if (props.rail) return <>{icon}{label}{item.count ? <span class="panel-tab-count">{item.count}</span> : null}</>;
     const count = Number.parseInt(String(item.count), 10) >= 10 ? "9+" : String(item.count || "");
@@ -57,7 +59,7 @@ export function PanelTabs(props: {
       <div ref={activeRow} class="panel-tabs-row" data-labels="active">{measureItems()}</div>
     </div> : null}
     {!props.rail && props.placement !== "sheet" && activeLabel ? <h2 class="panel-tabs-heading">{props.label} · {activeLabel}</h2> : null}
-    <div class={`panel-tabs${props.rail ? " panel-tabs-rail" : " panel-tabs-row"}`} data-labels={props.rail ? undefined : mode} role="tablist" aria-label={props.label} aria-orientation={props.rail ? "vertical" : "horizontal"} onKeyDown={event => {
+    <div class={`panel-tabs${props.rail ? " panel-tabs-rail" : " panel-tabs-row"}`} data-labels={props.rail ? undefined : labels} data-text-required={textRequired || undefined} role="tablist" aria-label={props.label} aria-orientation={props.rail ? "vertical" : "horizontal"} onKeyDown={event => {
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
     const index = tabs.indexOf(event.target as HTMLButtonElement);
     if (index < 0 || tabs.length === 0) return;
