@@ -11,7 +11,7 @@ import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
-import { AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
+import { ConversationHistoryView, ConversationSurfaceView, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
 import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
@@ -169,7 +169,7 @@ it("updates one visible status and polite announcement as accepted activity comp
   expect(completed.announcement.textContent).toContain(t("core.runInterrupted"));
 });
 
-it("renders no selection, loading, unavailable, and accepted History without a fallback reader", () => {
+it("renders no selection, loading, unsupported, and accepted History without a fallback reader", () => {
   const createThread = vi.fn();
   act(() => render(<ConversationSurfaceView {...baseSurface} admitted={false} createThread={createThread} status={null}
     composer={<textarea />} />, host));
@@ -184,10 +184,8 @@ it("renders no selection, loading, unavailable, and accepted History without a f
   showHistory({ kind: "unsupported" });
   expect(host.querySelector("[data-accepted-item]")).toBeNull();
   expect(host.textContent).toContain(t("convo.unsupportedOwner"));
-  showHistory({ kind: "window", content: <><div data-accepted-item /><AcceptedHistoryNotes t={t} unavailable overflow /></> });
-  expect(host.querySelector("[data-accepted-item]")).not.toBeNull();
-  expect(host.querySelector("[data-work-scope-rejected]")?.getAttribute("data-state-source")).toBe("client");
-  expect(host.querySelector("[data-live-overflow]")?.textContent).toBe(t("convo.handoffLimit"));
+  showHistory({ kind: "window", content: <p>Accepted History message</p> });
+  expect(host.textContent).toBe("Accepted History message");
 });
 
 it.each([

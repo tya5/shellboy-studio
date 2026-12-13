@@ -16,7 +16,7 @@ import { Instructions } from "./Instructions";
 import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
-import { SavedMessageView, AcceptedHistoryNotes, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
+import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
 import { transitionConversationSurface, type ShellStopTarget } from "./conversation-surface-state";
 import { renderSpeakerFacts, replyRowProps, SidePanelReplyRow, SidePanelReplySection, SidePanelWorkRow, SidePanelWorkSection, workListSections } from "./SidePanelLists";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
@@ -367,9 +367,10 @@ export function SavedWindowContent({ model, snapshot, openThreadSettings }: { mo
   const capability = model.longReader.value?.acceptedView.currentCapability;
   if (!acceptedPlan || acceptedPlan.acceptedGeneration !== snapshot.generation || acceptedPlan.revision !== snapshot.revision
     || acceptedPlan.capability !== capability || !(model.longReader.value?.acceptedView.isCurrent(snapshot) ?? false)) return null;
-  const notes = <AcceptedHistoryNotes t={model.t.value} unavailable={acceptedPlan.coverage === "unavailable"} overflow={!!handle?.handoffOverflow.value} />;
-  if (!snapshot.ownerPlacement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
-  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={notes} />;
+  const overflow = handle?.handoffOverflow.value
+    ? <div class="caption muted" data-live-overflow="">{model.t.value("convo.handoffLimit")}</div> : null;
+  if (!snapshot.ownerPlacement) return <OwnSendContent model={model} snapshot={snapshot} plan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={overflow} />;
+  return <SavedConversationItems model={model} snapshot={snapshot} nodes={snapshot.rows} displayPlan={acceptedPlan} openThreadSettings={openThreadSettings} trailing={overflow} />;
 }
 
 function useStepDuration(model: AppModel, step: Step | undefined, visible: boolean) {
