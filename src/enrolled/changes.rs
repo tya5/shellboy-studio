@@ -80,9 +80,8 @@ async fn issuer<O: Owner>(
             change_cursor: request.cursor,
             thread_ids: Vec::new(),
             timeout_ms: WAIT_MS,
-            #[cfg(feature = "next-shellboy")]
+            history_thread_ids: Vec::new(),
             include_text: false,
-            #[cfg(feature = "next-shellboy")]
             include_reasoning_activity: false,
             include_output: false,
         }),
@@ -246,6 +245,7 @@ mod tests {
             };
             assert_eq!(args.change_cursor.as_deref(), Some("opaque"));
             assert!(!args.include_output);
+            assert!(args.history_thread_ids.is_empty());
             struct OnDrop<'a>(&'a Notify);
             impl Drop for OnDrop<'_> {
                 fn drop(&mut self) {
