@@ -623,8 +623,9 @@ fn handle_frame<O: Owner>(
             } else {
                 None
             };
-            let portable_app = command == "apps.link.resolve"
-                || open.as_ref().is_some_and(|open| open.intent.is_portable());
+            let portable_app =
+                matches!(command.as_str(), "apps.link.resolve" | "apps.availability")
+                    || open.as_ref().is_some_and(|open| open.intent.is_portable());
             let embedded_retire = command == "apps.embedded.retire";
             let embedded_app = embedded_retire
                 || matches!(
@@ -1270,6 +1271,7 @@ fn apps_call<O: Owner>(
                     Some(_) => Err(("invalid_args", "App list Thread must be a string".into())),
                 }
             }
+            "availability" => apps.availability(selected_instance.as_deref().expect("selected App catalogue lookup"), &text("name"), &text("thread")).await,
             "launch.spec" => apps.launch_spec(&text("name")).await,
             "call" => {
                 let inner = args.as_ref().and_then(|a| a.get("args")).cloned().unwrap_or_else(|| json!({}));

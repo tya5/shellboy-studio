@@ -54,11 +54,13 @@ it("replaces a five-row preview with that section alone and restores the opener 
   const root = document.body.appendChild(document.createElement("div"));
   const rows = Array.from({ length: 6 }, (_, i) => <ListRow key={i} id={`artifact-${i}`} title={`Report ${i + 1}`} onSelect={() => {}} />);
   const button = (label: string) => [...root.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
+  const show = (current: typeof rows | undefined) => render(<SectionPages>
+    {current && <Section title="Artifacts" empty={!current.length ? "No artifacts" : undefined}
+      list={{ id: "artifacts", rows: current, count: current.length, showAll: n => `Show all (${n})`, back: "Back" }} />}
+    <Section title="Attachments" empty="No attachments" />
+  </SectionPages>, root);
   try {
-    act(() => render(<SectionPages>
-      <Section title="Artifacts" list={{ id: "artifacts", rows, showAll: n => `Show all (${n})`, back: "Back" }} />
-      <Section title="Attachments" empty="No attachments" />
-    </SectionPages>, root));
+    act(() => show(rows));
     expect(root.textContent).not.toContain("Report 6");
     act(() => button("Show all (6)").click());
     expect(root.textContent).toContain("Report 6");
@@ -68,5 +70,12 @@ it("replaces a five-row preview with that section alone and restores the opener 
     expect(root.textContent).toContain("Attachments");
     expect(root.textContent).not.toContain("Report 6");
     expect(document.activeElement).toBe(button("Show all (6)"));
+    act(() => button("Show all (6)").click());
+    act(() => show([]));
+    expect(button("Back")).toBeDefined();
+    expect(root.textContent).toContain("No artifacts");
+    expect(root.textContent).not.toContain("Attachments");
+    act(() => show(undefined));
+    expect(root.textContent).toContain("Attachments");
   } finally { act(() => render(null, root)); root.remove(); }
 });

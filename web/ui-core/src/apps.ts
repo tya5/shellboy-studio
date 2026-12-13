@@ -157,6 +157,11 @@ export class AppsModel {
     });
   }
 
+  /** Exact layout admission follows the same Thread catalogue invalidation as the paged view. */
+  watchCatalogue(thread: string, notify: () => void) {
+    return this.data.watchHints(thread, kind => { if (kind === "data") notify(); });
+  }
+
   refresh(thread: string): Promise<void> {
     const list = this.list.peek();
     if (list.thread !== thread || !list.canRefresh) return Promise.resolve();

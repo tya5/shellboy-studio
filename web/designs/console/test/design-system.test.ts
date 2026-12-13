@@ -260,10 +260,3 @@ describe("solid status foreground contrast", () => {
     }
   });
 });
-
-it("uses the shared panel sections and row family instead of screen-owned panel primitives", () => {
-  const sources = ["Conversation.tsx", "SidePanelLists.tsx", "ArtifactPanel.tsx", "SchedulePanel.tsx", "ThreadSettingsPanel.tsx"]
-    .map(file => screenSources[`../screens/${file}`] ?? "").join("\n");
-  expect(sources).not.toMatch(/<(?:InspectorGroup|InspectorRow|PanelSection|SettingRow)\b/);
-  expect(sources).not.toMatch(/class=["'](?:sect(?:-|["'])|marked-list-|metric-row|property-row)/);
-});

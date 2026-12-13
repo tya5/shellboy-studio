@@ -420,7 +420,7 @@ describe('right panel purpose',()=>{
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const click=(selector:string)=>f.host.querySelector<HTMLButtonElement>(selector)!.click();
   const schedule='[data-panel-row-id="sched"]';
-  const serviceRow='[data-schedule-row="service"]';
+  const serviceRow='[data-panel-row-id="svc"]';
   try {
    if(width===390) await pump(()=>click('[data-conversation-header] .shell-toggle-panel'));
    else await pump(hint);
@@ -769,7 +769,7 @@ describe('right panel purpose',()=>{
    const expected = [state.services ? t('service.heading') : undefined, state.schedules ? t('schedule.heading') : undefined].filter(Boolean);
    for (const heading of expected) expect(namedRegion(f.host, heading!)).toBeDefined();
    for (const [heading, populated, row] of [
-    [t('service.heading'), state.services, '[data-schedule-row="service"]'],
+    [t('service.heading'), state.services, '[data-panel-row-id]'],
     [t('schedule.heading'), state.schedules, '[data-panel-row-id]'],
     [t('contextCommands.heading'), false, '[data-panel-row-id]'],
    ] as const) {
@@ -922,7 +922,8 @@ describe('right panel purpose',()=>{
    expect(tab().getAttribute('aria-label')).toBe(heading);
    expect(panel().textContent).toContain('Original request');
    expect(panel().querySelector('[role=status]')?.textContent).toContain(f.model.t.value('panel.partial'));
-   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.attachmentsMore'))).toBe(true);
+   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.showList'))).toBe(true);
+   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.attachmentsMore'))).toBe(false);
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
@@ -1206,6 +1207,8 @@ describe('right panel purpose',()=>{
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/readme.txt');
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
+   const firstOverflow=[...namedRegion(page, f.model.t.value('panel.attachments'))!.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)===f.model.t.value('panel.showList'))!;
+   act(() => firstOverflow.click());
    const more=[...page.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示')!;
    await act(async()=>{more.click();await settle(f.t,f.db);});
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txtファイル','notes.txtファイル']);
@@ -1317,7 +1320,10 @@ describe('right panel purpose',()=>{
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    expect(f.t.calls('attachment.list')).toHaveLength(2);
    await act(async()=>back());
-   expect(panel.querySelector('[data-panel-list] [role="status"]')?.textContent).toBe(f.model.t.value("activity.refreshFailed"));
+   const attachments = namedRegion(panel, f.model.t.value('panel.attachments'))!;
+   expect(attachments.querySelector('[role="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
+   const overflow = [...attachments.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)===f.model.t.value('panel.showList'))!;
+   act(() => overflow.click());
    expect(more()?.disabled).toBe(false);
    mode='initial';
    await act(async()=>{more()!.click();await settle(f.t,f.db);});

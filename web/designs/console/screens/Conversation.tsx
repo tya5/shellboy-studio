@@ -743,8 +743,8 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
     // The existing Thread watch publishes the updated attachment selection.
   }
   return <div class="panel-list" data-panel-list="possessions">
-    {publication?.artifactContinuation ? <ArtifactList model={model} page={publication.artifactContinuation} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : <Section inspectorHeading title={t("artifact.band")} empty={t("artifact.empty")} />}
-    {publication?.attachmentContinuation ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading} rows={state.items.map(row => {
+    <ArtifactList model={model} page={publication?.artifactContinuation} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} />
+    <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading} onMore={() => attachments.more()} rows={state.items.map(row => {
         const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
         return <ListRow key={row.attachment_id} card id={row.attachment_id}
         title={name} icon="panel.attachment"
@@ -765,19 +765,19 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
         footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
-      {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
-      {state.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, state)} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    </AttachmentListView> : <Section inspectorHeading title={t("panel.attachments")} empty={t("panel.empty.attachments")} />}
+    </AttachmentListView>
   </div>;
 }
 
-export function AttachmentListView({ t, state, disconnected, headingRef, rows, children }: {
+export function AttachmentListView({ t, state, disconnected, headingRef, rows, onMore, children }: {
   t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
-  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ComponentChildren[]; children?: ComponentChildren;
+  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ComponentChildren[]; onMore?(): void; children?: ComponentChildren;
 }) {
-  return <Section inspectorHeading headingRef={headingRef} title={t("panel.attachments")} count={state.loaded && !state.complete ? `${state.items.length}+` : state.loaded ? state.items.length : undefined}
-      status={panelStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected, state.loaded && !state.complete, t("panel.attachmentsLoading"), t("panel.attachmentsFailed"), t("activity.refreshFailed"))}
-      list={rows && panelList(t, "attachments", rows)} empty={state.emptyAllowed && !disconnected ? t("panel.empty.attachments") : undefined}>{children}</Section>;
+  const count = state.loaded ? state.complete ? state.items.length : `${state.items.length}+` : undefined;
+  const continuation = state.cursor !== undefined && onMore ? <Button variant="list-action" {...panelContinuation(t, state)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : undefined;
+  return <Section inspectorHeading headingRef={headingRef} title={t("panel.attachments")} count={count}
+    status={state.loadingMore ? t("panel.attachmentsLoading") : panelStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected, state.loaded && !state.complete, t("panel.attachmentsLoading"), t("panel.attachmentsFailed"), t("activity.refreshFailed"))}
+    list={panelList(t, "attachments", rows ?? [], count, continuation)} empty={state.emptyAllowed && !disconnected ? t("panel.empty.attachments") : undefined}>{children}</Section>;
 }
 
 /** The one reader of the 1 s clock in a panel list: each second re-renders this text, not the list. */
@@ -890,19 +890,15 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
   const tab = "decisions";
   const card = decisions.cards[side];
   const label = t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply");
-  if (!card) {
-    const page = decisions.unloaded[side];
-    return <Section inspectorHeading title={label} status={page?.loading ? t("common.loading") : page?.error ? t("activity.listReadFailed") : undefined}
-      empty={!page?.cursor ? t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked") : undefined}>
-      {page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`}
-        {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null}
-    </Section>;
-  }
-  const { page, rows, count, coverage } = card;
+  const page = card?.page ?? decisions.unloaded[side];
+  const rows = card?.rows ?? [];
+  const count = card?.count;
+  const coverage = card?.coverage ?? (!page || page.loading ? "common.loading" : page.error ? "activity.listReadFailed" : !page.complete ? "panel.partial" : undefined);
+  const continuation = page?.cursor ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : undefined;
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? details?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <Section inspectorHeading status={coverage ? t(coverage) : undefined} title={label} count={count} empty={!rows.length ? t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked") : undefined}
+    <Section inspectorHeading status={coverage ? t(coverage) : undefined} title={label} count={count} empty={page?.loaded && page.complete && !coverage && !rows.length ? t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked") : undefined}
       list={panelList(t, side, rows.map(reply => {
       const peer = side === "asked_by" && reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
       const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
@@ -911,9 +907,7 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
         speaker={sender} senderTitle={senderTitle} peerTitle={peer ? model.rowById.value.get(peer)?.summary.title : undefined} selectedThread={context.threadId}
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={live && model.panelOpener.value[tab]?.id === reply.message_id}
         actions={live && side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={live ? panelOperationError(model, reply.message_id) : undefined} onSelect={opener => { if (live) model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true); }} /></SectionRow>;
-    }))}>
-    {page?.cursor ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
-    </Section>
+    }), count, continuation)} />
   </div>;
 }
 
@@ -1306,7 +1300,7 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
     asked_by: directionalCard("asked_by", sent, sentRows),
   } as const;
   const count = new Set([...facts.represented, ...owedRows.map(row => row.message_id), ...sentRows.map(row => row.message_id)]).size;
-  return { direct: facts.direct, cards, unloaded: { owed_by: owed, asked_by: sent },
+  return { direct: facts.direct, cards, humanCoverage, unloaded: { owed_by: owed, asked_by: sent },
     count: count ? (!humanPartial && owed?.complete && sent?.complete ? count : `${count}+` as const) : undefined } as const;
 }
 
@@ -1323,12 +1317,12 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const rowCount = work.running.length + work.pending.length;
   const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !ownerReady ? "common.notReadable" : workRead?.error || shellPage?.error ? "activity.listReadFailed"
     : work.partial || shellPage?.cursor ? "panel.partial" : workRead?.loading || shellPage?.loading ? "common.loading" : undefined;
-  const count = rowCount ? work.partial ? `${rowCount}+` as const : rowCount : undefined;
+  const count = rowCount ? work.partial || shellPage?.cursor ? `${rowCount}+` as const : rowCount : undefined;
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
   const showWork = membership("work", !!(runId || rowCount || ownerStatus && ownerStatus !== "idle"),
     ownerReady && !!workRead?.value && !workRead.loading && !workRead.stale && !work.partial && !workRead.error);
-  return { runId, count, childAction: childPage?.action, cards: {
+  return { runId, count, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, childAction: childPage?.action, cards: {
     work: showWork ? { work, shells, ownerReady, ownerStatus, count, coverage, shellPage } : undefined,
     children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
       rows: childRows, questions, action: childPage?.action,
@@ -1398,10 +1392,10 @@ function InspectorForYou({ context }: { context: ThreadContext }) {
   const t = model.t.value;
   const decisions = runtime.publication?.decisions;
   const card = decisions?.cards.forYou;
-  return <Section inspectorHeading title={t("panel.forYou")} count={card?.count} status={card?.coverage ? t(card.coverage) : undefined} empty={!card?.rows.length ? t("panel.emptyList") : undefined}
+  return <Section inspectorHeading title={t("panel.forYou")} count={card?.count} status={!decisions ? t("common.loading") : decisions.humanCoverage ? t(decisions.humanCoverage) : undefined} empty={decisions && !decisions.humanCoverage && !card?.rows.length ? t("panel.emptyList") : undefined}
         list={panelList(t, "for-you", card?.rows.map(question => <ListRow key={question.id} id={question.id} title={question.question}
           href={formatRoute({ view: "inbox", messageId: question.id })} onNavigate={() => model.openInboxQuestion(question.id)} leading={<StatusMark status="awaiting" label={t("status.awaiting")} word={false} />}
-          meta={question.threadId === threadId ? undefined : `${t("panel.childSource")} / ${decisions?.direct.get(question.threadId)?.title ?? question.threadId}`} />) ?? [])} />;
+          meta={question.threadId === threadId ? undefined : `${t("panel.childSource")} / ${decisions?.direct.get(question.threadId)?.title ?? question.threadId}`} />) ?? [], card?.count)} />;
 }
 
 function InspectorThreadRequests({ context }: { context: ThreadContext }) {
@@ -1437,7 +1431,7 @@ function InspectorWork({ context }: { context: ThreadContext }) {
   const t = model.t.value;
   const live = runtime.actions === context;
   const card = runtime.publication?.activity.cards.work;
-  if (!card) return <Section inspectorHeading title={t("panel.liveWork")} empty={t("panel.emptyList")} />;
+  if (!card) return <Section inspectorHeading title={t("panel.liveWork")} empty={runtime.publication?.activity ? t("panel.emptyList") : undefined} list={panelList(t, "work", [])} />;
   const { work, shells, ownerReady, ownerStatus, count, coverage, shellPage } = card;
   const runningLabel = (state: string) => activityLabel(model.lang.value, state);
   const open = (kind: "step", id: string, opener: HTMLButtonElement) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true);
@@ -1456,8 +1450,7 @@ function InspectorWork({ context }: { context: ThreadContext }) {
             leading={<StatusMark status="waiting" label={t("work.held")} word={false} />}
             onSelect={live ? () => jumpQueued(row.id) : undefined} secondary={holder ? <IconButton glyph="output.openDetails" label={t("panel.openExecution")} onClick={event => open("step", holder, event.currentTarget)} /> : undefined} />;
         }),
-        ].filter(Boolean))}>
-        {shellPage?.cursor ? <Button variant="list-action" onClick={() => void readers?.shells.more()} disabled={shellPage.loadingMore}>{t("panel.attachmentsMore")}</Button> : null}
+        ].filter(Boolean), count, shellPage?.cursor ? <Button variant="list-action" onClick={() => void readers?.shells.more()} {...panelContinuation(t, shellPage)}>{t("panel.attachmentsMore")}</Button> : undefined)}>
         {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
       </Section>;
 }
@@ -1472,9 +1465,12 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const continueChildren = action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"}
     label={!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : undefined}
     onClick={() => void model.data.loadMoreParentChildren(context, "exclude", action)}>{!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
-  if (!card) return <Section inspectorHeading title={t("panel.directChildren")} empty={!continueChildren ? t("panel.emptyList") : undefined}>{continueChildren}</Section>;
-  const { rows: childRows, questions, count, coverage } = card;
-  return <Section inspectorHeading title={t("panel.directChildren")} count={count} status={coverage ? t(coverage) : undefined} empty={!childRows.length ? t("panel.emptyList") : undefined}
+  const activity = runtime.publication?.activity;
+  const childRows = card?.rows ?? [];
+  const questions = card?.questions ?? [];
+  const count = card?.count;
+  const coverage = activity?.childCoverage ?? (!activity ? "common.loading" : undefined);
+  return <Section inspectorHeading title={t("panel.directChildren")} count={count} status={coverage ? t(coverage) : undefined} empty={activity && !coverage && !childRows.length ? t("panel.emptyList") : undefined}
         list={panelList(t, "direct-children", childRows.map(row => {
           const question = questions.find(item => item.threadId === row.thread_id);
           const status = question ? "awaiting" : activityStatus(row.activity) ?? "idle";
@@ -1482,9 +1478,7 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
           return <ListRow key={row.thread_id} id={row.thread_id} title={row.title || row.thread_id} meta={status === "error" && row.excerpt ? `${word} · ${row.excerpt}` : word}
             href={formatRoute({ view: "conversation", threadId: row.thread_id })} leading={<StatusMark status={status} label={word} word={false} />}
             secondary={question ? <IconButton glyph="panel.reply_needed" label={t("panel.tab.decisions")} onClick={() => model.setPanelTab("decisions")} /> : undefined} />;
-        }))}>
-        {continueChildren}
-      </Section>;
+        }), count, continueChildren)} />;
 }
 
 function InspectorOutputs({ context }: { context: ThreadContext }) {

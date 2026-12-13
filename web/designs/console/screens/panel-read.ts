@@ -19,6 +19,6 @@ export function panelStatus(resource: SectionRead | undefined, disconnected: boo
   return state && { loading, unavailable, refreshFailed }[state];
 }
 
-export function panelList(t: Translate, id: string, rows: readonly import("preact").ComponentChildren[]) {
-  return { id, rows, showAll: (n: number) => t("panel.showAll", { n }), back: t("panel.listBack") };
+export function panelList(t: Translate, id: string, rows: readonly import("preact").ComponentChildren[], count?: number | string, continuation?: import("preact").ComponentChildren) {
+  return { id, rows, count: typeof count === "number" ? count : undefined, continuation, showAll: (n?: number) => n === undefined ? t("panel.showList") : t("panel.showAll", { n }), back: t("panel.listBack") };
 }

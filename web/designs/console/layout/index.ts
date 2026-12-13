@@ -66,14 +66,7 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
   const leftSidebar = admitSidebar(regions.leftSidebar);
-  const admitted = admitTree(regions.rightSidebar, inspector, requiredInspector);
-  type Node = ConsoleLayout["rightSidebar"][number];
-  const containsOutputs = (nodes: readonly Node[]): boolean => nodes.some(node => node === "outputs" ||
-    typeof node !== "string" && "container" in node && containsOutputs(node.children));
-  const addOutputs = (nodes: readonly Node[]): readonly Node[] => Object.freeze(nodes.flatMap((node): Node[] =>
-    node === "thread" ? ["outputs", node] : [typeof node !== "string" && "container" in node
-      ? Object.freeze({ ...node, children: addOutputs(node.children) }) : node]));
-  const rightSidebar = admitted && (containsOutputs(admitted) ? admitted : addOutputs(admitted));
+  const rightSidebar = admitTree(regions.rightSidebar, inspector, requiredInspector);
   const main = admitTree(regions.main, ["route-content"], ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
   const footer = admitApps(regions.footer, ["connection-status"]);

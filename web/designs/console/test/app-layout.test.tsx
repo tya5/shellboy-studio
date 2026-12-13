@@ -52,7 +52,7 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     await act(async () => render(<App context={settings} />, host));
     expect(tabNames()).toEqual(defaultTabs);
     await act(() => apply(custom));
-    expect(tabNames()).toEqual([t("panel.tab.outputs"), t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
+    expect(tabNames()).toEqual([t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
     expect(searchPrecedesThreads()).toBe(false);
     expect(resetInStatus()).toBeUndefined();
     const unsupported = {...custom, regions: {...custom.regions, footer: [{part: "app"}]}};
@@ -197,7 +197,7 @@ it("offers the built-in and named layouts as choices and keeps reset when discov
 
 
 it("mounts nested containers in Console and navigates a mixed tab group by keyboard", async () => {
-  const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.") && call.command !== "artifact.get"});
+  const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.")});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
   const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
@@ -219,7 +219,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === listedId) || undefined);
   const context = {model: fixture.model, owners, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
   const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
-  const exactApp = (id: string) => fixture.t.request("artifact.get", call => (call.args as {artifact_id: string}).artifact_id === id);
+  const exactApp = (id: string) => fixture.t.request("apps.availability", call => { const args = call.args as { name: string; thread: string }; return args.name === id && args.thread === "lead"; });
   const installed = exactApp("main-monitor");
   const missing = exactApp("missing-monitor");
   const open = fixture.t.request("apps.open", call => {
@@ -254,10 +254,8 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     const admitted = domPublication(host, () => !!tab("main-monitor"));
     try {
       act(() => {
-        const at = "2026-01-01T00:00:00Z";
-        fixture.t.ok(present.id, {artifact_id: "main-monitor", thread_id: "lead", created_at: at, updated_at: at,
-          latest: {version: 1, title: "Main monitor", uri: "shellboy-app:/fixture/monitor", mime: null, created_at: at}, versions: {items: []}});
-        fixture.t.ownerError(absent.id, "target_unavailable", "No such artifact");
+        fixture.t.ok(present.id, {installed: true});
+        fixture.t.ok(absent.id, {installed: false});
       });
       await admitted.promise;
     } finally { admitted.dispose(); }

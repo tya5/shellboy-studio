@@ -108,7 +108,13 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
-      const more = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === f.model.t.value("panel.attachmentsMore"));
+      const workSection = host.querySelector('section[data-section-list="work"]');
+      const workRows = [...workSection?.querySelectorAll('[data-panel-row-id]') ?? []];
+      expect(workRows.some(row => row.textContent?.includes(bFact))).toBe(true);
+      const find = (label: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label);
+      expect(find(f.model.t.value("panel.attachmentsMore"))).toBeUndefined();
+      act(() => find(f.model.t.value("panel.showList"))?.click());
+      const more = find(f.model.t.value("panel.attachmentsMore"));
       expect(more).toBeDefined();
       expect(host.textContent).not.toContain("B continued execution");
       act(() => more?.click());
@@ -203,10 +209,14 @@ it("offers a named Requests continuation without admitting a card until it has a
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["thread-requests"]} runtime={runtime} />, host));
     expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
-    await published(host, more);
+    const overflow = f.model.t.value("panel.showList");
+    await published(host, overflow);
     expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
-    const continuation = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === `${label}: ${more}`);
-    expect(continuation?.textContent).toContain(`${label}: ${more}`);
+    const find = (name: string) => [...card()?.querySelectorAll("button") ?? []].find(button => buttonAccessibleName(button) === name);
+    expect(find(more)).toBeUndefined();
+    act(() => find(overflow)?.click());
+    const continuation = find(more);
+    expect(continuation).toBeDefined();
     act(() => continuation?.click());
     await published(host, "B continued duty");
     expect(card()?.textContent).toContain("B continued duty");

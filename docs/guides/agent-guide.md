@@ -118,7 +118,7 @@ protocol downgrade or ownership alias. Never restart Core while it is running wo
 version mismatch without explicit approval.
 
 Runs are independent: no Run owns another Run and organizational Thread parents
-are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages. The **Decisions** badge counts distinct accepted request IDs across **For you**, **Requests received**, and **Requests sent**; it is not a field from `thread.get`. **Activity** shows **Work** and **Direct children**. **Thread** shows **Outputs & attachments**, **Usage**, and **Settings**. Look for saved services, schedules, and experimental Context commands in **Thread > Settings > Automation**, not in Activity. A partial read is not proof that an item is absent; Studio can keep previously accepted rows visible while a refresh is incomplete.
+are not Run owners. Shell ownership remains unchanged. Studio reads bounded directional `message.list` pages. The **Decisions** badge counts only accepted **For you** questions; it is not a field from `thread.get`. **Work** shows **Running work + held input** and **Direct children**; its badge counts running work only. **Outputs** contains **Artifacts** and **Attachments**. **Thread** contains **Usage**, **Settings**, and **Automation**. Look for saved services, schedules, and experimental Context commands in **Thread > Automation**, not in Work. A partial read is not proof that an item is absent; Studio can keep previously accepted rows visible while a refresh is incomplete.
 A row in **Decisions > Requests received** is captioned Asked back only when its message ID is in Core's `thread.get.pending_replies.awaiting_own_ask`
 list; Studio never derives that state. The sender is shown from the saved
 identity. Answer a duty with `message.reply` and its exact message ID. A count
@@ -164,7 +164,8 @@ include parts inside containers.
 | `awaiting` | `leftSidebar` | No | 0 or 1 | The Awaiting section. Omit to place it first. |
 | `decisions` | `rightSidebar` | Yes | Exactly 1 | Requests for you, received, and sent. |
 | `activity` | `rightSidebar` | Yes | Exactly 1 | Work and direct children. |
-| `thread` | `rightSidebar` | Yes | Exactly 1 | Outputs and attachments, usage, and settings. |
+| `outputs` | `rightSidebar` | No | At most 1 | Artifacts and attachments; included in the built-in layout. |
+| `thread` | `rightSidebar` | Yes | Exactly 1 | Usage, settings, and automation. |
 | `app` | `leftSidebar`, `rightSidebar`, `main`, or `footer` | No | 0 or more, within the node limit | A registered App. In `footer`, place Apps directly after `connection-status`. |
 | `owner-picker` (legacy) | `leftSidebar` | No | 0 or 1 | Accepted for compatibility but does not render. Select a Thread in its owner section instead. |
 
@@ -197,6 +198,8 @@ Studio attempts the launch, the slot reports that the App could not open; it
 does not look up a replacement by name. App slots do not render in an
 Enrolled Conversation.
 
+An authored App part is omitted until the host catalogue confirms its exact name and owning Thread. An unregistered App never creates a tab.
+
 For example, stack the inspector tabs above a usage monitor. Replace both
 placeholder IDs with the values from the same registration:
 
@@ -209,7 +212,7 @@ placeholder IDs with the values from the same registration:
       {"part":"thread-tools"}, {"part":"thread-list"}, {"part":"remote-thread-list"}
     ],
     "rightSidebar": [{"container":"vertical","children":[
-      {"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"thread"}]},
+      {"container":"tabs","children":[{"part":"decisions"},{"part":"activity"},{"part":"outputs"},{"part":"thread"}]},
       {"part":"app","name":"REPLACE_WITH_ARTIFACT_ID","threadId":"REPLACE_WITH_THREAD_ID","params":{},"height":"compact"}
     ]}],
     "main": [{"part":"route-content"}],

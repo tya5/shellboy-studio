@@ -1,6 +1,6 @@
 import type { ThreadHandle } from "../../../data/src";
 import type { ComponentChildren } from "preact";
-import { Section, SectionRow } from "../system/components/Section";
+import { Section } from "../system/components/Section";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
@@ -14,7 +14,7 @@ import { LogBlock } from "../system/components/LogBlock";
 import { StatusMark } from "../system/components/StatusMark";
 import { Switch } from "../system/components/Switch";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { ScheduleLayout, ScheduleRow, ScheduleControl, ScheduleDetailLayout, ScheduleActions } from "../system/components/ScheduleLayout";
+import { ScheduleLayout, ScheduleControl, ScheduleDetailLayout, ScheduleActions } from "../system/components/ScheduleLayout";
 
 
 const nameOf = (row: ShellDefinition) => row.name || row.description?.trim() || row.command;
@@ -93,16 +93,13 @@ export function SchedulePanel({ model, kind, open, detailId, observation, readOn
   </WorkSheet> : null;
   if (open) return <DefinitionListView t={t} kind={kind} resource={resource} disconnected={disconnected} collapsible={collapsible}>
     {feedbackLine}
-    {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
-      {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}
-        subtitle={time(row.next, true)} disabled={readOnly} onSelect={opener => open(row.id, opener)}
-        menuLabel={t("schedule.actions", { name: nameOf(row) })} actions={readOnly ? undefined : rowActions(row)}>
-        <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span>{status(row, false)}
-      </ListRow> : <ScheduleRow kind={kind}>
-        <ListRow card id={row.id} title={nameOf(row)} subtitle={state(row)} disabled={readOnly} onSelect={opener => open(row.id, opener)}>{status(row, false)}</ListRow>
-        {!readOnly && controls(row)}
-      </ScheduleRow>}
-    </SectionRow>)}
+    {[...resource?.value?.values() ?? []].map(row => <ListRow key={row.id} card stacked={kind === "schedule"} id={row.id} title={nameOf(row)}
+      subtitle={kind === "schedule" ? time(row.next, true) : state(row)} disabled={readOnly} onSelect={opener => open(row.id, opener)}
+      menuLabel={kind === "schedule" ? t("schedule.actions", { name: nameOf(row) }) : undefined}
+      actions={!readOnly && kind === "schedule" ? rowActions(row) : undefined}
+      afterActions={!readOnly && kind === "service" ? controls(row) : undefined}>
+      {kind === "schedule" && <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span>}{status(row, false)}
+    </ListRow>)}
     {confirmation}
   </DefinitionListView>;
   if (!resource) return null;
