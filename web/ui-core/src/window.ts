@@ -456,21 +456,9 @@ export class ConversationWindow {
   changed(): void {
     if (this.disposed) return;
     this.failed.clear();
-    if (this.restoringViewport) {
-      this.tailAgain = true;
-      this.drainTailHint();
-    }
-    if (this.following.peek()) {
-      if (this.historyImages?.() && this.revision !== undefined && !this.tailCancel && !this.verifying) void this.refreshSelection(this.revision, true);
-      else void this.readTail(this.historyImages?.());
-    }
-    else {
-      this.newer.value = true;
-      if (this.ownerPlacement?.() && !this.restoringViewport) {
-        if (this.tailCancel || this.verifying) this.tailAgain = true;
-        else void this.refreshSelection(this.revision ?? 0, true);
-      }
-    }
+    if (!this.following.peek() && !this.restoringViewport) this.newer.value = true;
+    this.tailAgain = true;
+    this.drainTailHint();
   }
 
   /** Jump to the newest: follow again and read the end. */
@@ -748,33 +736,40 @@ export class ConversationWindow {
     }
   }
 
-  private async refreshSelection(minimumRevision:number, rewrite = false):Promise<void>{
+  private async refreshSelection(minimumRevision: number, mode: "range" | "rewrite" | "follow" = "range"): Promise<void> {
+    const rewrite = mode === "rewrite", reconcileTail = mode === "follow";
     if(this.disposed)return;
-    this.invalidated ||= rewrite || minimumRevision !== this.revision;
+    this.invalidated ||= rewrite || reconcileTail || minimumRevision !== this.revision;
     if(this.tailCancel||this.verifying)return;
     const expected=this.acceptedView.peek(),capability=this.acceptedView.currentCapability,epoch=this.epoch;
     if(!this.acceptedView.isCurrent(expected))return;
     const startIdentity=this.acceptedInput?.ref===expected?this.acceptedInput.identity:undefined;
     const follow=this.following.peek(),cancel=new Cancel();this.tailCancel=cancel;
+    const binding = this.currentThread;
+    const scopeCurrent = () => {
+      const current = this.currentThread;
+      return !reconcileTail || !!binding && !!current && current.handle === binding.handle
+        && current.threadId === binding.threadId && current.epoch === binding.epoch && binding.handle.liveEpoch() === binding.epoch;
+    };
     let owner=expected;
     const semanticOwnerCurrent=()=>{
       const accepted=this.acceptedView.peek(),input=this.acceptedInput;
-      if (!startIdentity || input?.ref !== accepted) return false;
-      // Work supplies the separate live cue, not the saved cut. Compose the
-      // accepted read with current Work without restarting it on a Work update.
-      const identity = this.historyImages?.() && follow ? { ...input.identity, work: startIdentity.work } : input.identity;
-      return conversationIdentityEqual(startIdentity, identity);
+      return !!startIdentity && input?.ref === accepted && conversationIdentityEqual(startIdentity, input.identity);
     };
     const captureResponseOwner=()=>{
       const accepted=this.acceptedView.peek();
       const sameCanonical=accepted===expected || accepted.canonicalInput !== undefined && accepted.canonicalInput === expected.canonicalInput
         && accepted.revision === expected.revision && accepted.epoch === expected.epoch
         && capability === this.acceptedView.currentCapability;
-      if(!sameCanonical || accepted!==expected&&!semanticOwnerCurrent())return false;
+      if (!scopeCurrent() || !sameCanonical) return false;
+      if (reconcileTail) {
+        if (accepted.total !== expected.total || accepted.range?.first !== expected.range?.first
+          || accepted.range?.last !== expected.range?.last || accepted.changeCursor !== expected.changeCursor) return false;
+      } else if (accepted !== expected && !semanticOwnerCurrent()) return false;
       owner=accepted; return true;
     };
     const readOwnerCurrent=()=>{
-      const state={disposed:this.disposed,cancelled:cancel.cancelled,tailCurrent:this.tailCancel===cancel,epochMatch:this.epoch===epoch,capMatch:this.acceptedView.currentCapability===capability,refCurrent:this.acceptedView.isCurrent(owner)};
+      const state={disposed:this.disposed,cancelled:cancel.cancelled,tailCurrent:this.tailCancel===cancel,epochMatch:this.epoch===epoch,capMatch:this.acceptedView.currentCapability===capability,refCurrent:scopeCurrent()&&this.acceptedView.isCurrent(owner)};
       const ok=!state.disposed&&!state.cancelled&&state.tailCurrent&&state.epochMatch&&state.capMatch&&state.refCurrent;
       return ok;
     };
@@ -783,7 +778,7 @@ export class ConversationWindow {
     let observed: TailProof | undefined;let revision:number|undefined,total:number|undefined;
     let placementPage: HistoryWindowResult | undefined;
     const restore = this.restoringViewport;
-    const anchor = follow ? (this.historyImages?.() ? undefined : this.tailKnown) : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
+    const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
     try{
       if (rewrite) {
@@ -834,16 +829,16 @@ export class ConversationWindow {
             return;
           }
           if (!out.ok) {
-            if (out.error.kind === "owner" && out.error.code === "cursor_expired") {
+            if (!reconcileTail && out.error.kind === "owner" && out.error.code === "cursor_expired") {
               this.tailCancel = undefined;
-              void this.refreshSelection(minimumRevision, true);
+              void this.refreshSelection(minimumRevision, "rewrite");
             } else if (out.error.kind !== "cancelled") this.error.value = out.error.message;
             return;
           }
           const page=out.value;
           if(page.revision<minimumRevision||revision!==undefined&&(revision!==page.revision||total!==page.total))return;
           revision=page.revision;total=page.total;
-          if (page.placement) placementPage = page;
+          if (page.placement || reconcileTail) placementPage = page;
           const begin=follow?Math.max(0,page.total-WINDOW_NODES):ordinal;
           const end=follow?page.total-1:Math.min(last,ordinal+2*WINDOW_NODES-1);
           if(page.items.length!==Math.max(0,end-begin+1))return;
@@ -1008,7 +1003,7 @@ export class ConversationWindow {
     this.tailCancel = undefined;
     if (!out.ok) {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
-        void this.refreshSelection(this.revision ?? 0, true); return;
+        void this.refreshSelection(this.revision ?? 0, "rewrite"); return;
       }
       else if (out.error.kind !== "cancelled") this.fail(out.error.message);
       return;
@@ -1064,7 +1059,7 @@ export class ConversationWindow {
     if (!out.ok) {
       if (out.error.kind === "owner" && (out.error.code === "cursor_expired" || out.error.code === "path_changed")) {
         if (viewport) viewport.recovery = true;
-        void this.refreshSelection(this.revision ?? 0, true); return;
+        void this.refreshSelection(this.revision ?? 0, "rewrite"); return;
       }
       else if (out.error.kind === "cancelled") this.drainTailHint();
       else {
@@ -1131,11 +1126,16 @@ export class ConversationWindow {
   private drainTailHint(): void {
     if (!this.tailAgain || this.disposed || this.tailCancel || this.verifying) return;
     this.tailAgain = false;
-    if (this.restoringViewport?.recovery) void this.refreshSelection(this.revision ?? 0, true);
-    else if (this.following.peek() && this.historyImages?.() && this.revision !== undefined && !this.restoringViewport) void this.refreshSelection(this.revision, true);
-    else if (this.restoringViewport || this.following.peek()) void this.readTail(this.historyImages?.());
-    else if (this.ownerPlacement?.()) void this.refreshSelection(this.revision ?? 0, true);
-    else this.newer.value = true;
+    if (this.restoringViewport) {
+      if (this.restoringViewport.recovery) void this.refreshSelection(this.revision ?? 0, "rewrite");
+      else void this.readTail();
+    } else if (this.following.peek()) {
+      if (this.historyImages?.() && this.revision !== undefined) void this.refreshSelection(this.revision, "follow");
+      else void this.readTail();
+    } else {
+      this.newer.value = true;
+      if (this.ownerPlacement?.()) void this.refreshSelection(this.revision ?? 0, "rewrite");
+    }
   }
 
   private fail(message: string): void {

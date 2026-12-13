@@ -29,9 +29,10 @@ Thread's Conversation is open, and disposes it on leaving or switching Thread.
 With `events.history_image` (IPC 112), the same shared native wait asks for
 History only on exact watched Thread keys (up to Core's 64-key filter bound).
 The host keeps at most one pending offer per watched key in the existing
-coalescer, pairing a saved reply with its exact same-page adoption fact. An
-undrained change for the same key reduces its offer to a hint without affecting
-other keys. At delivery, offers spend the remaining space in the existing
+coalescer. Exact same-page adoption is owned by the keyed change, not by the
+optional row, and shares the existing terminal bound with independent facts.
+An undrained change for the same key retires its row without affecting other
+keys or losing adoption. At coalescing time, encoded rows spend the remaining space in the existing
 8,388,660-byte browser frame in Core page order, after reserving the keyed
 hints and exact adoption facts. If a row does not fit, its key and adoption
 fact still travel together and cause one History notification. No replay is

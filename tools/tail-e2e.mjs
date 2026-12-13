@@ -127,8 +127,7 @@ const browser = launchChrome(chromeBin, profile, response => {
       record(cut.items, 'window');
     }
     if (response.method === 'Network.webSocketFrameReceived' && message.t === 'changed') {
-      for (const offer of message.history ?? []) {
-        const { thread_id, history } = offer.change;
+      for (const { thread_id, history } of message.history ?? []) {
         if (thread_id !== thread || !history || !tailCut || tailCut.revision !== history.base_revision
             || tailCut.items.at(-1)?.node_id !== history.predecessor_node_id) continue;
         tailCut = { revision: history.revision, items: [...tailCut.items, history.row] };

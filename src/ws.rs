@@ -9,7 +9,7 @@
 use crate::{
     allowlist::{Access, access},
     apps::OpenIntent,
-    envelope::{BridgeError, ClientFrame, HistoryOffer, OwnerState, PathBrowse, ServerFrame},
+    envelope::{BridgeError, ClientFrame, OwnerState, PathBrowse, ServerFrame},
     hub::SessionGuard,
     owner::Owner,
     server::AppState,
@@ -18,7 +18,7 @@ use axum::extract::ws::{Message, WebSocket};
 use serde_json::{Value, json};
 use shellboy::protocol::Command;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -29,8 +29,6 @@ use tokio::{
     task::{AbortHandle, JoinSet},
 };
 
-// Same receive budget as web/data/src/protocol.ts MAX_SERVER_FRAME_BYTES.
-const MAX_SERVER_FRAME_BYTES: usize = 8_388_660;
 /// Up to what an app's `data.write` can carry (8 MiB of text), once escaped. Allocated only when sent.
 pub const MAX_CLIENT_FRAME: usize = 24 << 20;
 pub const SESSION_IN_FLIGHT: usize = 4;
@@ -78,64 +76,6 @@ async fn send(socket: &mut WebSocket, frame: &ServerFrame) -> bool {
         Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
         Err(_) => false,
     }
-}
-
-/// Preserve all keyed hints and summary facts; only append evidence spends the remainder.
-fn fit_history(
-    frame: &mut ServerFrame,
-    offers: impl IntoIterator<Item = Arc<HistoryOffer>>,
-    limit: usize,
-) -> serde_json::Result<()> {
-    let mut offers: Vec<_> = offers.into_iter().collect();
-    if offers.is_empty() {
-        return Ok(());
-    }
-    offers.sort_unstable_by_key(|offer| offer.change.seq);
-    // Reserve the exact terminal facts even when there is no room for their rows.
-    let facts: Vec<_> = offers
-        .iter()
-        .map(|offer| {
-            offer.end.as_ref().map(|end| HistoryOffer {
-                change: shellboy_protocol::event_reply::EventChange {
-                    thread_id: offer.change.thread_id.clone(),
-                    seq: offer.change.seq,
-                    summary: None,
-                    history: None,
-                },
-                end: Some(end.clone()),
-            })
-        })
-        .collect();
-    let fact_count = facts.iter().flatten().count();
-    let array_overhead = r#","history":[]"#.len();
-    let mut bytes = serde_json::to_string(frame)?.len();
-    if fact_count != 0 {
-        bytes += array_overhead + fact_count - 1;
-        for fact in facts.iter().flatten() {
-            bytes += serde_json::to_string(fact)?.len();
-        }
-    }
-    let mut remaining = limit.saturating_sub(bytes);
-    let mut count = fact_count;
-    let ServerFrame::Changed { history, .. } = frame else {
-        unreachable!("History only travels with Changed")
-    };
-    debug_assert!(history.is_empty());
-    for (offer, fact) in offers.into_iter().zip(facts) {
-        let body_bytes = serde_json::to_string(offer.as_ref())?.len();
-        let extra = match fact.as_ref() {
-            Some(fact) => body_bytes - serde_json::to_string(fact)?.len(),
-            None => body_bytes + if count == 0 { array_overhead } else { 1 },
-        };
-        if extra <= remaining {
-            count += usize::from(fact.is_none());
-            history.push(Arc::unwrap_or_clone(offer));
-            remaining -= extra;
-        } else if let Some(fact) = fact {
-            history.push(fact);
-        }
-    }
-    Ok(())
 }
 
 fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
@@ -365,27 +305,9 @@ pub async fn session<O: Owner>(
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
-                let mut bundled_ends = BTreeSet::new();
-                if !pending.threads.is_empty() || pending.config_changed || pending.index_changed || pending.retention_changed {
-                    let mut frame = ServerFrame::Changed {
-                        thread_ids: pending.threads.into_iter().collect(),
-                        list: false,
-                        config_changed: pending.config_changed,
-                        index_changed: pending.index_changed,
-                        retention_changed: pending.retention_changed,
-                        history: Vec::new(),
-                        summaries: pending.summaries.filter(|page| page.changes.iter().any(|change| change.summary.is_some())),
-                    };
-                    if fit_history(&mut frame, pending.history.into_values(), MAX_SERVER_FRAME_BYTES).is_err() { break }
-                    if let ServerFrame::Changed { history, .. } = &frame {
-                        bundled_ends.extend(history.iter().filter_map(|offer| offer.end.as_ref())
-                            .map(|end| (end.thread_id.clone(), end.seq)));
-                    }
-                    if !send(&mut socket, &frame).await { break }
-                }
+                if let Some(frame) = pending.changed() && !send(&mut socket, &frame).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {
-                    if bundled_ends.contains(&(fact.thread_id.clone(), fact.seq)) { continue; }
                     open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
                     if !open { break }
                 }

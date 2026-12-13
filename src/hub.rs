@@ -8,7 +8,7 @@
 //! - no per-message queue: every update merges into the session's `Pending`.
 //!
 //! Owner of all state: the `Hub` (dropped with the server). No task is spawned here.
-use crate::envelope::{HistoryOffer, OwnerEvent, OwnerInfo, OwnerState, SummaryPage};
+use crate::envelope::{HistoryOffer, OwnerEvent, OwnerInfo, OwnerState, ServerFrame, SummaryPage};
 use crate::live::{self, Seen};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -16,12 +16,26 @@ use std::{
 };
 use tokio::sync::{Notify, oneshot};
 
+// Mirrors the browser receive policy (web/data/src/protocol.ts).
+const MAX_SERVER_FRAME_BYTES: usize = 8_388_660;
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_WATCH: usize = 64;
 const MAX_PENDING_THREADS: usize = 256;
 const MAX_PENDING_PLACEMENTS: usize = 256;
 const MAX_PENDING_OUTPUT: usize = 256;
 const MAX_ID_BYTES: usize = 128;
+
+#[derive(Debug, Clone)]
+struct HistoryBody {
+    seq: u64,
+    json: Arc<serde_json::value::RawValue>,
+}
+
+impl PartialEq for HistoryBody {
+    fn eq(&self, other: &Self) -> bool {
+        self.seq == other.seq && self.json.get() == other.json.get()
+    }
+}
 
 /// What a session has not been told yet.
 #[derive(Debug, Default, PartialEq)]
@@ -34,7 +48,9 @@ pub struct Pending {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
-    pub history: BTreeMap<String, Arc<HistoryOffer>>,
+    history: BTreeMap<String, HistoryBody>,
+    /// Keyed adoption shares the terminal bound but does not depend on row coverage.
+    pub history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
@@ -42,6 +58,65 @@ pub struct Pending {
 }
 
 impl Pending {
+    fn changed_frame(&self, history: Vec<Arc<serde_json::value::RawValue>>) -> ServerFrame {
+        ServerFrame::Changed {
+            thread_ids: self.threads.iter().cloned().collect(),
+            list: false,
+            config_changed: self.config_changed,
+            index_changed: self.index_changed,
+            retention_changed: self.retention_changed,
+            summaries: self
+                .summaries
+                .as_ref()
+                .filter(|page| page.changes.iter().any(|change| change.summary.is_some()))
+                .cloned(),
+            history,
+            history_ends: self.history_ends.clone(),
+        }
+    }
+
+    pub(crate) fn changed(&self) -> Option<ServerFrame> {
+        if self.threads.is_empty()
+            && !self.config_changed
+            && !self.index_changed
+            && !self.retention_changed
+        {
+            return None;
+        }
+        let mut rows: Vec<_> = self.history.values().collect();
+        rows.sort_unstable_by_key(|row| row.seq);
+        Some(self.changed_frame(rows.into_iter().map(|row| row.json.clone()).collect()))
+    }
+
+    fn admit_history_bodies(&mut self) {
+        if self.history.is_empty() {
+            return;
+        }
+        // Measure mandatory metadata before optional bodies spend any bytes. Body
+        // JSON is encoded once on arrival, shared across tabs, and emitted as-is.
+        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new())) else {
+            self.history.clear();
+            return;
+        };
+        let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base.len());
+        let mut rows: Vec<_> = self
+            .history
+            .iter()
+            .map(|(id, row)| (row.seq, id.clone(), row.json.get().len()))
+            .collect();
+        rows.sort_unstable_by_key(|&(seq, _, _)| seq);
+        let mut first = true;
+        for (_, id, size) in rows {
+            let bytes = size + if first { r#","history":[]"#.len() } else { 1 };
+            if bytes <= remaining {
+                remaining -= bytes;
+                first = false;
+            } else {
+                self.history.remove(&id);
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Pending::default()
     }
@@ -260,6 +335,10 @@ impl Hub {
             session.list = list;
             let watch = &session.watch;
             session.pending.history.retain(|id, _| watch.contains(id));
+            session
+                .pending
+                .history_ends
+                .retain(|end| watch.contains(&end.thread_id));
             if !list_continues {
                 session.pending.threads.retain(|id| watch.contains(id));
                 session.pending.summaries = None;
@@ -298,6 +377,7 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
+        session.pending.history_ends.clear();
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
     }
@@ -323,6 +403,7 @@ impl Hub {
             let mut touched = false;
             for id in thread_ids.clone() {
                 if session.watch.contains(id) || session.list {
+                    touched |= session.pending.history.remove(id).is_some();
                     touched |= Self::mark_thread_dirty(session, id);
                 }
             }
@@ -452,7 +533,16 @@ impl Hub {
         }: EventUpdate,
     ) {
         const MAX_PENDING_ENDS: usize = 256;
-        let history = history.map(Arc::new);
+        let (history, adoption) = history.map_or((None, None), |offer| {
+            let change = offer.change;
+            let body = serde_json::value::to_raw_value(&change)
+                .ok()
+                .map(|json| HistoryBody {
+                    seq: change.seq,
+                    json: Arc::from(json),
+                });
+            (body.map(|body| (change.thread_id, body)), offer.end)
+        });
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
@@ -497,12 +587,12 @@ impl Hub {
                 // can only requalify from the hint, not skip a change.
                 for id in thread_ids.clone() {
                     session.pending.history.remove(id);
-                    if let Some(offer) = history.as_ref().filter(|offer| {
-                        offer.change.thread_id == id
+                    if let Some((_, body)) = history.as_ref().filter(|(key, _)| {
+                        key == id
                             && session.watch.contains(id)
                             && !session.pending.threads.contains(id)
                     }) {
-                        session.pending.history.insert(id.to_owned(), offer.clone());
+                        session.pending.history.insert(id.to_owned(), body.clone());
                     }
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
@@ -513,12 +603,20 @@ impl Hub {
                     .filter(|end| session.watch.contains(&end.thread_id))
                 {
                     touched = true;
-                    if session.pending.attempt_ends.len() == MAX_PENDING_ENDS {
+                    if session.pending.attempt_ends.len() + session.pending.history_ends.len()
+                        == MAX_PENDING_ENDS
+                    {
                         Self::supersede_with_resync(session);
                         touched = true;
                         break;
                     }
-                    session.pending.attempt_ends.push(end.clone());
+                    if adoption.as_ref() == Some(end)
+                        && session.pending.threads.contains(&end.thread_id)
+                    {
+                        session.pending.history_ends.push(end.clone());
+                    } else {
+                        session.pending.attempt_ends.push(end.clone());
+                    }
                 }
             }
             if !resync && !session.pending.resync {
@@ -569,6 +667,9 @@ impl Hub {
                 Self::supersede_with_resync(session);
                 touched |= resync;
             }
+            if touched {
+                session.pending.admit_history_bodies();
+            }
             for id in &changed {
                 if session.watch.contains(id) {
                     touched |= session.live_dirty.insert(id.clone());
@@ -601,6 +702,7 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
+            session.pending.history_ends.clear();
             session.pending.shell_placements.clear();
             session.pending.output.clear();
             session.live_seen.clear();
