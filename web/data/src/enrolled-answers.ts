@@ -53,7 +53,7 @@ function decode(raw: unknown, continuation?: Cursor) {
 
 /** The remote adapter binds the Inbox ledger to one accepted owner/grant/instance. */
 export class EnrolledAnswers {
-  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, Identity & { capped: boolean }>; hint: () => void }>();
+  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, Identity & { capped: boolean }> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
@@ -95,6 +95,7 @@ export class EnrolledAnswers {
   observe(): () => void {
     this.observing = true;
     this.enable();
+    this.store()?.reenterEnrolledReads();
     const stop = effect(() => {
       this.readGeneration.value;
       const data = this.store();
@@ -121,13 +122,11 @@ export class EnrolledAnswers {
           if (focus && cut.complete && !header.capped && !visible(focus)) this.clearEditor();
         });
       });
-      let onHint: (() => void) | undefined;
-      const binding = { data, pages, hint: () => onHint?.() };
+      const binding = { data, pages };
       this.binding.value = binding;
-      pages.observeOwner(notify => {
-        onHint = notify;
-        return { close: () => { onHint = undefined; } };
-      }, (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
+      pages.observeOwner(notify => data.watchEnrolledQuestions(() => {
+        if (!this.access.peek()) notify();
+      }), (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
         const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
         const controller = new AbortController();
         const off = cancel.add(() => controller.abort());
@@ -146,20 +145,8 @@ export class EnrolledAnswers {
         } finally { off(); }
       }));
     });
-    const stopHints = effect(() => {
-      const data = this.store();
-      if (!data) return;
-      data.reenterEnrolledReads();
-      const handle = data.watchEnrolledQuestions(() => {
-        if (this.access.peek()) return;
-        const binding = this.binding.peek();
-        if (binding?.data === data) binding.hint();
-      });
-      return () => handle.close();
-    });
     return () => {
       this.observing = false;
-      stopHints();
       stop();
       this.settled.value = undefined;
       this.binding.peek()?.pages.cool();

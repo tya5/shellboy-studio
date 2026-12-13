@@ -1053,10 +1053,10 @@ export class ShellboyData {
         break;
       case "enrolled_changes": {
         if (!this.authorizeEachRead) break;
-        const { baseline, reset, reconcile, threads } = e.changes;
+        const { baseline, reset, reconcile, threadIds } = e.changes;
         const scoped = baseline || reset || reconcile;
         // A granted scan has no image-admission fence. Reconcile, never replace it.
-        for (const id of scoped ? this.hintWatchers.keys() : threads.map(row => row.thread_id)) this.invalidateThreadReads(id);
+        for (const id of scoped ? this.hintWatchers.keys() : threadIds) this.invalidateThreadReads(id);
         this.listHint.value++;
         this.listPages.hint.value++;
         this.requestHintedIndex("list");

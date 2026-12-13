@@ -54,7 +54,7 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     questions = baselineQuestions;
     await act(async () => {
       first.release(reply([]));
-      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, reconcile: false, threads: [] }));
+      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, reconcile: false, thread_ids: [] }));
     });
     const baseline = await baselineQuestions.arrival;
     await act(async () => {
@@ -62,14 +62,14 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     });
     questions = revisedQuestions;
     await act(async () => {
-      (await change.arrival).release(ready({ cursor: "next", reset: false, reconcile: true, threads: [] }));
+      (await change.arrival).release(ready({ cursor: "next", reset: false, reconcile: false, thread_ids: ["new-thread"] }));
       (await revisedQuestions.arrival).release(reply([{ thread_id: "new-thread", message_id: "question", excerpt: "Question from remote", text_answer: true }]));
       await published.promise;
     });
     expect(host.textContent).toContain("Question from remote");
     questions = removalQuestions;
     await act(async () => {
-      (await removal.arrival).release(ready({ cursor: "removed", reset: false, reconcile: true, threads: [] }));
+      (await removal.arrival).release(ready({ cursor: "removed", reset: false, reconcile: true, thread_ids: [] }));
       await removalQuestions.arrival;
     });
     const namedButton = (name: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name);

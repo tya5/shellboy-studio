@@ -70,7 +70,7 @@ try {
       try {
         for (;;) {
           const revision = await evalPage("window.renderRevision");
-          const result = await lookup(await tree(), revision);
+          const result = lookup(await tree());
           if (result) return result;
           await evalPage(`new Promise(resolve => {
             const observer = new MutationObserver(test);
@@ -89,20 +89,20 @@ try {
       assert(!result.exceptionDetails, result.exceptionDetails?.exception?.description);
       return result.result.value;
     };
-    const click = (role, name, scope = inbox) => wait(name, async (nodes, revision) => {
-      const node = find(scope(nodes), role, name);
-      if (!node || disabled(node)) return;
-      try {
-        // If the qualified action changed, reobserve the document before clicking.
-        return await use(node, `function (qualifiedRevision) {
-          if (window.renderRevision !== qualifiedRevision || !this.isConnected || this.disabled) return false;
+    const click = async (role, name, scope = inbox) => {
+      for (;;) {
+        const node = await wait(name, nodes => {
+          const candidate = find(scope(nodes), role, name);
+          return candidate && !disabled(candidate) && candidate;
+        });
+        // A false result proves no action ran; CDP errors are not safe to replay.
+        if (await use(node, `function () {
+          if (!this.isConnected || this.disabled) return false;
           this.click();
           return true;
-        }`, [revision]);
-      } catch (error) {
-        if (await evalPage("window.renderRevision") === revision) throw error;
+        }`)) return;
       }
-    });
+    };
     const button = name => click("button", name);
     const question = name => `${endpoint} ${name}`;
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
