@@ -144,7 +144,7 @@ it("updates one visible status and polite announcement as accepted activity comp
   const show = (activity: "running" | "completed" | "waiting", interruptedByShutdown = false) => act(() => render(
     <ConversationSurfaceView {...baseSurface} admitted history={history}
       status={<ConversationStatusView t={t} lang="en" activity={activity} status={activity === "completed" ? "idle" : activity} interruptedByShutdown={interruptedByShutdown}
-        work={{ running: [], pending: [], partial: false }} clock={clock} />} />, host));
+        work={{ running: [], pending: [], coverage: "complete" }} clock={clock} />} />, host));
   const check = (expected: string) => {
     const statuses = host.querySelectorAll(".conversation-status");
     expect(statuses).toHaveLength(1);
