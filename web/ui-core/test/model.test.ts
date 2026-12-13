@@ -1113,15 +1113,22 @@ it("shows the named uncovered saved reply only after its bounded owner reply", a
     await writing.promise;
     db.history.lead!.push(row);
     db.historyRevisions.lead = 2;
-    const boundedRead = t.request("history.window", call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const selected = (call: import("../../data/test/harness").CallFrame) =>
+      (call.args as { thread_id?: string }).thread_id === "lead";
+    const requestIds: number[] = [];
+    const previousOnCall = t.onCall;
+    t.onCall = call => {
+      previousOnCall?.(call);
+      if (call.command === "history.window" && selected(call)) requestIds.push(call.id);
+    };
+    const boundedRead = t.request("history.window", selected);
     const visible = signalArrival(() => {
       const cut = view.current;
       if (cut.replyRows?.some(reply => reply.nodeId === replyId && reply.writing)) return undefined;
       return cut.displayPlan?.entries.find(entry => entry.item.source.nodeId === replyId);
     });
-    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false, history: [{
-      change: { thread_id: "lead", seq: 20 },
-      end: { thread_id: "lead", seq: 19, attempt_id: attempt, reply_id: replyId, outcome: "adopted" },
+    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false, history_ends: [{
+      thread_id: "lead", seq: 19, attempt_id: attempt, reply_id: replyId, outcome: "adopted",
     }] });
     const call = await boundedRead;
     expect(view.peek().rows.some(row => row.node_id === replyId)).toBe(false);
@@ -1129,5 +1136,6 @@ it("shows the named uncovered saved reply only after its bounded owner reply", a
     if (!reply.ok) throw new Error(reply.code);
     t.ok(call.id, reply.result);
     expect((await visible.promise).item.source.nodeId).toBe(replyId);
+    expect(requestIds).toEqual([call.id]);
   } finally { model.dispose(); data.stop(); }
 });

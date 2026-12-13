@@ -852,29 +852,22 @@ async fn watched_tab_receives_each_append_or_its_exact_adoption_without_the_body
             },
         );
         expected.push(end);
+        if index == 0 {
+            // Retire the first row without losing its adoption before other
+            // Threads fill the frame budget.
+            state.hub.hint([id.as_str()]);
+        }
     }
     let changed = next_t(&mut ws, "changed").await;
     let mut keys = ids.clone();
     keys.sort_unstable();
     assert_eq!(changed["thread_ids"], json!(keys));
+    assert_eq!(changed["history_ends"], json!(expected));
     let changes = changed["history"].as_array().unwrap();
-    assert_eq!(
-        changes
-            .iter()
-            .map(|change| change["end"].clone())
-            .collect::<Vec<_>>(),
-        expected
-    );
-    for (index, (change, id)) in changes.iter().zip(&ids).enumerate() {
-        assert_eq!(change["change"]["thread_id"], *id);
-        if index < 8 {
-            assert_eq!(
-                change["change"]["history"]["row"]["node_id"],
-                format!("saved-{id}")
-            );
-        } else {
-            assert!(change["change"].get("history").is_none());
-        }
+    assert_eq!(changes.len(), 8);
+    for (change, id) in changes.iter().zip(&ids[1..9]) {
+        assert_eq!(change["thread_id"], *id);
+        assert_eq!(change["history"]["row"]["node_id"], format!("saved-{id}"));
     }
     assert!(serde_json::to_vec(&changed).unwrap().len() <= 8_388_660);
     put(
@@ -968,8 +961,9 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     assert_eq!(changed["list"], false);
     assert_eq!(
         changed["history"],
-        json!([{"change":{"thread_id":"t1","seq":9,"history":image},"end":end}])
+        json!([{"thread_id":"t1","seq":9,"history":image}])
     );
+    assert_eq!(changed["history_ends"], json!([end]));
     assert!(changed["summaries"]["changes"][0].get("history").is_none());
     let mut output = events("inst1", "changed", 10, &[], false);
     let (welcome, response) = output.as_mut().unwrap();

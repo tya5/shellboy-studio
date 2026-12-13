@@ -164,7 +164,9 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         summaries: Option<SummaryPage>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        history: Vec<HistoryOffer>,
+        history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):
     /// a gap qualifies the held text, not whether the attempt was adopted.

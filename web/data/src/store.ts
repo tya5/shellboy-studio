@@ -1,4 +1,4 @@
-import { decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
+import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { acceptSummaryImage, summaryImages, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
 import { PageRun } from "./page-run";
@@ -1086,8 +1086,9 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
-        const history = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY)
-          ? decodeHistoryOffers(f.history, f.thread_ids) : undefined;
+        const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
+        const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
+        const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
         const imageOffered = f.summaries !== undefined;
         const images = imageOffered && !f.config_changed && !f.index_changed && !f.retention_changed
           ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
@@ -1112,15 +1113,15 @@ export class ShellboyData {
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           const offer = history?.get(id);
-          if (entry && offer) {
+          const ends = historyEnds?.get(id);
+          if (entry && (offer || ends)) {
             batch(() => {
-              const end = offer.end;
-              if (end && entry.liveOrdinal) entry.live.end(end.attempt_id, end.outcome, end.output_limit, end.reply_id);
-              entry.notifyHistory(f.retention_changed ? undefined : offer.image);
+              if (entry.liveOrdinal && ends) for (const end of ends) entry.live.end(end.attempt_id, end.outcome, end.output_limit, end.reply_id);
+              entry.notifyHistory(f.retention_changed ? undefined : offer);
             });
             entry.historyOffer = undefined;
           }
-          if (entry) void this.requestThread(id, !offer, true);
+          if (entry) void this.requestThread(id, !offer && !ends, true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const rows = f.thread_ids.filter(id => {
