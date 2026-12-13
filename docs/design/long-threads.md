@@ -32,9 +32,10 @@ The host keeps at most one pending offer per watched key in the existing
 coalescer, pairing a saved reply with its exact same-page adoption fact. An
 undrained change for the same key reduces its offer to a hint without affecting
 other keys. At delivery, offers spend the remaining space in the existing
-8,388,660-byte browser frame in Core page order. Keys whose offers do not fit
-still carry their plain hints. No replay is kept. Unwatch, resync and owner loss
-remove pending offers.
+8,388,660-byte browser frame in Core page order, after reserving the keyed
+hints and exact adoption facts. If a row does not fit, its key and adoption
+fact still travel together and cause one History notification. No replay is
+kept. Unwatch, resync and owner loss remove pending offers.
 
 An owner-qualified follow-tail window includes its snapshot cursor. The
 Conversation can extend that cut by one canonical row when the revision,

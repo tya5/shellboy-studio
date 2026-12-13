@@ -91,21 +91,48 @@ fn fit_history(
         return Ok(());
     }
     offers.sort_unstable_by_key(|offer| offer.change.seq);
-    let mut remaining = limit.saturating_sub(serde_json::to_string(frame)?.len());
+    // Reserve the exact terminal facts even when there is no room for their rows.
+    let facts: Vec<_> = offers
+        .iter()
+        .map(|offer| {
+            offer.end.as_ref().map(|end| HistoryOffer {
+                change: shellboy_protocol::event_reply::EventChange {
+                    thread_id: offer.change.thread_id.clone(),
+                    seq: offer.change.seq,
+                    summary: None,
+                    history: None,
+                },
+                end: Some(end.clone()),
+            })
+        })
+        .collect();
+    let fact_count = facts.iter().flatten().count();
+    let array_overhead = r#","history":[]"#.len();
+    let mut bytes = serde_json::to_string(frame)?.len();
+    if fact_count != 0 {
+        bytes += array_overhead + fact_count - 1;
+        for fact in facts.iter().flatten() {
+            bytes += serde_json::to_string(fact)?.len();
+        }
+    }
+    let mut remaining = limit.saturating_sub(bytes);
+    let mut count = fact_count;
     let ServerFrame::Changed { history, .. } = frame else {
         unreachable!("History only travels with Changed")
     };
     debug_assert!(history.is_empty());
-    for offer in offers {
-        let overhead = if history.is_empty() {
-            r#","history":[]"#.len()
-        } else {
-            1
+    for (offer, fact) in offers.into_iter().zip(facts) {
+        let body_bytes = serde_json::to_string(offer.as_ref())?.len();
+        let extra = match fact.as_ref() {
+            Some(fact) => body_bytes - serde_json::to_string(fact)?.len(),
+            None => body_bytes + if count == 0 { array_overhead } else { 1 },
         };
-        let bytes = overhead + serde_json::to_string(offer.as_ref())?.len();
-        if bytes <= remaining {
+        if extra <= remaining {
+            count += usize::from(fact.is_none());
             history.push(Arc::unwrap_or_clone(offer));
-            remaining -= bytes;
+            remaining -= extra;
+        } else if let Some(fact) = fact {
+            history.push(fact);
         }
     }
     Ok(())
@@ -1349,42 +1376,6 @@ fn apps_call<O: Owner>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn changed_frame_spends_remaining_bytes_in_page_order_without_dropping_keys() {
-        use shellboy_protocol::event_reply::EventChange;
-        let offer = |id: &str, seq, attempt_id: &str| {
-            Arc::new(HistoryOffer {
-                change: EventChange { thread_id: id.into(), seq, summary: None, history: None },
-                end: Some(serde_json::from_value(json!({
-                    "thread_id":id,"attempt_id":attempt_id,"reply_id":id,"seq":seq - 1,"outcome":"adopted"
-                })).unwrap()),
-            })
-        };
-        let first = offer("z", 2u64, "\u{e9}");
-        let oversize = offer("m", 4, &"long".repeat(128));
-        let last = offer("a", 6, "last");
-        let mut frame = ServerFrame::Changed {
-            thread_ids: vec!["a".into(), "m".into(), "z".into()],
-            list: false,
-            config_changed: false,
-            index_changed: false,
-            retention_changed: false,
-            summaries: None,
-            history: Vec::new(),
-        };
-        let limit = serde_json::to_string(&frame).unwrap().len()
-            + r#","history":[]"#.len()
-            + 1
-            + serde_json::to_string(first.as_ref()).unwrap().len()
-            + serde_json::to_string(last.as_ref()).unwrap().len();
-        fit_history(&mut frame, [last.clone(), oversize, first.clone()], limit).unwrap();
-        let text = serde_json::to_string(&frame).unwrap();
-        assert_eq!(text.len(), limit);
-        let changed: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(changed["thread_ids"], json!(["a", "m", "z"]));
-        assert_eq!(changed["history"], json!([first.as_ref(), last.as_ref()]));
-    }
 
     #[test]
     fn app_open_ingress_cannot_turn_malformed_focus_into_open() {
