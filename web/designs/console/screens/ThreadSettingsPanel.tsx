@@ -21,25 +21,19 @@ export type SettingsDestination = { instance?: string; thread: string; field: Fi
 type Row = { field: FieldName; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
-function rows(details: ThreadDetails): { section: MessageKey; entries: Row[] }[] {
+function rows(details: ThreadDetails): Row[] {
   const d = readThreadSettings(details);
   return [
-    { section: "set.section.general", entries: [
       { field: "title", label: "threadSettings.title", own: details.title },
       { field: "cwd", label: "threadSettings.cwd", own: d.cwd },
-    ] },
-    { section: "set.section.connections", entries: [
       { field: "connection", label: "model.connection", own: d.connection },
       { field: "model", label: "details.model", own: d.model },
       { field: "effort", label: "model.effort", own: d.effort },
       { field: "max_tokens", label: "config.conn.max_tokens", own: d.maxTokensState.kind === "unknown" ? unreadable : d.maxTokens, inherited: d.effectiveMaxTokens, defaultable: true },
-    ] },
-    { section: "set.section.compaction", entries: [
       { field: "auto_compact_at", label: "thread.auto", own: d.autoCompactAt, inherited: d.effectiveAutoCompactAt, defaultable: true },
       { field: "auto_compact_target_percent", label: "threadSettings.percent", own: d.autoCompactTargetPercent, inherited: d.effectiveAutoCompactTargetPercent, defaultable: true },
       { field: "summary_max_chars", label: "threadSettings.chars", own: d.summaryMaxChars, inherited: d.effectiveSummaryMaxChars, defaultable: true },
       { field: "spill", label: "threadSettings.spill", own: d.spill, inherited: d.effectiveSpill, defaultable: true },
-    ] },
   ];
 }
 
@@ -72,14 +66,14 @@ export function ThreadSettingsPanel({ model, details, cwdSupported, destination,
   const enabled = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {instructions}
-    {rows(details).flatMap(({ entries }) => entries.map(row => {
+    {rows(details).map(row => {
         const field = row.field;
         return hasOtherEditor(field)
           ? <PropertyRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
               read={<span class={field === "model" ? "mono" : undefined}>{(typeof row.own === "string" && row.own) || t(field === "title" ? "threadSettings.automatic" : "config.notSet")}</span>}
               control={<Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
           : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} cwdSupported={field === "cwd" ? cwdSupported : undefined} highlighted={highlight === field} />;
-      }))}
+      })}
   </div>;
 }
 
@@ -147,7 +141,7 @@ function ThreadSetting({ model, row, details, enabled, cwdSupported, highlighted
       return;
     }
     if (out.value.thread_id !== thread) { setError(t("common.notReadable")); return; }
-    const result = rows(out.value).flatMap(section => section.entries).find(r => r.field === row.field);
+    const result = rows(out.value).find(r => r.field === row.field);
     setSettle({ expected: result?.own, previous: row.own, before: details });
     close();
   };

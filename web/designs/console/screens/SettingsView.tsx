@@ -19,7 +19,7 @@ import { Icon, type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
 import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
@@ -183,14 +183,13 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             const source = facts?.loaded.credentialSource?.[name];
             const credential = source === "stored" || source === "env" || source === "none" ? source : "unknown";
             return <ListRow key={name} id={name} title={name} icon="connection.item" stacked navigation
-              triggerRef={button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); }}
               subtitle={<>{modelName ? <code>{modelName}</code> : t("config.noDefaultModel")}{isDefault ? ` / ${t("model.effort.default")}` : ""}{` / ${t(`config.connectionCredential.${credential}`)}`}</>}
-              onSelect={button => {
+              target={rowButton(button => {
                 const pane = button.closest<HTMLElement>(".subview-main");
                 origin.current = { name, scrollTop: pane ? settingsScroller(pane).scrollTop : 0 };
                 model.pendingSettingFocus.value = undefined;
                 selectConnection(name);
-              }} />;
+              }, undefined, button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); })} />;
           }) : facts && !model.config.read.value.error && canEdit ? <Notice>{t("config.noConnections")}</Notice> : null}</ConfigPanel></div>
           {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close"), placement: "compact-footer" }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} /></WorkSheet> : null}
           {confirmation ? <ConnectionActionSurface model={model} {...confirmation} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}

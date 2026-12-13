@@ -15,3 +15,5 @@ For retained paged facts, keep the continuation visible through transport loss. 
 For a link that can carry an in-app handoff, `onNavigate` handles only an unmodified primary click (including keyboard activation). Modified clicks keep the native `href` behavior and open the bare route without handoff authority.
 
 Register Conversation parts as scoped section publications, not arbitrary components. The Inspector boundary renders each publication with Section; paged subjects supply typed ListRow slots and a stable ID. Keep auxiliary body content for composed views such as Usage, Settings, and Automation disclosures, not for replacing a paged row or its read status.
+
+Each publication requires a stable `subject` ID. Translated titles are labels only; a deliberate reset belongs to the disclosure, not the Section or its list page. A capability-gated subject uses the same publication for read demand and display: unsupported subjects are absent and retained same-scope results survive outages.

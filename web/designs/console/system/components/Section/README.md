@@ -46,3 +46,5 @@ Pass `empty` for an accepted empty list only; Section draws one muted line and n
 `SectionPages` scopes the five-row preview to its panel. `list` accepts typed ListRow slots in owner order. Outside `SectionPages`, every accepted row and the continuation are shown directly. Use `beforeRows` for an uncounted status row, not a data row that should take a preview slot.
 The preview exposes one overflow action. Use the accepted exact count for Show all, or Show list when coverage is incomplete; only the isolated list shows continuation. Back restores the preview and returns focus. Keep the list ID stable through read transitions; the shared page owner retires an ID when its Section leaves.
 Use `SectionGroup` for secondary disclosures inside a card, not another rounded Section.
+
+Use the `group` slot for secondary Sections such as the Automation disclosures. It keeps the selected disclosure mounted on its isolated list page, hides sibling subjects, and restores the same open disclosure on Back. Do not use it for a second level of rounded cards.

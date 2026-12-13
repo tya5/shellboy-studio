@@ -230,7 +230,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     return args.name === "main-monitor" && args.embedded_thread === "lead";
   });
   const regions = {...defaultLayout.regions,
-    leftSidebar: [{container: "tabs", children: defaultLayout.regions.leftSidebar}],
+    leftSidebar: [{container: "tabs", children: [...defaultLayout.regions.leftSidebar, app("main-monitor")]}],
     rightSidebar: [{container: "vertical", children: defaultLayout.regions.rightSidebar}],
     main: [{container: "tabs", children: [{container: "horizontal", children: [{part: "route-content"}]}, app("main-monitor"), app("missing-monitor")]}],
   };
@@ -246,6 +246,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     const tab = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(button => button.getAttribute("aria-label") === name)!;
     const route = () => [...host.querySelectorAll(".view")].filter(view => view.textContent?.includes("Only one route"));
     const viewTab = tab(t("layout.routeContent"));
+    const appTabs = () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"][aria-label="main-monitor"]')];
     for (const label of [t("sidebar.needsYou"), t("layout.threadTools"), t("owners.local"), "enrolled.example"]) {
       expect(tab(label)).toBeDefined();
     }
@@ -254,7 +255,8 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     expect(tab("main-monitor")).toBeUndefined();
     expect(tab("missing-monitor")).toBeUndefined();
     const [present, absent] = await Promise.all([installed, missing]);
-    const admitted = domPublication(host, () => !!tab("main-monitor"));
+    const admitted = domPublication(host, () => appTabs().length === 2);
+    expect(fixture.t.calls("apps.availability").filter(call => (call.args as { name: string }).name === "main-monitor")).toHaveLength(1);
     try {
       act(() => {
         fixture.t.ok(present.id, {installed: true});
@@ -265,7 +267,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     expect(tab("missing-monitor")).toBeUndefined();
     expect(fixture.t.calls("apps.open")).toHaveLength(0);
     act(() => { viewTab.focus(); viewTab.dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true, cancelable: true})); });
-    const appTab = tab("main-monitor");
+    const appTab = viewTab.closest('[role="tablist"]')!.querySelector<HTMLButtonElement>('[aria-label="main-monitor"]')!;
     expect(document.activeElement?.getAttribute("aria-label")).toBe("main-monitor");
     const call = await open;
     const frame = () => host.querySelector<HTMLIFrameElement>('iframe[title="Main monitor"]');
@@ -280,6 +282,21 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     expect(route()).toHaveLength(1);
     expect(route()[0]?.closest("[hidden]")).toBeNull();
     expect(frame()?.closest("[hidden]")).not.toBeNull();
+    const recheck = exactApp("main-monitor");
+    const missingRecheck = exactApp("missing-monitor");
+    act(() => fixture.t.push({t: "changed", config_changed: false, thread_ids: ["lead"], list: false}));
+    const [checked, missingAgain] = await Promise.all([recheck, missingRecheck]);
+    expect(appTabs()).toHaveLength(2);
+    expect(fixture.t.calls("apps.availability").filter(call => (call.args as { name: string }).name === "main-monitor")).toHaveLength(2);
+    const removed = domPublication(host, () => appTabs().length === 0);
+    try {
+      act(() => {
+        fixture.t.ok(checked.id, {installed: false});
+        fixture.t.ok(missingAgain.id, {installed: false});
+      });
+      await removed.promise;
+    } finally { removed.dispose(); }
+    expect(fixture.t.calls("apps.open")).toHaveLength(1);
     await listed.promise;
     const enrolledHistory = domPublication(host, () => host.textContent?.includes("Only the enrolled route") ?? false);
     try {

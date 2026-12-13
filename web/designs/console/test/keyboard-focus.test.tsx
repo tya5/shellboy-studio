@@ -6,7 +6,7 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { Composer } from "../system/components/Composer";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { PanelPage } from "../system/components/PanelTabs/PanelPage";
 import { StepRow } from "../system/components/StepRow";
 // @ts-expect-error The CSS contract is checked against the shipped source in happy-dom.
@@ -20,7 +20,7 @@ const show = (node: Parameters<typeof render>[0]) => {
 afterEach(() => { act(() => render(null, host)); host.remove(); });
 
 it.each([false, true])("continues the row's Tab order (backward=%s)", async backward => {
-  show(<><button id="before">Before</button><ListRow id="sample" title="Sample" onSelect={() => {}}
+  show(<><button id="before">Before</button><ListRow id="sample" title="Sample" target={rowButton(() => {})}
     actions={[{ key: "action", label: "Action", icon: "thread.rename", run() {} }]} />
     <button disabled>Disabled</button><div hidden><button>Hidden</button></div><button id="after">After</button></>);
   const row = host.querySelector<HTMLButtonElement>(".panel-list-main")!;

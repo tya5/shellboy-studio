@@ -8,6 +8,9 @@ import { expect, expectTypeOf, it } from "vitest";
 import { details, pendingReply, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
+import { sectionRow } from "../system/components/Section";
+import { readOnlyRow } from "../system/components/ListRow";
+
 import type { InspectorPart } from "../screens/inspector-layout";
 
 import { InspectorTab, conversationInspectorLayout, type ThreadPart } from "../screens/inspector-layout";
@@ -18,7 +21,7 @@ it("passes an exact Thread context to independently ordered parts", () => {
   const host = document.createElement("div");
   const owner = { endpoint: "fixture" };
   const context = { owner, threadId: "thread-b" };
-  const part = (name: string): ThreadPart => context => ({ title: `${name}: ${context.threadId}` });
+  const part = (name: string): ThreadPart => context => ({ subject: name, title: `${name}: ${context.threadId}` });
   const parts = { work: part("Work"), "direct-children": part("Direct children") };
   act(() => render(<InspectorTab context={context} sections={conversationInspectorLayout.work} parts={parts} />, host));
   expect([...host.querySelectorAll("h3")].map(row => row.textContent)).toEqual(["Work: thread-b", "Direct children: thread-b"]);
@@ -282,5 +285,46 @@ it("keeps Work loading and failure distinct from accepted empty", async () => {
     act(() => f.t.ok(refresh.id, result.result));
     await published(host, t("panel.emptyList"));
     expect(section()?.querySelector('[role="status"]')).toBeNull();
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
+it("keeps a named list open when its subject labels change", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const context = { owner: { endpoint: "fixture" }, threadId: "lead" };
+  const parts = (title: string, back: string): { outputs: ThreadPart } => ({ outputs: () => [{ subject: "artifacts", title,
+    list: { id: "artifacts", rows: Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: String(i), title: `Report ${i + 1}`, target: readOnlyRow })),
+      count: 6, showAll: n => `Show all (${n})`, back } }, { subject: "attachments", title: "Attachments" }] });
+  const draw = (title: string, back: string) => act(() => render(<InspectorTab context={context} sections={["outputs"]} parts={parts(title, back)} />, host));
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
+  try {
+    draw("Artifacts", "Back");
+    act(() => button("Show all (6)")!.click());
+    expect(host.textContent).toContain("Report 6");
+    draw("成果物", "戻る");
+    expect(host.textContent).toContain("Report 6");
+    expect(host.textContent).not.toContain("Attachments");
+    act(() => button("戻る")!.click());
+    expect(host.textContent).not.toContain("Report 6");
+    expect(host.textContent).toContain("Attachments");
+    expect(document.activeElement).toBe(button("Show all (6)"));
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("opens only negotiated Output subjects and settles the held first read", async () => {
+  const f = await fixtureModel({ capabilities: ["attachment.list.page"], threadId: "lead", ownerResponds: call => call.command !== "attachment.list" });
+  const host = document.createElement("div");
+  const t = f.model.t.value;
+  const subject = (title: string) => host.querySelector(`section[aria-label="${title}"]`);
+  try {
+    const first = f.t.request("attachment.list", call => (call.args as { thread_id: string }).thread_id === "lead");
+    act(() => render(<ConversationInspectorParts context={f.data.threadContext("lead")} sections={["outputs"]}
+      runtime={{ model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+    const call = await first;
+    await published(host, t("panel.attachmentsLoading"));
+    expect(subject(t("artifact.band"))).toBeNull();
+    expect(f.t.calls("artifact.list")).toHaveLength(0);
+    act(() => f.t.ok(call.id, { thread_id: "lead", items: [], next_cursor: null }));
+    await published(host, t("panel.empty.attachments"));
+    expect(subject(t("artifact.band"))).toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
