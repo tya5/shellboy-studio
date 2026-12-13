@@ -637,6 +637,17 @@ export class ShellboyData {
   // ---- tracking ----
 
   readonly awaitingHuman = new PageRun<ThreadSummary>(this, row => row.thread_id, "Invalid human attention continuation");
+  private readonly enrolledQuestionHints = new Set<() => void>();
+
+  watchEnrolledQuestions(notify: () => void): Handle {
+    this.enrolledQuestionHints.add(notify);
+    this.scheduleWatch();
+    return { close: () => {
+      this.enrolledQuestionHints.delete(notify);
+      this.scheduleWatch();
+    } };
+  }
+
   private awaitingHumanRefs = 0;
 
   acceptedAwaitingThread(thread: ThreadContext): ThreadSummary | undefined {
@@ -1066,6 +1077,17 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
+        if (this.authorizeEachRead) {
+          // The granted scan does not establish an exact-ID fence. These facts can
+          // reconcile the existing projections, not replace their retained rows.
+          if (!f.index_changed && !f.thread_ids.length) break;
+          for (const id of f.index_changed ? this.hintWatchers.keys() : f.thread_ids) this.invalidateThreadReads(id);
+          this.listHint.value++;
+          this.listPages.hint.value++;
+          this.requestHintedIndex("list");
+          for (const notify of this.enrolledQuestionHints) notify();
+          break;
+        }
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
         const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
@@ -1350,7 +1372,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
-      list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
+      list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
   }
 

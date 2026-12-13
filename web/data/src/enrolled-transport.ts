@@ -9,6 +9,34 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   const reads = new Map<number, AbortController>();
   let unwatchDenial: (() => void) | undefined;
   let sink: TransportHandlers | undefined;
+  let watch: AbortController | undefined;
+  let cursor: string | undefined;
+  const follow = async (handlers: TransportHandlers, controller: AbortController) => {
+    try {
+      while (watch === controller && sink === handlers) {
+        const raw = await request("changes", { cursor }, controller.signal) as {
+          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; threads?: { thread_id?: string; summary?: unknown }[] };
+        } | undefined;
+        if (watch !== controller || sink !== handlers) return;
+        if (raw?.owner !== endpoint) return;
+        if (raw.state === "sign_in_needed") { denied(); return; }
+        const page = raw.page;
+        if (raw.state !== "ready" || typeof page?.cursor !== "string" || !page.cursor || page.cursor.length > 1024
+          || typeof page.reset !== "boolean" || !Array.isArray(page.threads) || page.threads.length > 64
+          || page.threads.some(row => typeof row?.thread_id !== "string" || !row.thread_id || row.thread_id.length > 128)) return;
+        const from = cursor;
+        cursor = page.cursor;
+        const ids = page.threads.map(row => row.thread_id!);
+        if (page.reset || !from || ids.length) handlers.onFrame({
+          t: "changed", list: true, config_changed: false, index_changed: page.reset || !from,
+          thread_ids: ids,
+          ...(from && ids.length ? { summaries: { from, to: cursor, changes: page.threads } } : {}),
+        });
+      }
+    } finally {
+      if (watch === controller) watch = undefined;
+    }
+  };
   const abort = (id: number) => { reads.get(id)?.abort(); reads.delete(id); };
   return {
     authorizeEachRead: true,
@@ -16,7 +44,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       sink = handlers;
       unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) denied(); });
       handlers.onOpen();
-      // An enrolled route has no Core epoch or watch feed. Scope the store to this transport lifetime.
+      // The relay never grants the local IPC protocol or a reusable Core read cut.
       handlers.onFrame({ t: "hello", bridge_version: "", owner: { state: "connected", info: {
         instance_id: endpoint, protocol_version: 0, capabilities: ["history.window"],
       } } });
@@ -24,6 +52,9 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     stop() {
       const handlers = sink;
       sink = undefined;
+      watch?.abort();
+      watch = undefined;
+      cursor = undefined;
       unwatchDenial?.();
       unwatchDenial = undefined;
       for (const id of reads.keys()) abort(id);
@@ -32,7 +63,16 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     send(frame: ClientFrame) {
       const handlers = sink;
       if (!handlers) return false;
-      if (frame.t === "watch") return true;
+      if (frame.t === "watch") {
+        if (!frame.list && frame.thread_ids.length === 0) {
+          watch?.abort();
+          watch = undefined;
+        } else if (!watch) {
+          watch = new AbortController();
+          void follow(handlers, watch).catch(() => {});
+        }
+        return true;
+      }
       if (frame.t === "cancel") { abort(frame.id); return true; }
       if (frame.t !== "call") return false;
       const args = frame.args as Record<string, unknown> | undefined;
