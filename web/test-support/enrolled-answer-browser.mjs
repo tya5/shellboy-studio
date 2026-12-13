@@ -111,9 +111,31 @@ try {
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     const answerCode = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(answerCode), 204);
-    await button("Refresh");
+    const pickAfterEnrollment = async name => {
+      // Reserve the cursor handoff before starting the new enrollment's read.
+      await evalPage(`{
+        const original = window.fetch;
+        window.enrolledCursorReady = new Promise(resolve => {
+          window.fetch = (...args) => {
+            if (args[0] === '/enrolled-read/changes' && JSON.parse(args[1].body).cursor) {
+              window.fetch = original;
+              resolve(true);
+            }
+            return original(...args);
+          };
+        });
+        void 0;
+      }`);
+      await button("Refresh");
+      await evalPage("window.enrolledCursorReady");
+      await click("button", question(name), nodes => {
+        const region = inbox(nodes);
+        const refresh = find(region, "button", "Refresh");
+        return refresh && !disabled(refresh) ? region : [];
+      });
+    };
     const first = "Saved question B", second = "Saved question other B";
-    await button(question(first));
+    await pickAfterEnrollment(first);
     assert.equal(find(inbox(await tree()), "button", question("Saved question A")), undefined);
 
     // Lose the browser acknowledgement after the real relay has produced it.
@@ -176,8 +198,7 @@ try {
     assert.equal(find(inbox(revoked), "button", "Check answer"), undefined);
     const replacement = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(replacement), 204);
-    await button("Refresh");
-    await button(question("Saved question third B"));
+    await pickAfterEnrollment("Saved question third B");
     await enter("Draft for the new enrollment");
     await status(verify, retired);
     assert.equal(find(inbox(await tree()), "button", "Check answer"), undefined);
