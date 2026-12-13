@@ -10,7 +10,7 @@ type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease)
 import { ReadLifecycle, readActivity, type Accepted, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 type Cut<T, H> = { items: T[]; header?: H; cursors: Set<string> };
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
-type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
 export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">) {
   if (page.transportReady === false) return "unavailable";
@@ -22,7 +22,7 @@ export type HintSource = ThreadContext | ((notify: () => void) => Handle);
 
 /** One visible section. Each hint rebuilds the loaded prefix before publishing it. */
 export class PageRun<T, H = never> {
-  private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false, emptyAllowed: false });
+  private readonly stateSignal = signal<Section<T, H>>({ items: [], loading: false, unavailable: false, emptyAllowed: false });
   /** Rows, header and completeness belong to the last accepted cut, not the current read. */
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
   private session?: Session<T, H>;
@@ -31,6 +31,8 @@ export class PageRun<T, H = never> {
     const activity = readActivity(state, value => this.isEmpty(value.items)), cut = state.cut, session = this.session;
     const section: Section<T, H> = { ...activity, context: session?.context, items: cut?.value.items ?? [],
       header: cut?.value.header, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
+      // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
+      unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied" };
     this.stateSignal.value = section;
     if (accepted) this.onAccepted?.(section);

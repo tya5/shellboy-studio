@@ -116,9 +116,12 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     expect((await failure.arrival).signal?.aborted).toBe(false);
     expect(host.textContent).toContain(retained.excerpt);
     expect(host.textContent).not.toContain("Unavailable");
-    const warmed = domPublication(host, () => host.textContent?.includes("No questions awaiting an answer") === true);
+    const warmedQuestion = { ...retained, message_id: "warm-question", excerpt: "Accepted after reopening" };
+    const warmedButton = () => [...host.querySelectorAll("button")].find(button =>
+      buttonAccessibleName(button).replace(/^remote\.example\s*/, "") === warmedQuestion.excerpt);
+    const warmed = domPublication(host, () => host.textContent?.includes(warmedQuestion.excerpt) === true);
     try {
-      await act(async () => { (await warmQuestions.arrival).release(reply([])); });
+      await act(async () => { (await warmQuestions.arrival).release(reply([warmedQuestion])); });
       await warmed.promise;
       expect(host.textContent).not.toContain(retained.excerpt);
     } finally { warmed.dispose(); }
@@ -127,19 +130,26 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       await act(async () => { (await failure.arrival).release(undefined); });
       await unavailable.promise;
       expect(host.textContent).not.toContain("Sign-in needed");
+      expect(host.textContent).toContain(warmedQuestion.excerpt);
+      expect(warmedButton()?.disabled).toBe(true);
     } finally { unavailable.dispose(); }
     changes.set(undefined, denial);
     questions = recoveryQuestions;
-    await act(async () => {
-      namedButton("Refresh")!.click();
-      (await recoveryQuestions.arrival).release(reply([]));
-    });
+    const recovered = domPublication(host, () => warmedButton()?.disabled === false);
+    try {
+      await act(async () => {
+        namedButton("Refresh")!.click();
+        (await recoveryQuestions.arrival).release(reply([warmedQuestion]));
+      });
+      await recovered.promise;
+    } finally { recovered.dispose(); }
     expect(host.textContent).not.toContain("Unavailable");
     const signIn = domPublication(host, () => host.textContent?.includes("Sign-in needed") === true);
     try {
       await act(async () => { (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" }); });
       await signIn.promise;
       expect(host.textContent).not.toContain("Unavailable");
+      expect(host.textContent).not.toContain(warmedQuestion.excerpt);
     } finally { signIn.dispose(); }
   } finally {
     published.dispose();

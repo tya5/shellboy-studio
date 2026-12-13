@@ -65,7 +65,8 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
       await act(async () => { (await wait.arrival)(undefined); });
       await unavailable.promise;
     } finally { unavailable.dispose(); }
-    expect(host.textContent).not.toContain("Updated duty");
+    expect(host.textContent).toContain("Updated duty");
+    expect(host.textContent).toContain("Later duty");
     expect(owners.signInNeeded.peek()).toBe(false);
     wait = held();
     const recovered = published("Recovered duty");
