@@ -1122,6 +1122,7 @@ export class ShellboyData {
           this.invalidateThreadReads(id);
           if (entry) {
             entry.transition("changed");
+            if (!images?.joined.has(id)) entry.transition("unqualifiedDetail");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           const offer = history?.get(id);
@@ -1986,7 +1987,11 @@ export class ShellboyData {
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const receipt = { ...this.entryScope(entry), hint: entry.observation.peek().detailHint };
+    const scope = this.entryScope(entry);
+    const fact = this.retainedRows.peek(entry.id);
+    const revision = fact?.exact?.fence?.epoch === scope.ownerEpoch && fact.exact.generation === this.listFactGeneration
+      ? fact.row?.detail_revision : undefined;
+    const receipt = { ...scope, hint: entry.observation.peek().detailHint, revision, config: this.configChanged.peek(), generation: this.listFactGeneration };
     const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);
