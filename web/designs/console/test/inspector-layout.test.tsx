@@ -253,7 +253,7 @@ it("keeps Work loading, failure and partial coverage distinct from accepted empt
     && (call.args as { thread_id?: string }).thread_id === "other";
   const f = await fixtureModel({ ownerResponds: call => !isWork(call), threadId: "lead", configure(db) {
     db.threads.other = summary("other", { title: "Other work", activity: "idle" });
-    db.details.other = details("other");
+    db.details.other = details("other", { run_id: "previous-run" });
     db.work.other = [];
   } });
   const host = document.createElement("div");
