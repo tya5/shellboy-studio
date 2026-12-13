@@ -351,7 +351,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     >
       {win.pathChanged.value ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => { win.pathChanged.value = false; }}>{t("common.close")}</Button>}>{t("convo.pathChanged")}</Notice> : null}
       {error !== undefined ? (
-        <Notice tone="bad" actions={<Button onClick={() => { win.retry(); if (win.pendingNavigation) planner.submit("jump"); }}>{t("convo.retryLoad")}</Button>}>
+        <Notice tone="bad" actions={<Button onClick={() => win.retry()}>{t("convo.retryLoad")}</Button>}>
           {t("convo.loadError", { message: error })}
         </Notice>
       ) : null}
@@ -367,7 +367,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     </div>
       {!win.following.value ? (
         <div class="jump-newest">
-          <Button variant="primary" onClick={() => { model.senderPageSelected(); planner.submit("jump"); win.jumpToEnd(); }}>{t("convo.newer")}</Button>
+          <Button variant="primary" onClick={() => { model.senderPageSelected(); win.jumpToEnd(); }}>{t("convo.newer")}</Button>
         </div>
       ) : null}
     </div>
