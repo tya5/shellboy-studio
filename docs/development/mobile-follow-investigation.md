@@ -94,7 +94,7 @@ First baseline failure, `x79URs/trial-0.json`:
   false. This is the expected initial user detachment.
 - Return: at 1371.7ms, program sets top to the actual end, 13764; following=true.
 - At 1374.1ms, `scroll()` called from `onScroll` reads top=13762, height=14365,
-  clientHeight=601. `programTop=13764`, previous top=13764, upward=false. Since
+  clientHeight=601. previous top=13764, upward=false. Since
   the offset actually decreased and dimensions did not change, the mismatch is
   real upward motion, not a resize clamp. It sets following=false.
 - Pre-live already has following=false. Live later increases height to 15481
@@ -106,7 +106,7 @@ Final negative control, `bjRQMr/trial-0.json`:
 - 1796.0ms: `click`, trusted=false, target `Jump to the newest`; there is no new
   touchstart before this activation.
 - 1803.7ms: top 13764 -> 13762, unchanged height=14365, upward=false,
-  programTop=13764, following true -> false.
+  following true -> false.
 - 2170.1ms: before-live marker, already detached.
 
 Final tap regression, `AaOuUR/trial-0.json`:

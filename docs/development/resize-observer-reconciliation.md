@@ -14,11 +14,9 @@ Ref replacement, same-reference revoke and model disposal therefore discard old
 work before measurement; unmount also cancels the frame, disconnects the observer
 and makes late deliveries inert. No automatic retry follows rejected work.
 
-Layout/render reconciliation reads intent.following, rather than invoking the
-movement classifier. Actual scroll events still call ScrollIntent.scroll. This
-keeps layout notification from consuming program-target/upward gesture state;
-programmatic correction still uses existing bounded ScrollIntent.program. Model
-loaded-tail qualification remains separate from user movement intent.
+The current keyed viewport records the achieved native offset after a
+correction. An observation at that offset is passive; only observed movement
+can change user scroll intent. Loaded-tail qualification remains separate.
 
 Fake-RO controls first failed on the old direct-delivery implementation (six red
 cases, /tmp/g-ro-delivery-red.log). The final nine RO cases cover no delivery-time

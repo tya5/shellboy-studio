@@ -209,40 +209,6 @@ it('restores the mounted reading row after a passive resize temporarily makes th
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it.each([true, false])('reveals a mounted queued History row (initially visible: %s)', async visible => {
-  const f = await publicConversationFixture({ nodes: Array.from({ length: 20 }, (_, i) => ({
-    node_id: `queued-fixture-${i}`, kind: 'user' as const, excerpt: `Saved row ${i}`,
-  })) });
-  const win = f.model.longReader.peek()!;
-  const host = document.body.appendChild(document.createElement('div'));
-  const reveal: { current: ((node: HTMLElement) => void) | undefined } = { current: undefined };
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const box = this.closest<HTMLElement>('.scroll');
-    const top = this.matches('[data-canonical-queued]') ? (visible ? 330 : 250) - (box?.scrollTop ?? 0) : 0;
-    return new DOMRect(0, top, 500, this === box ? 100 : 20);
-  });
-  try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} reveal={reveal}
-      renderAcceptedView={snapshot => <><SavedWindowContent model={f.model} snapshot={snapshot}/><aside data-canonical-queued="queued" tabIndex={-1}>Queued message</aside></>}/>, host));
-    const box = host.querySelector<HTMLElement>('.scroll')!;
-    const queued = host.querySelector<HTMLElement>('[data-canonical-queued]')!;
-    const jump = () => host.querySelector('.jump-newest button');
-    expect(box.scrollTop).toBe(300);
-    expect(jump()).toBeNull();
-    const write = vi.spyOn(box, 'scrollTop', 'set');
-    await act(async () => { queued.focus({ preventScroll: true }); reveal.current!(queued); });
-    expect(document.activeElement).toBe(queued);
-    expect(box.scrollTop).toBe(visible ? 300 : 250);
-    expect(queued.getBoundingClientRect().top).toBe(visible ? 30 : 0);
-    if (visible) {
-      expect(write).not.toHaveBeenCalled();
-      expect(jump()).toBeNull();
-    } else expect(jump()).not.toBeNull();
-  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
-});
-
 it('mounts only a slice of a single expanded Work group', async () => {
   const nodes = Array.from({length: 80}, (_, i) => ({ node_id: `work-${i}`, kind: 'assistant_response' as const,
     items: [{kind: 'reasoning_unavailable' as const, item_identity: `marker-${i}`}] }));

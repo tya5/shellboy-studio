@@ -954,6 +954,52 @@ describe('right panel purpose',()=>{
   } finally {f.model.dispose();f.data.stop();}
  });
 
+ it.each([true, false])('reveals the queued History message from Work (already visible: %s)', async visible => {
+  const id = 'history-queued';
+  const message = 'Queued through the composer';
+  const f = await setup(['history.window'], { ownerResponds: call => call.command !== 'message.send', configure(db) {
+   db.history.lead = [{ node_id: 'saved', kind: 'user', excerpt: 'Saved History' }];
+   db.historyRevisions.lead = 1;
+  } });
+  try {
+   await observePublication(f.host, () => f.host.querySelector('.scroll')?.textContent?.includes('Saved History') === true);
+   const send = f.t.request('message.send', call => (call.args as {text?: string}).text === message);
+   await act(async () => {
+    const composer = f.host.querySelector<HTMLTextAreaElement>('#composer')!;
+    composer.value = message;
+    composer.dispatchEvent(new Event('input', { bubbles: true }));
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+   });
+   const call = await send;
+   const target = () => f.host.querySelector<HTMLElement>(`.scroll [data-canonical-queued="${id}"]`);
+   await act(async () => {
+    f.t.announce(call.id, 'queued-fixture-operation');
+    f.t.ok(call.id, { thread_id: 'lead', message_id: id });
+    f.db.work.lead!.push({kind: 'message', id, message_id: id, thread_id: 'lead', state: 'accepted', excerpt: message});
+    f.t.push({t: 'changed', config_changed: false, thread_ids: ['lead'], list: false});
+    f.host.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click();
+   });
+   const work = () => f.host.querySelector<HTMLButtonElement>(`#panel-page-work [data-panel-row-id="${id}"] [data-panel-row-trigger]`);
+   await observePublication(f.host, () => !!target() && !!work());
+   const row = target()!;
+   expect(row.textContent).toContain(message);
+   const box = row.closest<HTMLElement>('.scroll')!;
+   Object.defineProperties(box, { scrollHeight: { value: 400 }, clientHeight: { value: 100 } });
+   box.getBoundingClientRect = () => new DOMRect(0, 0, 500, 100);
+   box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect = () => new DOMRect(0, -box.scrollTop, 500, 400);
+   row.getBoundingClientRect = () => new DOMRect(0, (visible ? 330 : 250) - box.scrollTop, 500, 20);
+   await act(async () => { box.scrollTop = 300; box.dispatchEvent(new Event('scroll')); });
+   expect(f.host.querySelector('.jump-newest')).toBeNull();
+   const top = row.getBoundingClientRect().top;
+   await act(async () => work()!.click());
+   expect(document.activeElement).toBe(row);
+   expect(box.scrollTop).toBe(visible ? 300 : 250);
+   expect(row.getBoundingClientRect().top).toBe(visible ? top : 0);
+   if (visible) expect(f.host.querySelector('.jump-newest')).toBeNull();
+   else expect(f.host.querySelector('.jump-newest')).not.toBeNull();
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('names request details and their Back actions separately and translates delivery states', async () => {
   const f=await setupExposedPanelWithCapabilities(['attachment.list.page']);
   const answer=f.db.answer.bind(f.db);
@@ -1016,12 +1062,8 @@ describe('right panel purpose',()=>{
    await act(async()=>f.model.setPanelTab('work'));
    const queued=f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="queued"] [data-panel-row-trigger]')!;
    expect(queued.textContent).toContain('受付済み');
-   const queuedMessage = f.host.querySelector<HTMLElement>('[data-canonical-queued="queued"]')!;
-   const outbox = queuedMessage.parentElement!;
-   const beforeReveal = outbox.scrollTop;
    await act(async()=>queued.click());
    expect(document.activeElement).toBe(f.host.querySelector('[data-canonical-queued="queued"]'));
-   expect(outbox.scrollTop).toBe(beforeReveal);
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
     const {panel,row}=await open(t('panel.tab.outputs'),t('panel.attachments'),name);
     expect(panel.textContent).toContain(name);
