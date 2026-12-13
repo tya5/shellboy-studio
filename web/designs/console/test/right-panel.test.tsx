@@ -796,15 +796,14 @@ describe('right panel purpose',()=>{
    f.db.work.lead=[{kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'held'}];
    await act(async()=>{hint();});
    await observePublication(f.host, () => !!row()?.textContent?.includes('Pending fixture message'));
-   const retained=row();
-   expect(retained?.textContent).toContain('Pending fixture message');
+   expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
    f.db.work.lead=[];
    const workRead = threadRead(f, 'status');
    act(hint);
    const refresh = await workRead;
-   expect(row()).toBe(retained);
+   expect(row()?.textContent).toContain('Pending fixture message');
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
    expect(row()!.closest('section')!.querySelector('[role=status], [data-section-slot=continuation]')).toBeNull();

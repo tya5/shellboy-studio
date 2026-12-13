@@ -39,6 +39,7 @@ function countText(count: Count | undefined) {
 
 const stateLabel = {
   loading: "common.loading",
+  partial: "panel.partial",
   empty: "panel.emptyList",
   failed: "section.readFailed",
   stale: "activity.refreshFailed",

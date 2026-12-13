@@ -14,7 +14,7 @@ Publish counts from accepted owner evidence and share that projection with the t
 
 The `execution` List mark uses the History execution line with typed command, elapsed/duration, and placement facts. Publish only accepted timing; omit unknown timing or placement. The row target and menu remain at the Section boundary.
 
-Section state uses one vocabulary independent of the drill-in ID. Use `sign-in-needed` or `unavailable` only for access facts, `failed` for a read that did not produce a value, and `stale` for retained facts after a failed refresh. Leave diagnostics at their read owner. Keep facts beside, not inside, a chart or QR view.
+Section state uses one vocabulary independent of the drill-in ID. Use `sign-in-needed` or `unavailable` only for access facts, `partial` for a readable cut that cannot yet classify the rows or prove emptiness, `failed` for a read that did not produce a value, and `stale` for retained facts after a failed refresh. Leave diagnostics at their read owner. Keep facts beside, not inside, a chart or QR view.
 
 Use Property rows for a named full value or editor: the label and value share a line only when both fit. Use the closed Analytics table for Analytics summaries, model actions and ranking; use the separate resource index table for index facts. Neither accepts renderer callbacks or screen-supplied markup. Execution List marks carry their own secondary content and cannot also publish ordinary value or line-two slots.
 

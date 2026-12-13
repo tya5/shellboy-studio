@@ -15,7 +15,7 @@ import type { ShellStatusKey, StatusKey } from "../../../../ui-core/src/status";
 import type { IconRole } from "../components/Icon";
 
 export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
-export type SectionState = "ready" | "loading" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
+export type SectionState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
 export type ContinuationSpec = { readonly hidden: number | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
 export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };

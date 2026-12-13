@@ -14,7 +14,16 @@ describe("bounded conversation work", () => {
     const regions = workRegions(page, "r", new Map([["s", { execution_id: "s", state: "running", command_excerpt: "test" }]]));
     expect(regions.running.map((r) => r.label)).toEqual(["test"]);
     expect(regions.pending.map((r) => r.id)).toEqual(["m"]);
-    expect(regions.partial).toBe(true);
+    expect(regions.coverage).toBe("partial");
+  });
+
+  it("qualifies a cursorless cut only after active shell membership can be classified", () => {
+    const page = { items: [{ kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
+    expect(workRegions(undefined, undefined, new Map()).coverage).toBe("unobserved");
+    expect(workRegions(page, undefined, new Map())).toMatchObject({ running: [], coverage: "partial" });
+    expect(workRegions(page, "r", new Map())).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
+    expect(workRegions(page, "other", new Map())).toMatchObject({ running: [], coverage: "complete" });
+    expect(workRegions({ items: [], next_cursor: "more" }, "r", new Map()).coverage).toBe("partial");
   });
 
   it("uses descriptions before commands and falls back to the shell start time", () => {
