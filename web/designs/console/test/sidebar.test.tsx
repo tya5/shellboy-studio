@@ -25,7 +25,7 @@ import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App, SidebarOccurrenceNode } from "../screens/App";
 import { projectThread } from "../../../ui-core/src";
-import { AppSidebarBand, AppSidebarOccurrence, sidebarLinkId } from "../screens/AppFrame";
+import { AppSidebarOccurrence, sidebarLinkId } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadGroup } from "../system/components/ThreadGroup";
@@ -36,23 +36,58 @@ const press = (target: HTMLElement, key: string) => target.dispatchEvent(new Key
 const pageCalls = (transport: FakeTransport) => transport.calls("thread.list")
   .filter(call => !(call.args as { count_only?: boolean }).count_only);
 
-it("labels the All fold with partial Active coverage without adding prose to the heading", () => {
+it("marks All only after Active discovery settles partial coverage", async () => {
   const host = document.createElement("div");
+  document.body.append(host);
+  const ready = summary("active", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
+  const create = () => fixtureModel({ route: "inbox", ownerResponds: () => true, configure(db) {
+    db.threads.active = ready;
+  } });
+  let f!: Awaited<ReturnType<typeof create>>;
+  let initial!: ReturnType<typeof signalArrival<true>>;
+  const prefs = signal(loadPrefs({ read: () => null, write() {} }, DESIGNS));
   const t = translator("en");
   const label = t("sidebar.all");
-  const collapse = t("sidebar.collapseGroup", { name: label });
-  const draw = (partial: boolean) => act(() => render(<AppSidebarBand label={label} count="3" loading={false}
-    partial={partial} open onFold={() => {}} t={t} />, host));
-  const heading = () => host.querySelector("button")!;
+  const description = t("threads.activePartial");
+  const heading = () => host.querySelector<HTMLButtonElement>(`section[aria-label="${label}"] button[aria-expanded]`)!;
+  const hasMark = () => heading()?.textContent?.includes("!") === true;
   try {
-    draw(false);
-    expect(buttonAccessibleName(heading())).toBe(collapse);
-    draw(true);
-    expect(buttonAccessibleName(heading())).toContain(t("threads.activePartial"));
-    expect(heading().textContent).not.toContain(t("threads.activePartial"));
-    draw(false);
-    expect(buttonAccessibleName(heading())).toBe(collapse);
-  } finally { act(() => render(null, host)); }
+    await act(async () => {
+      f = await create();
+      initial = signalArrival(() => f.data.activeThreadIds.value.includes(ready.thread_id) && !f.data.activePartial.value ? true : undefined);
+      render(<App context={{ model: f.model, prefs, designs: DESIGNS, submitToken: async () => false, setPrefs() {} }} />, host);
+    });
+    await act(async () => { await initial.promise; });
+    expect(heading()).not.toBeNull();
+    expect(hasMark()).toBe(false);
+
+    const discovery = f.t.request("thread.list", call => {
+      const args = call.args as ThreadListArgs;
+      return args.state === "recovery_wait" && args.archived === "include" && args.cursor === undefined;
+    });
+    await act(async () => {
+      f.t.push({ t: "changed", list: false, thread_ids: [], index_changed: true, config_changed: false });
+      await discovery;
+    });
+    expect(hasMark()).toBe(false);
+    expect(buttonAccessibleName(heading())).not.toContain(description);
+
+    const partial = signalArrival(() => f.data.activePartial.value ? true : undefined);
+    try {
+      const held = await discovery;
+      await act(async () => {
+        f.t.ownerError(held.id, "unavailable", "Fixture discovery unavailable");
+        await partial.promise;
+      });
+      expect(hasMark()).toBe(true);
+      expect(buttonAccessibleName(heading())).toContain(description);
+      expect(heading().textContent).not.toContain(description);
+    } finally { partial.dispose(); }
+  } finally {
+    initial?.dispose();
+    await act(async () => { render(null, host); f?.model.dispose(); f?.data.stop(); });
+    host.remove();
+  }
 });
 
 it("keeps theme choices in Appearance, not the header or its quick settings", async () => {

@@ -1400,8 +1400,6 @@ export class ShellboyData {
     entry.transition("historyNotification"); // notification only; positional reads own history admission
   }
 
-  refreshActiveStatus(): Promise<void> { return this.refresher.requestFresh("active"); }
-
   private idBytes(ids: Iterable<string>): number {
     let bytes = 128;
     for (const id of ids) bytes += this.walkIdBytes(id);

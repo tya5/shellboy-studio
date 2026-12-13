@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { type Preview } from "../src/live";
 import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPageKey, type ListFilter } from "../src/store";
 import { Cancel } from "../src/operations";
-import type { ThreadSummary } from "../src/protocol";
+import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
 import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
 
@@ -517,61 +517,57 @@ describe("resync, restart and loss", () => {
     } finally { sidebar.close(); inspector.close(); list.close(); data.stop(); }
   });
 
-  it("reports partial active Status and stops when the owner repeats a cursor", async () => {
+  it("reports partial Active coverage when the owner repeats a cursor", async () => {
     const { t, data, db } = await setup();
-    const answer = db.answer.bind(db);
-    db.answer = call => {
-      const args = call.args as { limit?: number; thread_id?: string };
-      if (call.command === "status" && args.limit === 200 && !args.thread_id)
-        return { ok: true, result: { items: [], next_cursor: "again" } };
-      return answer(call);
-    };
-    data.trackThreadList();
-    await settle(t, db);
-    expect(t.calls("status").filter(call => (call.args as { limit?: number }).limit === 200).map(call => (call.args as { cursor?: string }).cursor)).toEqual([undefined, "again"]);
-    expect(data.activePartial.value).toBe(true);
-    data.stop();
+    respondAsOwner(t, db);
+    const status = (cursor?: string) => t.request("status", call => {
+      const args = call.args as { cursor?: string; thread_id?: string; limit?: number };
+      return !args.thread_id && args.limit === 200 && args.cursor === cursor;
+    });
+    const first = status(), continuation = status("again");
+    const partial = signalArrival(() => data.activePartial.value ? true : undefined);
+    const list = data.trackThreadList();
+    try {
+      t.ok((await first).id, { items: [], next_cursor: "again" });
+      t.ok((await continuation).id, { items: [], next_cursor: "again" });
+      await partial.promise;
+    } finally { partial.dispose(); list.close(); data.stop(); }
   });
-  it("keeps shown active Threads pinned and restarts an evicted continuation", async () => {
+
+  it("keeps shown Active Threads pinned and restarts an evicted continuation", async () => {
     const { t, data, db } = await setup();
     const budget = data.retainedBudget;
-    const limit = DEFAULT_RETAINED_BYTES;
-    const before = db.answer.bind(db);
-    const prefix = summary("active-prefix", { state: "failed", activity: "failed" });
-    const tail = Array.from({ length: 30 }, (_, index) => summary(`active-tail-${index}`, { state: "failed", activity: "failed" }));
-    const requests: (string | undefined)[] = [];
-    let limitNext = true;
+    const prefix = summary("active-prefix", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
+    const tail = summary("active-tail", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
     db.threads[prefix.thread_id] = prefix;
-    for (const row of tail) db.threads[row.thread_id] = row;
-    db.answer = call => {
-      const args = call.args as { cursor?: string; state?: string; order?: string };
-      if (call.command === "thread.list" && args.order === "created") return { ok: true, result: { items: [prefix] } };
-      if (call.command !== "thread.list" || args.state !== "failed") return before(call);
-      requests.push(args.cursor);
-      if (args.cursor === undefined) return { ok: true, result: { items: [prefix], next_cursor: "later" } };
-      if (limitNext) {
-        limitNext = false;
-        budget.setLimit(budget.usage.peek().pinned);
-        return { ok: false, code: "unavailable", message: "Fixture page unavailable" };
-      }
-      return { ok: true, result: { items: tail } };
-    };
+    const page = (cursor?: string) => t.request("thread.list", call => {
+      const args = call.args as ThreadListArgs;
+      return args.state === "failed" && args.archived === "include" && args.cursor === cursor;
+    });
+    respondAsOwner(t, db);
+    const first = page(), continuation = page("later");
+    const partial = signalArrival(() => data.activePartial.value && data.activeThreadIds.value.includes(prefix.thread_id) ? true : undefined);
+    const complete = signalArrival(() => !data.activePartial.value && data.activeThreadIds.value.includes(tail.thread_id) ? true : undefined);
     const list = data.trackThreadList();
-    await settle(t, db);
-    expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
-    expect(data.activePartial.value).toBe(true);
-    const statuses = t.calls("status").length;
-    budget.setLimit(budget.usage.peek().pinned);
-    expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
-    budget.setLimit(limit);
-    const retry = data.refreshActiveStatus();
-    await settle(t, db);
-    await retry;
-    expect(t.calls("status")).toHaveLength(statuses + 1);
-    expect(requests).toEqual([undefined, "later", undefined, "later"]);
-    expect(data.activeThreadIds.value).toEqual([prefix.thread_id, ...tail.map(row => row.thread_id)]);
-    expect(data.activePartial.value).toBe(false);
-    list.close(); data.stop();
+    try {
+      t.ok((await first).id, { items: [prefix], next_cursor: "later" });
+      const held = await continuation;
+      budget.setLimit(budget.usage.peek().pinned);
+      t.ownerError(held.id, "unavailable", "Fixture continuation unavailable");
+      await partial.promise;
+      budget.setLimit(budget.usage.peek().pinned);
+      expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
+      budget.setLimit(DEFAULT_RETAINED_BYTES);
+
+      db.threads[tail.thread_id] = tail;
+      const restart = page();
+      const rest = page("later");
+      t.push({ t: "changed", list: false, thread_ids: [prefix.thread_id], config_changed: false });
+      t.ok((await restart).id, { items: [prefix], next_cursor: "later" });
+      t.ok((await rest).id, { items: [tail] });
+      await complete.promise;
+      expect(data.activeThreadIds.value).toEqual([prefix.thread_id, tail.thread_id]);
+    } finally { partial.dispose(); complete.dispose(); list.close(); data.stop(); }
   });
   it("reconciles a held ordinary page without publishing its stale row", async () => {
     const { t, data, db } = await setup();
@@ -602,24 +598,19 @@ describe("resync, restart and loss", () => {
     const { t, data, db } = await setup();
     db.threads.lead = summary("lead", { title: "Quiet", state: "completed", activity: "idle" });
     const thread = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
+    respondAsOwner(t, db);
+    const title = () => data.threadList.value.items.find(row => row.thread_id === "lead")?.title;
+    const initial = signalArrival(() => title() === "Quiet" ? true : undefined);
+    const replacement = signalArrival(() => title() === "Live again" && data.activeThreadIds.value.includes("lead") && !data.activePartial.value ? true : undefined);
     const list = data.trackThreadList();
     try {
-      await settle(t, db);
-      t.push({ t: "changed", list: false, thread_ids: ["lead"], config_changed: false });
-      await settle(t, db);
-      expect(data.activePartial.value).toBe(false);
+      await initial.promise;
       expect(data.activeThreadIds.value).not.toContain("lead");
-      const scans = () => t.calls("status").filter(call => (call.args as { limit?: number }).limit === 200).length;
-      const prior = scans();
       db.threads.lead = summary("lead", { title: "Live again", state: "running", activity: "running" });
       t.push({ t: "changed", list: false, index_changed: true, thread_ids: [], config_changed: false });
-      expect(data.threadRows.value.get("lead")?.title).toBe("Quiet");
-      await settle(t, db);
-      expect(data.threadList.value.items.find(row => row.thread_id === "lead")?.title).toBe("Live again");
-      expect(data.activeThreadIds.value).toContain("lead");
-      expect(data.activePartial.value).toBe(false);
-      expect(scans()).toBeGreaterThan(prior);
-    } finally { thread.close(); list.close(); data.stop(); }
+      expect(title()).toBe("Quiet");
+      await replacement.promise;
+    } finally { initial.dispose(); replacement.dispose(); thread.close(); list.close(); data.stop(); }
   });
 
   it("keeps the accepted Active cut while revalidating and marks only settled partial coverage", async () => {
@@ -657,13 +648,13 @@ describe("resync, restart and loss", () => {
       expect(data.activeThreadIds.value).toContain("next");
 
       const retry = holdLastSource();
-      const done = data.refreshActiveStatus();
+      const recovered = signalArrival(() => !data.activePartial.value ? true : undefined);
+      t.push({ t: "changed", list: false, thread_ids: [next.thread_id], config_changed: false });
       const heldRetry = await retry;
       expect(data.activePartial.value).toBe(true);
       expect(data.activeThreadIds.value).toContain("next");
       t.ok(heldRetry.id, { items: [] });
-      await done;
-      expect(data.activePartial.value).toBe(false);
+      try { await recovered.promise; } finally { recovered.dispose(); }
       expect(data.activeThreadIds.value).toEqual(["next"]);
     } finally { acceptedInitial.dispose(); acceptedPartial.dispose(); list.close(); data.stop(); }
   });
