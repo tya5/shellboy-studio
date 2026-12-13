@@ -27,40 +27,74 @@ fn selects_one_packaged_path_without_searching() {
     }
 }
 
-#[cfg(unix)]
+// Run a separate copy of the test executable on every host. EOF on the
+// picker protocol input cannot release this fixture's independent hold.
+#[test]
+fn held_picker_child() {
+    use std::io::Read;
+    if let Some(address) = std::env::var_os("STUDIO_HELD_PICKER_ADDRESS") {
+        let mut hold = std::net::TcpStream::connect(address.to_str().unwrap()).unwrap();
+        let mut release = [0];
+        hold.read_exact(&mut release).unwrap();
+    }
+}
+
 #[tokio::test]
-async fn cancellation_and_deadline_wait_for_child_exit() {
-    for cancelled in [true, false] {
-        let mut command = Command::new("/bin/sleep");
-        command
-            .args(["60"])
+async fn paired_worker_reaps_before_releasing_admission_on_cancel_or_deadline() {
+    use std::sync::Arc;
+    use tokio::{net::TcpListener, sync::Semaphore};
+
+    for cancel_browse in [true, false] {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "paired_picker::tests::held_picker_child"])
+            .env(
+                "STUDIO_HELD_PICKER_ADDRESS",
+                listener.local_addr().unwrap().to_string(),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .kill_on_drop(true);
-        let child = command.spawn().unwrap();
-        let pid = child.id().unwrap();
-        let token = CancellationToken::new();
-        if cancelled {
-            token.cancel();
-        }
-        let result = exchange_child(child, b"", &token, Duration::ZERO).await;
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (_hold, _) = tokio::time::timeout(Duration::from_secs(10), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        let admission = Arc::new(Semaphore::new(1));
+        let permit = admission.clone().try_acquire_owned().unwrap();
+        let cancel = CancellationToken::new();
+        // Start the worker while the child is held. The deadline is driven
+        // separately from the caller cancellation, not by child output or exit.
+        tokio::time::pause();
+        let deadline = Duration::from_secs(5);
+        let (result, ()) = tokio::join!(biased;
+            paired_worker(&mut child, b"{}", &cancel, deadline, permit),
+            async {
+                assert!(admission.try_acquire().is_err());
+                if cancel_browse {
+                    cancel.cancel();
+                } else {
+                    tokio::time::advance(deadline).await;
+                }
+            },
+        );
+        tokio::time::resume();
         assert_eq!(
             result.unwrap_err().kind(),
-            if cancelled {
+            if cancel_browse {
                 io::ErrorKind::Interrupted
             } else {
                 io::ErrorKind::TimedOut
             }
         );
-        let status = Command::new("/bin/kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .await
-            .unwrap();
         assert!(
-            !status.success(),
-            "paired worker returned while its child still existed"
+            child.try_wait().unwrap().is_some(),
+            "admission returned before child exit"
         );
+        assert!(admission.try_acquire().is_ok());
     }
 }

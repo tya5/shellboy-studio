@@ -247,8 +247,10 @@ def package_entries(payload, target, bin_prefix, resource_prefix):
     """Put tools beside Core so the existing supervised-owner PATH finds them."""
     entries = {bin_prefix + path.name: path for path in sorted((payload / 'bin').iterdir())
                if is_tool(path.name, target)}
-    if not entries:
-        raise ValueError('missing staged services binaries')
+    picker = picker_name(target)
+    staged_picker = entries.get(bin_prefix + picker)
+    if staged_picker is None or not staged_picker.is_file():
+        raise ValueError(f'services bundle is missing required tool: {picker}')
     entries[resource_prefix + 'shellboy-services-LICENSE'] = payload / 'LICENSE'
     for folder in ('recipes', 'docs'):
         for path in sorted((payload / folder).rglob('*')):

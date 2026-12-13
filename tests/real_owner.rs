@@ -871,6 +871,10 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
     std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &desktop_bin).unwrap();
     std::fs::copy(&core, &core_bin).unwrap();
 
+    let picker =
+        PathBuf::from(std::env::var_os("SHELLBOY_PICKER_TEST_BIN").expect("exact Services picker"));
+    std::fs::copy(picker, bundle.join("Resources/bin/shellboy-path-picker")).unwrap();
+
     let settings = home.join("Library/Application Support/shellboy-studio");
     shellboy_studio::release_notice::set_enabled(&settings, false).unwrap();
     let start = || async {
@@ -888,17 +892,17 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         );
         let stdout = desktop.0.stdout.take().unwrap();
         let mut lines = tokio::io::BufReader::new(stdout).lines();
-        tokio::time::timeout(Duration::from_secs(45), async {
+        let addr: std::net::SocketAddr = tokio::time::timeout(Duration::from_secs(45), async {
             while let Some(line) = lines.next_line().await.unwrap() {
-                if line.starts_with("open http://127.0.0.1:") {
-                    return;
+                if let Some(url) = line.strip_prefix("open http://") {
+                    return url.split('/').next().unwrap().parse().unwrap();
                 }
             }
             panic!("desktop exited before startup");
         })
         .await
         .expect("desktop startup watchdog");
-        desktop
+        (desktop, addr)
     };
     let stop = |mut desktop: Desktop, signal| async move {
         let pid = i32::try_from(desktop.0.id().unwrap()).unwrap();
@@ -910,8 +914,31 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
             .unwrap();
         assert!(status.success(), "{status}");
     };
-    let desktop = start().await;
+    let (desktop, addr) = start().await;
     assert_eq!(std::fs::read(&config).unwrap(), config_bytes);
+    let token = std::fs::read_to_string(settings.join("token")).unwrap();
+    let cookie = login_with_token(addr, token.trim()).await;
+    let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+    request
+        .headers_mut()
+        .insert("origin", format!("http://{addr}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("cookie", cookie.parse().unwrap());
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let mut client = Client { ws, next: 0 };
+    let hello = next_t(&mut client.ws, "hello").await;
+    let connected = connected_owner_frame(&mut client.ws, hello).await;
+    let instance = connected["info"]["instance_id"].as_str().unwrap();
+    let result = client
+        .ok(
+            "bridge.path_browse",
+            json!({"instance_id":instance, "path":pointer, "hidden":false}),
+        )
+        .await;
+    assert_eq!(result["file"]["name"], "manual-pointer.md");
+    assert_eq!(result["file"]["kind"], "file");
+    drop(client);
     let cli = |args: &[&str]| {
         let mut command = isolated_command(&core, &home);
         command
@@ -960,7 +987,7 @@ async fn managed_desktop_restart_preserves_independently_added_exact_guide_rows(
         first_checks > 0,
         "fresh start must witness the recovery check"
     );
-    let restarted = start().await;
+    let (restarted, _) = start().await;
     assert_paths().await;
     assert_eq!(std::fs::read(&config).unwrap(), config_bytes);
     stop(restarted, libc::SIGTERM).await;
@@ -5036,39 +5063,6 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
     drop(client);
     studio.kill().await.unwrap();
 
-    #[cfg(target_os = "macos")]
-    {
-        let contents = root.join("Studio.app/Contents");
-        let bundled_studio = contents.join("MacOS/shellboy-studio");
-        let bundled_picker = contents.join("Resources/bin/shellboy-path-picker");
-        for (source, target) in [(&studio_bin, &bundled_studio), (&picker, &bundled_picker)] {
-            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-            std::fs::copy(source, target).unwrap();
-        }
-        let (mut studio, addr) = start_studio_binary(&root, &bundled_studio).await;
-        let cookie = login_with_token(addr, &token).await;
-        let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
-        request
-            .headers_mut()
-            .insert("origin", format!("http://{addr}").parse().unwrap());
-        request
-            .headers_mut()
-            .insert("cookie", cookie.parse().unwrap());
-        let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-        let mut client = Client { ws, next: 0 };
-        let hello = next_t(&mut client.ws, "hello").await;
-        let connected = connected_owner_frame(&mut client.ws, hello).await;
-        assert_eq!(connected["info"]["instance_id"], instance);
-        let bundled = client
-            .ok(
-                "bridge.path_browse",
-                json!({"instance_id":instance, "path":file, "hidden":false}),
-            )
-            .await;
-        assert_eq!(bundled["file"], *choice);
-        drop(client);
-        studio.kill().await.unwrap();
-    }
     stop_owner(&bin, &data, serve).await;
     let _ = std::fs::remove_dir_all(root);
 }

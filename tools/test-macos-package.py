@@ -25,6 +25,9 @@ class MacosPackage(unittest.TestCase):
                 tool = services / "bin/shellboy-fixture"
                 tool.write_text("fixture-tool")
                 tool.chmod(0o755)
+                picker = services / "bin/shellboy-path-picker"
+                picker.write_text("fixture-picker")
+                picker.chmod(0o755)
                 (services / "LICENSE").write_text("fixture-license")
                 recipe = services / "recipes/demo/SKILL.md"
                 recipe.parent.mkdir(parents=True)
@@ -49,6 +52,7 @@ class MacosPackage(unittest.TestCase):
                 team = contents / "Resources/bin/shellboy-fixture"
                 self.assertTrue(os.access(team, os.X_OK))
                 self.assertEqual(team.read_text(), "fixture-tool")
+                self.assertEqual((contents / "Resources/bin/shellboy-path-picker").read_text(), "fixture-picker")
                 packaged_recipe = contents / "Resources/recipes/demo/SKILL.md"
                 link = packaged_recipe.read_text().split("](")[1].removesuffix(")")
                 self.assertEqual((packaged_recipe.parent / link).read_text(), "fixture-companion")

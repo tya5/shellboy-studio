@@ -148,7 +148,6 @@ pub(crate) async fn browse(
     let _cancel_on_drop = cancel.clone().drop_guard();
     // This task owns the permit independently of the WebSocket's abortable reply task.
     tokio::spawn(async move {
-        let _permit = permit;
         let studio = std::env::current_exe().map_err(|_| Failure::Process)?;
         let tool = executable(&studio)
             .filter(|path| path.is_absolute())
@@ -162,7 +161,7 @@ pub(crate) async fn browse(
         if request.len() > REQUEST_BYTES {
             return Err(Failure::Path("Enter an absolute path".into()));
         }
-        let reply = exchange(&tool, &request, &cancel, DEADLINE)
+        let reply = exchange(&tool, &request, &cancel, DEADLINE, permit)
             .await
             .map_err(|_| Failure::Process)?;
         decode(&reply)
@@ -176,6 +175,7 @@ async fn exchange(
     request: &[u8],
     cancel: &CancellationToken,
     deadline: Duration,
+    permit: OwnedSemaphorePermit,
 ) -> io::Result<Vec<u8>> {
     if cancel.is_cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
@@ -193,14 +193,15 @@ async fn exchange(
     }
     #[cfg(windows)]
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    exchange_child(command.spawn()?, request, cancel, deadline).await
+    paired_worker(&mut command.spawn()?, request, cancel, deadline, permit).await
 }
 
-async fn exchange_child(
-    mut child: Child,
+async fn paired_worker(
+    child: &mut Child,
     request: &[u8],
     cancel: &CancellationToken,
     deadline: Duration,
+    _permit: OwnedSemaphorePermit,
 ) -> io::Result<Vec<u8>> {
     let mut stdin = child.stdin.take().expect("piped stdin");
     let stdout = child.stdout.take().expect("piped stdout");
