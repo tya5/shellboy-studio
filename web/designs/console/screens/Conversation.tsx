@@ -1307,11 +1307,11 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const work = workRegions(workRead?.value, runId, shells, model.acceptedSavedMessageIds(context), handle?.workBodies.value);
   const rowCount = work.running.length + work.pending.length + (modelStep ? 1 : 0);
   // The shell list enriches accepted rows; its cursor covers historical executions, not Work membership.
-  const complete = ownerReady && !!workRead?.value && !workRead.error && !work.partial;
+  const complete = ownerReady && !workRead?.error && work.coverage === "complete";
   const count = acceptedCount(rowCount, complete);
   const state: SectionState = !ownerReady ? rowCount ? "stale" : "unavailable"
     : workRead?.error ? rowCount ? "stale" : "failed"
-    : rowCount ? "ready" : complete ? "empty" : workRead?.value ? "unavailable" : "loading";
+    : rowCount ? "ready" : complete ? "empty" : work.coverage === "partial" ? "partial" : "loading";
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,

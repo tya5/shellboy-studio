@@ -248,7 +248,7 @@ it("publishes renewed shell metadata when accepted Work changes during a held sh
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps Work loading and failure distinct from accepted empty", async () => {
+it("keeps Work loading, failure and partial coverage distinct from accepted empty", async () => {
   const isWork = (call: { command: string; args?: unknown }) => call.command === "status"
     && (call.args as { thread_id?: string }).thread_id === "other";
   const f = await fixtureModel({ ownerResponds: call => !isWork(call), threadId: "lead", configure(db) {
@@ -272,9 +272,20 @@ it("keeps Work loading and failure distinct from accepted empty", async () => {
     const next = f.t.request("status", isWork);
     act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
     const refresh = await next;
+    f.db.work.other = [{ kind: "shell", id: "unclassified", execution_id: "unclassified", thread_id: "other", run_id: "run-other", state: "running" }];
     const result = f.db.answer(refresh);
     if (!result.ok) throw Error("Fixture refused Work");
     act(() => f.t.ok(refresh.id, result.result));
+    await published(host, t("panel.partial"));
+    expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("panel.partial"));
+    expect(section()?.querySelector('.sect-count, [data-section-slot=continuation]')).toBeNull();
+    const complete = f.t.request("status", isWork);
+    f.db.work.other = [];
+    act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
+    const settled = await complete;
+    const empty = f.db.answer(settled);
+    if (!empty.ok) throw Error("Fixture refused complete Work");
+    act(() => f.t.ok(settled.id, empty.result));
     await published(host, t("panel.emptyList"));
     expect(section()?.querySelector('[role="status"]')).toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
