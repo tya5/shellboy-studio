@@ -60,7 +60,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
+type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren, firstLoading: boolean) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
 export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
@@ -87,7 +87,10 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const presentation = present(node.row);
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
-  const firstLoading = !!node.page?.firstLoading && action !== "offline";
+  const firstLoading = node.expanded && !!node.page?.firstLoading && action !== "offline";
+  const placeholderRows = firstLoading && node.totals?.count !== undefined ? Math.min(node.totals.count, PAGE_LIMIT) : 0;
+  const continuationLabel = firstLoading ? labels.retry
+    : node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more;
   const hadPending = useRef(false);
   const [announcement, announce] = useState("");
   useEffect(() => {
@@ -97,7 +100,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
   const group = node.expanded ? <div role="group" aria-label={presentation.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
-    {firstLoading && node.totals?.count !== undefined ? <ThreadItemLoadingRows depth={node.depth + 1} rows={Math.min(node.totals.count, PAGE_LIMIT)} /> : null}
+    {placeholderRows ? <ThreadItemLoadingRows depth={node.depth + 1} rows={placeholderRows} /> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
     </div> : null}
@@ -111,9 +114,9 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
           const current = claim.peek();
           if (current.kind === "pending" && current.token === token) claim.value = { kind: "accepted", target: accepted?.[0] };
         });
-      }}>{node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more}</ThreadItemContinuation> : null}
+      }}>{continuationLabel}</ThreadItemContinuation> : null}
   </div> : null;
-  return renderRow(node, presentation, <>{group}<ThreadItemLoadingAnnouncement message={announcement} /></>);
+  return renderRow(node, presentation, <>{group}<ThreadItemLoadingAnnouncement message={announcement} /></>, firstLoading);
 }
 
 export function App({ context }: { context: DesignContext }) {
@@ -436,12 +439,12 @@ function AppSurface({ context }: { context: DesignContext }) {
             const pages = group.key === "archive" ? archive : list;
             const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${group.partial ? "+" : ""}` }) : "";
             const roots = group.roots;
-            const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren) => {
+            const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren, firstLoading: boolean) => {
               const { occurrence } = node;
               const { summary: live } = presentation;
               const id = live.thread_id;
               const unread = model.sidebarUnread(live);
-              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} selected={sidebarSelected} t={t} lang={model.lang.value}
+              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} firstLoading={firstLoading} selected={sidebarSelected} t={t} lang={model.lang.value}
                 unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
                 onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                 onSelect={() => setDrawer(false)}

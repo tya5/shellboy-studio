@@ -85,8 +85,8 @@ export function AppSidebarListStatus({ loading, empty, filtered, t }: { loading:
 export const sidebarLinkId = (key: string) => `thread-link-sidebar-${encodeURIComponent(key)}`;
 
 type OccurrenceRowProps = Pick<ComponentProps<typeof ThreadItem>, "age" | "beforeLink" | "group" | "menu" | "onSelect" | "unread" | "shellLeading">;
-export function AppSidebarOccurrence({ node, presentation, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
-  node: SidebarOccurrence; presentation: ThreadPresentation; selected?: string; t: Translate;
+export function AppSidebarOccurrence({ node, presentation, firstLoading, selected, t, lang, onFold, ...slots }: OccurrenceRowProps & {
+  node: SidebarOccurrence; presentation: ThreadPresentation; firstLoading: boolean; selected?: string; t: Translate;
   lang: Lang; onFold(open: boolean): void;
 }) {
   const selection = useContext(OwnerThreadSelection);
@@ -111,7 +111,7 @@ export function AppSidebarOccurrence({ node, presentation, selected, t, lang, on
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={pending} pendingExact={pendingExact}
     lang={lang}
-    childrenFold={node.childAvailable ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded, loading: !!node.page?.firstLoading && node.page.action !== "offline",
+    childrenFold={node.childAvailable ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded, loading: firstLoading,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
 }

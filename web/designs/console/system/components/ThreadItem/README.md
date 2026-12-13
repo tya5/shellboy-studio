@@ -66,4 +66,4 @@ When the sidebar selects this as its leading row, the link declares its laid-out
 In the local owner section, the existing link callback receives the click event
 so ordinary activation can switch owners; modified clicks retain link semantics.
 
-`ThreadItemLoadingRows` shows decorative first-page placeholders indented like child rows, only when the scoped child count is known (Primer Tree View, #451). The parent group owns `aria-busy`; the completion announcement is outside that group so it can be read after the accepted page arrives. Unknown counts use the disclosure spinner alone. Errors and continuation keep their existing rows.
+`ThreadItemLoadingRows` shows decorative first-page placeholders indented like child rows, only when the scoped child count is known (Primer Tree View, #451). The parent group owns `aria-busy`; the completion announcement is outside that group so it can be read after the accepted page arrives. Unknown counts use the disclosure spinner alone. Errors and pagination keep their existing rows. If a focused Retry starts the first page, retain the disabled Retry for focus handoff; do not relabel it Loading.
