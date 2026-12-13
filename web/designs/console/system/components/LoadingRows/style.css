@@ -8,3 +8,5 @@
 @media (prefers-reduced-motion:reduce){.loadcount{animation:none}}
 
 @keyframes pulse{from{opacity:1}to{opacity:.5}}
+
+.loadcount-row-placeholder{inline-size:65%;block-size:var(--space-12)}

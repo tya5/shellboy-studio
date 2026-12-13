@@ -20,7 +20,7 @@ import { clockAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
-import type { ListFilter, Handle } from "../../../data/src/store";
+import { PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
@@ -35,7 +35,7 @@ import { MoreMenu } from "../system/components/MoreMenu";
 import { NavItem } from "../system/components/NavItem";
 import { Notice } from "../system/components/Notice";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
-import { ThreadItemContinuation } from "../system/components/ThreadItem";
+import { ThreadItemContinuation, ThreadItemLoadingAnnouncement, ThreadItemLoadingRows } from "../system/components/ThreadItem";
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
@@ -60,7 +60,7 @@ const SEARCH_DEBOUNCE_MS = 200;
 // Every sidebar scope reserves one tag filter for the Pinned band.
 const MAX_SELECTED_TAGS = threadListLimits.maxTags - 1;
 const sidebarItem = (link: Element | null | undefined) => link?.closest<HTMLElement>('[role="treeitem"]');
-type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loading: string; retry: string; more: string; failure: string; offline: string } };
+type SidebarNodeProps = { present: (row: SidebarOccurrence["row"]) => ThreadPresentation; scope: object; instance?: string | null; requestPage(query: SidebarOccurrence["query"], action: "more" | "retry"): Promise<readonly string[] | undefined>; node: SidebarOccurrence; renderRow: (node: SidebarOccurrence, presentation: ThreadPresentation, group: ComponentChildren) => ComponentChildren; labels: { loaded?: string; loading: string; retry: string; more: string; failure: string; offline: string } };
 export function SidebarOccurrenceNode({ present, scope, instance, requestPage, node, renderRow, labels }: SidebarNodeProps) {
   const { parent, archiveMode } = node.query;
   const opener = useRef<HTMLButtonElement>(null);
@@ -87,9 +87,17 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   const presentation = present(node.row);
   const action = node.page?.action;
   const disabled = (action !== "retry" && action !== "more") || handoff.kind !== "idle";
+  const firstLoading = !!node.page?.firstLoading && action !== "offline";
+  const hadPending = useRef(false);
+  const [announcement, announce] = useState("");
+  useEffect(() => {
+    if (!node.expanded || firstLoading) announce("");
+    else if (hadPending.current && node.page?.loaded && !node.page.error) announce(labels.loaded ?? "");
+    hadPending.current = node.expanded && firstLoading;
+  }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
   const group = node.expanded ? <div role="group" aria-label={presentation.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
-    {node.page?.firstLoading && action !== "offline" ? <div role="status">{labels.loading}</div> : null}
+    {firstLoading && node.totals?.count !== undefined ? <ThreadItemLoadingRows depth={node.depth + 1} rows={Math.min(node.totals.count, PAGE_LIMIT)} /> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
     </div> : null}
@@ -105,7 +113,7 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
         });
       }}>{node.busy || handoff.kind === "pending" || !node.footer ? labels.loading : node.page?.error ? labels.retry : labels.more}</ThreadItemContinuation> : null}
   </div> : null;
-  return renderRow(node, presentation, group);
+  return renderRow(node, presentation, <>{group}<ThreadItemLoadingAnnouncement message={announcement} /></>);
 }
 
 export function App({ context }: { context: DesignContext }) {
@@ -442,7 +450,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             };
             return <AppSidebarBand key={group.key} label={label} count={count} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
               onFold={add => setFold("sidebarClosedBands", group.key, add)}
-              rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+              rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
               continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
                 <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => {
                   const action = pages.action;

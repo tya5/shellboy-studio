@@ -14,6 +14,6 @@ export function LoadingRows({ label, rows = 3, announce = true }: { label: strin
  * `small` matches the size-chip-height token; `onRaised` keeps it visible on a raised surface such as a
  * ButtonGroup. Mark the owning control `aria-busy` while it shows.
  */
-export function LoadingCount({ small, onRaised }: { small?: boolean; onRaised?: boolean }) {
-  return <span class={["loadcount", small ? "loadcount-small" : "", onRaised ? "loadcount-on-raised" : ""].filter(Boolean).join(" ")} aria-hidden="true" />;
+export function LoadingCount({ small, onRaised, rowPlaceholder }: { small?: boolean; onRaised?: boolean; rowPlaceholder?: boolean }) {
+  return <span class={["loadcount", small ? "loadcount-small" : "", onRaised ? "loadcount-on-raised" : "", rowPlaceholder ? "loadcount-row-placeholder" : ""].filter(Boolean).join(" ")} aria-hidden="true" />;
 }

@@ -111,7 +111,7 @@ export function AppSidebarOccurrence({ node, presentation, selected, t, lang, on
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={pending} pendingExact={pendingExact}
     lang={lang}
-    childrenFold={node.childAvailable ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded,
+    childrenFold={node.childAvailable ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded, loading: !!node.page?.firstLoading && node.page.action !== "offline",
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
 }
