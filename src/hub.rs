@@ -65,11 +65,7 @@ impl Pending {
             config_changed: self.config_changed,
             index_changed: self.index_changed,
             retention_changed: self.retention_changed,
-            summaries: self
-                .summaries
-                .as_ref()
-                .filter(|page| page.changes.iter().any(|change| change.summary.is_some()))
-                .cloned(),
+            summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
         }
@@ -77,6 +73,7 @@ impl Pending {
 
     pub(crate) fn changed(&self) -> Option<ServerFrame> {
         if self.threads.is_empty()
+            && self.summaries.is_none()
             && !self.config_changed
             && !self.index_changed
             && !self.retention_changed
@@ -499,7 +496,14 @@ impl Hub {
         };
         let mut by_thread = BTreeMap::new();
         for change in previous.iter().chain(&incoming.changes) {
-            by_thread.insert(&change.thread_id, change);
+            if let Some(prior) = by_thread.insert(&change.thread_id, change)
+                && change.active_unchanged
+                && !prior.active_unchanged
+            {
+                // The newer notice does not repeat the earlier fact. Do not
+                // replace that fact with a claim that the whole span preserved it.
+                return None;
+            }
             if by_thread.len() > shellboy::protocol::MAX_EVENT_CHANGES {
                 return None;
             }
@@ -546,6 +550,8 @@ impl Hub {
                 thread_id: change.thread_id.clone(),
                 seq: change.seq,
                 summary: None,
+                active: None,
+                active_unchanged: false,
                 history: Some(body.clone()),
             })
             .ok()?;
@@ -592,7 +598,9 @@ impl Hub {
                 touched = true;
             }
             if !resync && !session.pending.resync {
-                if session.list && thread_ids.clone().into_iter().next().is_some() {
+                if session.list
+                    && (summaries.is_some() || thread_ids.clone().into_iter().next().is_some())
+                {
                     session.pending.summaries =
                         Self::coalesce_summaries(&session.pending, summaries.as_ref());
                     touched = true;
@@ -859,11 +867,11 @@ mod tests {
         hub.watch(&tab, vec![], true).unwrap();
         let image = |id: &str, seq: u64| -> EventChange {
             serde_json::from_value(serde_json::json!({"thread_id":id,"seq":seq,"summary":{
-                "thread_id":id,"title":"Committed","state":"running","activity":"running",
+                "thread_id":id,"detail_revision":1,"title":"Committed","state":"running","activity":"running",
                 "cwd":"/","excerpt":"","updated_at":"now","has_children":false,
                 "awaiting_replies":0,"awaiting_named_count":0,"awaiting_thread_count":0,
                 "awaiting_replies_count_exact":true,"awaiting_named_count_exact":true,
-                "awaiting_thread_count_exact":true
+                "awaiting_thread_count_exact":true,"active":true
             }}))
             .unwrap()
         };
@@ -892,6 +900,27 @@ mod tests {
         let page = pending.summaries.unwrap();
         assert_eq!((page.from.as_str(), page.to.as_str()), ("before", "after"));
         assert_eq!(page.changes, vec![image("b", 2), hint, image("c", 4)]);
+        let fact: EventChange = serde_json::from_value(serde_json::json!({
+            "thread_id": "a", "seq": 5, "active": false
+        }))
+        .unwrap();
+        offer("after", "fact", vec![fact.clone()]);
+        offer("fact", "quiet", vec![]);
+        let page = hub.take(&tab).0.changed().unwrap();
+        let wire = serde_json::to_value(page).unwrap();
+        assert_eq!(wire["summaries"]["to"], "quiet");
+        assert_eq!(wire["summaries"]["changes"][0]["active"], false);
+
+        offer("quiet", "committed", vec![image("a", 6)]);
+        let preserving: EventChange = serde_json::from_value(serde_json::json!({
+            "thread_id": "a", "seq": 7, "active_unchanged": true
+        }))
+        .unwrap();
+        offer("committed", "notice", vec![preserving]);
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
+        assert!(wire["summaries"].is_null());
+        assert_eq!(wire["thread_ids"], serde_json::json!(["a"]));
+
         offer("first", "second", vec![image("a", 5)]);
         offer("gap", "last", vec![image("b", 6)]);
         let pending = hub.take(&tab).0;

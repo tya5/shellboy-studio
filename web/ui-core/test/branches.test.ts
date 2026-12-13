@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { details, flush, settle } from "../../data/test/harness";
+import { activeCursor, details, flush, settle } from "../../data/test/harness";
 import { branchMarks, branchRowMarks, branchTitle, formatRoute, parseRoute, materializeHistoryPresentation, readFamily, readRewind, readWholeFamily } from "../src";
 import { Cancel } from "../../data/src";
 import type { HistoryItem, ThreadSummary } from "../../data/src";
@@ -244,7 +244,8 @@ describe("leaving these views cancels their reads", () => {
     model.applyRoute({ view: "branches", threadId: "lead" });
     await settle(t, db);
     const count = t.calls("thread.branches").length;
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true });
+    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: true,
+      summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, active_unchanged: true }] } });
     await flush();
     expect(t.calls("thread.branches")).toHaveLength(count + 1);
     const first = t.calls("thread.branches").at(-1)!;

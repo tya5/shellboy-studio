@@ -187,7 +187,25 @@ emulate it with a polling loop of `thread.list`/`wait` calls (that is the cost
 #243 removes, and `wait` writes receipts and `app_meta` rows). M1 therefore
 depends on #243 stage B (§8).
 
-### 3.2 Bridge ↔ browser
+#### Active membership
+
+The local list consumer starts with one selected-owner `thread.active` read.
+Only complete coverage establishes membership, including an empty set. Keyed
+changes from the existing owner-wide wait update membership from Core's
+`active` fact (full image or membership only); a preserving notice leaves it
+unchanged. An inactive fact does not delete the Thread or change the ordinary
+list's authority. Names come from accepted summary rows, never from a new
+membership hydration read.
+
+The bridge forwards the existing page's facts, including a fence advance with
+no keyed changes. Coalescing that would hide an earlier membership fact leaves
+a gap. The browser qualifies advances against the selected instance and the
+accepted fence; at most 64 entries of in-flight evidence can race a baseline.
+Missing proof or resync requests another bounded baseline. An incomplete reply
+leaves any previously accepted display in place without a new fence. There is
+no Active status scan, list walk, or periodic read.
+
+## 3.2 Bridge ↔ browser
 
 One WebSocket per tab at `/ws`, JSON text frames, a small bridge-defined
 envelope. Owner payloads pass through unchanged.

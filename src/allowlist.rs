@@ -35,6 +35,7 @@ pub fn access(command: &Command) -> Access {
         Command::Status(..)
         | Command::ModelList(..)
         | Command::ThreadList(..)
+        | Command::ThreadActive(..)
         | Command::ThreadGet(..)
         | Command::RunGet(..)
         | Command::TurnGet(..)

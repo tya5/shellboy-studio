@@ -12,7 +12,7 @@ import { MAX_LIST_ROWS, PAGE_LIMIT, MAX_WATCHED_THREADS, ShellboyData, childPage
 import { Cancel } from "../src/operations";
 import type { ThreadListArgs, ThreadSummary } from "../src/protocol";
 
-import { connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
+import { activeBaseline, activeCursor, connected, details, FakeOwnerDb, FakeTransport, flush, pendingReply, respondAsOwner, settle, summary } from "./harness";
 
 async function setup(opts: { owner?: boolean; capabilities?: string[] } = {}) {
   const t = new FakeTransport();
@@ -517,58 +517,61 @@ describe("resync, restart and loss", () => {
     } finally { sidebar.close(); inspector.close(); list.close(); data.stop(); }
   });
 
-  it("reports partial Active coverage when the owner repeats a cursor", async () => {
+  it("reduces committed Active facts, including a page racing the baseline, without another baseline", async () => {
     const { t, data, db } = await setup();
-    respondAsOwner(t, db);
-    const status = (cursor?: string) => t.request("status", call => {
-      const args = call.args as { cursor?: string; thread_id?: string; limit?: number };
-      return !args.thread_id && args.limit === 200 && args.cursor === cursor;
-    });
-    const first = status(), continuation = status("again");
-    const partial = signalArrival(() => data.activePartial.value ? true : undefined);
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const initial = t.request("thread.active", () => true);
     const list = data.trackThreadList();
+    const entered = summary("entrant", { activity: "idle" });
+    const settled = summary("settled", { activity: "running", archived_at: "2026-02-01T00:00:00Z" });
+    const push = (from: number, to: number, changes: { thread_id: string; seq: number; summary?: unknown; active?: boolean; active_unchanged?: boolean }[]) =>
+      t.push({ t: "changed", list: false, config_changed: false, thread_ids: changes.map(change => change.thread_id),
+        summaries: { from: activeCursor(from), to: activeCursor(to), changes } });
     try {
-      t.ok((await first).id, { items: [], next_cursor: "again" });
-      t.ok((await continuation).id, { items: [], next_cursor: "again" });
-      await partial.promise;
-    } finally { partial.dispose(); list.close(); data.stop(); }
+      const held = await initial;
+      const visible = signalArrival(() => data.activeThreadIds.value.includes("entrant") ? true : undefined);
+      push(4, 6, [{ thread_id: "entrant", seq: 5, summary: { ...entered, active: true } }, { thread_id: "settled", seq: 6, active: false }]);
+      t.ok(held.id, activeBaseline([settled], 4));
+      try { await visible.promise; } finally { visible.dispose(); }
+      expect(data.activeThreadIds.value).toEqual(["entrant"]);
+      expect(data.threadRows.value.get("entrant")?.title).toBe(entered.title);
+      push(6, 7, []);
+      push(7, 9, [{ thread_id: "entrant", seq: 8, active_unchanged: true }, { thread_id: "settled", seq: 9, active: true }]);
+      expect(data.activeThreadIds.value).toEqual(["entrant", "settled"]);
+      push(9, 10, [{ thread_id: "entrant", seq: 10, summary: { ...entered, activity: "running", active: false } }]);
+      expect(data.activeThreadIds.value).toEqual(["settled"]);
+      expect(t.calls("thread.active")).toHaveLength(1);
+      expect(t.calls("thread.list").some(call => (call.args as ThreadListArgs).archived === "include")).toBe(false);
+    } finally { list.close(); data.stop(); }
   });
 
-  it("keeps shown Active Threads pinned and restarts an evicted continuation", async () => {
+  it("retains the accepted Active cut on incomplete recovery, then accepts fenced zero on resync", async () => {
     const { t, data, db } = await setup();
-    const budget = data.retainedBudget;
-    const prefix = summary("active-prefix", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
-    const tail = summary("active-tail", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
-    db.threads[prefix.thread_id] = prefix;
-    const page = (cursor?: string) => t.request("thread.list", call => {
-      const args = call.args as ThreadListArgs;
-      return args.state === "failed" && args.archived === "include" && args.cursor === cursor;
-    });
-    respondAsOwner(t, db);
-    const first = page(), continuation = page("later");
-    const partial = signalArrival(() => data.activePartial.value && data.activeThreadIds.value.includes(prefix.thread_id) ? true : undefined);
-    const complete = signalArrival(() => !data.activePartial.value && data.activeThreadIds.value.includes(tail.thread_id) ? true : undefined);
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const initial = t.request("thread.active", () => true);
     const list = data.trackThreadList();
     try {
-      t.ok((await first).id, { items: [prefix], next_cursor: "later" });
-      const held = await continuation;
-      budget.setLimit(budget.usage.peek().pinned);
-      t.ownerError(held.id, "unavailable", "Fixture continuation unavailable");
-      await partial.promise;
-      budget.setLimit(budget.usage.peek().pinned);
-      expect(data.activeThreadIds.value).toEqual([prefix.thread_id]);
-      budget.setLimit(DEFAULT_RETAINED_BYTES);
-
-      db.threads[tail.thread_id] = tail;
-      const restart = page();
-      const rest = page("later");
-      t.push({ t: "changed", list: false, thread_ids: [prefix.thread_id], config_changed: false });
-      t.ok((await restart).id, { items: [prefix], next_cursor: "later" });
-      t.ok((await rest).id, { items: [tail] });
-      await complete.promise;
-      expect(data.activeThreadIds.value).toEqual([prefix.thread_id, tail.thread_id]);
-    } finally { partial.dispose(); complete.dispose(); list.close(); data.stop(); }
+      const member = summary("member", { activity: "idle" });
+      t.ok((await initial).id, activeBaseline([member], 3));
+      await flush();
+      expect(data.activeThreadIds.value).toEqual(["member"]);
+      const recovery = t.request("thread.active", () => true);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["member"], list: false });
+      t.ok((await recovery).id, { coverage: "incomplete" });
+      await flush();
+      expect(data.activeThreadIds.value).toEqual(["member"]);
+      expect(data.activePartial.value).toBe(true);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["member"], list: false });
+      expect(t.calls("thread.active")).toHaveLength(2);
+      const replacement = t.request("thread.active", () => true);
+      t.push({ t: "resync" });
+      t.ok((await replacement).id, activeBaseline([], 8));
+      await flush();
+      expect(data.activeThreadIds.value).toEqual([]);
+      expect(data.activePartial.value).toBe(false);
+    } finally { list.close(); data.stop(); }
   });
+
   it("reconciles a held ordinary page without publishing its stale row", async () => {
     const { t, data, db } = await setup();
     const running = summary("lead", { title: "Old title", activity: "running" });
@@ -592,71 +595,6 @@ describe("resync, restart and loss", () => {
       expect(accepted).toEqual(new Set([idle.title]));
       expect(data.activeThreadIds.value).not.toContain("lead");
     } finally { current.dispose(); observe(); list.close(); data.stop(); }
-  });
-
-  it("requalifies sidebar titles and complete Active coverage on a list-only hint", async () => {
-    const { t, data, db } = await setup();
-    db.threads.lead = summary("lead", { title: "Quiet", state: "completed", activity: "idle" });
-    const thread = mustOpen(data.openThread(data.threadContext("lead"), nextOrdinal()));
-    respondAsOwner(t, db);
-    const title = () => data.threadList.value.items.find(row => row.thread_id === "lead")?.title;
-    const initial = signalArrival(() => title() === "Quiet" ? true : undefined);
-    const replacement = signalArrival(() => title() === "Live again" && data.activeThreadIds.value.includes("lead") && !data.activePartial.value ? true : undefined);
-    const list = data.trackThreadList();
-    try {
-      await initial.promise;
-      expect(data.activeThreadIds.value).not.toContain("lead");
-      db.threads.lead = summary("lead", { title: "Live again", state: "running", activity: "running" });
-      t.push({ t: "changed", list: false, index_changed: true, thread_ids: [], config_changed: false });
-      expect(title()).toBe("Quiet");
-      await replacement.promise;
-    } finally { initial.dispose(); replacement.dispose(); thread.close(); list.close(); data.stop(); }
-  });
-
-  it("keeps the accepted Active cut while revalidating and marks only settled partial coverage", async () => {
-    const { t, data, db } = await setup();
-    const lead = summary("lead", { state: "running", activity: "running" });
-    const next = summary("next", { state: "failed", activity: "failed" });
-    db.threads.lead = lead;
-    const lastSource = (call: ReturnType<typeof t.calls>[number]) => {
-      const args = call.args as { state?: string; archived?: string };
-      return call.command === "thread.list" && args.state === "recovery_wait" && args.archived === "include";
-    };
-    const holdLastSource = () => t.request("thread.list", lastSource);
-    respondAsOwner(t, db, call => !lastSource(call));
-    const initial = holdLastSource();
-    const list = data.trackThreadList();
-    const acceptedInitial = signalArrival(() => data.activeThreadIds.value.includes("lead") ? true : undefined);
-    const acceptedPartial = signalArrival(() => data.activePartial.value ? true : undefined);
-    try {
-      const heldInitial = await initial;
-      expect(data.activePartial.value).toBe(false);
-      expect(data.activeThreadIds.value).toEqual([]);
-      t.ok(heldInitial.id, { items: [] });
-      await acceptedInitial.promise;
-
-      db.threads.lead = summary("lead", { state: "completed", activity: "idle" });
-      db.threads.next = next;
-      const revalidation = holdLastSource();
-      t.push({ t: "changed", list: false, thread_ids: [], index_changed: true, config_changed: false });
-      const heldRevalidation = await revalidation;
-      expect(data.threadRows.value.get("next")?.activity).toBe("failed");
-      expect(data.activeThreadIds.value).toEqual(["lead"]);
-      expect(data.activePartial.value).toBe(false);
-      t.ownerError(heldRevalidation.id, "unavailable", "Fixture page unavailable");
-      await acceptedPartial.promise;
-      expect(data.activeThreadIds.value).toContain("next");
-
-      const retry = holdLastSource();
-      const recovered = signalArrival(() => !data.activePartial.value ? true : undefined);
-      t.push({ t: "changed", list: false, thread_ids: [next.thread_id], config_changed: false });
-      const heldRetry = await retry;
-      expect(data.activePartial.value).toBe(true);
-      expect(data.activeThreadIds.value).toContain("next");
-      t.ok(heldRetry.id, { items: [] });
-      try { await recovered.promise; } finally { recovered.dispose(); }
-      expect(data.activeThreadIds.value).toEqual(["next"]);
-    } finally { acceptedInitial.dispose(); acceptedPartial.dispose(); list.close(); data.stop(); }
   });
 
   it("invalidates the retained list before synchronous resync observers read it", async () => {
@@ -694,12 +632,10 @@ describe("resync, restart and loss", () => {
     db.reads.length = 0;
     t.push({ t: "resync" });
     await settle(t, db);
-    // The list page, the Archive band page (#126), the failed and recovery_wait discovery pages (#102) and the open Threads' rows by ID (#103).
-    expect(db.reads.sort()).toEqual(["status", "thread.get:a", "thread.get:b", "thread.list", "thread.list", "thread.list", "thread.list", "thread.list"]);
+    // The list and Archive pages, the fenced Active baseline, and the open Threads' rows by ID.
+    expect(db.reads.sort()).toEqual(["thread.active", "thread.get:a", "thread.get:b", "thread.list", "thread.list", "thread.list"]);
     expect(t.calls("thread.list").map(call => call.args)).toEqual(expect.arrayContaining([
       { archived: "only", order: "created", limit: PAGE_LIMIT },
-      { state: "failed", archived: "include", limit: PAGE_LIMIT },
-      { state: "recovery_wait", archived: "include", limit: PAGE_LIMIT },
       { thread_ids: ["a", "b"] },
     ]));
   });
@@ -1247,6 +1183,7 @@ describe("the Thread list stays bounded however many Threads exist", () => {
     const all: ThreadSummary[] = Array.from({ length: pages * PAGE_LIMIT }, (_, i) => summary(`t${i}`));
     const answer = db.answer.bind(db);
     db.answer = (c) => {
+      if (c.command === "thread.active") return { ok: true, result: activeBaseline(all.filter(row => row.activity === "tools"), 0, c.selected_instance) };
       if (c.command !== "thread.list") return answer(c);
       const a = (c.args ?? {}) as { thread_ids?: string[]; cursor?: string; order?: string; state?: string; query?: string; tags?: string[]; cwd?: string; awaiting?: string };
       if (a.state) return answer(c);

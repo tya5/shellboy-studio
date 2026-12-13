@@ -62,7 +62,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
   }[part] as [string, string];
   const isNamedB = (call: { command: string; args?: unknown }) => call.command === command
     && (call.args as Record<string, unknown>)[field] === "other" && !(call.args as { count_only?: boolean }).count_only && (call.args as { cursor?: string }).cursor === undefined;
-  const f = await fixtureModel({ ownerResponds: call => !isNamedB(call), threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
+  const f = await fixtureModel({ ownerResponds: call => !isNamedB(call), route: "conversation", threadId: "lead", realPending: true, capabilities: ["attachment.list.page", "thread.settings"], configure(db) {
     for (const [id, label] of [["lead", "A"], ["other", "B"]] as const) {
       db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
       const child = `child-${id}`;
