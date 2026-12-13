@@ -170,11 +170,18 @@ export function qualifiedRows(members: PendingCut) {
 }
 
 export type RowFence = { instance: string; seq: number };
-export type ExactReceipt = { generation: number; sequence: number; fenceOnly?: boolean; rowFence?: RowFence; fence?: { epoch: number; cursor: string } };
-export function admitsRow(generation: number, prior: ExactReceipt | undefined, next: ExactReceipt | undefined): boolean {
-  const before = prior?.rowFence, after = next?.rowFence;
-  if (before && after && before.instance === after.instance && before.seq !== after.seq) return before.seq < after.seq;
+type RowOrder = { generation: number; sequence: number };
+export type ExactReceipt = RowOrder & { fenceOnly?: boolean; fence?: { epoch: number; cursor: string } };
+export type RowProof = RowOrder & { fence?: RowFence };
+export function admitsRow(generation: number, prior: RowOrder | undefined, next: RowOrder | undefined): boolean {
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
+}
+
+export function admitsDisplayRow(generation: number, prior: RowProof | undefined, next: RowProof | undefined): boolean {
+  const before = prior?.fence, after = next?.fence;
+  if (before && after && before.instance === after.instance && before.seq !== after.seq) return before.seq < after.seq;
+  if (after && !before) return true;
+  return admitsRow(generation, prior, next);
 }
 
 export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, exact: ExactReceipt,

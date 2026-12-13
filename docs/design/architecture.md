@@ -199,13 +199,16 @@ without one it loses coverage rather than starting an exact hydration read.
 Exact row reads prompted by a notice require a displayed index, open Thread,
 or Inbox that independently needs that key. Shared admission compares row
 proofs in the Core instance, independent of browser read epochs; a stream
-fence advance does not give an older row a new proof.
+fence advance does not give an older row a new proof. Active row admission
+never arms an ordinary summary join, and a join-only receipt does not write a
+row. The bridge envelope is qualified once for both consumers.
 
 The bridge forwards the existing page's facts, including a fence advance with
 no keyed changes. Lossy coalescing preserves the page envelope and marks lost
 coverage, never retagging a fact. The browser qualifies advances against the
 selected instance and the accepted fence; at most 64 entries of in-flight
-evidence can race a baseline. It publishes a complete reply and its proved
+evidence can race a baseline, charged to the existing retained budget. A page
+that cannot be retained leaves only its high-water mark. Studio publishes a complete reply and its proved
 contiguous extension before one bounded recovery for unmatched evidence. A
 second racing loss leaves the coverage mark without another automatic read. An
 incomplete reply retains the previously accepted display without a new fence. There is

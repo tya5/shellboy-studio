@@ -17,7 +17,7 @@ import { act } from "preact/test-utils";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import type { DesignContext } from "../../../ui-core/src";
-import { summary, details, settle, flush, respondAsOwner, type FakeTransport } from "../../../data/test/harness";
+import { activeCursor, summary, details, settle, flush, respondAsOwner, type FakeTransport } from "../../../data/test/harness";
 import { formatNumber } from "../../../ui-core/src/format";
 import { translator } from "../../../ui-core/src/i18n";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
@@ -100,7 +100,7 @@ it("renders the covered header image while the independent detail read is held",
     db.threads = { lead: before, settled: summary("settled", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" }) };
     db.details.lead = initial;
     const answer = db.answer.bind(db);
-    db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: "before" } } : answer(call);
+    db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: activeCursor(1) } } : answer(call);
   } });
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
   const mainTitle = (title: string) => [...host.querySelectorAll("header b")].some(node => node.textContent === title);
@@ -116,7 +116,7 @@ it("renders the covered header image while the independent detail read is held",
       const old = await older;
       await act(async () => {
         f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
-          summaries: { from: "before", to: "after", changes: [{ thread_id: before.thread_id, summary: after }] } });
+          summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: before.thread_id, summary: after }] } });
         await nextDetail;
         await changed.promise;
       });
@@ -128,7 +128,7 @@ it("renders the covered header image while the independent detail read is held",
         await act(async () => { f.t.ok(call.id, { ...initial, model: "Updated Model" }); await accepted.promise; });
       } finally { accepted.dispose(); }
       await act(async () => {
-        f.t.ok(old.id, { items: [before], change_cursor: "before" });
+        f.t.ok(old.id, { items: [before], change_cursor: activeCursor(1) });
         await olderRead;
       });
       expect(mainTitle(after.title)).toBe(true);
