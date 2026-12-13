@@ -51,7 +51,7 @@ const publications = [
   ["direct-children", "B direct child", "A direct child"],
   ["outputs", "B-attachment.txt", "A-attachment.txt"],
   ["usage", "75%", "25%"],
-  ["settings", "/fixture/B-settings", "/fixture/A-settings"],
+  ["settings", "B saved model", "A saved model"],
   ["automation", "B context command", "A context command"],
 ] as const satisfies readonly (readonly [InspectorPart, string, string])[];
 
@@ -69,7 +69,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
       const child = `child-${id}`;
       db.threads[child] = summary(child, { title: `${label} direct child`, parent_thread_id: id });
-      db.details[id] = details(id, { cwd: `/fixture/${label}-settings`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
+      db.details[id] = details(id, { model: `${label} saved model`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
       db.replies.push(pendingReply(`human-${id}`, child, { kind: "name", name: "human" }, `${label} human decision`),
         pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
       db.work[id] = [{kind:"turn",id:`turn-${id}`,thread_id:id,run_id:`run-${id}`,state:"running"},{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
