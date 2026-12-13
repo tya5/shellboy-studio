@@ -28,7 +28,7 @@ const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lea
 async function open(lang: Lang = "en", phone = false) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1" });
-    db.work.lead = [work("exec-fg"), work("exec-bg"), work("exec-unknown")];
+    db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, work("exec-fg"), work("exec-bg"), work("exec-unknown")];
     db.history.lead = [{ node_id: "shell-node", kind: "assistant_response", items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: ["exec-fg"] }], executions: [{ execution_id: "exec-fg", kind: "shell", state: "running" }] }];
     db.shells.lead = [
       { execution_id: "exec-fg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "cargo build", foreground: true },

@@ -1115,7 +1115,7 @@ it("Studio #158: simple composer keeps model delivery while Activity shell contr
   db.details.lead=details("lead",{run_id:"run-1",turn_id:"turn-1"});
   db.details.other=details("other");db.work.other=[];db.shells.other=[];
   db.history.lead=[{node_id:"running-shell",kind:"assistant_response",selection:{ordinal:0},items:[{kind:"tool_call",item_identity:"shell-call",execution_ids:["exec-2"]}]}];
-  db.work.lead=[{kind:"shell",id:"work-exec-2",thread_id:"lead",run_id:"run-1",execution_id:"exec-2",state:"running",turn_id:"turn-1",started_at:"2026-11-07T10:20:00Z"}];
+  db.work.lead=[{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"},{kind:"shell",id:"work-exec-2",thread_id:"lead",run_id:"run-1",execution_id:"exec-2",state:"running",turn_id:"turn-1",started_at:"2026-11-07T10:20:00Z"}];
   db.shells.lead=[{execution_id:"exec-1",thread_id:"lead",run_id:"run-1",turn_id:"older-turn",state:"running",started_at:"2026-11-07T10:19:00Z",command_excerpt:"sleep 30"},{execution_id:"exec-2",thread_id:"lead",run_id:"run-1",turn_id:"turn-1",state:"running",started_at:"2026-11-07T10:20:00Z",command_excerpt:"python -m http.server"}];
  }});
  const host=document.createElement("div");document.body.append(host);

@@ -83,7 +83,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
     pendingReply("asked-remote", "lead", {kind:"thread",thread_id:"remote"}, "Waiting for the remote Thread")];
 
   db.replies[0]!.created_at = "2026-11-07T10:19:57.600Z";
-  db.work.lead=[{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
+  db.work.lead=[{kind:'turn',id:'turn-1',thread_id:'lead',run_id:'run-1',state:'running'},{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
   db.shells.lead=[{execution_id:'shell-running',state:'running',description:'Current verification',command_excerpt:'npm test'}];
   configure?.configure?.(db);
  }});
@@ -800,6 +800,7 @@ describe('right panel purpose',()=>{
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
    f.db.work.lead=[];
+   f.db.details.lead = {...f.db.details.lead!, run_id: 'replacement-run'};
    const workRead = threadRead(f, 'status');
    act(hint);
    const refresh = await workRead;

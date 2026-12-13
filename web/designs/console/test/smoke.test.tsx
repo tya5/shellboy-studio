@@ -396,6 +396,7 @@ describe("Conversation right-panel activity", () => {
   it("shows nonempty activity sections in the right panel and removes them on a hint", async () => {
     const { model, t, db } = await fixtureModel();
     db.work.lead = [
+      {kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"},
       { kind: "shell", id: "exec-1", execution_id: "exec-1", thread_id: "lead", run_id: "run-1", state: "running" },
       { kind: "message", id: "m", message_id: "m", thread_id: "lead", state: "held" },
     ];
@@ -2721,7 +2722,7 @@ describe("Character status information", () => {
       db.threads.lead = summary("lead", { title: "Worker", state: "running", activity: "tools", awaiting_named_count: 0 });
       db.details.lead = details("lead", { run_id: "run-1", title: "Worker", pending_replies: { owed_by: { count: 0, exact: true }, asked_by: { count: 1, exact: true } } });
       db.replies = [pendingReply(question, "lead", { kind: "name", name: "human" }, "Any feedback?")];
-      db.work.lead = [{ kind: "shell", id: tool, thread_id: "lead", run_id: "run-1", execution_id: tool, state: "running" }];
+      db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { kind: "shell", id: tool, thread_id: "lead", run_id: "run-1", execution_id: tool, state: "running" }];
       db.shells.lead = [{ execution_id: tool, state: "running", description, command_excerpt: "shellboy wait" }];
     } });
     try {
@@ -2779,7 +2780,7 @@ describe("Character status information", () => {
   it("keeps tool description and concurrent count alongside running activity", async () => {
     const { model, t, db } = await fixtureModel({ configure(db) {
       db.history.lead = (db.history.lead ?? []).map(node => node.kind === "assistant_response" && node.excerpt ? {...node,items:[{item_identity:"ordinary-text",kind:"text",text:node.excerpt,text_complete:true}]} : node);
-      db.work.lead = ["verify", "inspect"].map((id) => ({ kind: "shell", id, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", started_at: "2026-11-07T10:19:00Z" }));
+      db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, ...["verify", "inspect"].map((id) => ({ kind: "shell", id, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", started_at: "2026-11-07T10:19:00Z" }))];
       db.shells.lead = [
         { execution_id: "verify", state: "running", description: "Verify query ranking and compare the resulting search relevance across the entire regression corpus while the command remains active", command_excerpt: "npm run check" },
         { execution_id: "inspect", state: "running", command_excerpt: "git diff --check" },
