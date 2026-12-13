@@ -19,6 +19,8 @@ import { InstructionList } from "../screens/Instructions";
 import { ThreadInstructionsBinding, useThreadSettingsDestination } from "../screens/thread-settings-destination";
 import { PanelTabs } from "../system/components/PanelTabs";
 import { ThreadHeader } from "../screens/ThreadHeader";
+import { domPublication } from "../../../test-support/dom-publication";
+import { CurrentSavedView } from "./conversation-fixture";
 import { details, summary } from "../../../data/test/harness";
 import { ConversationHeader } from "../system/components/ConversationHeader";
 import { OverlayHost } from "../system/components/OverlayHost";
@@ -169,7 +171,7 @@ it("updates one visible status and polite announcement as accepted activity comp
   expect(completed.announcement.textContent).toContain(t("core.runInterrupted"));
 });
 
-it("renders no selection, loading, unsupported, and accepted History without a fallback reader", () => {
+it("renders no selection, loading, and unsupported History without a fallback reader", () => {
   const createThread = vi.fn();
   act(() => render(<ConversationSurfaceView {...baseSurface} admitted={false} createThread={createThread} status={null}
     composer={<textarea />} />, host));
@@ -184,8 +186,34 @@ it("renders no selection, loading, unsupported, and accepted History without a f
   showHistory({ kind: "unsupported" });
   expect(host.querySelector("[data-accepted-item]")).toBeNull();
   expect(host.textContent).toContain(t("convo.unsupportedOwner"));
-  showHistory({ kind: "window", content: <p>Accepted History message</p> });
-  expect(host.textContent).toBe("Accepted History message");
+});
+
+it("shows the destination's saved History without a previous Thread's live text or a scope diagnostic", async () => {
+  const f = await fixtureConversation({ nodes: [{ node_id: "lead-message", kind: "user", excerpt: "Source saved message" }], ownerResponds: () => true });
+  const shown = async (message: string) => {
+    const publication = domPublication(host, () => host.textContent?.includes(message) === true);
+    try { await publication.promise; } finally { publication.dispose(); }
+  };
+  try {
+    f.db.details.child = details("child", { title: "Destination Thread" });
+    f.db.history.child = [{ node_id: "child-message", kind: "user", excerpt: "Destination saved message" }];
+    act(() => render(<CurrentSavedView fixture={f} />, host));
+    await shown("Source saved message");
+    act(() => f.t.push({ t: "live", thread_id: "lead", attempt_id: "lead-live", gap: false,
+      deltas: [{ offset: 0, reasoning: false, text: "Source live text" }] }));
+    await shown("Source live text");
+
+    const destination = f.t.request("history.window", call => (call.args as { thread_id: string }).thread_id === "child");
+    act(() => f.model.openThread("child"));
+    const call = await destination;
+    const reply = f.db.answer(call);
+    if (!reply.ok) throw new Error(`Destination History fixture failed: ${reply.code}`);
+    act(() => f.t.ok(call.id, reply.result));
+    await shown("Destination saved message");
+    expect(host.textContent).not.toContain("Source live text");
+    expect(host.textContent).not.toContain("scope-qualification-rejected");
+    expect(host.textContent).not.toContain("CLIENT:");
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
 
 it.each([
