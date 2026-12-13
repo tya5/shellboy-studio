@@ -1,3 +1,4 @@
+import { ownedScrollport } from '../../owned-scrollport';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../Button';
 import { WorkSheet } from '../WorkSheet';
@@ -7,12 +8,11 @@ const keepTableFocusVisible: JSX.FocusEventHandler<HTMLDivElement> = event => {
   const target = event.target;
   const scrollport = event.currentTarget;
   if (!(target instanceof HTMLElement) || !target.closest("tbody")) return;
-  const row = target.closest("tr")?.getBoundingClientRect();
+  const row = target.closest("tr");
   const top = scrollport.querySelector("thead")?.getBoundingClientRect().bottom;
   if (!row || top === undefined) return;
-  const bottom = scrollport.getBoundingClientRect().bottom;
-  if (row.top < top) scrollport.scrollTop += row.top - top;
-  else if (row.bottom > bottom) scrollport.scrollTop += row.bottom - bottom;
+  const inset = top - scrollport.getBoundingClientRect().top - scrollport.clientTop;
+  ownedScrollport('picker', scrollport)?.reveal(row, inset);
 };
 
 export function Picker({ title, cancelLabel, chooseLabel, places, navigation, input, results, choice, onClose, onChoose, returnFocus, chooseDisabled, preview, ghostCancel, committedReturn, table, onKeyDown, keyShortcuts }: {

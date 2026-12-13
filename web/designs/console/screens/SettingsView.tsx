@@ -1,3 +1,4 @@
+import { subviewScrollport } from '../system/owned-scrollport';
 import { Instructions } from "./Instructions";
 import { SettingsLocations } from "./SettingsLocations";
 import { CoreSettings } from "./CoreSettings";
@@ -85,9 +86,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     if (section !== "connections") return;
     const pane = connectionsHost.current?.closest<HTMLElement>(".subview-main");
     if (!pane) return;
-    const scroller = settingsScroller(pane);
+    const scroller = subviewScrollport(pane);
     const changed = previous?.section !== section || previous.name !== activeConnection;
-    if (activeConnection && changed) scroller.scrollTop = 0;
+    if (activeConnection && changed) scroller?.setTop(0);
     if (targetSetting || actionTarget) {
       const name = targetSetting?.name;
       if (name !== activeConnection) { selectConnection(name); return; }
@@ -97,7 +98,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       if (!destination) return;
       const disclosure = targetSetting?.field.placement === "advanced" && row?.closest("details");
       if (disclosure) disclosure.open = true;
-      destination.scrollIntoView?.({ block: "nearest" });
+      scroller?.reveal(destination);
       const control = actionTarget?.current ?? row?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)");
       control?.focus({ preventScroll: true });
       model.pendingSettingFocus.value = undefined;
@@ -113,9 +114,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     if (!target) return;
     origin.current = undefined;
     if (confirmation) return;
-    scroller.scrollTop = target.scrollTop;
+    scroller?.setTop(target.scrollTop);
     const row = connectionRows.current.get(target.name) ?? addConnection.current;
-    row?.scrollIntoView?.({ block: "nearest" });
+    scroller?.reveal(row);
     row?.focus({ preventScroll: true });
   });
   const rows = new Map<SettingsSection, SettingSearch[]>();
@@ -186,7 +187,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
               subtitle={<>{modelName ? <code>{modelName}</code> : t("config.noDefaultModel")}{isDefault ? ` / ${t("model.effort.default")}` : ""}{` / ${t(`config.connectionCredential.${credential}`)}`}</>}
               target={rowButton(button => {
                 const pane = button.closest<HTMLElement>(".subview-main");
-                origin.current = { name, scrollTop: pane ? settingsScroller(pane).scrollTop : 0 };
+                origin.current = { name, scrollTop: subviewScrollport(pane)?.top ?? 0 };
                 model.pendingSettingFocus.value = undefined;
                 selectConnection(name);
               }, undefined, button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); })} />;
@@ -265,10 +266,6 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
     {bodies.get(section)}
   </SubView>;
-}
-
-function settingsScroller(pane: HTMLElement): HTMLElement {
-  return getComputedStyle(pane).overflowY === "auto" ? pane : pane.closest<HTMLElement>(".subview") ?? pane;
 }
 
 function RetainedBudgetSetting({ context, settingId }: { context: DesignContext; settingId: string }) {

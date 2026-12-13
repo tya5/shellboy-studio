@@ -1,3 +1,4 @@
+import { ownedScrollport } from '../system/owned-scrollport';
 import { useClockPane, useClockText } from "./clock-display";
 // Branches (#138): a Thread's lines of work as coloured vertical lanes, where each split off, the two picked lines
 // compared from their split, and New branch / Rewind on a selected message. Approved mock:
@@ -238,7 +239,7 @@ export function Branches({ model }: { model: AppModel }) {
   // Phone: the comparison is its own view; coming back restores where the lane list was.
   useLayoutEffect(() => {
     const box = scroller.current;
-    if (box && phoneView === "family") box.scrollTop = savedScroll.current;
+    if (box && phoneView === "family") ownedScrollport('branches', box)?.setTop(savedScroll.current);
   }, [phoneView]);
 
   const heldActions = b.heldActions().map(action => {
@@ -316,7 +317,7 @@ export function Branches({ model }: { model: AppModel }) {
     if (!canCompare) return;
     savedScroll.current = scroller.current?.scrollTop ?? 0;
     setPhoneView("compare");
-    if (scroller.current) scroller.current.scrollTop = 0;
+    ownedScrollport('branches', scroller.current)?.setTop(0);
   };
   const pick = (id: string) => {
     const chosen = compare.selected;

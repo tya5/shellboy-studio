@@ -1,3 +1,4 @@
+import { ownedScrollport } from '../system/owned-scrollport';
 import { tokenAmount } from "./usage-label";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
@@ -59,7 +60,7 @@ export function ThreadSettingsPanel({ model, details, cwdSupported, destination,
     const row = root.current?.querySelector<HTMLElement>(`[data-setting-id="${settingId(destination.field)}"]`);
     if (!row) return;
     setHighlight(destination.field);
-    row.scrollIntoView?.({ block: "nearest" });
+    ownedScrollport('inspector', root.current?.closest<HTMLElement>('#panel-page-thread'))?.reveal(row);
     (destination.field === "instructions" ? row : row.querySelector("button"))?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);

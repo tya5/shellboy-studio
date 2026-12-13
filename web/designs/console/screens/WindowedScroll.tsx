@@ -182,15 +182,20 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
 
           const heading = headingAnchor.current.peek();
           const current = active.current;
-          const delta = heading?.delta ?? readingAnchor.current.correction(box, context);
-          let revealed = false;
+          const revealed = revealNode !== undefined && box.contains(revealNode);
+          const delta = revealed || heading ? undefined : readingAnchor.current.correction(box, context);
+          let movedToReveal = false;
           return {
-            ownsScrollRequest: false,
-            consume: () => { if (heading) headingAnchor.current.consume(heading); },
+            ownsScrollRequest: revealed,
+            consume: () => {
+              // Reveal supersedes only the request qualified to this accepted view.
+              if (revealed && request && !port.consumeScroll(_ref, request.id)) return false;
+              if (heading) headingAnchor.current.consume(heading);
+            },
             write: () => {
               previousFollowing = planner.following;
-              const observation = { kind: "native" as const, sample: box, origin: start, mayFollow: win.viewportMayFollow(accepted) };
-              const correction = {
+              const observation = { kind: revealed ? "measured" as const : "native" as const, sample: box, origin: start, mayFollow: win.viewportMayFollow(accepted) };
+              const correction = revealed ? {} : {
                 heading: heading ? box.scrollTop + heading.delta : undefined,
                 reading: !heading && delta !== undefined ? box.scrollTop + delta : undefined,
                 request: request === undefined ? undefined : request.target + start,
@@ -199,7 +204,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
               const moved = current ? planner.accept(current.cut, { measurements, observation, correction,
                 ...(current.anchor && planner.result.peek()?.cut !== current.cut ? { anchor: current.anchor } : {}),
               })
-                : planner.observeUnbound(box, observation.mayFollow);
+                : revealed ? (planner.observePosition(box), false) : planner.observeUnbound(box, observation.mayFollow);
               if (moved) {
                 win.pathChanged.value = false;
                 if (!planner.following) readingAnchor.current.capture(box, context);
@@ -213,14 +218,18 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
               // This is the only writer. Merely reading the final position must not arm an echo.
               // Spacer writes can move the reading anchor or clamp the native offset.
               // Resolve the DOM correction against that geometry, not the pre-write sample.
-              const committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
-              const target = committedReading === undefined
-                ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
-                : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading });
-              const revealTarget = revealNode && box.contains(revealNode) ? revealPosition(box, revealNode) : undefined;
-              revealed = revealTarget !== undefined;
-              if (revealed) planner.submit("detach");
-              writeScrollPosition(box, revealed ? revealTarget : target === "end" ? box.scrollHeight : target);
+              let target: number | "end" | undefined;
+              if (revealed) {
+                target = revealPosition(box, revealNode);
+                movedToReveal = scrollCorrection(box, target) !== undefined;
+                if (movedToReveal) planner.submit("detach");
+              } else {
+                const committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
+                target = committedReading === undefined
+                  ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
+                  : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading });
+              }
+              writeScrollPosition(box, target === "end" ? box.scrollHeight : target);
               // Native events and later layout samples both start at the achieved offset.
               if (current) planner.update(current.cut, { observation: { kind: "measured", sample: box, origin: start }, anchor: null });
               else planner.observePosition(box);
@@ -228,7 +237,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
               origin.current = start;
             },
             capture: () => {
-              readingAnchor.current.capture(box, context, !planner.following && !heading && !request && !revealed);
+              readingAnchor.current.capture(box, context, !planner.following && (revealed ? !movedToReveal : !heading && !request));
             },
           };
         },

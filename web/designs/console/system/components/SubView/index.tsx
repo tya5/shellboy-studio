@@ -1,3 +1,4 @@
+import { subviewScrollport } from '../../owned-scrollport';
 import type { ViewName } from "../../../../../ui-core/src";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
@@ -16,7 +17,7 @@ export function SubView({ view, title, items, children, groupedNav, searchLabel,
     const label = [...(pane.current?.querySelectorAll("[data-setting-id]") ?? [])].find((node) => node.getAttribute("data-setting-id") === result.id);
     if (!label) return;
     label.setAttribute("data-highlighted", "");
-    label.scrollIntoView?.({ block: "nearest" });
+    subviewScrollport(pane.current)?.reveal(label);
     const clear = () => label.removeAttribute("data-highlighted");
     const timeout = setTimeout(clear, 2000);
     return () => { clearTimeout(timeout); clear(); };

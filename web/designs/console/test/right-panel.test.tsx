@@ -1016,8 +1016,12 @@ describe('right panel purpose',()=>{
    await act(async()=>f.model.setPanelTab('work'));
    const queued=f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="queued"] [data-panel-row-trigger]')!;
    expect(queued.textContent).toContain('受付済み');
+   const queuedMessage = f.host.querySelector<HTMLElement>('[data-canonical-queued="queued"]')!;
+   const outbox = queuedMessage.parentElement!;
+   const beforeReveal = outbox.scrollTop;
    await act(async()=>queued.click());
    expect(document.activeElement).toBe(f.host.querySelector('[data-canonical-queued="queued"]'));
+   expect(outbox.scrollTop).toBe(beforeReveal);
    for (const [name,state] of [['applied-file.txt','反映済み'],['held-file.txt','保留中'],['cancelled-file.txt','取消済み']] as const) {
     const {panel,row}=await open(t('panel.tab.outputs'),t('panel.attachments'),name);
     expect(panel.textContent).toContain(name);

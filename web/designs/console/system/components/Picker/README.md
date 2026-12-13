@@ -17,3 +17,5 @@ For a choose-then-confirm flow, provide a preview to keep the same dialog while 
 For a native file table, pass the fixed switch/filter, inline status and labelled suggestions via `table.controls`, and pass a `contained` DataTable as `results`. Keep native columns aligned with the sticky header; the table viewport, not the results column or sheet, scrolls the rows. Places remains in its own region and the footer remains fixed. Do not use this layout for flat candidate lists or a confirmation preview.
 
 Core path navigation uses [PathBreadcrumb](../PathBreadcrumb/README.md), with Command+Up on macOS and Alt+Up elsewhere entering the exact parent reported by Core. There is no separate Up button. The current crumb is not a selection action: the footer offers Select this folder only when eligible and not staged. Path suggestions are labelled, appear only during an active matching address edit, and can be entered by Down Arrow from the address. Keep them separate from navigation and the table; do not turn them into a second listing or read.
+
+Focus reveal scrolls only this component's owned scrollport, never an outer viewport.

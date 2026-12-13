@@ -1,3 +1,4 @@
+import { subviewScrollport } from '../system/owned-scrollport';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
@@ -62,7 +63,7 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
     const row = [...(root.current?.querySelectorAll<HTMLElement>('[data-setting-id]') ?? [])].find(node => node.dataset.settingId === focus);
     if (!row) return;
     focused.current = focus;
-    row.scrollIntoView?.({ block: 'nearest' });
+    subviewScrollport(root.current?.closest<HTMLElement>('.subview-main'))?.reveal(row);
     row.querySelector('button')?.focus({ preventScroll: true });
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);

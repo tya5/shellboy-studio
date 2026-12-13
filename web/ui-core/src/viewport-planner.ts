@@ -65,7 +65,7 @@ export type ViewportAnchor = {
 export type ViewportUpdate = {
   readonly measurements?: readonly (readonly [key: string, height: number])[];
   /** Coordinates are in the slot space. The adapter qualifies and normalizes them. */
-  readonly observation?: { readonly kind: "native" | "measured" | "program"; readonly sample: ScrollSample; readonly origin?: number; readonly mayFollow?: boolean };
+  readonly observation?: { readonly kind: "native" | "measured"; readonly sample: ScrollSample; readonly origin?: number; readonly mayFollow?: boolean };
   readonly intent?: { readonly kind: "jump" | "detach" | "upward" | "other" };
   /** Native adapter resolves identities and supplies candidate coordinates; policy picks one. */
   readonly correction?: Readonly<{ heading?: number | undefined; reading?: number | undefined; request?: number | undefined; origin?: number | undefined }>;

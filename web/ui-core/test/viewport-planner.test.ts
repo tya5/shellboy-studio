@@ -6,8 +6,8 @@ const cut = (): ViewportCut => ({ scope: {}, measurementContext: {}, keys, estim
 const native = (scrollTop: number, scrollHeight = 200, clientHeight = 30) => ({
   kind: "native" as const, sample: { scrollTop, scrollHeight, clientHeight },
 });
-const program = (scrollTop: number, scrollHeight = 200, clientHeight = 30) => ({
-  ...native(scrollTop, scrollHeight, clientHeight), kind: "program" as const,
+const measured = (scrollTop: number, scrollHeight = 200, clientHeight = 30) => ({
+  ...native(scrollTop, scrollHeight, clientHeight), kind: "measured" as const,
 });
 
 it("publishes a prepended cut, range and anchor correction together without clearing the old cut", () => {
@@ -48,7 +48,7 @@ it("preserves a qualified subrow coordinate as a row above it grows", () => {
   planner.accept(view, { observation: native(82), intent: { kind: "detach" }, anchor: { key: "row-8", insideRow: 6, viewportOffset: 4 } });
   planner.update(view, { measurements: [["row-0", 22]] });
   expect(planner.result.value).toMatchObject({ offset: 94, scrollTo: 94, anchor: "preserved" });
-  planner.update(view, { observation: program(94, 212) });
+  planner.update(view, { observation: measured(94, 212) });
   expect(planner.result.value).toMatchObject({ offset: 94, scrollTo: undefined, following: false });
   planner.update(view, { observation: native(94, 212) });
   expect(planner.result.value).toMatchObject({ offset: 94, anchor: "preserved" });
@@ -72,7 +72,7 @@ it("keeps detached append still and follows the tail on Jump and later growth", 
 
 it.each([true, false])("does not mistake a clamp for movement (clamp sampled first: %s)", clampFirst => {
   const planner = new ViewportPlanner(), view = cut();
-  planner.accept(view, { observation: program(170) });
+  planner.accept(view, { observation: measured(170) });
   planner.update(view, { intent: { kind: "upward" } });
   if (clampFirst) {
     planner.update(view, { observation: native(150, 200, 50) });
