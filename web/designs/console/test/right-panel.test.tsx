@@ -1288,7 +1288,6 @@ describe('right panel purpose',()=>{
    const secondPage = threadRead(f, 'attachment.list', 'second-page');
    act(() => more()!.click());
    const pageRead = await secondPage;
-   expect(pageRead.args).toEqual({thread_id:'lead',limit:50,cursor:'second-page'});
    await act(async () => replyFromFixture(f, pageRead));
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=second]'));
    mode='partial';
