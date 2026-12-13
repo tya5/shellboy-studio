@@ -2,7 +2,7 @@ import type { DisplayLease } from "./read-display";
 import type { Cut } from "./read-cut";
 import type { ThreadContext } from "./owner-context";
 import type { OpError, Outcome } from "./errors";
-import type { Page, ThreadListArgs, ThreadSummary, WorkItem } from "./protocol";
+import type { Page, ThreadListArgs, ThreadSummary } from "./protocol";
 
 export interface PagedState<T> {
   items: T[];
@@ -182,16 +182,4 @@ export function exactFacts(ids: readonly string[], page: Page<ThreadSummary>, ex
   const returned = new Map(accepted.map(row => [row.thread_id, row]));
   return { eligible, accepted, facts: eligible.filter(id => page.next_cursor === undefined || returned.has(id))
     .map(id => [id, returned.get(id)] as const) };
-}
-
-export const ACTIVE_SOURCES = [undefined, "failed", "recovery_wait"] as const;
-export type ActivePosition = { source: number; cursor?: string; retryable: boolean };
-
-export function nextActivePage(position: ActivePosition, seen: ReadonlySet<string>, out: Outcome<Page<ThreadSummary | WorkItem>>) {
-  if (!out.ok) return { kind: "partial", retryable: !(out.error.kind === "owner" && out.error.code === "cursor_expired") } as const;
-  const cursor = out.value.next_cursor;
-  if (cursor !== undefined && seen.has(cursor)) return { kind: "partial", retryable: false } as const;
-  const ids = out.value.items.flatMap(item => "activity" in item ||
-    (item.kind === "run" && ["live", "stopping", "running", "waiting", "recovery_wait"].includes(item.state)) ? [item.thread_id] : []);
-  return { kind: "page", position: { ...position, cursor, source: cursor === undefined ? position.source + 1 : position.source }, ids } as const;
 }

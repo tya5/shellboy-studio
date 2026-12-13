@@ -1,3 +1,4 @@
+import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ActiveRow } from "./active-cut";
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
 import { type BoundThread, type OwnerBinding, type OwnerAvailability, type OwnerReadProvenance, type ReadProvenance, type ThreadContext, type ThreadReadProvenance } from "./owner-context";
 import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
@@ -1032,8 +1033,19 @@ export class Operations {
   statusSummary(read?: ReadOptions): Promise<AdmittedRead<Record<string, unknown>, OwnerReadProvenance>> {
     return this.read("status", { limit: 1 }, outcomeDecoder(decodeRecord), read, undefined);
   }
-  activeStatus(cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<WorkItem, StatusFilters>, OwnerReadProvenance>> {
-    return this.read("status", { limit: ACTIVE_STATUS_PAGE_LIMIT, ...(cursor ? { cursor } : {}) }, outcomeDecoder(workPage), read, undefined);
+  threadActive(instance: string, read?: ReadOptions): Promise<AdmittedRead<ActiveBaseline, OwnerReadProvenance>> {
+    return this.read("thread.active", {}, outcomeDecoder<ActiveBaseline>(raw => {
+      if (isObject(raw) && raw.coverage === "incomplete" && raw.items === undefined && raw.change_cursor === undefined) {
+        return { ok: true, value: { coverage: "incomplete" } };
+      }
+      if (isObject(raw) && raw.coverage === "complete" && typeof raw.change_cursor === "string"
+        && activePosition(raw.change_cursor, instance) !== undefined && Array.isArray(raw.items) && raw.items.length <= ACTIVE_LIMIT
+        && raw.items.every(row => isObject(row) && row.active === true && !!decodeSummaryImage(row))
+        && new Set(raw.items.map(row => row.thread_id)).size === raw.items.length) {
+        return { ok: true, value: { coverage: "complete", items: raw.items as ActiveRow[], change_cursor: raw.change_cursor } };
+      }
+      return { ok: false, reason: "Invalid Active baseline from Core" };
+    }), { ...read, selectedInstance: instance }, undefined);
   }
   /** Asks the connection's endpoint for its model list (one GET). No conversation request. */
   modelList(args: ModelListArgs = {}, read?: ReadOptions): Promise<AdmittedRead<ModelListResult, OwnerReadProvenance>> {

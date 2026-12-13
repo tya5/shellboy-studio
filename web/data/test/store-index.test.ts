@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settleChildTotals, settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, nextActivePage, nextListPage, rowShape, startList, type IndexValue } from "../src/store-index";
+import { settleChildTotals, settleCut, observeCut, settleDisplayedObservation, projectRows, qualifiedRows, admitsRow, exactFacts, nextListPage, rowShape, startList, type IndexValue } from "../src/store-index";
 import type { OpError } from "../src/errors";
 import type { ThreadSummary } from "../src/protocol";
 
@@ -96,12 +96,4 @@ describe("Index value transitions", () => {
     expect(exactFacts(["a", "b", "c"], { items }, old, observations).facts).toEqual([["b", row("b")], ["c", undefined]]);
   });
 
-  it("distinguishes resumable Active failures from expired and repeated cursors", () => {
-    expect(nextActivePage({ source: 0, retryable: true }, new Set(), { ok: false, error: refusal })).toEqual({ kind: "partial", retryable: true });
-    expect(nextActivePage({ source: 0, retryable: true }, new Set(), { ok: false, error: { ...refusal, code: "cursor_expired" } })).toEqual({ kind: "partial", retryable: false });
-    expect(nextActivePage({ source: 0, retryable: true }, new Set(["repeat"]), { ok: true, value: { items: [], next_cursor: "repeat" } })).toEqual({ kind: "partial", retryable: false });
-    expect(nextActivePage({ source: 0, retryable: true }, new Set(), { ok: true, value: { items: [row("active")], next_cursor: "next" } })).toEqual({ kind: "page", position: { source: 0, cursor: "next", retryable: true }, ids: ["active"] });
-    expect(nextActivePage({ source: 1, cursor: "tail", retryable: true }, new Set(["tail"]), { ok: true, value: { items: [] } }))
-      .toMatchObject({ kind: "page", position: { source: 2, cursor: undefined } });
-  });
 });

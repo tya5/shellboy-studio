@@ -1,4 +1,4 @@
-import type { PendingReply, ThreadDetails, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
+import type { PendingReply, ThreadDetails, ThreadSummary, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
 import { refuseOwnerArgs } from "./owner-limits";
 import type { Transport, TransportHandlers } from "../src/transport";
 
@@ -147,6 +147,11 @@ export function pendingReply(id: string, from: string, to: { kind: "name"; name:
     recipient: to, excerpt, created_at: "2026-01-01T00:00:00Z" };
 }
 
+export const activeCursor = (seq = 0, instance = "i1") => btoa(JSON.stringify({ v: 1, instance_id: instance, seq })).replace(/=+$/, "");
+export const activeBaseline = (items: ThreadSummary[] = [], seq = 0, instance = "i1") => ({
+  coverage: "complete", change_cursor: activeCursor(seq, instance), items: items.map(row => ({ ...row, active: true })),
+});
+
 /** Saved facts held by a fake owner; reads return the current content. */
 export class FakeOwnerDb {
   threads: Record<string, ReturnType<typeof summary>> = {};
@@ -192,6 +197,10 @@ export class FakeOwnerDb {
           : a.asked_by_thread_id !== undefined ? reply.asked_by === a.asked_by_thread_id
           : reply.recipient.kind === "name" && reply.recipient.name === a.to);
         return this.page(rows, Number(a.limit), a.cursor);
+      }
+      case "thread.active": {
+        const active = Object.values(this.threads).filter(row => (row.awaiting_named_count ?? 0) > 0 || !["idle", "stopped", "completed"].includes(row.activity));
+        return { ok: true, result: active.length <= 200 ? activeBaseline(active, 0, c.selected_instance) : { coverage: "incomplete" } };
       }
       case "thread.list": {
         const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };

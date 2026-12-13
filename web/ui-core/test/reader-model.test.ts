@@ -4,7 +4,7 @@ import { manualScheduler } from "../../test-support/manual-scheduler";
 import { signalArrival } from "../../test-support/signal-arrival";
 import { PAUSE_MS, WINDOW_NODES } from "../src/window";
 import { describe, expect, it } from "vitest";
-import { flush, settle } from "../../data/test/harness";
+import { activeCursor, flush, settle } from "../../data/test/harness";
 import { fixtureModel } from "./fixture";
 
 describe("the long-thread reader in the model", () => {
@@ -146,7 +146,7 @@ describe("the long-thread reader in the model", () => {
     };
     const initial = positional();
     // Free the initial read slots explicitly; do not settle unrelated successors.
-    for (const command of ["thread.branches", "thread.list", "status", "thread.get"]) answer(t.calls(command)[0]!);
+    for (const command of ["thread.branches", "thread.list", "thread.active", "thread.get"]) answer(t.calls(command)[0]!);
     answer(await initial);
     try {
       model.showView("inbox");
@@ -154,7 +154,8 @@ describe("the long-thread reader in the model", () => {
       const away = t.calls("history.window").length;
       db.history.lead!.push({ node_id: "after-away", kind: "user_message", excerpt: "after away" });
       db.historyRevisions.lead = 2;
-      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false,
+        summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, active_unchanged: true }] } });
       expect(t.calls("history.window")).toHaveLength(away);
       const dispatched = positional();
       model.openThread("lead");

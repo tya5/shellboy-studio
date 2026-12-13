@@ -678,7 +678,8 @@ fn handle_frame<O: Owner>(
                             .get("descendants")
                             .is_none_or(|value| value.as_bool() == Some(false))
                 });
-            let selected_thread_list = command == "thread.list" && selected_instance.is_some();
+            let selected_thread_list = matches!(command.as_str(), "thread.list" | "thread.active")
+                && selected_instance.is_some();
             let thread_trim = command == "thread.prune";
             let thread_ask = command == "message.ask";
             let selected_connection_action = selected_instance.is_some()
@@ -708,6 +709,7 @@ fn handle_frame<O: Owner>(
                 || cancel_size
                 || thread_trim
                 || thread_ask
+                || command == "thread.active"
                 || selected_instance.is_some();
             if selected_required
                 && (selected_instance.as_deref().is_none_or(str::is_empty)
@@ -1370,6 +1372,8 @@ mod tests {
     #[test]
     fn calls_are_decoded_strictly_and_checked_against_the_allowlist() {
         assert!(build_command("thread.list", None).is_ok());
+        assert!(build_command("thread.active", Some(json!({}))).is_ok());
+        assert!(build_command("thread.active", Some(json!({"cursor": "old"}))).is_err());
         assert!(build_command("turn.interrupt", Some(json!({"turn_id":"turn"}))).is_ok());
         assert!(build_command("owner.shutdown", Some(json!({"instance_id":"x"}))).is_ok());
         assert_eq!(

@@ -36,7 +36,7 @@ const press = (target: HTMLElement, key: string) => target.dispatchEvent(new Key
 const pageCalls = (transport: FakeTransport) => transport.calls("thread.list")
   .filter(call => !(call.args as { count_only?: boolean }).count_only);
 
-it("marks All only after Active discovery settles partial coverage", async () => {
+it("marks All only after a fenced Active read settles incomplete", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const ready = summary("active", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" });
@@ -61,12 +61,9 @@ it("marks All only after Active discovery settles partial coverage", async () =>
     expect(heading()).not.toBeNull();
     expect(hasMark()).toBe(false);
 
-    const discovery = f.t.request("thread.list", call => {
-      const args = call.args as ThreadListArgs;
-      return args.state === "recovery_wait" && args.archived === "include" && args.cursor === undefined;
-    });
+    const discovery = f.t.request("thread.active", () => true);
     await act(async () => {
-      f.t.push({ t: "changed", list: false, thread_ids: [], index_changed: true, config_changed: false });
+      f.t.push({ t: "resync" });
       await discovery;
     });
     expect(hasMark()).toBe(false);
@@ -76,7 +73,7 @@ it("marks All only after Active discovery settles partial coverage", async () =>
     try {
       const held = await discovery;
       await act(async () => {
-        f.t.ownerError(held.id, "unavailable", "Fixture discovery unavailable");
+        f.t.ok(held.id, { coverage: "incomplete" });
         await partial.promise;
       });
       expect(hasMark()).toBe(true);

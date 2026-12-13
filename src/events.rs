@@ -283,7 +283,9 @@ async fn observe<O, F, Read>(
             &[]
         };
         let summaries = from
-            .filter(|_| summary_capable && !owner_changed && !reset && !changes.is_empty())
+            .filter(|from| {
+                summary_capable && !owner_changed && !reset && *from != result.change_cursor
+            })
             .map(|from| crate::envelope::SummaryPage {
                 from,
                 to: result.change_cursor,
@@ -293,6 +295,8 @@ async fn observe<O, F, Read>(
                         thread_id: change.thread_id.clone(),
                         seq: change.seq,
                         summary: change.summary.clone(),
+                        active: change.active,
+                        active_unchanged: change.active_unchanged,
                         history: None,
                     })
                     .collect(),
