@@ -27,3 +27,5 @@ for the overlay precedent; [Claude Desktop](https://claude.com/download),
 [ChatGPT release notes](https://help.openai.com/en/articles/6825453-chatgpt-release-notes),
 and [Codex app](https://openai.com/index/introducing-the-codex-app/) for sidebar
 context, not as sources for changing Studio's existing badge contract.
+
+Use `CountBadge` for compact badges with the `9+` cap and one-digit lower bounds. The full count remains available in the tooltip, and callers with a titled control keep the exact or lower-bound count in their accessible name. Use `StableValue kind="count"` for non-badge count facts.

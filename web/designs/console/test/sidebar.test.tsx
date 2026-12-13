@@ -1026,7 +1026,8 @@ it("shows every pinned Thread older than the loaded page and marks lower-bound a
     expect(f.data.threadList.peek().items).toHaveLength(50);
     expect(band("Pinned").querySelectorAll("a.tree-link")).toHaveLength(60);
     expect(band("Pinned").querySelector('a[href="#/conversation/old59"]')).not.toBeNull();
-    expect(row("new0").querySelector(".count")?.textContent).toBe("17+");
+    expect(row("new0").querySelector(".count")?.textContent).toBe("9+");
+    expect(row("new0").getAttribute("aria-label")).toContain("17+");
     expect(row("new1").querySelector(".count")?.textContent).toBe("2");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

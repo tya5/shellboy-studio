@@ -21,7 +21,7 @@ export function countSlotProblems(path, source) {
   function visit(node) {
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText();
-      if (name === 'data-stable-value' || ((name === 'class' || name === 'className') && node.initializer && ts.isStringLiteral(node.initializer) && countClass.test(node.initializer.text))) reject(node);
+      if ((name === 'data-stable-value' || name === 'data-count-badge') || ((name === 'class' || name === 'className') && node.initializer && ts.isStringLiteral(node.initializer) && countClass.test(node.initializer.text))) reject(node);
     }
     if (ts.isJsxExpression(node) && node.expression && rawCount(node.expression) && !ts.isJsxAttribute(node.parent)) reject(node);
     ts.forEachChild(node, visit);

@@ -1,3 +1,4 @@
+import { cappedBadgeCount } from "../StableValue";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
@@ -48,7 +49,7 @@ export function PanelTabs(props: {
     const icon = item.icon ? <Icon role={item.icon} size="small" /> : null;
     const label = <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>;
     if (props.rail) return <>{icon}{label}{item.count ? <span class="panel-tab-count">{item.count}</span> : null}</>;
-    const count = Number.parseInt(String(item.count), 10) >= 10 ? "9+" : String(item.count || "");
+    const count = cappedBadgeCount(item.count);
     const badge = (overlay = false) => count && <span class={`panel-tab-count${overlay ? " panel-tab-overlay" : ""}`} data-single={count.length === 1}>{count}</span>;
     return <><span class="panel-tab-icon">{icon}{badge(true)}</span>{label}<span class="panel-tab-count-slot">{badge()}</span></>;
   };
