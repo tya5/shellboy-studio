@@ -104,11 +104,11 @@ and, when supported, directory and tag choices; active filters appear as removab
 chips. Awaiting you flattens the list and hides Pinned and Archived bands while it
 is active. Pinned and All start expanded; Archived starts collapsed. An accepted live pin appears once, in Pinned only, even if a parent page also contains it. All preserves the relative creation order of the remaining rows.
 
-### PanelSection read states (#202)
+### Section read states (#202)
 
 Pending deliveries reports an unavailable initial read; Summary usage reports a refresh failure beside retained values.
 
-Use `PanelSection` for a titled Activity list. Pass the read resource (`value`,
+Use `Section` for a titled Activity list. Pass the read resource (`value`,
 `loading`, `error`) and the actual connection state. The section chooses the notice:
 
 - First load: no value yet; show loading while the read runs.
@@ -128,7 +128,7 @@ Recent compactions only shows empty when the accepted owner result proves it.
   `complete`, written only with an accepted page cut. A refresh cannot
   switch Inbox from its empty line back to the provisional You section.
 - Activity work, services and schedules use the accepted published resource in
-  `PanelSection`; Core Settings uses its instance-matched Core work cut. None
+  `Section`; Core Settings uses its instance-matched Core work cut. None
   gates a previously published empty result on refresh flags.
 - Sidebar picks the accepted Thread list and continuation; conversation uses
   the scoped ready history window. No selected Thread is an input state,

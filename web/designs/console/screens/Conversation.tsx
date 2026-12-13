@@ -7,8 +7,8 @@ import { workRegions } from "../../../ui-core/src/work";
 import { childPageKey } from "../../../data/src/store";
 import { activityStatus, type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { panelDecisions } from "../../../ui-core/src/panel-decisions";
-import { InspectorTab, conversationInspectorChildren, conversationInspectorLayout, type InspectorPart, type ThreadPart } from "./inspector-layout";
-import { InspectorGroup, InspectorRow } from "../system/components";
+import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart } from "./inspector-layout";
+import { MetricRow } from "../system/components";
 import { CAPABILITY_HISTORY_WINDOW_PLACEMENT } from "../../../data/src/store";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
 import { useThreadSettingsDestination } from "./thread-settings-destination";
@@ -24,7 +24,7 @@ import { ImageThumbnail } from "../system/components/Composer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { ClockElapsed, ClockTime, useClockText } from "./clock-display";
-import { PanelSection, panelReadStatus, panelContinuation } from "./PanelSection";
+import { panelReadStatus, panelContinuation, panelList, panelStatus } from "./panel-read";
 import { SchedulePanel } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
@@ -42,7 +42,7 @@ import { CANONICAL_CASES, type CanonicalCase, withPresentationContainers, workDi
 import type { HistoryItem, AttemptOutputLimit } from "../../../data/src/protocol";
 import { Markdown } from "../system/components/Message";
 import { ConversationAppLinks } from "./ConversationAppLink";
-import type { RecoveryRunTarget } from "../../../ui-core/src/model";
+import type { RecoveryRunTarget, RightPanelTab } from "../../../ui-core/src/model";
 import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren, type Ref } from "preact";
@@ -64,7 +64,7 @@ import { Button, IconButton } from "../system/components/Button";
 import { CopyButton } from "../system/components/CopyButton";
 import { ContextRing } from "../system/components/ContextRing";
 import { DataTable } from "../system/components/DataTable";
-import { Section, SectionRow } from "../system/components/Section";
+import { Section, SectionGroup, SectionRow } from "../system/components/Section";
 import { ModelPicker } from "../system/components/ModelPicker";
 import { EmptyState } from "../system/components/EmptyState";
 import { Icon } from "../system/components/Icon";
@@ -715,7 +715,7 @@ const activitySections = [
 
 function PanelPossessions({ model, platform, attachments, artifacts, live, publication, context }: { context: ThreadContext; model: AppModel; attachments: AttachmentSection; artifacts: ArtifactObservation; live: boolean; publication?: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["outputs"]>; platform: ReturnType<typeof useArtifactReveal> }) {
   const t = model.t.value;
-  const page = publication?.attachments;
+  const page = publication?.attachmentContinuation;
   const state = page && admitsInspectorPage(page, context) ? page : { items: [], loading: true, cursor: undefined };
   const attachmentHeading = useRef<HTMLHeadingElement>(null);
   const committedRemoval = useRef<string>();
@@ -743,26 +743,19 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
     // The existing Thread watch publishes the updated attachment selection.
   }
   return <div class="panel-list" data-panel-list="possessions">
-    {!publication?.attachments && publication?.attachmentContinuation?.error ? <Notice tone="bad">{t("panel.attachmentsFailed")}</Notice> : null}
-    {!publication?.artifacts && publication?.artifactContinuation?.error ? <Notice tone="bad">{t("activity.listReadFailed")}</Notice> : null}
-    {!publication?.artifacts && publication?.artifactContinuation?.cursor ? <Button variant="list-action" label={`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}
-      {...panelContinuation(t, publication.artifactContinuation)} onClick={() => void artifacts.list.more()}>{`${t("artifact.band")}: ${t("panel.attachmentsMore")}`}</Button> : null}
-    {!publication?.attachments && publication?.attachmentContinuation?.cursor ? <Button variant="list-action" label={`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}
-      {...panelContinuation(t, publication.attachmentContinuation)} onClick={() => attachments.more()}>{`${t("panel.attachments")}: ${t("panel.attachmentsMore")}`}</Button> : null}
-    {publication?.artifacts ? <ArtifactList model={model} page={publication.artifacts} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : null}
-    {publication?.attachments ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading}>
-      {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
-        code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
-      {state.items.map(row => {
+    {publication?.artifactContinuation ? <ArtifactList model={model} page={publication.artifactContinuation} onMore={() => void artifacts.list.more()} platform={platform} onSelect={live ? (id, opener) => model.openInPanel({ kind: "artifact", id }, panelFocusReturn(opener), true) : undefined} /> : <Section inspectorHeading title={t("artifact.band")} empty={t("artifact.empty")} />}
+    {publication?.attachmentContinuation ? <AttachmentListView t={t} state={state} disconnected={model.connection.value !== "connected"} headingRef={attachmentHeading} rows={state.items.map(row => {
         const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
-        return <SectionRow key={row.attachment_id}><ListRow card id={row.attachment_id}
+        return <ListRow key={row.attachment_id} card id={row.attachment_id}
         title={name} icon="panel.attachment"
         afterActions={allowed && row.selected && instance && thread && row.thread_id === thread ? <Button variant="ghost" label={t("attachment.removeNamed", { name })}
           disabled={pending} onClick={event => { committedRemoval.current = undefined; select({ id: row.attachment_id, name, image: row.kind === "image", managed: row.managed, thread, instance, opener: event.currentTarget }); }}>{t("attachment.remove")}</Button> : undefined}
         subtitle={t(row.kind === "image" ? "panel.attachmentImage" : "panel.attachmentFile")}
-        selected={model.panelOpener.value.thread?.id === row.attachment_id}
-        disabled={!live} onSelect={opener => { if (live) model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true); }} /></SectionRow>;
-      })}
+        selected={model.panelOpener.value.outputs?.id === row.attachment_id}
+        disabled={!live} onSelect={opener => { if (live) model.openInPanel({ kind: "attachment", id: row.attachment_id }, panelFocusReturn(opener), true); }} />;
+      })}>
+      {refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
+        code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description} close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
         onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => {
@@ -774,18 +767,17 @@ function PanelPossessions({ model, platform, attachments, artifacts, live, publi
       </WorkSheet>}
       {state.loadingMore ? <p role="status">{t("panel.attachmentsLoading")}</p> : null}
       {state.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, state)} onClick={() => attachments.more()}>{t("panel.attachmentsMore")}</Button> : null}
-    </AttachmentListView> : null}
+    </AttachmentListView> : <Section inspectorHeading title={t("panel.attachments")} empty={t("panel.empty.attachments")} />}
   </div>;
 }
 
-export function AttachmentListView({ t, state, disconnected, headingRef, children }: {
+export function AttachmentListView({ t, state, disconnected, headingRef, rows, children }: {
   t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
-  headingRef?: Ref<HTMLHeadingElement>; children?: ComponentChildren;
+  headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ComponentChildren[]; children?: ComponentChildren;
 }) {
-  return <PanelSection headingRef={headingRef} label={t("panel.attachments")} count={state.loaded ? state.items.length : undefined}
-      resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-      emptyAllowed={state.emptyAllowed === true} partial={state.loaded && !state.complete} loadingLabel={t("panel.attachmentsLoading")} unavailableLabel={t("panel.attachmentsFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-      empty={{ role: "empty.panelAttachments", title: t("panel.empty.attachments"), body: t("panel.empty.attachmentsBody") }}>{children}</PanelSection>;
+  return <Section inspectorHeading headingRef={headingRef} title={t("panel.attachments")} count={state.loaded && !state.complete ? `${state.items.length}+` : state.loaded ? state.items.length : undefined}
+      status={panelStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected, state.loaded && !state.complete, t("panel.attachmentsLoading"), t("panel.attachmentsFailed"), t("activity.refreshFailed"))}
+      list={rows && panelList(t, "attachments", rows)} empty={state.emptyAllowed && !disconnected ? t("panel.empty.attachments") : undefined}>{children}</Section>;
 }
 
 /** The one reader of the 1 s clock in a panel list: each second re-renders this text, not the list. */
@@ -817,12 +809,12 @@ function panelOperationError(model: AppModel, id: string) {
   return operationError(model.t.value, model.panelOperations.value.get(id));
 }
 
-function ContextCommands({ model, pages = model.contextCommands, live = true, publication, context }: { context?: ThreadContext; model: AppModel; pages?: AppModel["contextCommands"]; live?: boolean; publication?: AppModel["contextCommands"]["state"]["value"] }) {
+function ContextCommands({ model, pages = model.contextCommands, live = true, publication, context, collapsible }: { context?: ThreadContext; model: AppModel; pages?: AppModel["contextCommands"]; live?: boolean; publication?: AppModel["contextCommands"]["state"]["value"]; collapsible?: boolean }) {
   const t = model.t.value;
   const page = publication ?? pages.state.value;
   const state = !context || admitsInspectorPage(page, context) ? page : { items: [], loading: true, cursor: undefined };
   const disconnected = model.connection.value !== "connected";
-  return <ContextCommandsView t={t} state={state} disconnected={disconnected}>
+  return <ContextCommandsView t={t} state={state} disconnected={disconnected} collapsible={collapsible}>
     {state.items.map(row => <SectionRow key={row.name}><ListRow card id={row.name} title={row.name}
       disabled={!live} onSelect={opener => { if (live) model.openInPanel({ kind: "context-command", id: row.name }, panelFocusReturn(opener), true); }} /></SectionRow>)}
     {state.loadingMore ? <p role="status">{t("common.loading")}</p> : null}
@@ -830,13 +822,12 @@ function ContextCommands({ model, pages = model.contextCommands, live = true, pu
   </ContextCommandsView>;
 }
 
-export function ContextCommandsView({ t, state, disconnected, children }: {
-  t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean; children?: ComponentChildren;
+export function ContextCommandsView({ t, state, disconnected, children, collapsible }: {
+  t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean; collapsible?: boolean; children?: ComponentChildren;
 }) {
-  return <PanelSection label={t("contextCommands.heading")} count={state.loaded ? state.items.length : undefined}
-    resource={{ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }} disconnected={disconnected}
-    emptyAllowed={state.emptyAllowed === true} partial={state.loaded && !state.complete}
-    loadingLabel={t("common.loading")} empty={{ role: "empty.panelContextCommands", title: t("contextCommands.empty") }} unavailableLabel={t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>{children}</PanelSection>;
+  return <Section inspectorHeading disclosure={collapsible ? {} : undefined} title={t("contextCommands.heading")} count={state.loaded ? state.complete ? state.items.length : `${state.items.length}+` : undefined}
+    status={panelStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected, state.loaded && !state.complete, t("common.loading"), t(disconnected ? "contextCommands.listUnavailable" : "activity.listReadFailed"), t("activity.refreshFailed"))}
+    empty={state.emptyAllowed && !disconnected ? t("contextCommands.empty") : undefined}>{children}</Section>;
 }
 
 export function PanelActivity({ model, visible, work, resource, disconnected }: {
@@ -901,15 +892,18 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
   const label = t(side === "owed_by" ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply");
   if (!card) {
     const page = decisions.unloaded[side];
-    return page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`}
-      {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null;
+    return <Section inspectorHeading title={label} status={page?.loading ? t("common.loading") : page?.error ? t("activity.listReadFailed") : undefined}
+      empty={!page?.cursor ? t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked") : undefined}>
+      {page?.cursor ? <Button variant="list-action" label={`${label}: ${t("panel.attachmentsMore")}`}
+        {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{`${label}: ${t("panel.attachmentsMore")}`}</Button> : null}
+    </Section>;
   }
   const { page, rows, count, coverage } = card;
   // Core's typed list of owed duties held open by this Thread's own ask; never derived here.
   const askedBack = side === "owed_by" ? details?.pending_replies?.awaiting_own_ask : undefined;
   return <div class="panel-list" data-panel-list={tab}>
-    <InspectorGroup headingStatus={coverage ? t(coverage) : undefined} label={label} count={count}>
-    {rows.map(reply => {
+    <Section inspectorHeading status={coverage ? t(coverage) : undefined} title={label} count={count} empty={!rows.length ? t(side === "owed_by" ? "panel.empty.owed" : "panel.empty.asked") : undefined}
+      list={panelList(t, side, rows.map(reply => {
       const peer = side === "asked_by" && reply.recipient.kind === "thread" ? reply.recipient.thread_id : undefined;
       const sender = speakerOf({ kind: "message", provenance: { sender: reply.sender } });
       const senderTitle = sender.kind === "model" ? model.senderTitles.values.value.get(sender.threadId) : undefined;
@@ -917,9 +911,9 @@ function PanelReplies({ model, side, visible, decisions, pages, context, live, d
         speaker={sender} senderTitle={senderTitle} peerTitle={peer ? model.rowById.value.get(peer)?.summary.title : undefined} selectedThread={context.threadId}
         subtitle={panelSubtitle(model, [], visible ? reply.created_at : undefined, [askedBack?.some(duty => duty.message_id === reply.message_id) ? t("convo.relation.awaiting_own_ask") : undefined])} selected={live && model.panelOpener.value[tab]?.id === reply.message_id}
         actions={live && side === "asked_by" ? [panelCancel(model, reply.message_id, "reply")] : undefined} error={live ? panelOperationError(model, reply.message_id) : undefined} onSelect={opener => { if (live) model.openInPanel({ kind: "reply", id: reply.message_id, replySide: side }, panelFocusReturn(opener), true); }} /></SectionRow>;
-    })}
+    }))}>
     {page?.cursor ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={() => pages.more(side)}>{t("panel.attachmentsMore")}</Button> : null}
-    </InspectorGroup>
+    </Section>
   </div>;
 }
 
@@ -937,13 +931,16 @@ function ThreadAnalytics({ model, context }: { model: AppModel; context: ThreadC
   const status = observation?.status.value;
   const unavailable = (failed: boolean | undefined) => !status || status.loading ? t("common.loading") : t(failed ? "threadSettings.infoReadFailed" : "common.notReadable");
   const usageUnavailable = unavailable(status?.usageFailed && !status.usageLoaded);
-  return <div class="stack" data-panel-info="">
-    <ConversationUsageSection t={t} usage={usage} language={model.lang.value} usageUnavailable={usageUnavailable}
-      refreshFailed={status?.usageFailed && status.usageLoaded} />
-    <UsageSummarySection t={t} summary={summary} language={model.lang.value} usageUnavailable={usageUnavailable}
-      refreshFailed={status?.usageFailed && status.usageLoaded} />
-    <RecentCompactions t={t} read={observation?.compactions.value} loading={!status || status.loading}
-      dateKey={model.localDate} language={model.lang.value} />
+  if (!usage) return <div data-panel-info=""><MetricRow label={t("panel.usage")} value={usageUnavailable} /></div>;
+  const language = model.lang.value;
+  return <div data-panel-info="">
+    <MetricRow label={t("usage.input")} value={tokenTotal(t, usage.conversation.input, usage.scopeIncomplete, language)} />
+    <MetricRow label={t("usage.output")} value={tokenTotal(t, usage.conversation.output, usage.scopeIncomplete, language)} />
+    <MetricRow label={t("usage.cached")} value={tokenTotal(t, usage.conversation.cached, usage.scopeIncomplete, language)} />
+    <MetricRow label={t("series.cacheRate")} value={[usage.cachedPercent === undefined ? t("analytics.noValue") : `${usage.cachedPercent}%`, usage.cacheExcluded ? excludedUsageLabel(t, usage.cacheExcluded) : undefined].filter(Boolean).join(" · ")} />
+    <MetricRow label={t("usage.attempts")} value={usage.attempts} />
+    <MetricRow label={t("usage.requests")} value={summary?.requests === undefined ? t("analytics.noValue") : summary.incomplete ? t("usage.minimum", { value: summary.requests }) : summary.requests} />
+    {status?.usageFailed && <MetricRow label={t("panel.usage")} value={t("activity.refreshFailed")} />}
   </div>;
 }
 
@@ -954,9 +951,9 @@ function InspectorUsagePart({ context }: { context: ThreadContext }) {
   if (!runtime || runtime.model.data.ownerContext !== context.owner) return null;
   const { model } = runtime;
   const label = model.t.value("panel.usage");
-  return <InspectorGroup label={label} disclosure={{ open: expanded, onToggle: event => setExpanded(event.currentTarget.open) }}>
+  return <Section inspectorHeading title={label} disclosure={{ open: expanded, onToggle: event => setExpanded(event.currentTarget.open) }}>
     {demanded ? <ThreadAnalytics model={model} context={context} /> : null}
-  </InspectorGroup>;
+  </Section>;
 }
 
 const InspectorUsageRuntime = createContext<{ model: AppModel; shown: boolean; open: boolean } | undefined>(undefined);
@@ -1152,8 +1149,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   </section>;
 }
 
-export function activityTab(t: AppModel["t"]["value"], { running, pending, partial }: AppModel["work"]["value"]) {
-  const count = running.length + pending.length;
+export function activityTab(t: AppModel["t"]["value"], { running, partial }: AppModel["work"]["value"]) {
+  const count = running.length;
   return { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: count ? partial ? `${count}+` as const : count : undefined };
 }
 
@@ -1164,20 +1161,21 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabParts = {
-    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.count },
-    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.count },
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.cards.forYou?.count || undefined },
+    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: activityTab(t, model.work.value).count },
+    outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
     thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
   } as const;
   const ordered = (nodes: ConsoleLayout["rightSidebar"]): InspectorTabPart[] => nodes.flatMap(node =>
     typeof node === "string" ? [node] : "container" in node ? ordered(node.children) : []);
   const allTabs = (node: ConsoleLayout["rightSidebar"][number]) => typeof node !== "string" && "container" in node
-    && node.container === "tabs" && node.children.filter(child => typeof child === "string").length === 3;
+    && node.container === "tabs" && node.children.filter(child => typeof child === "string").length === 4;
   const tabs = ordered(layout).map(part => tabParts[part]);
   const composed = layout.length !== 1 || !allTabs(layout[0]!);
   const containsStandardTabs = (nodes: ConsoleLayout["rightSidebar"]): boolean => nodes.some(node => allTabs(node)
     || typeof node !== "string" && "container" in node && containsStandardTabs(node.children));
   const splitInspector = composed && !containsStandardTabs(layout);
-  const select = (tab: "decisions" | "work" | "thread") => { clearDestination(); model.setPanelTab(tab); };
+  const select = (tab: RightPanelTab) => { clearDestination(); model.setPanelTab(tab); };
   const root = useRef<HTMLElement>(null);
   const [panelVisible, setPanelVisible] = useState(false);
   useEffect(() => {
@@ -1192,7 +1190,7 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const shown = panelExposed && !panelCollapsed;
   useInspectorChildren(model, context, shown && (splitInspector || selected === "decisions" || selected === "work"));
   const artifactPlatform = useArtifactReveal(model.data.artifactFiles,
-    shown && (splitInspector || selected === "thread") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
+    shown && (splitInspector || selected === "outputs") && model.data.capabilities.value.includes(CAPABILITY_ARTIFACTS), owner);
   return <SidePanelBinding root={root} t={t} tabs={tabs} selected={selected} tab={model.panelTab} detailInput={model.panelDetail}
     panelCollapsed={panelCollapsed} phone={phone} onSheetActiveLabel={onSheetActiveLabel}
     layout={layout} layoutTab={model.panelLayoutTab.value} onLayoutTab={id => { clearDestination(); model.setPanelLayoutTab(id); }}
@@ -1303,7 +1301,7 @@ function projectInspectorDecisions(model: AppModel, context: ThreadContext, memb
   };
   const cards = {
     forYou: membership("for-you", !!facts.questions.length, !humanPartial && !model.pending.loading?.value && !model.pending.error?.value)
-      ? { rows: facts.questions, coverage: humanCoverage, count: facts.questions.length ? humanPartial ? `${facts.questions.length}+` : facts.questions.length : undefined } : undefined,
+      ? { rows: facts.questions, coverage: humanCoverage, count: facts.questions.length ? humanPartial ? `${facts.questions.length}+` as const : facts.questions.length : undefined } : undefined,
     owed_by: directionalCard("owed_by", owed, owedRows),
     asked_by: directionalCard("asked_by", sent, sentRows),
   } as const;
@@ -1400,12 +1398,10 @@ function InspectorForYou({ context }: { context: ThreadContext }) {
   const t = model.t.value;
   const decisions = runtime.publication?.decisions;
   const card = decisions?.cards.forYou;
-  if (!card) return null;
-  return <InspectorGroup label={t("panel.forYou")} count={card.count} headingStatus={card.coverage ? t(card.coverage) : undefined}>
-        {card.rows.map(question => <InspectorRow key={question.id} id={question.id} title={question.question}
+  return <Section inspectorHeading title={t("panel.forYou")} count={card?.count} status={card?.coverage ? t(card.coverage) : undefined} empty={!card?.rows.length ? t("panel.emptyList") : undefined}
+        list={panelList(t, "for-you", card?.rows.map(question => <ListRow key={question.id} id={question.id} title={question.question}
           href={formatRoute({ view: "inbox", messageId: question.id })} onNavigate={() => model.openInboxQuestion(question.id)} leading={<StatusMark status="awaiting" label={t("status.awaiting")} word={false} />}
-          meta={question.threadId === threadId ? undefined : `${t("panel.childSource")} / ${decisions.direct.get(question.threadId)?.title ?? question.threadId}`} />)}
-      </InspectorGroup>;
+          meta={question.threadId === threadId ? undefined : `${t("panel.childSource")} / ${decisions?.direct.get(question.threadId)?.title ?? question.threadId}`} />) ?? [])} />;
 }
 
 function InspectorThreadRequests({ context }: { context: ThreadContext }) {
@@ -1441,27 +1437,29 @@ function InspectorWork({ context }: { context: ThreadContext }) {
   const t = model.t.value;
   const live = runtime.actions === context;
   const card = runtime.publication?.activity.cards.work;
-  if (!card) return null;
+  if (!card) return <Section inspectorHeading title={t("panel.liveWork")} empty={t("panel.emptyList")} />;
   const { work, shells, ownerReady, ownerStatus, count, coverage, shellPage } = card;
   const runningLabel = (state: string) => activityLabel(model.lang.value, state);
   const open = (kind: "step", id: string, opener: HTMLButtonElement) => model.openInPanel({ kind, id }, panelFocusReturn(opener), true);
-  return <InspectorGroup label={t("panel.liveWork")} actions={<>{runStopMenu.trigger}{runStopMenu.menu}</>} count={count ?? (ownerReady && !coverage ? 0 : undefined)} headingStatus={coverage ? t(coverage) : undefined}>
-        {!ownerReady || ownerStatus && ownerStatus !== "idle" ? <InspectorRow id="owner-activity" title={t(!ownerReady ? "common.notReadable" : ownerStatus === "error" ? "status.error" : ownerStatus === "waiting" ? "status.waiting" : "status.running")} leading={<StatusMark status={ownerStatus === "idle" || !ownerStatus ? "idle" : ownerStatus} label="" word={false} />} meta={ownerStatus === "waiting" ? t("panel.reasonUnreported") : undefined} /> : null}
-        {work.running.map(row => {
+  return <Section inspectorHeading title={t("panel.liveWork")} actions={<>{runStopMenu.trigger}{runStopMenu.menu}</>} count={count ?? (ownerReady && !coverage ? 0 : undefined)} status={coverage ? t(coverage) : undefined} empty={!count && (!ownerStatus || ownerStatus === "idle") ? t("panel.emptyList") : undefined}
+        list={panelList(t, "work", [
+        !ownerReady || ownerStatus && ownerStatus !== "idle" ? <ListRow id="owner-activity" title={t(!ownerReady ? "common.notReadable" : ownerStatus === "error" ? "status.error" : ownerStatus === "waiting" ? "status.waiting" : "status.running")} leading={<StatusMark status={ownerStatus === "idle" || !ownerStatus ? "idle" : ownerStatus} label="" word={false} />} meta={ownerStatus === "waiting" ? t("panel.reasonUnreported") : undefined} key="owner-activity" /> : null,
+        ...work.running.map(row => {
           const foreground = shells.get(row.id)?.foreground;
           const placement = typeof foreground === "boolean" ? t(foreground ? "work.foreground" : "work.background") : undefined;
-          return <InspectorRow key={row.id} id={row.id} title={row.label} meta={panelSubtitle(model, [runningLabel(row.state), placement, row.command !== row.label ? row.command : undefined], visible ? row.startedAt : undefined)} leading={<StatusMark shell status="running" label={runningLabel(row.state)} word={false} />} onSelect={live ? opener => open("step", row.id, opener) : undefined} secondary={live && model.canActOnShell(row.id) ? <ShellActionMenu model={model} executionId={row.id} command={row.command ?? row.label} /> : undefined} />;
-        })}
-        {work.pending.map(row => {
+          return <ListRow key={row.id} id={row.id} title={row.label} meta={panelSubtitle(model, [runningLabel(row.state), placement, row.command !== row.label ? row.command : undefined], visible ? row.startedAt : undefined)} leading={<StatusMark shell status="running" label={runningLabel(row.state)} word={false} />} onSelect={live ? opener => open("step", row.id, opener) : undefined} secondary={live && model.canActOnShell(row.id) ? <ShellActionMenu model={model} executionId={row.id} command={row.command ?? row.label} /> : undefined} />;
+        }),
+        ...work.pending.map(row => {
           const holder = live && model.panelMessageHolder(context, row.id);
           const name = holder && (work.running.find(item => item.id === holder)?.label ?? holder);
-          return <InspectorRow key={row.id} id={row.id} title={row.label || t("work.pending")} meta={name ? `${t("panel.heldBy")}: ${name}` : deliveryStateLabel(t, row.state)}
+          return <ListRow key={row.id} id={row.id} title={row.label || t("work.pending")} meta={name ? `${t("panel.heldBy")}: ${name}` : deliveryStateLabel(t, row.state)}
             leading={<StatusMark status="waiting" label={t("work.held")} word={false} />}
             onSelect={live ? () => jumpQueued(row.id) : undefined} secondary={holder ? <IconButton glyph="output.openDetails" label={t("panel.openExecution")} onClick={event => open("step", holder, event.currentTarget)} /> : undefined} />;
-        })}
+        }),
+        ].filter(Boolean))}>
         {shellPage?.cursor ? <Button variant="list-action" onClick={() => void readers?.shells.more()} disabled={shellPage.loadingMore}>{t("panel.attachmentsMore")}</Button> : null}
         {runStopConfirm ? <RunStopConfirmation model={model} target={runStopConfirm} close={() => setRunStopConfirm(undefined)} confirm={id => void model.stopRun(id)} /> : null}
-      </InspectorGroup>;
+      </Section>;
 }
 
 function InspectorDirectChildren({ context }: { context: ThreadContext }) {
@@ -1474,19 +1472,19 @@ function InspectorDirectChildren({ context }: { context: ThreadContext }) {
   const continueChildren = action === "more" || action === "retry" ? <Button variant={action === "more" ? "list-action" : "ghost"}
     label={!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : undefined}
     onClick={() => void model.data.loadMoreParentChildren(context, "exclude", action)}>{!card ? `${t("panel.directChildren")}: ${t(action === "retry" ? "action.retry" : "threads.more")}` : t(action === "retry" ? "action.retry" : "threads.more")}</Button> : null;
-  if (!card) return continueChildren;
+  if (!card) return <Section inspectorHeading title={t("panel.directChildren")} empty={!continueChildren ? t("panel.emptyList") : undefined}>{continueChildren}</Section>;
   const { rows: childRows, questions, count, coverage } = card;
-  return <InspectorGroup label={t("panel.directChildren")} count={count} headingStatus={coverage ? t(coverage) : undefined}>
-        {childRows.map(row => {
+  return <Section inspectorHeading title={t("panel.directChildren")} count={count} status={coverage ? t(coverage) : undefined} empty={!childRows.length ? t("panel.emptyList") : undefined}
+        list={panelList(t, "direct-children", childRows.map(row => {
           const question = questions.find(item => item.threadId === row.thread_id);
           const status = question ? "awaiting" : activityStatus(row.activity) ?? "idle";
           const word = t(status === "idle" ? "status.quiet" : status === "error" && row.activity === "failed" ? "status.failed" : `status.${status}`);
-          return <InspectorRow key={row.thread_id} id={row.thread_id} title={row.title || row.thread_id} meta={status === "error" && row.excerpt ? `${word} · ${row.excerpt}` : word}
+          return <ListRow key={row.thread_id} id={row.thread_id} title={row.title || row.thread_id} meta={status === "error" && row.excerpt ? `${word} · ${row.excerpt}` : word}
             href={formatRoute({ view: "conversation", threadId: row.thread_id })} leading={<StatusMark status={status} label={word} word={false} />}
             secondary={question ? <IconButton glyph="panel.reply_needed" label={t("panel.tab.decisions")} onClick={() => model.setPanelTab("decisions")} /> : undefined} />;
-        })}
+        }))}>
         {continueChildren}
-      </InspectorGroup>;
+      </Section>;
 }
 
 function InspectorOutputs({ context }: { context: ThreadContext }) {
@@ -1529,11 +1527,11 @@ function InspectorSettings({ context }: { context: ThreadContext }) {
   const owner = model.data.owner.value;
   const ownerReady = owner.state === "connected";
   const t = model.t.value;
-  return <InspectorGroup label={t("threadSettings.tab")} key={disclosure?.kind === "settings" ? disclosure.key : "settings"}
+  return <Section inspectorHeading title={t("threadSettings.tab")} key={disclosure?.kind === "settings" ? disclosure.key : "settings"}
     disclosure={{ open: !!destination || disclosure?.kind === "settings" }}>
-          {details ? <ThreadSettingsPanel key={ownerReady ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={details} cwdSupported={model.config.agentCwdSupported(details.connection ?? "")} destination={runtime.actions === context ? destination : undefined} onChangeOwner={runtime.actions === context ? onChangeOwner : undefined} readOnly={runtime.actions !== context} instructions={runtime.actions === context ? <Instructions model={model} thread={details.thread_id} turn={details.turn_id} /> : undefined} /> : null}
-    <InspectorTab context={context} sections={conversationInspectorChildren.settings} parts={inspectorParts} />
-  </InspectorGroup>;
+          {details ? <ThreadSettingsPanel key={ownerReady ? owner.info.instance_id ?? "connected" : owner.state} model={model} details={details} cwdSupported={model.config.agentCwdSupported(details.connection ?? "")} destination={runtime.actions === context ? destination : undefined} onChangeOwner={runtime.actions === context ? onChangeOwner : undefined} readOnly={runtime.actions !== context} instructions={runtime.actions === context ? <SectionGroup><Instructions model={model} thread={details.thread_id} turn={details.turn_id} /></SectionGroup> : undefined} /> : null}
+
+  </Section>;
 }
 
 function InspectorAutomation({ context }: { context: ThreadContext }) {
@@ -1550,20 +1548,20 @@ function InspectorAutomation({ context }: { context: ThreadContext }) {
   const card = runtime?.publication?.thread.automation;
   if (!model || !commands || !card) return null;
   const t = model.t.value;
-  return <InspectorGroup label={t("panel.automation")} disclosure={{}}>
+  return <Section inspectorHeading title={t("panel.automation")}><SectionGroup>
     {handle && (["service", "schedule"] as const).map(kind => {
       const { card: page, resource } = card[kind];
-      return page ? <SchedulePanel key={kind} model={model} kind={kind} observation={handle} publication={page} readOnly={!live}
+      return page ? <SchedulePanel key={kind} model={model} kind={kind} observation={handle} publication={page} readOnly={!live} collapsible
         open={(id, opener) => { if (live) model.openInPanel({ kind, id }, panelFocusReturn(opener), true); }} />
         : resource?.loading || resource?.error ? <p key={kind} role="status" class="caption muted">{t(kind === "service" ? "service.heading" : "schedule.heading")}: {t(resource.loading ? "common.loading" : "activity.listReadFailed")}</p> : null;
     })}
-    {card.commands ? <ContextCommands model={model} pages={commands} live={live} context={context} publication={card.commands} /> : <>
+    {card.commands ? <ContextCommands model={model} pages={commands} live={live} context={context} publication={card.commands} collapsible /> : <>
       {card.commandContinuation?.error || card.commandContinuation?.loading ? <p role="status" class="caption muted">{t("contextCommands.heading")}: {t(card.commandContinuation.loading ? "common.loading" : card.commandContinuation.loaded ? "activity.refreshFailed" : "activity.listReadFailed")}</p> : null}
       {card.commandContinuation?.cursor !== undefined ? <Button variant="list-action" disabled={card.commandContinuation.loadingMore}
         disabledReason={t("common.loadingRows")} onClick={() => commands.more()}>{t("contextCommands.more")}</Button> : null}
     </>}
 
-  </InspectorGroup>;
+  </SectionGroup></Section>;
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings }) {

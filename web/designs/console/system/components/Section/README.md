@@ -16,7 +16,7 @@ Section renders the card surface for one subject and contains SettingRows or rea
 
 Settings search may assign a stable `settingId` (for a row, use its Core key or namespaced preference ID). IDs are not display labels and must not depend on the language.
 
-Activity uses this card via `PanelSection`. Before the first result, show loading;
+Activity uses this card via `Section`. Before the first result, show loading;
 then show the settled rows and count, or the empty line for a complete empty
 result. Refresh in flight is not a display state: keep everything previously
 shown, including an earlier failure notice. After a failed refresh or disconnect,
@@ -37,3 +37,12 @@ Conversation inspector groups reuse this rounded section card. `inspectorHeading
 Use `disclosure` when the card title is the native disclosure trigger (HTML `details`/`summary`). This replaces the static heading; use a normal Section for named heading actions, counts, or a fixed heading.
 
 Use `headingStatus` for a short, noninteractive status scoped to a static card; it appears after the count with muted caption styling. Do not use it for unscoped messages or disclosure titles.
+
+## Conversation panel (#457)
+
+Use one rounded Section per subject (Apple inspector groups and Primer empty states).
+Pass a localized `status` for loading, errors, partial reads, or a retained read failure.
+Pass `empty` for an accepted empty list only; Section draws one muted line and no icon or explanation.
+`SectionPages` scopes the five-row preview to its panel. `list` accepts rows in owner order.
+Show All replaces adjacent sections and Back restores the preview and returns focus.
+Use `SectionGroup` for secondary disclosures inside a card, not another rounded Section.

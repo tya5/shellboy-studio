@@ -266,7 +266,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         pendingReply('plain', 'child', { kind: 'thread', thread_id: 'lead' }, 'Plain duty')];
     });
     const tab = r.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!;
-    expect(tab.querySelector('.panel-tab-count')?.textContent).toBe('2+');
+    expect(tab.querySelector('.panel-tab-count')).toBeNull();
     await act(async () => { tab.click(); await settle(r.t, r.db); });
     const caption = r.model.t.value('convo.relation.awaiting_own_ask');
     expect(r.host.querySelector('[data-panel-row-id="held"]')?.textContent).toContain(caption);

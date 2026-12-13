@@ -1,0 +1,2 @@
+.property-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; align-items:center; gap:var(--space-8); padding-block:var(--space-4); font:var(--type-label); overflow-wrap:anywhere; }
+.property-row + .property-row { border-block-start:1px solid var(--line); }

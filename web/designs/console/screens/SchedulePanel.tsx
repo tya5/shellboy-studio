@@ -1,6 +1,6 @@
 import type { ThreadHandle } from "../../../data/src";
 import type { ComponentChildren } from "preact";
-import { SectionRow } from "../system/components/Section";
+import { Section, SectionRow } from "../system/components/Section";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
@@ -8,7 +8,7 @@ import { activityStatusLabel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { PanelSection, panelReadStatus } from "./PanelSection";
+import { panelReadStatus, panelStatus } from "./panel-read";
 import { ListRow } from "../system/components/ListRow";
 import { LogBlock } from "../system/components/LogBlock";
 import { StatusMark } from "../system/components/StatusMark";
@@ -31,8 +31,8 @@ type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "defini
   handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
 };
 
-export function SchedulePanel({ model, kind, open, detailId, observation, readOnly, publication }: {
-  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
+export function SchedulePanel({ model, kind, open, detailId, observation, readOnly, publication, collapsible }: {
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; collapsible?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
 }) {
   const t = model.t.value;
   const handle = observation ?? model.handle.value;
@@ -91,7 +91,7 @@ export function SchedulePanel({ model, kind, open, detailId, observation, readOn
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
     <Button variant="warn" disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) return <DefinitionListView t={t} kind={kind} resource={resource} disconnected={disconnected}>
+  if (open) return <DefinitionListView t={t} kind={kind} resource={resource} disconnected={disconnected} collapsible={collapsible}>
     {feedbackLine}
     {[...resource?.value?.values() ?? []].map(row => <SectionRow key={row.id}>
       {kind === "schedule" ? <ListRow card stacked id={row.id} title={nameOf(row)}
@@ -133,12 +133,13 @@ export function SchedulePanel({ model, kind, open, detailId, observation, readOn
   </ScheduleLayout>;
 }
 
-export function DefinitionListView({ t, kind, resource, disconnected, children }: {
+export function DefinitionListView({ t, kind, resource, disconnected, children, collapsible }: {
   t: AppModel["t"]["value"]; kind: DefinitionKind;
   resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
-  disconnected: boolean; children?: ComponentChildren;
+  disconnected: boolean; collapsible?: boolean; children?: ComponentChildren;
 }) {
   const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
-  return <PanelSection label={title} count={resource?.value?.size} resource={resource} disconnected={disconnected}
-    loadingLabel={t("common.loading")} empty={{ role: kind === "service" ? "empty.panelServices" : "empty.panelSchedules", title: t(kind === "service" ? "service.empty" : "schedule.empty") }} unavailableLabel={t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}>{children}</PanelSection>;
+  return <Section inspectorHeading disclosure={collapsible ? {} : undefined} title={title} count={resource?.value?.size}
+    status={panelStatus(resource, disconnected, false, t("common.loading"), t("activity.listReadFailed"), t("activity.refreshFailed"))}
+    empty={!disconnected && resource?.value?.size === 0 ? t(kind === "service" ? "service.empty" : "schedule.empty") : undefined}>{children}</Section>;
 }

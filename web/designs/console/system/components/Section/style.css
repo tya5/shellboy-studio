@@ -13,3 +13,8 @@
 .sect-disclosure-body { padding-block-start:var(--space-12); min-inline-size:0; }
 
 .sect-heading-status { margin-inline-start:var(--space-4); font:var(--type-caption); color:var(--muted); }
+
+.sect-status { margin:0; font:var(--type-caption); color:var(--muted); }
+
+.sect-group + .sect-group { border-block-start:1px solid var(--line); padding-block-start:var(--space-8); }
+.sect-group { padding-block-end:var(--space-8); min-inline-size:0; }

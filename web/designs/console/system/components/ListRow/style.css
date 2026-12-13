@@ -56,3 +56,17 @@
 .list-row[data-panel-row-navigation] .panel-list-subtitle { white-space:normal; overflow-wrap:anywhere; }
 .panel-list-chevron { display:flex; margin-inline-start:auto; color:var(--muted); }
 .list-row[data-panel-row-navigation][data-panel-row-stacked] .panel-list-chevron { grid-column:3; grid-row:1 / span 2; align-self:center; }
+
+.marked-list-row { display:flex; align-items:center; min-width:0; }
+.marked-list-target { flex:1; min-width:0; display:grid; grid-template-columns:var(--size-icon) minmax(0,1fr) auto; align-items:center; gap:var(--space-8); min-height:var(--size-control); border:0; background:none; text-decoration:none; color:inherit; text-align:start; padding:var(--space-4) 0; border-radius:var(--radius-s); }
+:is(a,button).marked-list-target { cursor:pointer; }
+:is(a,button).marked-list-target:is(:hover,:focus-visible) { background:var(--hover); }
+.marked-list-mark { color:var(--muted); }
+.marked-list-title { font:var(--type-body); font-weight:500; color:var(--fg); overflow-wrap:anywhere; }
+.marked-list-meta { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
+.marked-list-action { flex:none; }
+@container app (max-width:899px) {
+  .marked-list-target,.marked-list-action .btn-icon { min-height:var(--size-touch); min-width:var(--size-touch); }
+}
+
+.marked-list-copy { display:grid; gap:var(--space-4); min-width:0; }

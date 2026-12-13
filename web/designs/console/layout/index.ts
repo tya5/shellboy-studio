@@ -1,7 +1,8 @@
 import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLayout, type LayoutApp, type LayoutNode, type LayoutPart, type ConsoleNode, type ConsolePart, type LayoutAdmission, type ConsoleLayout, type StudioLayout } from "../../../ui-core/src/layout";
 import bundled from "./default.json";
 
-const inspector = ["decisions", "activity", "thread"] as const;
+const inspector = ["decisions", "activity", "outputs", "thread"] as const;
+const requiredInspector = ["decisions", "activity", "thread"] as const;
 export type InspectorTabPart = typeof inspector[number];
 
 /** A region with exclusive parts requires one renderer admission per part, in input order. */
@@ -65,7 +66,14 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
   const leftSidebar = admitSidebar(regions.leftSidebar);
-  const rightSidebar = admitTree(regions.rightSidebar, inspector, inspector);
+  const admitted = admitTree(regions.rightSidebar, inspector, requiredInspector);
+  type Node = ConsoleLayout["rightSidebar"][number];
+  const containsOutputs = (nodes: readonly Node[]): boolean => nodes.some(node => node === "outputs" ||
+    typeof node !== "string" && "container" in node && containsOutputs(node.children));
+  const addOutputs = (nodes: readonly Node[]): readonly Node[] => Object.freeze(nodes.flatMap((node): Node[] =>
+    node === "thread" ? ["outputs", node] : [typeof node !== "string" && "container" in node
+      ? Object.freeze({ ...node, children: addOutputs(node.children) }) : node]));
+  const rightSidebar = admitted && (containsOutputs(admitted) ? admitted : addOutputs(admitted));
   const main = admitTree(regions.main, ["route-content"], ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
   const footer = admitApps(regions.footer, ["connection-status"]);

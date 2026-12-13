@@ -1,7 +1,7 @@
 # Side panel lists
 
 Use these Activity and reply views in the Conversation side panel. They follow
-Console PanelSection, SectionRow, and ListRow patterns for section headings,
+Console Section, and ListRow patterns for section headings,
 counts, notices, row actions, and selection. A bounded Work cut may show a
 lower-bound count without claiming the list is empty. A failed refresh may
 retain the previous accepted rows. Both Running and Pending may show a first

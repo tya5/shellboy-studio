@@ -405,7 +405,7 @@ describe("Conversation right-panel activity", () => {
     await act(async () => settle(t, db));
     const sidebar = el.querySelector(".details")!;
     const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""));
-    expect(headings).toEqual(["Work"]);
+    expect(headings).toEqual(["Running work + held input", "Direct children"]);
     expect(text(sidebar)).not.toContain("This also stops this Run’s shells.");
     expect(text(sidebar)).toContain("test command");
     expect(text(sidebar)).toContain("Please review");
@@ -414,7 +414,7 @@ describe("Conversation right-panel activity", () => {
     await act(async () => settle(t, db));
     expect(el.querySelector('#panel-page-work [data-panel-row-id="exec-1"]')).toBeNull();
     expect(el.querySelector('#panel-page-work [data-panel-row-id="m"]')).toBeNull();
-    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Work"]);
+    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Running work + held input", "Direct children"]);
     model.dispose();
   });
 });
@@ -760,9 +760,9 @@ describe("Conversation", () => {
     act(() => model.setPanelTab("thread"));
     const row = (key: string) => el.querySelector<HTMLElement>(`[data-setting-id="thread.${key}"]`)!;
     const button = (key: string, label: string) => [...row(key).querySelectorAll("button")].find(x => x.textContent === label)!;
-    expect(row("auto_compact_at").textContent).toContain("200000Default");
+    expect(row("auto_compact_at").textContent).toContain("200000");
     expect(row("cwd").textContent).not.toContain("Default");
-    expect(row("spill").textContent).toContain("OffSet for this Thread");
+    expect(row("spill").textContent).toContain("Off");
     act(() => button("cwd", "Change").click());
     const input = row("cwd").querySelector("input")!;
     expect(document.activeElement).toBe(input);
@@ -774,13 +774,13 @@ describe("Conversation", () => {
     expect(call.args).toEqual({ thread_id: "lead", spill: "" });
     const reads = t.calls("thread.get").length;
     await act(async () => { t.ok(call.id, { ...db.details.lead, spill: null, effective_spill: true }); });
-    expect(row("spill").textContent).toContain("OffSet for this Thread");
+    expect(row("spill").textContent).toContain("Off");
     expect(button("spill", "Undo")).toBeUndefined();
     expect(t.calls("thread.get")).toHaveLength(reads);
     db.answered.add(call.id);
     db.details.lead = { ...db.details.lead!, spill: null, effective_spill: true };
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(row("spill").textContent).toContain("OnDefault");
+    expect(row("spill").textContent).toContain("On");
     act(() => button("spill", "Undo").click());
     expect(t.calls("thread.set").at(-1)?.args).toEqual({ thread_id: "lead", spill: "off" });
   });
@@ -811,7 +811,7 @@ describe("Conversation", () => {
       expect(row.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.value).toBe(prefill);
       await act(async () => { action("Save").click(); });
       expect(row.querySelector("input, select")).toBeNull();
-      expect(row.textContent).toContain("Default");
+      expect(row.textContent).not.toContain("Default");
     }
     expect(t.calls("thread.set")).toHaveLength(0);
   });
@@ -824,7 +824,7 @@ describe("Conversation", () => {
     act(() => model.setPanelTab("thread"));
     const row = () => el.querySelector<HTMLElement>('[data-setting-id="thread.max_tokens"]')!;
     expect(row().textContent).toContain(model.t.value("common.notReadable"));
-    expect(row().textContent).toContain("Set for this Thread");
+    expect(row().textContent).toContain("Reset to default");
     expect(row().textContent).not.toContain("Not set");
     act(() => [...row().querySelectorAll("button")].find(b => b.textContent === "Reset to default")!.click());
     const call = t.calls("thread.set").at(-1)!;
@@ -832,10 +832,10 @@ describe("Conversation", () => {
     const readback = { ...db.details.lead!, max_tokens: null, effective_max_tokens: 32768 };
     db.answered.add(call.id);
     await act(async () => { t.ok(call.id, readback); });
-    expect(row().textContent).toContain("Set for this Thread");
+    expect(row().textContent).toContain("Reset to default");
     db.details.lead = readback;
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
-    expect(row().textContent).toContain("Default");
+    expect(row().textContent).not.toContain("Reset to default");
     expect(row().querySelector('[title="32,768"]')?.textContent).toBe("32.8k");
     expect(row().textContent).not.toContain("Undo");
   });
@@ -985,7 +985,7 @@ describe("Recorded usage (#118)", () => {
     const thread = await info(true);
     try {
       const t = thread.model.t.value;
-      const term = [...thread.panel.querySelectorAll('dt')].find(dt => text(dt) === t("series.cacheRate"));
+      const term = [...thread.panel.querySelectorAll('.metric-row > span')].find(dt => text(dt) === t("series.cacheRate"));
       const value = term?.nextElementSibling;
       expect(value).toBeDefined();
       expect(text(value!)).toContain(t("usage.excludedOne"));
