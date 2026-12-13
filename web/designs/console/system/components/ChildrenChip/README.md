@@ -33,3 +33,5 @@ can distinguish confirmed zero running children from an unknown running total. [
 The count may be omitted when Core reports `has_children` without count evidence. Keep the fold icon and localized accessible label; do not substitute a zero.
 
 On the first child-page read, replace the chevron with the small spinner in the same slot (Kendo TreeView loading spinner, #451). Keep the count and disclosure control in place. Do not use this spinner for pagination or background refresh.
+
+The child total and both urgency lanes stay fixed through missing counts and digit changes; loading swaps only the leading mark.

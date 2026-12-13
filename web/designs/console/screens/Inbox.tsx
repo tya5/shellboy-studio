@@ -8,6 +8,7 @@ import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { RequestParties } from "../system/components/RequestParties";
+import { ListDivider } from "../system/components/ListDivider";
 import { QuestionItem } from "../system/components/QuestionItem";
 
 import { computed, useSignal } from "@preact/signals";
@@ -117,8 +118,9 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
   const renderRow = (p: typeof visible[number]) => {
     const summary = p.threadId ? titles.get(p.threadId)?.summary : undefined;
     const count = p.recipient === "human" ? summary?.awaiting_named_count : undefined;
-    const title = (threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable")) + (count === undefined ? "" : ` (${formatCount({ count, exact: summary?.awaiting_named_count_exact !== false })})`);
-    return <QuestionItem key={p.id} title={title} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
+    const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
+    const pendingCount = count === undefined ? undefined : formatCount({ count, exact: summary?.awaiting_named_count_exact !== false });
+    return <QuestionItem key={p.id} title={title} count={pendingCount === undefined ? undefined : String(pendingCount)} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
   };
   const directoryComplete = directory.complete === true;
   const namedGroupsEmpty = groups.every(({ state, items }) => state?.complete === true && items.length === 0);
@@ -134,7 +136,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
         {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")}>
-          <h3>{t("inbox.recipientYou")}{human && <> <small>{formatCount(human.pending)}</small></>}</h3>
+          <ListDivider label={t("inbox.recipientYou")} count={human && formatCount(human.pending)} />
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
@@ -142,7 +144,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         </div> : null}
         {pending.error ? <p role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
-          <h3>{row.name} <small>{formatCount(row.pending)}</small></h3>
+          <ListDivider label={row.name} count={formatCount(row.pending)} />
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}

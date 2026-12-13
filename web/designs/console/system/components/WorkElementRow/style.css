@@ -23,3 +23,9 @@
 .execution-line[data-mark-leading] .execution-line__time{margin-inline-start:auto}
 .execution-line > .work-element-row__icon{display:grid;place-items:center}
 .execution-line__placement-label{position:absolute;inline-size:0;block-size:0;overflow:hidden}
+
+.execution-line:not([data-mark-leading]){grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status) var(--size-stable-elapsed)}
+.execution-line > .work-element-row__state > .st{max-inline-size:100%}
+.execution-line > .work-element-row__state > .st > [data-icon-label]{overflow:hidden;text-overflow:ellipsis}
+.execution-line{grid-template-rows:var(--size-chip-height) auto}
+.execution-line__time,.execution-line > .work-element-row__state{block-size:var(--size-chip-height);line-height:var(--size-chip-height)}

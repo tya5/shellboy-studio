@@ -1,3 +1,4 @@
+import { StableValue } from "../StableValue";
 import { useComputed, type ReadonlySignal } from "@preact/signals";
 import { activityStatusLabel, formatDuration, parseTime } from "../../../../../ui-core/src";
 import type { Translate } from "../../../../../ui-core/src/i18n";
@@ -64,21 +65,20 @@ function displayExecutionCommand(command: string, home?: string): string {
 /** History and Inspector provide different triggers; both render this same execution line. */
 export function ExecutionLine({ facts, t, clock, statusWord = true }: ExecutionLineProps) {
   const start = facts.time?.kind === "elapsed" ? parseTime(facts.time.start) : undefined;
-  const hasTime = facts.time?.kind === "duration" || (start !== undefined && clock !== undefined);
   const leadingStatus = !statusWord && facts.status !== undefined;
   const status = facts.status === undefined ? undefined : <StatusMark shell status={facts.status} label={activityStatusLabel(t, facts.status)} word={statusWord} />;
-  return <span class="execution-line" data-mark-leading={leadingStatus || undefined} data-execution-line="">
+  return <span class="execution-line" data-mark-leading={!statusWord || undefined} data-execution-line="">
     <span class="work-element-row__icon">{leadingStatus ? status : <Icon role={facts.icon} size="small" />}</span>
     <span class="work-element-row__content" data-row-title="" data-icon-label="">{facts.title}</span>
-    {!leadingStatus && status && <span class="work-element-row__state">{status}</span>}
+    {statusWord && <StableValue kind="status" className="work-element-row__state" value={status} />}
     {facts.placement === "foreground" && <span class="execution-line__placement-label" data-section-slot="placement" role="img" aria-label={t("work.foreground")} />}
-    {statusWord && hasTime && <span class="execution-line__time">{facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />}</span>}
-    {(facts.command || facts.placement === "background" || (!statusWord && hasTime)) && <span class="execution-line__facts" data-section-slot="line2">
+    {statusWord && <StableValue kind="elapsed" className="execution-line__time" value={facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />} />}
+    {(facts.command || facts.placement === "background" || (!statusWord)) && <span class="execution-line__facts" data-section-slot="line2">
       <code>{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}</code>
       {facts.placement === "background" && <span data-section-slot="placement" role="img" aria-label={t("work.background")}>
         <Icon role="work.backgroundPlacement" size="small" />
       </span>}
-      {!statusWord && hasTime && <span class="execution-line__time">{facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />}</span>}
+      {!statusWord && <StableValue kind="elapsed" className="execution-line__time" value={facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />} />}
     </span>}
   </span>;
 }

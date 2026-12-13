@@ -28,3 +28,5 @@ Use `onSelect` to dismiss a modal navigation drawer on in-place link activation
 It observes uncancelled, unmodified primary clicks, including keyboard activation.
 Modified or non-primary gestures retain native link behavior and do not dismiss
 the current drawer. The callback does not perform navigation.
+
+The expanded link reserves its count lane before a count exists; compact navigation retains its existing overlay.

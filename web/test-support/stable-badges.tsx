@@ -1,4 +1,18 @@
 import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import type { ShellboyData } from "../data/src";
+import { ConversationHeader } from "../designs/console/system/components/ConversationHeader";
+import { FilterMenu } from "../designs/console/system/components/FilterMenu";
+import { StatusMark } from "../designs/console/system/components/StatusMark";
+import { ThreadGroup } from "../designs/console/system/components/ThreadGroup";
+import { ThreadItem } from "../designs/console/system/components/ThreadItem";
+import { ListDivider } from "../designs/console/system/components/ListDivider";
+import { NavItem } from "../designs/console/system/components/NavItem";
+import { PageHeader } from "../designs/console/system/components/PageHeader";
+import { QuestionItem } from "../designs/console/system/components/QuestionItem";
+import { Section } from "../designs/console/system/section/Section";
+import { ExecutionLine } from "../designs/console/system/components/WorkElementRow";
+import { translator } from "../ui-core/src/i18n";
 import { render } from "preact";
 import { PanelTabs, type PanelTabItem } from "../designs/console/system/components/PanelTabs";
 import "../designs/console/system/tokens/console.css";
@@ -16,16 +30,12 @@ const items: readonly PanelTabItem[] = [
   { id: "thread", label: "Thread", icon: "panel.awaiting_reply" },
 ];
 const box = (node: Element) => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, width, height]; };
-const countText = (node: Element) => {
-  const range = document.createRange();
-  range.selectNodeContents(node);
-  const text = range.getBoundingClientRect();
-  const bounds = node.getBoundingClientRect();
-  const style = getComputedStyle(node);
-  const fits = text.left >= bounds.left && text.right <= bounds.right && node.scrollWidth <= node.clientWidth;
-  return { text: node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
-};
+const t = translator("en");
 const noop = () => {};
+const fold = { open: false, show: "Show", hide: "Hide", showLabel: "Show Threads", hideLabel: "Hide Threads", onToggle: noop };
+const filterData = { owner: signal({ state: "disconnected" }) } as unknown as ShellboyData;
+const longStatus = "Stopped because the owner is waiting for a recovery decision";
+const statusText: typeof t = (key, args) => key === "status.completed" ? longStatus : t(key, args);
 
 // A content update is sampled immediately after Preact publishes it. The fit mode
 // is a public visible outcome; no frame count is assumed for ResizeObserver.
@@ -51,15 +61,51 @@ Object.assign(window, {
     await document.fonts.ready;
     const tabs = root.querySelector('[role="tablist"]')!;
     const sample = () => {
+      const measure = root.querySelectorAll('.panel-tabs-measure .panel-tabs-row');
       return { boxes: [box(tabs), ...Array.from(tabs.children, box), box(root.querySelector("p")!)],
-        mode: tabs.getAttribute("data-labels"),
+        fitWidths: Array.from(measure, node => box(node)[2]), mode: tabs.getAttribute("data-labels"),
         badges: Array.from(tabs.querySelectorAll('[role="tab"]')).slice(0, 2).map(tab => {
           const visible = [...tab.querySelectorAll(".panel-tab-count")].find(node => node.getBoundingClientRect().height > 0);
-          return { count: visible?.textContent ?? null, textLayout: visible && countText(visible), badge: visible && box(visible), icon: box(tab.querySelector("svg")!), tab: box(tab), labelShown: tab.querySelector('.panel-tab-label')!.getBoundingClientRect().width > 0 };
+          return { count: visible?.textContent ?? null, badge: visible && box(visible), icon: box(tab.querySelector("svg")!), tab: box(tab), labelShown: tab.querySelector('.panel-tab-label')!.getBoundingClientRect().width > 0 };
         }) };
     };
     const immediate = sample();
     if (expected) await fitted(tabs, expected);
     return { ...sample(), immediate };
+  },
+  otherSlots: async (value?: number | `${number}+`, wideStatus = false) => {
+    const text = value === undefined ? undefined : String(value);
+    const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
+    const count = value === undefined ? undefined : { kind: typeof value === "number" ? "exact" as const : "lower-bound" as const, n };
+    const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
+      status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: n * 1234567 } : undefined };
+    render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
+      <div data-case="section"><Section t={t} subject="fixture" spec={{ title: "Thread details", state: "ready", count,
+        headingAction: { kind: "action", label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
+          target: { kind: "none" }, value: wideStatus ? { kind: "thread-status", state: "running" } : undefined,
+          line2: { left: { kind: "scope", name: "Owner scope" }, right: value ? { kind: "duration", ms: n * 1234567 } : undefined } }] }} /></div>
+      <div data-case="divider"><ListDivider label="Recipient" count={value} action={<button>Show all</button>} /></div>
+      <div data-case="page"><PageHeader title="Page title" count={wideStatus ? longStatus : text} toolbar={<button>Filter</button>} /></div>
+      <div data-case="band"><ThreadGroup label="Sidebar group" count={text} fold={fold} /></div>
+      <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={value} /></div>
+      <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={n} pendingExact={typeof value === "number"}
+        status="running" statusLabel="Running" age="12m" childrenFold={{ label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: text, awaiting: text, running: text, open: false, onToggle: noop }} /></div>
+      <div data-case="question"><QuestionItem title="Question title" question="Question text" count={text} age="15m" current={false} onClick={noop} /></div>
+      <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
+        status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
+      <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={n} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
+      <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
+      <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
+      <p>Content below the slots</p>
+    </main>, root);
+    await document.fonts.ready;
+    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
+      band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
+      header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
+      history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
+    return Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
+      const group = root.querySelector(`[data-case="${name}"]`)!;
+      return [name, [box(group), ...list.map(selector => box(group.querySelector(selector)!))]];
+    }), ['below', box(root.querySelector('p')!)]]);
   },
 });

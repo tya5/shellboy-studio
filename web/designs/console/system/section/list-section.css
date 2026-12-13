@@ -17,7 +17,7 @@
 .section-value-row dd > * + *,.section-value-note{margin-inline-start:var(--space-8)}
 .section-value-note{color:var(--muted);font:var(--type-caption)}
 
-[data-section-body] [data-row-family="list"] .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
+[data-section] > [data-section-body] > [data-row-family="list"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
 [data-section-body] .section-r0-line{inline-size:100%}
 [data-section-body] .panel-list-subtitle{flex:1}
 [data-section-body][data-reserved-control] > [data-row-family="list"]:not([data-has-row-control]){padding-inline-end:calc(var(--size-touch) + var(--space-4))}
@@ -54,3 +54,8 @@
 
 [data-section-slot="continuation-lane"] > [data-section-slot="show-all"]{inline-size:100%}
 .section-drill-in-cue{display:flex;flex:none;margin-inline-start:auto}
+
+/* Values never participate in sizing the title beside them. */
+.section-title > h3 > span:first-child{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.section-r0-line > [data-stable-value]{margin-inline-start:auto}
+[data-section-body] .panel-list-value{inline-size:var(--size-stable-status);overflow:hidden;text-overflow:ellipsis}

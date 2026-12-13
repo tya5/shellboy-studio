@@ -1,3 +1,4 @@
+import "./style.css";
 import { effect } from "@preact/signals-core";
 import type { ShellboyData } from "../../../../../data/src";
 import { ThreadHeadings } from "../../../../../ui-core/src/headings";
@@ -34,11 +35,11 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
   const [method, setMethod] = useState<"keyboard" | "pointer">("pointer");
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  return <><Button variant="ghost" icon label={count ? `${label} (${count})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
+  return <><Button variant="ghost" icon class="filter-menu-trigger" label={count ? `${label} (${count})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
     if (!isMenuOpenKey(event.key)) return;
     event.preventDefault();
     if (!open) { setMethod("keyboard"); setOpen(true); }
   }} onClick={e => { setMethod(e.detail === 0 ? "keyboard" : "pointer"); setOpen(!open); }}>
-    <Icon role="sidebar.filter" size="small" />{count ? <span data-icon-label="">{count}</span> : null}
+    <Icon role="sidebar.filter" size="small" />{count > 0 && <span class="filter-menu-count" aria-hidden="true">{count}</span>}
   </Button><Menu open={open} anchor={trigger.current} returnFocusTo={trigger.current} openMethod={method} id={`${id}-filters`} labelledBy={`${id}-trigger`} entries={items} onClose={() => setOpen(false)} /></>;
 }
