@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
 import { render, type VNode } from "preact";
@@ -8,8 +9,8 @@ import { expect, expectTypeOf, it } from "vitest";
 import { details, pendingReply, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
-import { sectionRow } from "../system/components/Section";
-import { readOnlyRow } from "../system/components/ListRow";
+import { translator } from "../../../ui-core/src/i18n";
+import type { ListRowSpec } from "../system/section/spec";
 
 import type { InspectorPart } from "../screens/inspector-layout";
 
@@ -17,12 +18,12 @@ import { InspectorTab, conversationInspectorLayout, type ThreadPart } from "../s
 
 it("passes an exact Thread context to independently ordered parts", () => {
   expectTypeOf<VNode>().not.toMatchTypeOf<ReturnType<ThreadPart>>();
-  expectTypeOf<VNode>().not.toMatchTypeOf<import("../system/components/Section").SectionListRow>();
+  expectTypeOf<VNode>().not.toMatchTypeOf<ListRowSpec>();
   const host = document.createElement("div");
   const owner = { endpoint: "fixture" };
   const context = { owner, threadId: "thread-b" };
-  const part = (name: string): ThreadPart => context => ({ subject: name, title: `${name}: ${context.threadId}` });
-  const parts = { work: part("Work"), "direct-children": part("Direct children") };
+  const part = (subject: "work" | "direct-children", name: string): ThreadPart => context => ({ subject, t: translator("en"), spec: { title: `${name}: ${context.threadId}`, state: "ready", rows: [] } });
+  const parts = { work: part("work", "Work"), "direct-children": part("direct-children", "Direct children") };
   act(() => render(<InspectorTab context={context} sections={conversationInspectorLayout.work} parts={parts} />, host));
   expect([...host.querySelectorAll("h3")].map(row => row.textContent)).toEqual(["Work: thread-b", "Direct children: thread-b"]);
   act(() => render(<InspectorTab context={context} sections={["direct-children"]} parts={parts} />, host));
@@ -108,13 +109,13 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     act(() => f.t.ok(call.id, answer.result));
     await published(host, bFact);
     expect(host.textContent).toContain(bFact);
+    expectSectionAnatomy(host, 1);
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
       const find = (label: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label);
-      expect(find(f.model.t.value("panel.attachmentsMore"))).toBeUndefined();
-      act(() => find(f.model.t.value("panel.showList"))?.click());
-      const more = find(f.model.t.value("panel.attachmentsMore"));
+      expect(host.querySelector("[data-section-slot=show-all]")).toBeNull();
+      const more = find(f.model.t.value("section.showMore"));
       expect(more).toBeDefined();
       expect(host.textContent).not.toContain("B continued execution");
       act(() => more?.click());
@@ -187,7 +188,7 @@ it("switches the standalone Usage lease to B while Conversation A stays selected
 });
 
 
-it("offers a named Requests continuation without admitting a card until it has a fact", async () => {
+it("offers a named Requests continuation without inventing hidden rows", async () => {
   const f = await fixtureModel({ ownerResponds: () => true, configure(db) {
     db.threads.other = summary("other", { title: "Thread B" });
     db.details.other = details("other");
@@ -208,15 +209,12 @@ it("offers a named Requests continuation without admitting a card until it has a
   const card = () => host.querySelector(`section[aria-label="${label}"]`);
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["thread-requests"]} runtime={runtime} />, host));
+    expect(card()).toBeNull();
+    await published(host, f.model.t.value("section.showMore"));
     expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
-    const overflow = f.model.t.value("panel.showList");
-    await published(host, overflow);
-    expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
-    const find = (name: string) => [...card()?.querySelectorAll("button") ?? []].find(button => buttonAccessibleName(button) === name);
-    expect(find(more)).toBeUndefined();
-    act(() => find(overflow)?.click());
-    const continuation = find(more);
-    expect(continuation).toBeDefined();
+    expect(card()?.querySelector("[data-section-slot=show-all]")).toBeNull();
+    const continuation = card()?.querySelector<HTMLButtonElement>("[data-section-slot=continuation]");
+    expect(continuation?.textContent).toBe(more);
     act(() => continuation?.click());
     await published(host, "B continued duty");
     expect(card()?.textContent).toContain("B continued duty");
@@ -275,7 +273,7 @@ it("keeps Work loading and failure distinct from accepted empty", async () => {
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("common.loading"));
     expect(section()?.textContent).not.toContain(t("panel.emptyList"));
     act(() => f.t.ownerError(call.id, "internal", "Work unavailable"));
-    await published(host, t("activity.listReadFailed"));
+    await published(host, t("section.readFailed"));
     expect(section()?.textContent).not.toContain(t("panel.emptyList"));
     const next = f.t.request("status", isWork);
     act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
@@ -291,22 +289,25 @@ it("keeps Work loading and failure distinct from accepted empty", async () => {
 it("keeps a named list open when its subject labels change", () => {
   const host = document.body.appendChild(document.createElement("div"));
   const context = { owner: { endpoint: "fixture" }, threadId: "lead" };
-  const parts = (title: string, back: string): { outputs: ThreadPart } => ({ outputs: () => [{ subject: "artifacts", title,
-    list: { id: "artifacts", rows: Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: String(i), title: `Report ${i + 1}`, target: readOnlyRow })),
-      count: 6, showAll: n => `Show all (${n})`, back } }, { subject: "attachments", title: "Attachments" }] });
-  const draw = (title: string, back: string) => act(() => render(<InspectorTab context={context} sections={["outputs"]} parts={parts(title, back)} />, host));
+  const draw = (title: string, lang: "en" | "ja") => {
+    const t = translator(lang);
+    const outputs: ThreadPart = () => [{ subject: "attachments", t, spec: { title, state: "ready", rows:
+      Array.from({ length: 6 }, (_, i): ListRowSpec => ({ family: "list", id: String(i), title: `Report ${i + 1}`, mark: { kind: "icon", icon: "panel.attachment" }, target: { kind: "none" } })),
+      count: { kind: "exact", n: 6 } } }, { subject: "direct-children", t, spec: { title: "Direct children", state: "ready", rows: [] } }];
+    act(() => render(<InspectorTab context={context} sections={["outputs"]} parts={{ outputs }} />, host));
+  };
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
   try {
-    draw("Artifacts", "Back");
-    act(() => button("Show all (6)")!.click());
+    draw("Artifacts", "en");
+    act(() => button(translator("en")("panel.showAll", { n: 1 }))!.click());
     expect(host.textContent).toContain("Report 6");
-    draw("成果物", "戻る");
+    draw("成果物", "ja");
     expect(host.textContent).toContain("Report 6");
-    expect(host.textContent).not.toContain("Attachments");
-    act(() => button("戻る")!.click());
+    expect(host.textContent).not.toContain("Direct children");
+    act(() => button(translator("ja")("panel.listBack"))!.click());
     expect(host.textContent).not.toContain("Report 6");
-    expect(host.textContent).toContain("Attachments");
-    expect(document.activeElement).toBe(button("Show all (6)"));
+    expect(host.textContent).toContain("Direct children");
+    expect(document.activeElement).toBe(button(translator("ja")("panel.showAll", { n: 1 })));
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
@@ -320,10 +321,10 @@ it("opens only negotiated Output subjects and settles the held first read", asyn
     act(() => render(<ConversationInspectorParts context={f.data.threadContext("lead")} sections={["outputs"]}
       runtime={{ model: f.model, shown: true, visible: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
     const call = await first;
-    await published(host, t("panel.attachmentsLoading"));
+    await published(host, t("common.loading"));
     expect(subject(t("artifact.band"))).toBeNull();
     act(() => f.t.ok(call.id, { thread_id: "lead", items: [], next_cursor: null }));
-    await published(host, t("panel.empty.attachments"));
+    await published(host, t("panel.emptyList"));
     expect(subject(t("artifact.band"))).toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });

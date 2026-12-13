@@ -1,7 +1,7 @@
 # PageHeader
 
 - **Use for:** The top of a page or SubView pane: its one title-role heading, an optional one-line description, page actions at the end of the title row, and an optional toolbar row (search field with a leading icon, ButtonGroup choices, ghost Buttons, then the result count).
-- **Do not use for:** Use the application header (top bar) for the breadcrumb and window-level actions, Section for a subject inside the page, and SettingRow for one setting. A SubView pane never adds a second title: the view's own name lives in the header breadcrumb.
+- **Do not use for:** Use the application header (top bar) for the breadcrumb and window-level actions, Section for a subject inside the page, and typed Property editor for one setting. A SubView pane never adds a second title: the view's own name lives in the header breadcrumb.
 - **Why:** Design system v2 structure levels: one page title per page, aligned to the page perimeter, with actions and filters in fixed places so every page reads the same way.
 - **Source:** [WAI-ARIA APG Toolbar](https://www.w3.org/WAI/ARIA/apg/patterns/toolbar/), [Material 3 Top app bar (medium and large)](https://m3.material.io/components/top-app-bar/overview), [Apple HIG Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
 

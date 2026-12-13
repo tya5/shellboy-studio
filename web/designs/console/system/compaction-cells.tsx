@@ -1,4 +1,4 @@
-import { CompactValue } from "../system/components/CompactValue";
+import { CompactValue } from "./components/CompactValue";
 import { formatNumber, formatTokens, type CompactionEvent, type Translate } from "../../../ui-core/src";
 
 const kinds = new Map<string, Parameters<Translate>[0]>([

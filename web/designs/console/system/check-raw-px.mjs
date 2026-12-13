@@ -44,6 +44,31 @@ export function rawPixels(css, file) {
   return found;
 }
 
+// CSS Color named colors (transparent and currentColor are structural, not theme hues).
+const NAMED_COLORS = new Set(`aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(" "));
+
+/** Component declarations must use theme tokens, including inside gradients and mixes. */
+export function rawColors(css, file) {
+  const found = [];
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const block of text.matchAll(/\{([^{}]*)\}/g)) {
+    for (const declaration of block[1].split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon < 0) continue;
+      const property = declaration.slice(0, colon).trim();
+      const value = declaration.slice(colon + 1).replace(/url\([^)]*\)/g, "");
+      const unquoted = value.replace(/"[^"\n]*"|'[^'\n]*'/g, "");
+      for (const word of unquoted.matchAll(/(?<![\w#-])[a-z]+(?![\w-])/gi)) {
+        if (NAMED_COLORS.has(word[0].toLowerCase())) found.push(`${file} ${property} ${word[0]}`);
+      }
+      for (const token of value.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi)) {
+        found.push(`${file} ${property} ${token[0]}`);
+      }
+    }
+  }
+  return found;
+}
+
 function readAllowlist(path) {
   return readFileSync(path, "utf8").split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"))
     .map((line) => line.split(/\s+/).join(" "));
@@ -60,10 +85,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("--list")) { console.log(found.join("\n")); process.exit(0); }
   const allowed = count(readAllowlist(join(here, "raw-px-allowlist.txt")));
   const seen = count(found);
-  const added = [...seen].flatMap(([key, n]) => Array(Math.max(0, n - (allowed.get(key) ?? 0))).fill(key));
+  const added = [...seen].flatMap(([key, n]) => {
+    const legacy = key.startsWith("section/") ? 0 : (allowed.get(key) ?? 0);
+    return Array(Math.max(0, n - legacy)).fill(key);
+  });
   const gone = [...allowed].flatMap(([key, n]) => Array(Math.max(0, n - (seen.get(key) ?? 0))).fill(key));
   if (added.length) console.error(`Raw px values outside the token files. Use a token (README "Layout contract"):\n  ${added.join("\n  ")}`);
   if (gone.length) console.error(`Fixed offenders still listed. Remove them from raw-px-allowlist.txt:\n  ${gone.join("\n  ")}`);
-  if (added.length || gone.length) process.exit(1);
+  const colors = ["components", "section"].flatMap(dir => walk(join(here, dir))).sort().flatMap(path => rawColors(readFileSync(path, "utf8"), relative(here, path)));
+  if (colors.length) console.error(`Use theme tokens instead of raw component colors:\n  ${colors.join("\n  ")}`);
+  if (added.length || gone.length || colors.length) process.exit(1);
   console.log(`raw px check: ok (${found.length} allowlisted offenders left)`);
 }

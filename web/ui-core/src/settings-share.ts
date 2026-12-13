@@ -141,7 +141,10 @@ const displayName = (name: string) => sensitive(name) ? MASK : name;
 const displayField = (path: string[]) => fieldOf(path.map(displayName));
 const secretKey = (key: string) => /(?:^|[_-])(?:password|secret|token|authorization|credentials|api[_-]key)(?:$|[_-])|^cookie$/i.test(key);
 
-function previewValue(value: unknown, path: string[]): unknown {
+export type ConfigPreviewValue = string | number | boolean | null | undefined | readonly ConfigPreviewValue[]
+  | { readonly [key: string]: ConfigPreviewValue };
+
+function previewValue(value: unknown, path: string[]): ConfigPreviewValue {
   if (value === undefined) return undefined;
   const insideConnection = path[0] === "connections" && path.length >= 3;
   if (path.some(sensitive) || (insideConnection && CONNECTION_SECRETS.some(({ key }) => key === path[2]))
@@ -149,7 +152,7 @@ function previewValue(value: unknown, path: string[]): unknown {
   if (Array.isArray(value)) return value.map(item => previewValue(item, path));
   const obj = table(value);
   if (obj) return Object.fromEntries(Object.entries(obj).map(([key, item]) => [displayName(key), previewValue(item, [...path, key])]));
-  if (typeof value !== "string") return value;
+  if (typeof value !== "string") return value === null || typeof value === "boolean" || typeof value === "number" ? value : undefined;
   if (sensitive(value)) return MASK;
   if (insideConnection && path[2] === "base_url") {
     try {
@@ -194,7 +197,7 @@ export function settingsPreview(imported: ImportedSettings, facts: ConfigFacts, 
   const write = (value: unknown, path: string[], wholeConnection = false) => {
     planned.push({ value, scope: { sourcePath: path, label: displayField(path), wholeConnection } });
   };
-  const rows: { field: string; before: unknown; value: unknown }[] = [];
+  const rows: { field: string; before: ConfigPreviewValue; value: ConfigPreviewValue }[] = [];
   const candidateRoutes = [];
   const warnings: { name: string; url: string; source: "stored" | "env" | "custom"; routing: typeof rows }[] = [];
   const added: string[] = [], replaced: string[] = [], connectionNames: string[] = [];

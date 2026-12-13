@@ -1,10 +1,10 @@
 # Settings
 
-Settings are grouped into discoverable sections. Search matches section and setting copy in English and Japanese; opening a result navigates to that section. Sections contain cards, with each editable SettingRow placing its name and explanation beside its control.
+Settings are grouped into discoverable sections. Search matches section and setting copy in English and Japanese; opening a result navigates to that section. Sections contain cards, with typed Property rows placing names and explanations beside their value editors.
 
 Choose an option to save immediately. A connection/model choice writes both keys atomically in one request and Undo restores both keys. Other settings write one key. Text is written on Enter or when leaving the field. The value shown remains the value returned by the next existing config read; pending UI state is limited to the write in flight. Each row says whether the Core result applies now or after the owner restarts. A successful write offers one immediate Undo that writes the previous value through the same operation. Refusal and conflict reasons stay with their row; the UI displays the Core reread, not an optimistic value.
 
-Do not use drafts, multi-field saves, review/diff bands, config caches, polling, manual reload, or per-field reset-to-default actions. Use Section cards for settings controls, and FactList only for read-only facts.
+Do not use drafts, multi-field saves, review/diff bands, config caches, polling, manual reload, or per-field reset-to-default actions. Use [typed Sections](../section/README.md) for settings values. Add a typed editor only to an editable Property; keep independent workflows outside the Section.
 
 References: Orca settings (`stablyai/orca` at `a6f32d2`, `components/settings`, and `orca.dev/docs/settings`); VS Code settings; macOS System Settings.
 
@@ -14,7 +14,7 @@ All sections share the same owner snapshot. Settings and the open Conversation m
 
 ## Value-as-trigger rule (#369)
 
-Use a frame-free selection button for a setting whose current value opens a picker: show the current value plus a persistent trailing down chevron. Keep the icon and text in one target, with the shared ghost hover and keyboard-focus treatments and touch sizing. The pointer cursor is supplemental, not the cue. Only choices that open from their value receive this indicator; read-only facts stay plain, and separate Change actions or already-visible controls keep their own treatment. See [SettingRow](../components/SettingRow/README.md) for ownership and boundaries.
+Use a frame-free selection button for a setting whose current value opens a picker: show the current value plus a persistent trailing down chevron. Keep the icon and text in one target, with the shared ghost hover and keyboard-focus treatments and touch sizing. The pointer cursor is supplemental, not the cue. Only choices that open from their value receive this indicator; read-only facts stay plain, and separate Change actions or already-visible controls keep their own treatment. The [Section owner](../section/README.md) selects the typed Property editor; [ModelPicker](../components/ModelPicker/README.md) owns the value-button treatment.
 
 - [Apple HIG: Pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) distinguishes a selection control that shows the current choice from a menu of actions. Studio borrows the visible current choice and trailing arrow, not the OS frame or native menu behavior.
 - [Apple HIG: Pull-down buttons](https://developer.apple.com/design/human-interface-guidelines/pull-down-buttons) distinguishes a menu of commands from a value selector and cautions that an ellipsis is less discoverable. Studio uses a down chevron, not a More icon or a right-facing navigation arrow.
@@ -22,6 +22,6 @@ Use a frame-free selection button for a setting whose current value opens a pick
 
 ### Inventory at `d2600bc9`
 
-- **Shared value-button triggers:** Settings > Index > embedding model (`embedding.connection` and `embedding.model`), and Settings > General > default model (`default_connection` and `default_model`). Both use `ConnectionModelRow` -> `ModelChooser`; when configured, the current connection/model is the entire visible trigger. The same shared treatment covers an unconfigured selector without changing its existing action copy.
+- **Shared value-button triggers:** Settings > Index > embedding model (`embedding.connection` and `embedding.model`), and Settings > General > default model (`default_connection` and `default_model`). Both use the `config-model` Property editor and the shared model chooser; when configured, the current connection/model is the entire visible trigger. The same shared treatment covers an unconfigured selector without changing its existing action copy.
 - **Already signaled:** Conversation Composer model / effort opens the picker from a value and already carries the down chevron. In the picker and General, effort presets are explicit choices; Other has an explicit action or field. Settings > Connections details, Compaction, Storage, and Index options use fields or visible choices; Appearance, startup/update, and retained-budget controls use explicit choices or fields. Core controls, Guides registration and connection/share operations are labeled actions, not values masquerading as text.
 - **Read text with a separate action:** Thread Settings working folder, instruction file, name, and run/owner overrides use an explicit Change action where editable; saved paths and inherited/default summaries are not the editor trigger. Thread/Composer file browsing, guide registration paths, and the New App folder entry use explicit inputs/actions or a browse button, not a plain current-value trigger. Values on invalid/read-only config are facts, not controls.

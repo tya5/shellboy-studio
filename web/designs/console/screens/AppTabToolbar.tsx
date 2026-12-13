@@ -14,7 +14,7 @@ export function AppTabToolbar({ model, tab }: { model: AppModel; tab: OpenApp })
   const trigger = useRef<HTMLButtonElement>(null);
   const [compact, setCompact] = useState(false);
   const [open, setOpen] = useState(false);
-  const text = tab.query ? `${tab.title}: ${Object.values(tab.params).join(" · ")}` : tab.title;
+  const text = tab.query ? `${tab.title}: ${Object.values(tab.params).join(", ")}` : tab.title;
   useLayoutEffect(() => {
     const row = bar.current!, label = title.current!, buttons = actions.current!;
     const measure = () => {

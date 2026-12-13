@@ -4,10 +4,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { fieldOf, type AppModel } from "../../../ui-core/src";
 import { displayCommand, parseCommand } from "../../../ui-core/src/command-argv";
 import { Button } from "../system/components/Button";
-import { FactList } from "../system/components/FactList";
+import { Section } from "../system/section/Section";
+import type { PropertyRowSpec } from "../system/section/spec";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { SettingRow } from "../system/components/SettingRow";
 import type { Translate } from "../../../ui-core/src/i18n";
 
 const templates = {
@@ -82,28 +82,33 @@ export function AgentConnectionCheck({ t, state, reply, checkFeedback, replyFeed
   const launch = state.kind === "result" ? state.launch : undefined;
   const busy = state.kind === "checking" || reply === "pending";
   const checkLabel = t("agentConnection.check");
+  const fact = (id: string, label: string, name: string): PropertyRowSpec => ({ family: "property", id, label, value: { kind: "scope", name } });
   const result = state.kind === "checking" ? <span role="status">{t("agentConnection.checking")}</span> :
-        launch?.kind === "cannotStart" ? <Notice tone="bad">{t("agentConnection.cannotStart", { explanation: launch.explanation })}</Notice> :
-        launch?.kind === "incompatible" ? <Notice tone="bad">{launch.version === undefined ? t("agentConnection.unsupportedProtocol") : t("agentConnection.incompatible", { version: launch.version })}</Notice> :
-        launch?.kind === "ready" ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
-          { label: t("agentConnection.canStart"), value: t("agentConnection.yes") },
-          { label: t("agentConnection.login"), value: t(`agentConnection.login.${launch.login}`) },
-          ...(launch.cwdChange === false ? [{ label: t("threadSettings.cwd"), value: t("agentConnection.cwdUnsupported") }] : []),
-          ...(launch.canResume ? [{ label: t("agentConnection.capabilities"), value: t("agentConnection.resume") }] : []),
-        ]} /></div> : undefined;
+    launch?.kind === "cannotStart" ? <Notice tone="bad">{t("agentConnection.cannotStart", { explanation: launch.explanation })}</Notice> :
+    launch?.kind === "incompatible" ? <Notice tone="bad">{launch.version === undefined ? t("agentConnection.unsupportedProtocol") : t("agentConnection.incompatible", { version: launch.version })}</Notice> :
+    launch?.kind === "ready" ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("config.connectionCheck"), state: "ready", rows: [
+      fact("start", t("agentConnection.canStart"), t("agentConnection.yes")),
+      fact("login", t("agentConnection.login"), t(`agentConnection.login.${launch.login}`)),
+      ...(launch.cwdChange === false ? [fact("cwd", t("threadSettings.cwd"), t("agentConnection.cwdUnsupported"))] : []),
+      ...(launch.canResume ? [fact("resume", t("agentConnection.capabilities"), t("agentConnection.resume"))] : []),
+    ] }} /></div> : undefined;
   const feedback = state.kind === "result" && state.authLabel !== undefined
     ? <>{result}<div class="caption muted">{state.authLabel}</div></>
     : result;
   return <>
-    <SettingRow layout="check" label={t("config.connectionCheck")} description={t("agentConnection.checkHelp")}
-      control={<Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button>}
-      feedback={checkFeedback ?? feedback} />
-    {(launch?.kind === "ready" || reply || replyFeedback) && onTryReply && <SettingRow layout="check" label={t("agentConnection.replyTest")} description={t("agentConnection.quota")}
-      control={launch?.kind === "ready" ? <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button> : undefined}
-      feedback={replyFeedback ?? (reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
-        : reply ? <div role="status"><FactList missing={t("agentConnection.login.unknown")} facts={[
-          { label: t("agentConnection.reply.fact"), value: t(`agentConnection.reply.${reply}`), tone: reply === "received" ? undefined : "bad" },
-        ]} /></div> : undefined)} />}
+    <div class="stack" role="region" aria-label={t("config.connectionCheck")}>
+      <div class="band"><div><strong>{t("config.connectionCheck")}</strong><p class="muted caption">{t("agentConnection.checkHelp")}</p></div>
+        <Button variant="primary" disabled={disabled || busy} onClick={onCheck}>{checkLabel}</Button></div>
+      {checkFeedback ?? feedback}
+    </div>
+    {(launch?.kind === "ready" || reply || replyFeedback) && onTryReply && <div class="stack" role="region" aria-label={t("agentConnection.replyTest")}>
+      <div class="band"><div><strong>{t("agentConnection.replyTest")}</strong><p class="muted caption">{t("agentConnection.quota")}</p></div>
+        {launch?.kind === "ready" && <Button variant="ghost" disabled={disabled || busy} onClick={onTryReply}>{t("agentConnection.tryReply")}</Button>}</div>
+      {replyFeedback ?? (reply === "pending" ? <span role="status">{t("agentConnection.reply.pending")}</span>
+        : reply ? <div role="status"><Section t={t} subject="agent-check" spec={{ title: t("agentConnection.replyTest"), state: "ready", rows: [
+          { family: "property", id: "reply", label: t("agentConnection.reply.fact"), value: { kind: "agent-reply", outcome: reply } },
+        ] }} /></div> : undefined)}
+    </div>}
   </>;
 }
 

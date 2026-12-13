@@ -1,29 +1,24 @@
+import { Fragment } from "preact";
 import { subviewScrollport } from '../system/owned-scrollport';
 import { Instructions } from "./Instructions";
 import { SettingsLocations } from "./SettingsLocations";
 import { CoreSettings } from "./CoreSettings";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { GuideSourcesSettings, guideSearchRows } from "./GuideRegistration";
-import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, CONFIG_FIELDS, fieldOf, formatRoute, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_CONFIG, DEFAULT_RETAINED_BYTES, RETAINED_MIB, parseRetainedBudgetMiB, fieldOf, formatRoute, isHidden, settingsSection, SETTINGS_SECTIONS, valueAt, translator, type ConfigKey, type MessageKey, type DesignContext, type SettingsSection } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { CopyButton } from "../system/components/CopyButton";
-import { EffortControl } from "../system/components/ModelPicker/EffortControl";
-import { Field } from "../system/components/Field";
-import { SettingRow } from "../system/components/SettingRow";
-import { FactList, type Fact } from "../system/components/FactList";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { PairingQr } from "../system/components/PairingQr";
-import { Section } from "../system/components/Section";
+import { Section as TypedSection } from "../system/section/Section";
+import type { ListRowSpec, PropertyRowSpec, PropertyValue } from "../system/section/spec";
 import { SubView } from "../system/components/SubView";
 import { Icon, type IconRole } from "../system/components/Icon";
 import { AppearanceChoices, appearanceSearchRows } from "./Appearance";
 import { StudioUpdates } from "./StudioUpdates";
 import { LoginStartup } from "./LoginStartup";
-import { ListRow, rowButton } from "../system/components/ListRow";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { SettingsShare } from "./SettingsShare";
-import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConnectionModelRow, ConfigControl, ConfigPanel, SettingFeedback, configRowValue, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
+import { connectionSettings, ConnectionDetail, ConnectionActionSurface, ConfigPanel, settingFeedbackSpec, receiptLabel, type ConnectionConfirmation } from "./SettingsConfig";
 
 import { settingSearch, type SettingSearch } from "./setting-search";
 
@@ -73,8 +68,8 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   const facts = model.config.read.value.value;
   const editable = canEdit && !model.config.read.value.error && facts?.file.valid === true;
   const pendingSettingFocus = model.pendingSettingFocus.value;
-  const config = facts?.file.values ?? facts?.loaded.values;
-  const connectionNames = canEdit && !model.config.read.value.error ? Object.keys(config?.connections ?? {}) : [];
+  const fileConfig = facts?.file.values ?? facts?.loaded.values;
+  const connectionNames = canEdit && !model.config.read.value.error ? Object.keys(fileConfig?.connections ?? {}) : [];
   const settings = connectionSettings(connectionNames, editable);
   const targetSetting = settings.find(setting => setting.settingId === pendingSettingFocus);
   const activeConnection = connectionNames.includes(selectedConnection ?? "") ? selectedConnection : undefined;
@@ -128,38 +123,62 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       rows.set(section, list);
       return { settingId, label: t(key) };
     };
-    const fileFact = (keyLabel: MessageKey, key: ConfigKey, noteKey?: MessageKey): Fact => {
-      const props = search(key, keyLabel, noteKey ? [noteKey] : []);
-      const { label } = props;
-      const note = noteKey ? t(noteKey) : undefined;
-      const spec = CONFIG_FIELDS[key];
-      const path = key.split(".");
-      if (spec && editable) return { ...props, note, control: <ConfigControl model={model} path={path} label={label} spec={spec} /> };
-      const value = spec && facts ? configRowValue(t, facts, path) : undefined;
-      return { ...props, note, ...(value !== undefined ? { value } : {}) };
-    };
     const missing = t("common.notReadable");
-    const defaultConnection = valueAt(facts?.file.values, ["default_connection"]);
-    const effortPath = typeof defaultConnection === "string" ? ["connections", defaultConnection, "default_effort"] : undefined;
-    const effortLabel = t("set.models.defaultEffort");
-    const effortValue = effortPath ? valueAt(facts?.file.values, effortPath) : undefined;
-    const effortProps = section === "general" ? search("default-effort", "set.models.defaultEffort", ["set.models.effortNote"]) : { label: effortLabel };
-    const effort: Fact = effortPath && editable
-      ? { ...effortProps, note: t("set.models.effortNote"), control: <div class="stack"><EffortControl revealOther label={effortLabel} value={typeof effortValue === "string" ? effortValue : ""} reset={model.config.fieldError.value?.field === fieldOf(effortPath) ? model.config.fieldError.value : undefined} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={model.config.fieldSaving.value} disabledReason={t("activity.actionPending")} onSelect={(value) => void model.config.saveField(effortPath, value, "text")} onCommit={(value) => void model.config.saveField(effortPath, value, "text")} /><SettingFeedback model={model} paths={[effortPath]} /></div> }
-      : { ...effortProps, ...(effortPath && facts ? { value: configRowValue(t, facts, effortPath) } : {}) };
+    const config = model.config;
+    const value = (path: readonly string[]): PropertyValue => {
+      const raw = valueAt(facts?.file.values ?? facts?.loaded.values, path);
+      return { kind: "scope", name: typeof raw === "string" ? raw : t(isHidden(raw) ? "config.hiddenValue" : facts ? "config.notSet" : "common.notReadable") };
+    };
+    const configRow = (key: string, label: MessageKey, path: readonly string[], note?: MessageKey): PropertyRowSpec => ({
+      family: "property", id: key, ...search(key, label, note ? [note] : []), value: value(path),
+      help: note ? { id: `${key}-help`, text: t(note) } : undefined,
+    });
+    const modelRows = (path: readonly string[], modelPath: readonly string[], modelLabel: MessageKey, chooserLabel: MessageKey, note: MessageKey): PropertyRowSpec[] => {
+      const row = configRow(fieldOf(modelPath), modelLabel, modelPath, editable || path.length > 1 ? note : undefined);
+      if (!editable) return [configRow(fieldOf(path), "set.models.defaultConn", path), row];
+      const fileValues = () => config.read.value.value?.file.values;
+      const text = (path: readonly string[]) => { const raw = valueAt(fileValues(), path); return typeof raw === "string" ? raw : ""; };
+      return [{ ...row, editor: { kind: "config-model", chooserLabel: t(chooserLabel), owner: model.data.owner, ops: model.ops,
+        disabled: config.fieldSaving.value, readConnections: () => Object.keys(fileValues()?.connections ?? {}).sort(),
+        readChoice: () => ({ connection: text(path), model: text(modelPath) }),
+        change: next => void config.saveModelPair(path, modelPath, next.connection, next.model),
+      }, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];
+    };
+    const loadingConfig = canEdit && config.read.value.loading && !facts && !config.read.value.error;
+    const configState = loadingConfig ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : config.read.value.error ? "stale" : "ready";
 
     switch (section) {
       case "core": return <CoreSettings model={model} />;
-      case "general":
-        return <><Section title={t("set.models.defaults")}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
-            ...(editable ? [{ ...search("default_model", "set.models.defaultModel", ["set.models.modelNote"]), note: t("set.models.modelNote"), control: <ConnectionModelRow model={model} path={["default_connection"]} modelPath={["default_model"]} label={t("set.models.defaultConn")} /> }] : [fileFact("set.models.defaultConn", "default_connection"), fileFact("set.models.defaultModel", "default_model")]),
-            effort,
-            {
-              ...fileFact("set.coreLanguage", "ui.language", "set.coreLanguageNote"),
-              note: <>{t("set.coreLanguageNote")} <a class="nav-link" href={formatRoute({ view: "settings", section: "appearance" })}>{t("set.section.appearance")}</a></>,
-            },
-          ]} /></ConfigPanel></Section><SettingsLocations model={model}
-            config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} /></>;
+      case "general": {
+        const defaultConnection = valueAt(facts?.file.values, ["default_connection"]);
+        const effortPath = typeof defaultConnection === "string" ? ["connections", defaultConnection, "default_effort"] : undefined;
+        const effortValue = effortPath && valueAt(facts?.file.values, effortPath);
+        const effortRow = configRow("default-effort", "set.models.defaultEffort", effortPath ?? ["default_effort"], "set.models.effortNote");
+        const rejection = config.fieldError.value;
+        const effort: PropertyRowSpec = effortPath && editable ? { ...effortRow, editor: { kind: "config-effort",
+          current: typeof effortValue === "string" ? effortValue : "", disabled: config.fieldSaving.value,
+          rejection: rejection?.field === fieldOf(effortPath) ? rejection : undefined,
+          change: next => void config.saveField(effortPath, next, "text"),
+        }, feedback: settingFeedbackSpec({ model, paths: [effortPath] }) } : effortRow;
+        const languagePath = ["ui", "language"];
+        const languageRow = configRow("ui.language", "set.coreLanguage", languagePath, "set.coreLanguageNote");
+        const languageValue = valueAt(facts?.file.values, languagePath);
+        const coreLanguage: PropertyRowSpec = { ...languageRow,
+          help: { ...languageRow.help!, link: { href: formatRoute({ view: "settings", section: "appearance" }), label: t("set.section.appearance") } },
+          editor: editable ? { kind: "config-choice", current: typeof languageValue === "string" ? languageValue : undefined,
+            choices: ["en", "ja"], disabled: config.fieldSaving.value,
+            change: next => void config.saveField(languagePath, next, "choice"),
+          } : undefined,
+          feedback: editable ? settingFeedbackSpec({ model, paths: [languagePath] }) : undefined,
+        };
+        return <>
+          {!loadingConfig && <ConfigPanel model={model}>{null}</ConfigPanel>}
+          <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.models.defaults"), state: configState, rows: [
+            ...modelRows(["default_connection"], ["default_model"], "set.models.defaultModel", "set.models.defaultConn", "set.models.modelNote"), effort, coreLanguage,
+          ] }} />
+          <SettingsLocations model={model} config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} />
+        </>;
+      }
       case "connections": {
         const title = t("set.section.connections");
         const share = search("connections.share", "share.title", ["share.intro"]);
@@ -178,41 +197,70 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             </>} />}
           {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
           {retiredCurrent && retiredCurrent.intent !== confirmation?.intent && <Notice><strong>{retiredCurrent.intent.name}</strong>: {receiptLabel(model, retiredCurrent)}</Notice>}
-          <div ref={connectionsHost}><ConfigPanel model={model}>{detail ? detail : connectionNames.length ? connectionNames.map(name => {
-            const isDefault = name === config?.default_connection;
-            const modelName = isDefault && typeof config?.default_model === "string" ? config.default_model : undefined;
-            const source = facts?.loaded.credentialSource?.[name];
-            const credential = source === "stored" || source === "env" || source === "none" ? source : "unknown";
-            return <ListRow key={name} id={name} title={name} icon="connection.item" stacked navigation
-              subtitle={<>{modelName ? <code>{modelName}</code> : t("config.noDefaultModel")}{isDefault ? ` / ${t("model.effort.default")}` : ""}{` / ${t(`config.connectionCredential.${credential}`)}`}</>}
-              target={rowButton(button => {
-                const pane = button.closest<HTMLElement>(".subview-main");
-                origin.current = { name, scrollTop: subviewScrollport(pane)?.top ?? 0 };
-                model.pendingSettingFocus.value = undefined;
-                selectConnection(name);
-              }, undefined, button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); })} />;
-          }) : facts && !model.config.read.value.error && canEdit ? <Notice>{t("config.noConnections")}</Notice> : null}</ConfigPanel></div>
+          <div ref={connectionsHost}><ConfigPanel model={model}>{detail ?? (canEdit && facts && !model.config.read.value.error &&
+            <TypedSection t={t} subject="settings-connections" spec={{ title, state: connectionNames.length ? "ready" : "empty",
+              rows: connectionNames.map((name): ListRowSpec => {
+                const isDefault = name === fileConfig?.default_connection;
+                const modelName = isDefault && typeof fileConfig?.default_model === "string" ? fileConfig.default_model : undefined;
+                const source = facts.loaded.credentialSource?.[name];
+                const credential = source === "stored" || source === "env" || source === "none" ? source : "unknown";
+                return { family: "list", id: name, title: name, mark: { kind: "icon", icon: "connection.item" },
+                  line2: { left: { kind: "connection", model: modelName, default: isDefault, credential } },
+                  target: { kind: "open", open: button => {
+                    const pane = button.closest<HTMLElement>(".subview-main");
+                    origin.current = { name, scrollTop: subviewScrollport(pane)?.top ?? 0 };
+                    model.pendingSettingFocus.value = undefined;
+                    selectConnection(name);
+                  }, triggerRef: button => { if (button) connectionRows.current.set(name, button); else connectionRows.current.delete(name); } },
+                };
+              }),
+            }} />)}</ConfigPanel></div>
           {shareOpen ? <WorkSheet open title={t("share.title")} close={{ label: t("common.close"), placement: "compact-footer" }} onClose={() => setShareOpen(false)} getReturnFocusTarget={() => shareConnection.current}><SettingsShare model={model} /></WorkSheet> : null}
           {confirmation ? <ConnectionActionSurface model={model} {...confirmation} getSurvivingFocusTarget={() => backToConnections.current ?? addConnection.current}
             onClose={() => setConfirmation(current => current === confirmation ? undefined : current)} /> : null}
         </>;
       }
-      case "storage":
-        return <Section title={t("set.store.file")} sub={t("set.store.see")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "storage" })}>{t("set.store.open")}</a>}><ConfigPanel model={model}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
-          fileFact("set.store.warnBytes", "limits.data_warning_bytes"),
-          fileFact("set.store.maxBytes", "limits.data_max_bytes"),
-          fileFact("set.store.freeBytes", "limits.disk_free_min_bytes"),
-          fileFact("set.limit.attachment_file_bytes", "limits.attachment_file_bytes"),
-          fileFact("set.limit.attachment_request_bytes", "limits.attachment_request_bytes"),
-          fileFact("set.limit.shell_raw_bytes", "limits.shell_raw_bytes"),
-          fileFact("set.limit.tool_excerpt_bytes", "limits.tool_excerpt_bytes"),
-          fileFact("set.limit.shell_stdin_bytes", "limits.shell_stdin_bytes"),
-          fileFact("set.limit.draft_bytes", "limits.draft_bytes"),
-          fileFact("set.store.rawDays", "retention.tool_raw_days"),
-          fileFact("set.store.rawBytes", "retention.tool_raw_bytes"),
-          fileFact("set.store.clipDays", "retention.clipboard_days"),
-          fileFact("set.store.clipBytes", "retention.clipboard_bytes"),
-        ]} /></ConfigPanel></Section>;
+      case "storage": {
+        const config = model.config;
+        const read = config.read.value;
+        const storageRow = (label: MessageKey, key: ConfigKey): PropertyRowSpec => {
+          const path = key.split(".");
+          const actual = valueAt(facts?.file.values ?? facts?.loaded.values, path);
+          const current = typeof actual === "number" ? actual : undefined;
+          const issue = config.fieldError.value;
+          return { family: "property", id: key, ...search(key, label),
+            value: current !== undefined ? key.endsWith("_days") ? { kind: "days", n: current } : { kind: "size", bytes: current }
+              : { kind: "scope", name: t(isHidden(actual) ? "config.hiddenValue" : facts ? "config.notSet" : "common.notReadable") },
+            editor: editable ? { kind: "config-integer", current, disabled: config.fieldSaving.value, rejection: issue?.field === fieldOf(path) ? issue : undefined,
+              commit: raw => { if (!config.fieldSaving.peek()) void config.saveField(path, raw, "int"); } } : undefined,
+            feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
+          };
+        };
+        const loading = canEdit && read.loading && !facts && !read.error;
+        return <>
+          {!loading && <ConfigPanel model={model}>{null}</ConfigPanel>}
+          <TypedSection t={t} language={model.lang.value} subject="settings-storage" spec={{ title: t("set.store.file"),
+            state: loading ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : read.error ? "stale" : "ready",
+            headingAction: { kind: "action", label: t("set.store.open"), href: formatRoute({ view: "analytics", section: "storage" }) },
+            rows: [
+          storageRow("set.store.warnBytes", "limits.data_warning_bytes"),
+          storageRow("set.store.maxBytes", "limits.data_max_bytes"),
+          storageRow("set.store.freeBytes", "limits.disk_free_min_bytes"),
+          storageRow("set.limit.attachment_file_bytes", "limits.attachment_file_bytes"),
+          storageRow("set.limit.attachment_request_bytes", "limits.attachment_request_bytes"),
+          storageRow("set.limit.shell_raw_bytes", "limits.shell_raw_bytes"),
+          storageRow("set.limit.tool_excerpt_bytes", "limits.tool_excerpt_bytes"),
+          storageRow("set.limit.shell_stdin_bytes", "limits.shell_stdin_bytes"),
+          storageRow("set.limit.draft_bytes", "limits.draft_bytes"),
+          storageRow("set.store.rawDays", "retention.tool_raw_days"),
+          storageRow("set.store.rawBytes", "retention.tool_raw_bytes"),
+          storageRow("set.store.clipDays", "retention.clipboard_days"),
+          storageRow("set.store.clipBytes", "retention.clipboard_bytes"),
+            ],
+          }} />
+          <p class="muted caption">{t("set.store.see")}</p>
+        </>;
+      }
       case "instructions":
         return <Instructions model={model} focus={model.route.value.instruction} />;
       case "docs":
@@ -220,40 +268,97 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         return <GuideSourcesSettings context={context} />;
       case "appearance":
         rows.set(section, appearanceSearchRows(context));
-        return <Section title={t("set.section.appearance")}><AppearanceChoices context={context} searchable /></Section>;
+        return <AppearanceChoices context={context} searchable />;
       case "studio": {
         const owner = model.data.owner.value;
         const info = owner.state === "connected" ? owner.info : undefined;
         const retained = search("studio.retained-budget", "studio.retainedBudget", ["studio.retainedHelp"]);
         search("studio.startup", "studio.startup.open", ["studio.startup.hint"]);
+        const pairing = model.pairing.value;
+        const infoRow = (key: string, label: MessageKey, value: PropertyValue | undefined): PropertyRowSpec => ({
+          family: "property", id: key, ...search(key, label), value: value ?? { kind: "scope", name: missing },
+        });
+        const name = (value?: string | null): PropertyValue | undefined => value ? { kind: "scope", name: value } : undefined;
+        const infoRows = [
+          infoRow("studio.fact.version", "studio.version", name(model.data.bridgeVersion.value)),
+          infoRow("studio.fact.ownerVersion", "studio.ownerVersion", name(info?.owner_version)),
+          infoRow("studio.fact.coreProtocol", "studio.coreProtocol", info?.protocol_version !== undefined ? { kind: "exact", n: info.protocol_version } : undefined),
+          ...(model.data.desktop.value ? [infoRow("studio.fact.servicesVersion", "studio.servicesVersion", name(model.data.bundledServicesVersion.value))] : []),
+          { family: "property", id: "data", label: t("studio.ownerDataFolder"), value: model.data.dataDir.value ? { kind: "path", path: model.data.dataDir.value } : { kind: "scope", name: missing } } satisfies PropertyRowSpec,
+        ];
         return <>
           <LoginStartup t={t} />
           <StudioUpdates context={context} t={t} />
-          <Section settingId={search("studio.pair", "pair.title", ["pair.help"]).settingId} title={t("pair.title")} sub={t("pair.help")}>
-            {model.pairing.value.error ? <Notice tone="bad">{t("pair.error")}</Notice> : null}
-            {!model.pairing.value.hosts.length ? <p>{t("pair.noHosts")}</p> : model.pairing.value.hosts.map(host => {
-              const link = model.pairing.value.links[host];
-              return <div key={host}><p><code>{host}</code></p>{link ? <><PairingQr value={link.url} label={t("pair.qr")} url={link.url} /><p>{t("pair.expires", { time: new Date(link.expires).toLocaleTimeString() })}</p><CopyButton text={link.url} label={t("pair.copy")} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></> : null}<Button variant="ghost" onClick={() => void model.createPairing(host)}>{t(link ? "pair.reissue" : "pair.create")}</Button></div>;
-            })}
-          </Section>
-          <Section settingId={search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId} title={t("studio.remote")} sub={t("studio.remoteGuide")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.listen", "studio.listen"), value: model.data.listen.value, mono: true }]} /><p><code>shellboy-studio guide user</code></p><p><code>shellboy-studio --allow-host HOSTNAME</code></p><p>{t("studio.hostGuide")}</p></Section>
-          <Section settingId={search("studio.token", "studio.token", ["studio.tokenGuide"]).settingId} title={t("studio.token")}><p>{t("studio.tokenGuide")}</p></Section>
-          <Section settingId={search("studio.info", "studio.info").settingId} title={t("studio.info")}><RetainedBudgetSetting context={context} settingId={retained.settingId} /><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[{ ...search("studio.fact.version", "studio.version"), value: model.data.bridgeVersion.value, mono: true }, { ...search("studio.fact.ownerVersion", "studio.ownerVersion"), value: info?.owner_version, mono: true }, { ...search("studio.fact.coreProtocol", "studio.coreProtocol"), value: info?.protocol_version?.toString(), mono: true }, ...(model.data.desktop.value ? [{ ...search("studio.fact.servicesVersion", "studio.servicesVersion"), value: model.data.bundledServicesVersion.value, mono: true }] : []), {label:t("studio.ownerDataFolder"), value:model.data.dataDir.value, mono:true}]} /></Section>
+          {pairing.error && pairing.hosts.length > 0 && <Notice tone="bad">{t("pair.error")}</Notice>}
+          {pairing.hosts.length ? pairing.hosts.map((host, index) => {
+            const link = pairing.links[host];
+            return <Fragment key={host}>
+              <TypedSection t={t} subject={`studio-pairing:${host}`} spec={{ title: t("pair.title"), state: pairing.error ? "stale" : "ready",
+                settingId: index === 0 ? search("studio.pair", "pair.title", ["pair.help"]).settingId : undefined,
+                headingAction: { kind: "action", label: t(link ? "pair.reissue" : "pair.create"), run: () => void model.createPairing(host) },
+                rows: [{ family: "property", id: "host", label: host, value: link ? { kind: "expiry", ms: link.expires } : { kind: "unreported-resource" },
+                  editor: link ? { kind: "copy", label: t("pair.copy"), text: link.url } : undefined }],
+              }} />
+              {link && <TypedSection t={t} subject={`studio-pairing-qr:${host}`} spec={{ title: t("pair.qr"), state: "ready", view: { kind: "qr-code", url: link.url, label: t("pair.qr") } }} />}
+            </Fragment>;
+          }) : <TypedSection t={t} subject="studio-pairing" spec={{ title: t("pair.title"),
+            settingId: search("studio.pair", "pair.title", ["pair.help"]).settingId,
+            state: pairing.error ? "failed" : pairing.pending?.has(undefined) ? "loading" : "empty", rows: [],
+          }} />}
+          <p class="muted caption">{t("pair.help")}</p>
+          <TypedSection t={t} subject="studio-remote" spec={{ title: t("studio.remote"),
+            settingId: search("studio.remote", "studio.remote", ["studio.remoteGuide"]).settingId,
+            state: model.data.listen.value ? "ready" : "failed",
+            rows: [infoRow("studio.fact.listen", "studio.listen", model.data.listen.value ? { kind: "command", command: model.data.listen.value } : undefined)],
+          }} />
+          <div class="stack">
+            <p>{t("studio.remoteGuide")}</p>
+            <p><code>shellboy-studio guide user</code></p>
+            <p><code>shellboy-studio --allow-host HOSTNAME</code></p>
+            <p>{t("studio.hostGuide")}</p>
+          </div>
+          <div class="stack" data-setting-id={search("studio.token", "studio.token", ["studio.tokenGuide"]).settingId}>
+            <h3>{t("studio.token")}</h3>
+            <p>{t("studio.tokenGuide")}</p>
+          </div>
+          <TypedSection t={t} language={model.lang.value} subject="studio-information" spec={{
+            title: t("studio.info"), settingId: search("studio.info", "studio.info").settingId, state: "ready", rows: infoRows,
+          }} />
+          <RetainedBudgetSetting context={context} settingId={retained.settingId} />
         </>;
       }
-      case "index":
+      case "index": {
+        const config = model.config;
+        const indexValues = facts?.file.values ?? facts?.loaded.values;
+        const automatic = valueAt(indexValues, ["indexing", "auto_history"]);
+        const kinds = valueAt(indexValues, ["indexing", "auto_kinds"]);
+        const selected = Array.isArray(kinds) ? kinds.filter((kind): kind is string => typeof kind === "string") : [];
+        const indexRow = (key: "auto_history" | "auto_kinds", labelKey: MessageKey): PropertyRowSpec => {
+          const path = ["indexing", key];
+          const id = fieldOf(path);
+          const value: PropertyValue = key === "auto_history" && typeof automatic === "boolean" ? { kind: "boolean", on: automatic }
+            : key === "auto_kinds" && Array.isArray(kinds) ? { kind: "index-content", selected }
+            : { kind: "scope", name: t(facts ? "config.notSet" : "common.notReadable") };
+          return { family: "property", id, ...search(id, labelKey), value,
+            editor: !editable ? undefined : key === "auto_history"
+              ? { kind: "config-boolean", current: typeof automatic === "boolean" ? automatic : undefined, disabled: config.fieldSaving.value,
+                change: on => void config.saveField(path, String(on), "bool") }
+              : { kind: "config-index-content", selected, disabled: config.fieldSaving.value,
+                change: next => void config.saveField(path, next.join(","), "kinds") },
+            feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
+          };
+        };
+        const indexRows = [indexRow("auto_history", "set.embed.auto"), indexRow("auto_kinds", "set.index.kinds")];
         return <>
         <Notice tone="wait">{t("set.index.cost")}</Notice>
         <ConfigPanel model={model}>
-        <Section title={t("set.embed.file")}><FactList missing={missing} unavailable={t("config.cardUnavailable")} facts={[
-          ...(editable ? [{ ...search("embedding.model", "set.conn.model", ["set.embed.modelNote"]), note: t("set.embed.modelNote"), control: <ConnectionModelRow model={model} path={["embedding", "connection"]} modelPath={["embedding", "model"]} label={t("set.conn.model")} /> }] : [fileFact("set.models.defaultConn", "embedding.connection"), fileFact("set.conn.model", "embedding.model", "set.embed.modelNote")]),
-        ]} /></Section>
-        <Section title={t("set.section.index")}><FactList missing={missing} facts={[
-          fileFact("set.embed.auto", "indexing.auto_history"),
-          fileFact("set.index.kinds", "indexing.auto_kinds"),
-        ]} /></Section>
+        <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.embed.file"), state: configState,
+          rows: modelRows(["embedding", "connection"], ["embedding", "model"], "set.conn.model", "set.conn.model", "set.embed.modelNote"),
+        }} />
+        <TypedSection t={t} subject="settings-index" spec={{ title: t("set.section.index"), state: "ready", rows: indexRows }} />
         </ConfigPanel>
         </>;
+      }
     }
   };
   const bodies = new Map(SETTINGS_SECTIONS.map((key) => [key, body(key)]));
@@ -277,22 +382,18 @@ function RetainedBudgetSetting({ context, settingId }: { context: DesignContext;
   const [draft, setDraft] = useState<string>();
   const invalid = draft !== undefined && parseRetainedBudgetMiB(draft) === undefined;
   const label = t("studio.retainedBudget");
-  const display = new Intl.NumberFormat(context.prefs.value.lang, { maximumFractionDigits: 2 });
-  const mib = (value: number) => display.format(value / RETAINED_MIB);
   const commit = (value: string) => {
     const next = parseRetainedBudgetMiB(value);
     if (next === undefined) return;
     if (next !== bytes) context.setPrefs({ retainedDataBudgetBytes: next });
     setDraft(undefined);
   };
-  return <>
-    <SettingRow settingId={settingId} label={label} description={t("studio.retainedHelp")}
-      feedback={invalid ? t("studio.retainedInvalid") : undefined}
-      control={<Field ariaLabel={label} inputMode="numeric" value={draft ?? shown}
-        onInput={event => setDraft(event.currentTarget.value)}
-        onBlur={event => commit(event.currentTarget.value)}
-        onKeyDown={event => { if (isImeKeydown(event)) return; if (event.key === "Enter") commit(event.currentTarget.value); if (event.key === "Escape") setDraft(undefined); }} />}
-    />
-    <FactList missing="" facts={[{ label: t("studio.retainedUsed"), value: `${mib(used)} / ${mib(bytes)} MiB` }, { label: t("studio.retainedPinned"), value: `${mib(pinned)} MiB` }]} />
-  </>;
+  return <TypedSection t={t} language={context.prefs.value.lang} subject="retained-budget" spec={{ title: label, state: "ready", rows: [
+    { family: "property", id: "limit", label, settingId, value: { kind: "memory", bytes },
+      help: { id: "retained-budget-help", text: t("studio.retainedHelp") },
+      feedback: invalid ? { kind: "error", message: t("studio.retainedInvalid") } : undefined,
+      editor: { kind: "integer-entry", draft: draft ?? shown, input: setDraft, commit, discard: () => setDraft(undefined) }, },
+    { family: "property", id: "used", label: t("studio.retainedUsed"), value: { kind: "memory", bytes: used, limitBytes: bytes } },
+    { family: "property", id: "pinned", label: t("studio.retainedPinned"), value: { kind: "memory", bytes: pinned } },
+  ] }} />;
 }

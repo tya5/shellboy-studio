@@ -282,7 +282,6 @@ html:has(dialog:modal){overflow:hidden}
 
 .details .panel-list-frame:not([hidden]){display:flex;flex:1;min-height:0;flex-direction:column}
 .details .sect{container-type:inline-size}
-.details .sect .setting-row{padding-inline:0}
 
 .settings-checks{display:flex;flex-wrap:wrap;gap:var(--space-8);min-width:0;margin:0;padding:0;border:0}
 .settings-checks legend{padding:0;margin-bottom:var(--space-4);font:var(--type-label)}

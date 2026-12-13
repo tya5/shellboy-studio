@@ -5,8 +5,8 @@ import type { Translate } from "../../../ui-core/src/i18n";
 import { deleteAction, type DeletableGroup, type StudioStorageIntent, type StudioStorageState } from "./studio-storage-state";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
-import { SettingRow } from "../system/components/SettingRow";
+import { Section } from "../system/section/Section";
+import type { ListRowSpec } from "../system/section/spec";
 import { WorkSheet } from "../system/components/WorkSheet";
 export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate };
@@ -18,19 +18,20 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   const { feedback, selection, failure } = state;
   const pending = !!state.deletion;
   const amount = (total: Total) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
-  return <><Section headingRef={heading} title={t("studioStorage.title")} sub={t("studioStorage.scope")}>
-    {feedback && <Notice tone="bad" actions={<Button variant="ghost" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
-    {studioStorageGroups.map(group => {
-      const total = totals?.[group];
-      const label = t(`studioStorage.${group}`);
-      const action = deleteAction(total);
-      return <SettingRow key={group} label={label} description={<>{total && !total.reason ? amount(total) : total?.reason ?? t("studioStorage.unavailable")}<br />{t(`studioStorage.${group}.note`)}</>}
-        control={group === "guides" ? null : <Button variant="ghost" reasonSlot disabled={action.kind !== "ready"} disabledReason={action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined} aria-label={t("studioStorage.deleteGroup", { group: label })} onClick={event => {
-          if (action.kind !== "ready") return;
-          onIntent({ type: "select", group }, event.currentTarget);
-        }}>{t("studioStorage.delete")}</Button>} />;
-    })}
-  </Section>
+  const rows = studioStorageGroups.map((group): ListRowSpec => {
+    const total = totals?.[group];
+    const title = t(`studioStorage.${group}`);
+    const action = deleteAction(total);
+    return { family: "list", id: group, title, mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" },
+      line2: { left: total && !total.reason ? { kind: "storage-total", count: total.count, bytes: total.bytes } : { kind: "scope", name: total?.reason ?? t("studioStorage.unavailable") } },
+      control: group === "guides" ? undefined : { kind: "icon", icon: "action.delete", label: t("studioStorage.deleteGroup", { group: title }),
+        disabled: action.kind !== "ready", disabledReason: action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined,
+        run: opener => { if (action.kind === "ready" && opener) onIntent({ type: "select", group }, opener); } },
+    };
+  });
+  return <>
+  {feedback && <Notice tone="bad" actions={<Button variant="ghost" onClick={() => onIntent({ type: "list" })}>{t("studioStorage.retry")}</Button>}>{feedback}</Notice>}
+  <Section t={t} subject="studio-storage" spec={{ title: t("studioStorage.title"), headingRef: heading, state: "ready", rows }} />
   {selection && <WorkSheet open committedReturn role="alertdialog" dismissOnOutside={false}
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}

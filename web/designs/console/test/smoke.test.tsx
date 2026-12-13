@@ -1,3 +1,4 @@
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -405,7 +406,7 @@ describe("Conversation right-panel activity", () => {
     await act(async () => settle(t, db));
     const sidebar = el.querySelector(".details")!;
     const headings = [...sidebar.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""));
-    expect(headings).toEqual(["Running work + held input", "Direct children"]);
+    expect(headings).toEqual(["Running", "Direct children"]);
     expect(text(sidebar)).not.toContain("This also stops this Run’s shells.");
     expect(text(sidebar)).toContain("test command");
     expect(text(sidebar)).toContain("Please review");
@@ -414,7 +415,7 @@ describe("Conversation right-panel activity", () => {
     await act(async () => settle(t, db));
     expect(el.querySelector('#panel-page-work [data-panel-row-id="exec-1"]')).toBeNull();
     expect(el.querySelector('#panel-page-work [data-panel-row-id="m"]')).toBeNull();
-    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Running work + held input", "Direct children"]);
+    expect([...el.querySelectorAll("#panel-page-work h3")].map(node => text(node).replace(/\d+\+?$/, ""))).toEqual(["Running", "Direct children"]);
     model.dispose();
   });
 });
@@ -647,8 +648,8 @@ describe("Conversation", () => {
     });
     expect(el.querySelector("[data-work-group] .work-element-row")).toBeTruthy();
     expect(text(el)).toContain("cargo test history::search");
-    expect(text(el)).toContain("exited");
     const exitedExecution=[...el.querySelectorAll('[data-execution-id]')].find(row=>row.textContent?.includes('cargo test history::search'));
+    expect(exitedExecution?.querySelector('[data-execution-line]')?.textContent).toContain('Completed');
     expect(exitedExecution?.querySelector('.work-element-row')?.getAttribute('data-exit-code')).toBe('0');
     Object.defineProperty(el.querySelector('.app'), 'clientWidth', { configurable: true, value: 1280 });
     await act(async () => {
@@ -720,7 +721,7 @@ describe("Conversation", () => {
     const { model, t, db } = await fixtureModel();
     const el = draw(model);
     const panel = el.querySelector<HTMLElement>("[data-panel-root]")!;
-    const info = () => el.querySelector("[data-panel-info]")?.textContent ?? "";
+    const info = () => el.querySelector(`section[aria-label="${translator("en")("panel.usage")}"]`)?.textContent ?? "";
     const reveal = (shown: boolean) => act(() => {
       panel.style.display = shown ? "block" : "none";
       observers.get(panel)!([], {} as ResizeObserver);
@@ -730,7 +731,7 @@ describe("Conversation", () => {
     reveal(false);
     expect(info()).toBe("");
     reveal(true);
-    expect(info()).toContain("Reading");
+    expect(info()).toContain(model.t.value("common.loading"));
     expect(info()).not.toContain("Owner doesn't report this");
     await act(async () => { await settle(t, db); });
     expect(info()).toContain("75%");
@@ -759,7 +760,8 @@ describe("Conversation", () => {
     const el = draw(model);
     act(() => model.setPanelTab("thread"));
     const row = (key: string) => el.querySelector<HTMLElement>(`[data-setting-id="thread.${key}"]`)!;
-    const button = (key: string, label: string) => [...row(key).querySelectorAll("button")].find(x => x.textContent === label)!;
+    const button = (key: string, label: string) => [...row(key).querySelectorAll("button")].find(x => label === "Change"
+      ? x.getAttribute("aria-label") === model.t.value("threadSettings.changeNamed", { field: row(key).querySelector("dt")!.textContent! }) : x.textContent === label)!;
     expect(row("auto_compact_at").textContent).toContain("200000");
     expect(row("cwd").textContent).not.toContain("Default");
     expect(row("spill").textContent).toContain("Off");
@@ -769,6 +771,7 @@ describe("Conversation", () => {
     act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(document.activeElement).toBe(button("cwd", "Change"));
     expect(t.calls("thread.set")).toHaveLength(0);
+    act(() => button("spill", "Change").click());
     act(() => button("spill", "Reset to default").click());
     const call = t.calls("thread.set").at(-1)!;
     expect(call.args).toEqual({ thread_id: "lead", spill: "" });
@@ -807,7 +810,7 @@ describe("Conversation", () => {
     for (const [key, prefill] of [["auto_compact_at", "200000"], ["spill", "on"]] as const) {
       const row = el.querySelector<HTMLElement>(`[data-setting-id="thread.${key}"]`)!;
       const action = (name: string) => [...row.querySelectorAll("button")].find(button => button.textContent === name)!;
-      act(() => action("Change").click());
+      act(() => row.querySelector<HTMLButtonElement>("button[aria-label]")!.click());
       expect(row.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.value).toBe(prefill);
       await act(async () => { action("Save").click(); });
       expect(row.querySelector("input, select")).toBeNull();
@@ -824,15 +827,17 @@ describe("Conversation", () => {
     act(() => model.setPanelTab("thread"));
     const row = () => el.querySelector<HTMLElement>('[data-setting-id="thread.max_tokens"]')!;
     expect(row().textContent).toContain(model.t.value("common.notReadable"));
-    expect(row().textContent).toContain("Reset to default");
     expect(row().textContent).not.toContain("Not set");
+    act(() => row().querySelector<HTMLButtonElement>("button[aria-label]")!.click());
+    expect(row().textContent).toContain("Reset to default");
     act(() => [...row().querySelectorAll("button")].find(b => b.textContent === "Reset to default")!.click());
     const call = t.calls("thread.set").at(-1)!;
     expect(call.args).toEqual({ thread_id: "lead", max_tokens: "" });
     const readback = { ...db.details.lead!, max_tokens: null, effective_max_tokens: 32768 };
     db.answered.add(call.id);
     await act(async () => { t.ok(call.id, readback); });
-    expect(row().textContent).toContain("Reset to default");
+    expect(row().querySelector('[role="status"]')?.textContent).toBe(model.t.value("common.loading"));
+    expect(row().textContent).not.toContain("32.8k");
     db.details.lead = readback;
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
     expect(row().textContent).not.toContain("Reset to default");
@@ -961,7 +966,7 @@ describe("Recorded usage (#118)", () => {
     const el = draw(r.model);
     await act(async () => { el.querySelector<HTMLButtonElement>('button[aria-label^="Context:"]')!.click(); el.querySelector<HTMLElement>("[data-panel-root]")!.style.display = "block"; notify([], {} as ResizeObserver); });
     await act(async () => { await settle(r.t, r.db); });
-    return { ...r, panel: el.querySelector("[data-panel-info]")! };
+    return { ...r, panel: el.querySelector(`section[aria-label="${translator("en")("panel.usage")}"]`)! };
   }
   it("includes failed attempts in the mounted Thread Info totals", async () => {
     const r = await info();
@@ -985,7 +990,7 @@ describe("Recorded usage (#118)", () => {
     const thread = await info(true);
     try {
       const t = thread.model.t.value;
-      const term = [...thread.panel.querySelectorAll('.metric-row > span')].find(dt => text(dt) === t("series.cacheRate"));
+      const term = [...thread.panel.querySelectorAll('[data-row-family=metric] > dt')].find(dt => text(dt) === t("series.cacheRate"));
       const value = term?.nextElementSibling;
       expect(value).toBeDefined();
       expect(text(value!)).toContain(t("usage.excludedOne"));
@@ -1383,11 +1388,10 @@ describe("Analytics", () => {
       expect(host.querySelector("figure.chart-figure")).not.toBeNull();
       act(() => disclosure!.querySelector("summary")!.click());
       expect(disclosure?.open).toBe(true);
-      const cachedLabel = [...disclosure!.querySelectorAll("label")]
-        .find(label => label.textContent === model.t.value("weights.n"));
-      const cached = cachedLabel?.querySelector<HTMLInputElement>("input")
-        ?? (cachedLabel?.htmlFor ? disclosure!.querySelector<HTMLInputElement>(`#${CSS.escape(cachedLabel.htmlFor)}`) : null);
-      expect(cached).not.toBeNull();
+      expectSectionAnatomy(disclosure!, 1);
+      const cached = [...disclosure!.querySelectorAll<HTMLInputElement>("input")]
+        .find(input => input.getAttribute("aria-label") === model.t.value("weights.n"));
+      expect(cached).toBeDefined();
       act(() => { cached!.value = "0.75"; cached!.dispatchEvent(new Event("input", { bubbles: true })); });
       expect(prefs.value.weights.cached).toBe(0.75);
     } finally { model.dispose(); }
@@ -1455,17 +1459,18 @@ describe("Analytics", () => {
     expect(el.querySelector(".chart-svg")!.getAttribute("role")).toBe("img");
     expect(el.querySelector(".chart-svg")!.getAttribute("aria-label")).toContain("7 days");
   });
-  it("shows LoadingRows in both Storage sections before their first reads return", async () => {
+  it("announces the loading state in both typed Storage sections before their first reads return", async () => {
     const { model, t, db } = await fixtureModel({ route: "inbox" });
     try {
       model.applyRoute({ view: "analytics", section: "storage" });
       const el = draw(model);
       const sections = (["res.cat", "res.receipts"] as const).map(key => el.querySelector(`section[aria-label="${model.t.value(key)}"]`)!);
-      for (const section of sections) expect(section.querySelector('.loadrows[role="status"]')).toBeTruthy();
+      for (const section of sections) expect(section.querySelector('[data-section-slot="status"][role="status"]')).toBeTruthy();
       const refresh = el.querySelector<HTMLButtonElement>("button[aria-label]");
       expect(refresh?.getAttribute("aria-label")).toBeTruthy();
       await act(async () => { await settle(t, db); });
-      for (const section of sections) expect(section.querySelector(".loadrows")).toBeNull();
+      for (const section of sections) expect(section.getAttribute("data-section-state")).not.toBe("loading");
+      expectSectionAnatomy(el.querySelector(".subview-main")!, 2);
     } finally { model.dispose(); }
   });
   it("renders Index read error details in a LogBlock", async () => {
@@ -1514,10 +1519,10 @@ describe("Analytics", () => {
     await act(async () => {
       await settle(t, db);
     });
-    const facts = [...el.querySelectorAll(".subview-main section .fact-list-root")];
-    expect(facts).toHaveLength(2);
-    expect(text(facts[1]!)).toContain("Studio resident memory");
-    expect(text(facts[1]!)).toContain("40 MiB");
+    const main = el.querySelector(".subview-main")!;
+    expectSectionAnatomy(main, 2);
+    const bridge = [...main.querySelectorAll("[data-row-family=property]")].find(row => row.querySelector("dt")?.textContent === "Studio resident memory");
+    expect(bridge?.querySelector("dd")?.textContent).toBe("40 MiB");
   });
   it.each(["ranking", "usage table"] as const)("Show compaction from the %s opens the selected Thread", async view => {
     const { el, t, db, model } = await open("threads");
@@ -1541,13 +1546,14 @@ describe("Analytics", () => {
     } });
     try {
       const el = draw(r.model);
-      const empty = r.model.t.value("compact.none");
+      const empty = r.model.t.value("panel.emptyList");
+      const hasEmpty = () => [...el.querySelectorAll(".subview-main [data-section-slot=empty]")].some(node => node.textContent === empty);
       act(() => r.model.applyRoute({ view: "analytics", section: "compaction", threadId: "lead" }));
-      expect(text(el)).not.toContain(empty);
+      expect(hasEmpty()).toBe(false);
       await act(async () => { await settle(r.t, r.db); });
-      expect(text(el)).toContain(empty);
+      expect(hasEmpty()).toBe(true);
       act(() => r.t.drop());
-      expect(text(el)).not.toContain(empty);
+      expect(hasEmpty()).toBe(false);
     } finally { r.model.dispose(); r.data.stop(); }
   });
   it("loading keeps partial values with a Stop; a failure keeps them too", async () => {
@@ -1934,9 +1940,39 @@ describe("Settings controls previously colocated with Threads", () => {
       await settle(made.t, made.db);
     });
     expect(text(el)).toContain("this Shellboy (v0.10.0) has no operation for it");
-    expect(text(el)).toContain("Settings are not available here.");
+    expect(el.querySelector(".subview-main section[data-section-state=unavailable] [data-section-slot=status]")?.textContent).toBe(made.model.t.value("common.notReadable"));
     expect(text(el)).not.toContain("Logical warning");
     expect(el.querySelector(".subview-main input")).toBeNull();
+  });
+
+  it("saves a typed Core storage limit with the current file hash", async () => {
+    const { model, t, db } = await fixtureModel({ route: "settings", section: "storage", capabilities: ["config.edit"], configure(db) {
+      const answer = db.answer.bind(db);
+      let file = { present: true, valid: true, content_hash: "before", values: { limits: { data_warning_bytes: 1024 } } };
+      db.answer = call => {
+        if (call.command === "config.get") return { ok: true, result: { file, loaded: file } };
+        if (call.command === "config.set") {
+          file = { ...file, content_hash: "saved", values: { limits: { data_warning_bytes: 2048 } } };
+          return { ok: true, result: { written: true, content_hash: file.content_hash, restart_required: false, changes: [] } };
+        }
+        return answer(call);
+      };
+    } });
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    const section = [...el.querySelectorAll<HTMLElement>("[data-section]")].find(node => node.getAttribute("aria-label") === model.t.value("set.store.file"))!;
+    expectSectionAnatomy(section.parentElement!, 1);
+    const input = [...section.querySelectorAll<HTMLInputElement>("input")].find(node => node.getAttribute("aria-label") === model.t.value("set.store.warnBytes"))!;
+    expect(input.value).toBe("1024");
+    await act(async () => {
+      input.value = "2048";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await settle(t, db);
+    });
+    expect(t.calls("config.set").map(call => call.args)).toEqual([{ expected_hash: "before", changes: [{ field: "limits.data_warning_bytes", value: 2048 }] }]);
+    expect(input.value).toBe("1024");
+    await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); await settle(t, db); });
+    expect(input.value).toBe("2048");
   });
 
   it("Settings saves a connection/model choice atomically, rereads, and undoes both fields", async () => {

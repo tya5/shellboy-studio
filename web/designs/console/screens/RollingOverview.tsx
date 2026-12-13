@@ -6,9 +6,8 @@ import { Notice } from "../system/components/Notice";
 import { Stat } from "../system/components/Stat";
 import { useState } from "preact/hooks";
 import { Field } from "../system/components/Field";
-import { DataTable } from "../system/components/DataTable";
-import { RankedBar } from "../system/components/RankedBar";
-import { Section } from "../system/components/Section";
+import { Section } from "../system/section/Section";
+import type { ViewSpec } from "../system/section/spec";
 
 const localLabel = (time: string, exact = false) => time.slice(exact ? 0 : 5, exact ? -6 : 16).replace("T", " ");
 
@@ -50,7 +49,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   const changeLabel = ({ difference, ratio }: NonNullable<ReturnType<typeof usageChange>>) =>
     `${signed(difference, "decimal")} (${ratio === undefined ? t("analytics.percentUnavailable") : signed(ratio, "percent")})`;
   const deltaNote = (base: number | undefined, change: ReturnType<typeof usageChange>) =>
-    change ? `${t("analytics.periodPrevious")}: ${display(base)} · ${changeLabel(change)}` : undefined;
+    change ? <>{t("analytics.periodPrevious")}: {display(base)} <span>({changeLabel(change)})</span></> : undefined;
   const outline = bothComplete && totals.requests !== undefined && baseline?.requests !== undefined ? {
     label: t("analytics.periodPrevious"), currentLabel: t("analytics.periodCurrent"),
     values: new Map<string, number>(), details: new Map<string, string>(),
@@ -70,7 +69,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
   const intervalLabel = `${localLabel(hours[0]!.since)} – ${localLabel(hours[hours.length - 1]!.until)} (UTC${interval.zone})`;
   return <div class="rolling-overview">
     <div class="head">
-      <div class="muted caption">{t("analytics.ownerWide")} · {intervalLabel}</div>
+      <div class="muted caption">{t("analytics.ownerWide")} <span>{intervalLabel}</span></div>
       <Button aria-pressed={comparing} onClick={() => context.setPrefs({ analyticsCompare: !comparing })}>{t("analytics.compare24")}</Button>
     </div>
     {comparing && !bothComplete ? <Notice tone="wait" actions={prior.status === "loading" ? <Button onClick={() => rolling.comparison.walk.stop()}>{t("analytics.stopPrevious")}</Button>
@@ -86,11 +85,11 @@ export function RollingOverview({ context }: { context: DesignContext }) {
     {comparing ? <div class="stats">
       <Stat label={t("analytics.requests")} value={count(totals.requests)} note={deltaNote(baseline?.requests, requestsDelta)} />
       <Stat label={t("analytics.uncachedInput")} value={count(totals.uncached === undefined ? undefined : totals.uncached)} note={totals.excluded ? excludedUsageLabel(t, totals.excluded) : deltaNote(baseline?.uncached, inputDelta)} />
-      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} · {t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</div>}{totals.excluded ? excludedUsageLabel(t, totals.excluded) : t("analytics.reportedPairs")}</>} />
+      <Stat label={t("analytics.pairedCache")} value={cutIncomplete || totals.share === undefined ? t("analytics.noValue") : totals.share.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} note={<>{cacheDelta === undefined ? null : <div>{t("analytics.periodPrevious")}: {baseline?.share?.toLocaleString(model.lang.value, { style: "percent", maximumFractionDigits: 1 })} <span>{t("analytics.changePoints", { value: signed(cacheDelta, "decimal") })}</span></div>}{totals.excluded ? excludedUsageLabel(t, totals.excluded) : t("analytics.reportedPairs")}</>} />
     </div> : null}
     <Chart kind="columns" whole title={t("analytics.hourlyRequests")} ariaSummary={t("analytics.hourlyRequests")}
       series={[{ id: "requests", label: t("analytics.requests"), tone: "neutral" }]} format={n => display(n)}
-      points={facts.map(h => ({ key: h.key, label: h.label, detail: detail(h), values: { requests: h.value }, note: [h.partial && t("analytics.partialHour"), cutIncomplete && h.value !== undefined && t("usage.unfinished")].filter(Boolean).join(" · ") }))}
+      points={facts.map(h => ({ key: h.key, label: h.label, detail: detail(h), values: { requests: h.value }, note: [h.partial && t("analytics.partialHour"), cutIncomplete && h.value !== undefined && t("usage.unfinished")].filter(Boolean).join("; ") }))}
       {...(outline ? { reference: outline } : {})}
       selection={{ key: selection?.key, select: key => model.insights.selectBucketThreads(key) }}
       tableLabel={t("analytics.table")} categoryLabel={t("analytics.period")} noData={t("analytics.noValue")}
@@ -98,8 +97,8 @@ export function RollingOverview({ context }: { context: DesignContext }) {
       extra={bothEmpty ? undefined : <div class="rolling-stepper">
         <IconButton glyph="analytics.previousBucket" label={t("analytics.previousBucket")} onClick={() => model.insights.stepBucket(-1)} />
         <div aria-live="polite">{bucket ? <><strong>{localLabel(bucket.since)} – {localLabel(bucket.until)}</strong>
-          <div class="muted caption">{t("analytics.requests")}: {count(bucket.value)}{bucket.partial ? ` · ${t("analytics.partialHour")}` : ""}</div>
-          {outline ? <div class="muted caption">{outline.label}: {display(outline.values.get(bucket.key))}{outline.differences.has(bucket.key) ? ` · ${outline.differences.get(bucket.key)}` : ""}</div> : null}
+          <div class="muted caption">{t("analytics.requests")}: {count(bucket.value)}{bucket.partial && <span> ({t("analytics.partialHour")})</span>}</div>
+          {outline ? <div class="muted caption">{outline.label}: {display(outline.values.get(bucket.key))}{outline.differences.has(bucket.key) && <span> ({outline.differences.get(bucket.key)})</span>}</div> : null}
         </> : <span class="muted caption">{t("analytics.noBucket")}</span>}</div>
         <IconButton glyph="analytics.nextBucket" label={t("analytics.nextBucket")} onClick={() => model.insights.stepBucket(1)} />
       </div>}
@@ -123,12 +122,17 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
   ];
   const title = isThreadScope ? t("analytics.bucketModels") : t("analytics.bucketThreads");
   const threadLabel = threadId ? model.rowById.value.get(threadId)?.summary.title ?? threadId : undefined;
-  const rows = groups.slice(0, rankLimit).map(group => ({ key: group.key, cells: [
-    <RankedBar name={isThreadScope ? group.key : model.rowById.value.get(group.key)?.summary.title ?? group.key} parts={[group.requests]} max={max} />,
-    <>{group.requests.toLocaleString(model.lang.value)}{!isThreadScope ? <> · <a class="nav-link" href={formatRoute({ view: "conversation", threadId: group.key })}>{t("analytics.bucketOpen")}</a></> : null}</>,
-  ] }));
-  const subtitle = [bounds && `${localLabel(bounds.since, true)} – ${localLabel(bounds.until, true)} (UTC${bounds.zone})`, threadLabel && t("analytics.scopeThread", { thread: threadLabel })].filter(Boolean).join(" · ");
-  return <Section title={title} sub={subtitle} source={<code>usage.get group_by={isThreadScope ? "model" : "thread"}</code>}>
+  const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
+    columns: [isThreadScope ? t("usage.model") : t("analytics.bucketThreads"), { label: t("analytics.bucketRequests"), numeric: true }],
+    rows: groups.slice(0, rankLimit).map(group => ({ id: group.key, cells: [
+      { kind: "rank-bar", name: isThreadScope ? group.key : model.rowById.value.get(group.key)?.summary.title ?? group.key, parts: [group.requests], max },
+      { kind: "rank-count", n: group.requests, href: !isThreadScope ? formatRoute({ view: "conversation", threadId: group.key }) : undefined },
+    ] })),
+  };
+  return <div class="stack" role="region" aria-label={title}>
+    {bounds && <div class="muted caption">{localLabel(bounds.since, true)} – {localLabel(bounds.until, true)} (UTC{bounds.zone})</div>}
+    {threadLabel && <div class="muted caption">{t("analytics.scopeThread", { thread: threadLabel })}</div>}
+    <p class="muted caption"><code>usage.get group_by={isThreadScope ? "model" : "thread"}</code></p>
     {displayed?.stale ? <Notice tone="wait">{t("analytics.bucketStale")}</Notice> : null}
     {attempt.state === "idle" ? <Notice tone="wait">{t("analytics.bucketWaiting")}</Notice> : null}
     {attempt.state === "reading" ? <Notice tone="wait" actions={<Button variant="ghost" onClick={() => model.insights.stopBucket()}>{t("analytics.stop")}</Button>}>{t("analytics.bucketLoading")}</Notice> : null}
@@ -137,9 +141,10 @@ function BucketDrilldown({ model, t, bucket }: { model: AppModel; t: Translate; 
     <Field as="select" label={t("analytics.bucketScope")} value={threadId ?? ""} options={options} onSelectChange={threadId => {
       model.insights.setBucketThread(threadId ? model.data.threadContext(threadId) : undefined);
     }} />
-    {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} · {t("analytics.bucketPartial")}</Notice> : null}
-    {rows.length ? <DataTable caption={title} columns={[{ label: isThreadScope ? t("usage.model") : t("analytics.bucketThreads") }, { label: t("analytics.bucketRequests"), numeric: true }]} rows={rows} /> : null}
+    {displayed && !displayed.complete ? <Notice tone="wait">{t("usage.unfinished")} <span>{t("analytics.bucketPartial")}</span></Notice> : null}
+    {(view.rows.length > 0 || displayed?.complete) && <Section t={t} language={model.lang.value} subject="analytics-bucket" spec={{
+      title, state: view.rows.length ? displayed?.stale ? "stale" : "ready" : "empty", view,
+    }} />}
     {groups.length > rankLimit ? <Button variant="ghost" onClick={() => setRankLimit(rankLimit + 25)}>{t("usage.moreRows")}</Button> : null}
-    {displayed?.complete && !groups.length ? <Notice>{t("analytics.bucketEmpty")}</Notice> : null}
-  </Section>;
+  </div>;
 }

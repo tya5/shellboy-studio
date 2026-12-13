@@ -1,6 +1,7 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
 import { useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
+import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
 import { Icon, type IconRole } from "../Icon";
 
 export type RowTarget =
@@ -16,10 +17,14 @@ export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disable
 type PanelRowBase = {
   readonly target: RowTarget;
   readonly leading?: ComponentChildren;
+  readonly trailingValue?: ComponentChildren;
+  readonly execution?: ExecutionLineProps;
   readonly meta?: ComponentChildren;
 
   readonly card?: boolean;
   readonly id: string;
+  readonly settingId?: string;
+  readonly sectionFamily?: "list";
   readonly title: string;
   /**
    * Noninteractive row metadata, shown after the title inside the row's selection button. It may hold a
@@ -39,7 +44,7 @@ type PanelRowBase = {
 };
 type PanelRow = PanelRowBase & { readonly selected?: boolean; readonly children?: ComponentChildren } & (
   | { readonly navigation: true; readonly actions?: never; readonly afterActions?: never; readonly card?: never }
-  | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean; readonly disabledReason?: string }[]; readonly afterActions?: ComponentChildren }
+  | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean; readonly disabledReason?: string }[]; readonly afterActions?: ComponentChildren }
 );
 type ThreadRow = {
   readonly sidebar?: boolean;
@@ -56,37 +61,30 @@ export function ThreadListRow({ rowProps, sidebar, menu: options, afterActions, 
   </div>;
 }
 
-type PickerGesture = { pickerResult?: boolean; onActivate?: () => void };
-export function PickerListRow({ onSelect, disabled, triggerRef, pickerResult, onActivate, ...props }: Pick<PanelRowBase, "id" | "title" | "icon" | "wrapTitle"> & PickerGesture & {
-  selected?: boolean;
-  onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void;
-}) {
-  return <Row {...props} target={rowButton(onSelect, disabled, triggerRef)} pickerGesture={{ pickerResult, onActivate }} />;
-}
-
 export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ target, leading, meta, icon, subtitle, stacked, command, title, id, navigation, card, waiting, selected,
-  actions, menuLabel, afterActions, wrapTitle, children, error, feedback, pickerGesture }: PanelRow & { pickerGesture?: PickerGesture }) {
-  const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive,
+function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, stacked, command, title, id, settingId, sectionFamily, navigation, card, waiting, selected,
+  actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
+  const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
   const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
   const menu = useRowMenu(options);
   const marked = leading !== undefined;
   const sub = subtitle ? <span class="panel-list-subtitle">{subtitle}</span> : null;
   const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
-  const primary = <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
+  const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
     {stacked ? <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
       {sub}{children}</span> : <>{sub}{children}</>}
-    {(navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
+    {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
+    {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-panel-row-marked={marked || undefined}
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-has-row-control={!!afterActions || undefined} data-has-row-menu={!!options || undefined} data-panel-row-marked={marked || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected ? "true" : undefined} {...menu.rowHandlers}>
@@ -94,14 +92,10 @@ function Row({ target, leading, meta, icon, subtitle, stacked, command, title, i
       if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
-      data-picker-result={pickerGesture?.pickerResult || pickerGesture?.onActivate || undefined}
-      onClick={event => { if (!pickerGesture?.pickerResult || pickerGesture.onActivate || event.detail < 2) target.onSelect(event.currentTarget); }}
-      onDblClick={pickerGesture?.onActivate} onKeyDown={event => {
-        if (pickerGesture?.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); pickerGesture.onActivate(); }
-      }}>{primary}</button> : <div class="panel-list-main">{primary}</div>}
+      onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : <div class="panel-list-main">{primary}</div>}
     {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
     {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}{menu.menu}
-  </div>{error ? <div role="alert">{error}</div> : null}{feedback ? <div class="list-row-feedback">{feedback}</div> : null}</>;
+  </div>{error ? <div role="alert" data-section-slot={sectionFamily ? "feedback" : undefined}>{error}</div> : null}{feedback ? <div class="list-row-feedback" data-section-slot={sectionFamily ? "feedback" : undefined}>{feedback}</div> : null}</>;
 }
 
 /**

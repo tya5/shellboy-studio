@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -26,6 +27,7 @@ it.each(["en", "ja"] as const)("uses exact owner facts and hides native actions 
       render(<SchedulerContext.Provider value={idleScheduler}><SettingsLocations model={model} config={{ settingId: "location.config", label: text("set.locationsConfig") }}
         data={{ settingId: "location.data", label: text("set.locationsData") }} /></SchedulerContext.Provider>, host);
     });
+    expectSectionAnatomy(host, 1);
     const disclosure = row().querySelector<HTMLButtonElement>(`[aria-label="${path}"]`)!;
     expect(disclosure.getAttribute("aria-expanded")).toBe("false");
     act(() => disclosure.click());

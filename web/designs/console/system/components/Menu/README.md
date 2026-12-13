@@ -1,7 +1,7 @@
 # Menu
 
 - **Use for:** Short actions opened from a ghost trigger through Popover, with semantic entry icons, toggle items (`checked`) for filters, and separators between distinct groups.
-- **Do not use for:** Use MoreMenu or a link for navigation (a route such as Branches never sits among actions), SettingRow in a Section for forms, and ThreadDeleteDialog for singleton deletion confirmation.
+- **Do not use for:** Use MoreMenu or a link for navigation (a route such as Branches never sits among actions), typed Property editor in a Section for forms, and ThreadDeleteDialog for singleton deletion confirmation.
 - **Why:** Menu provides keyboard traversal, typeahead and focus return; the caller, not Menu, owns action policy. Design system v2: one icon column for every item keeps all labels on one left edge, and a check shows a toggle's state.
 - **Source:** [Radix Dropdown Menu (CheckboxItem, ItemIndicator)](https://www.radix-ui.com/primitives/docs/components/dropdown-menu), [WAI-ARIA APG Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/), [Studio row actions](../../patterns/row-actions.md)
 

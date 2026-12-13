@@ -1,7 +1,7 @@
 # Notice
 
 - **Use for:** State a view-level problem or in-progress condition and give a next action when available; the `banner` variant for an application-wide condition, such as running without authentication, in one row above the header.
-- **Do not use for:** Use SettingRow or ListRow for row-local errors, EmptyState for a successful empty view, and a toast or dialog for something that needs a decision now.
+- **Do not use for:** Use typed Property editor or ListRow for row-local errors, EmptyState for a successful empty view, and a toast or dialog for something that needs a decision now.
 - **Why:** A notice gives screen-wide conditions one clear location without misattributing them to a row. The banner is part of the layout grid, so drawers and panels start below it instead of being covered.
 - **Source:** [VS Code Workspace Trust (Restricted Mode banner)](https://code.visualstudio.com/docs/editor/workspace-trust), [WAI-ARIA APG Alert](https://www.w3.org/WAI/ARIA/apg/patterns/alert/), [shadcn/ui Alert](https://ui.shadcn.com/docs/components/alert)
 

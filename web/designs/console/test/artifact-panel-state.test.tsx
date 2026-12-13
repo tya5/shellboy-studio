@@ -38,7 +38,8 @@ it("renders the exact selected URI and preview, and emits version, latest and re
     expect(onIntent).toHaveBeenLastCalledWith({ type: "select", version: 1 });
     act(() => render(<ArtifactDetailView view={{ ...view, selection: 1, version: selected, action: artifactAction(selected, true),
       preview: { kind: "text", value: "Earlier report" }, revealStatus: "revealed" }} onIntent={onIntent} />, host));
-    expect(host.querySelector(".artifact-uri")?.textContent).toBe(selected.uri);
+    const uri = [...host.querySelectorAll("[data-row-family=property] dt")].find(label => label.textContent === "URI");
+    expect(uri?.nextElementSibling?.textContent).toBe(selected.uri);
     expect(host.querySelector(".artifact-preview")?.textContent).toContain("Earlier report");
     expect(host.querySelector("[data-artifact-reveal-status]")?.textContent).toBe(t("artifact.reveal.revealed"));
     act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("artifact.reveal.finder")}"]`)?.click());

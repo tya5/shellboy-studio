@@ -1,7 +1,7 @@
 # Field
 
-- **Use for:** A single-line input, optionally with a leading icon (a search field always has one), or a native select for a single choice in a form (such as Provider) or compact phone navigation. Give it a visible `label` above it, with `help` or `error` text below, wherever the name is not already shown beside it (SettingRow shows its own).
-- **Do not use for:** Use Composer for multiline messages, ChoiceList for a visible short radio group, Check in a fieldset for several options that can be on at once, and SettingRow for a setting with its name and explanation beside the control.
+- **Use for:** A single-line input, optionally with a leading icon (a search field always has one), or a native select for a single choice in a form (such as Provider) or compact phone navigation. Give it a visible `label` above it, with `help` or `error` text below, wherever the name is not already shown beside it (typed Property editor shows its own).
+- **Do not use for:** Use Composer for multiline messages, ChoiceList for a visible short radio group, Check in a fieldset for several options that can be on at once, and typed Property editor for a setting with its name and explanation beside the control.
 - **Why:** The wrapper owns the border and focus outline; the native control keeps its semantics. A visible name and described help or error mean the placeholder is never the label. Design system v2 settles field names on `type-label`.
 - **Source:** [shadcn/ui Field](https://ui.shadcn.com/docs/components/field), [Material 3 Text fields](https://m3.material.io/components/text-fields/overview)
 

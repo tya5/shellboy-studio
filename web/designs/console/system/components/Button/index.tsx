@@ -58,7 +58,6 @@ export function Button(props: ActionProps | LinkProps) {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, (reason || tooltipDescription) && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
-      {treatment === "list-action" ? <span class="btn-list-action-mark" aria-hidden="true">{"\u2026"}</span> : null}
       {treatment === "picker-value" ? <><span class="btn-picker-value-text">{children}</span><span class="btn-picker-value-cue" aria-hidden="true"><Icon role="settings.picker" size="small" /></span></> : children}
     </button>
   );

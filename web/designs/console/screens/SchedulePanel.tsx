@@ -1,20 +1,16 @@
+import type { ComponentProps } from "preact";
 import type { ThreadHandle } from "../../../data/src";
-import type { ComponentChildren } from "preact";
-import { Section, sectionRow, type SectionListRow } from "../system/components/Section";
+import { Section } from "../system/section/Section";
+import type { ListRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
 import { useRef, useState } from "preact/hooks";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../../data/src/schedules";
 import type { AppModel } from "../../../ui-core/src/model";
-import { activityStatusLabel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
-import { KeyValue } from "../system/components/KeyValue";
-import { panelList, panelReadStatus, panelStatus } from "./panel-read";
-import { readOnlyRow, rowButton } from "../system/components/ListRow";
-import { LogBlock } from "../system/components/LogBlock";
-import { StatusMark } from "../system/components/StatusMark";
+import { panelReadStatus } from "./panel-read";
 import { Switch } from "../system/components/Switch";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { ScheduleLayout, ScheduleControl, ScheduleDetailLayout, ScheduleActions } from "../system/components/ScheduleLayout";
+import "./schedule-detail.css";
 
 
 const nameOf = (row: ShellDefinition) => row.name || row.description?.trim() || row.command;
@@ -31,9 +27,11 @@ type DefinitionPanelModel = Pick<AppModel, "t" | "connection" | "lang" | "defini
   handle: { readonly value: Pick<NonNullable<AppModel["handle"]["value"]>, "threadId" | "definitions"> | undefined };
 };
 
-export function SchedulePanel({ model, kind, open, detailId, observation, readOnly, publication, collapsible }: {
-  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; collapsible?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
-}) {
+type DefinitionPanelProps = {
+  model: DefinitionPanelModel; kind: DefinitionKind; open?: (id: string, opener: HTMLButtonElement) => void; detailId?: string; observation?: Pick<ThreadHandle, "threadId" | "definitions">; readOnly?: boolean; publication?: ThreadHandle["definitions"][DefinitionKind]["value"];
+};
+
+function useDefinitionPanel({ model, kind, open, observation, readOnly, publication, listEnabled = true }: DefinitionPanelProps & { listEnabled?: boolean }) {
   const t = model.t.value;
   const handle = observation ?? model.handle.value;
   const resource = publication ?? handle?.definitions[kind].value;
@@ -61,29 +59,22 @@ export function SchedulePanel({ model, kind, open, detailId, observation, readOn
   const confirmRemoval = (row: ShellDefinition, opener: HTMLElement | null) => {
     if (handle && !reasonFor(row)) setConfirm({ threadId: handle.threadId, id: row.id, opener });
   };
-  const status = (row: ShellDefinition, word: boolean) => {
-    const value = shellStatus(row);
-    return value ? <StatusMark shell status={value} label={activityStatusLabel(t, value)} word={word} /> : null;
-  };
-  const time = (value?: string, compact = false) => value ? new Date(value).toLocaleString(model.lang.value, { dateStyle: compact ? "short" : "medium", timeStyle: "short" }) : t("schedule.none");
-  const state = (row: ShellDefinition) => shellStatus(row) === "running" ? t("work.running") : row.enabled ? t("schedule.waiting") : t("schedule.stopped");
   const controls = (row: ShellDefinition) => {
     const reason = reasonFor(row);
     return <>
-      <ScheduleControl>{kind === "service"
+      {kind === "service"
         ? <Button variant="ghost" disabled={!!reason} disabledReason={reason ? t(reason) : ""} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
-        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}</ScheduleControl>
-      {kind === "schedule" ? <ScheduleControl remove><Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button></ScheduleControl> : null}
+        : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
+      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
     const reason = reasonFor(row);
     return [
-      { key: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: () => void actOnRow(row, row.enabled ? "disable" : "enable") },
-      { key: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
+      { id: "toggle", label: t(row.enabled ? "schedule.turnOff" : "schedule.turnOn"), icon: "action.power" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: () => void actOnRow(row, row.enabled ? "disable" : "enable") },
+      { id: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
     ];
   };
-  const detail = detailId ? resource?.value?.get(detailId) : undefined;
   const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
   const reason = confirm ? reasonFor(confirm.id, confirm.threadId) : undefined;
@@ -91,56 +82,80 @@ export function SchedulePanel({ model, kind, open, detailId, observation, readOn
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
     <Button variant="warn" disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
-  if (open) {
-    const rows = [...resource?.value?.values() ?? []].map(row => sectionRow(row.id, {
-      card: true, stacked: kind === "schedule", id: row.id, title: nameOf(row),
-      subtitle: kind === "schedule" ? time(row.next, true) : state(row),
-      target: readOnly ? readOnlyRow : rowButton(opener => open(row.id, opener)),
-      menuLabel: kind === "schedule" ? t("schedule.actions", { name: nameOf(row) }) : undefined,
-      actions: !readOnly && kind === "schedule" ? rowActions(row) : undefined,
-      afterActions: !readOnly && kind === "service" ? controls(row) : undefined,
-      children: <>{kind === "schedule" && <span class="caption muted">{t(row.enabled ? "schedule.on" : "schedule.off")}</span>}{status(row, false)}</>,
-    }));
-    return <DefinitionListView t={t} kind={kind} resource={resource} disconnected={disconnected} collapsible={collapsible} rows={rows}>
-      {feedbackLine}{confirmation}
-    </DefinitionListView>;
-  }
-  if (!resource) return null;
-  const readStatus = panelReadStatus(resource, disconnected);
-  const labels = { loading: "common.loading", unavailable: "activity.listReadFailed", refreshFailed: "activity.refreshFailed" } as const;
-  const load = readStatus ? t(labels[readStatus]) : undefined;
-  return <ScheduleLayout>
-    {load ? <p class="caption muted" role="status">{load}</p> : null}
-    {feedbackLine}
-    {detail ? <ScheduleDetailLayout>
-      <h3>{nameOf(detail)}</h3>
-      <KeyValue rows={[
-        { key: t("schedule.kind"), value: t(kind === "service" ? "service.heading" : detail.cron ? "schedule.cron" : "schedule.once") },
-        ...(kind === "schedule" ? [{ key: t("schedule.when"), value: detail.cron ? <code>{detail.cron} · {t("schedule.zone")}</code> : time(detail.at) }] : []),
-        ...(detail.name && detail.description?.trim() ? [{ key: t("schedule.description"), value: detail.description }] : []),
-        { key: t("schedule.next"), value: kind === "service" ? t("schedule.serviceNoNext") : time(detail.next) },
-        ...(detail.lastSkippedAt ? [{ key: t("schedule.lastSkipped"), value: time(detail.lastSkippedAt) }] : []),
-        ...(detail.notifySkipped !== undefined ? [{ key: t("schedule.notifySkipped"), value: t(detail.notifySkipped ? "schedule.on" : "schedule.off") }] : []),
-        { key: t("schedule.result"), value: detail.latest ? <>{status(detail, true)} {time(detail.latest.ended ?? detail.latest.started)} {detail.latest.exit === undefined ? null : t("schedule.exit", { code: detail.latest.exit })}</> : t("schedule.none") },
-        ...(detail.latest?.endReason ? [{ key: t("schedule.endReason"), value: <code>{detail.latest.endReason}</code> }] : []),
-        { key: t("schedule.cwd"), value: <code>{detail.cwd}</code> },
-        { key: t("schedule.command"), value: <code>{detail.command}</code> },
-      ]} />
-      {detail.latest?.output ? <><h4>{t("schedule.output")}</h4><LogBlock text={detail.latest.output} boxed /></> : null}
-      <ScheduleActions>{controls(detail)}</ScheduleActions>
-    </ScheduleDetailLayout> : !load ? <p class="muted caption">{t("schedule.gone")}</p> : null}
-    {confirmation}
-  </ScheduleLayout>;
+  const section = open && listEnabled ? (() => {
+    const rows = [...resource?.value?.values() ?? []].map((row): ListRowSpec => {
+      const shell = shellStatus(row);
+      const reason = reasonFor(row);
+      const verb = row.enabled ? "stop" : "start";
+      return {
+        family: "list", id: row.id, title: nameOf(row),
+        mark: shell ? { kind: "execution-status", state: shell } : { kind: "icon", icon: "work.command" },
+        value: { kind: "definition-state", enabled: row.enabled },
+        line2: { left: { kind: "command", command: row.command }, right: kind === "schedule" && row.next ? { kind: "time", iso: row.next } : undefined },
+        target: readOnly ? { kind: "none" } : { kind: "open", open: opener => open(row.id, opener) },
+        menu: !readOnly && kind === "schedule" ? { label: t("schedule.actions", { name: nameOf(row) }), items: rowActions(row) } : undefined,
+        control: !readOnly && kind === "service" ? { kind: "icon", icon: row.enabled ? "action.stop" : "core.start",
+          label: t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) }),
+          disabled: !!reason, disabledReason: reason ? t(reason) : undefined, run: () => void actOnRow(row, verb) } : undefined,
+      };
+    });
+    return definitionListSection({ t, kind, resource, disconnected, rows });
+  })() : undefined;
+  return { section, resource, disconnected, controls, feedbackLine, confirmation };
 }
 
-export function DefinitionListView({ t, kind, resource, disconnected, children, collapsible, rows = [] }: {
+export function useDefinitionList(props: DefinitionPanelProps, admitted: boolean) {
+  const { section, feedbackLine, confirmation } = useDefinitionPanel({ ...props, listEnabled: admitted });
+  return { section, overlay: admitted ? <>{feedbackLine}{confirmation}</> : null };
+}
+
+export function SchedulePanel(props: DefinitionPanelProps) {
+  const { model, kind, detailId, open } = props;
+  const { section, resource, disconnected, controls, feedbackLine, confirmation } = useDefinitionPanel(props);
+  const t = model.t.value;
+  const detail = detailId ? resource?.value?.get(detailId) : undefined;
+  if (open) return <>{section && <Section {...section} />}{feedbackLine}{confirmation}</>;
+  if (!resource) return null;
+  const read = panelReadStatus(resource, disconnected);
+  const rows: PropertyRowSpec[] = [];
+  const add = (id: string, label: Parameters<typeof t>[0], value: PropertyValue) => rows.push({ family: "property", id, label: t(label), value });
+  const text = (name: string): PropertyValue => ({ kind: "scope", name });
+  const time = (iso?: string): PropertyValue => iso ? { kind: "time", iso } : text(t("schedule.none"));
+  if (detail) {
+    add("kind", "schedule.kind", text(t(kind === "service" ? "service.heading" : detail.cron ? "schedule.cron" : "schedule.once")));
+    if (kind === "schedule") add("when", "schedule.when", detail.cron ? { kind: "cron", expression: detail.cron } : time(detail.at));
+    if (detail.name && detail.description?.trim()) add("description", "schedule.description", text(detail.description));
+    add("next", "schedule.next", kind === "service" ? text(t("schedule.serviceNoNext")) : time(detail.next));
+    if (detail.lastSkippedAt) add("skipped", "schedule.lastSkipped", time(detail.lastSkippedAt));
+    if (detail.notifySkipped !== undefined) add("notify", "schedule.notifySkipped", { kind: "boolean", on: detail.notifySkipped });
+    add("result", "schedule.result", detail.latest ? { kind: "execution-result", state: shellStatus(detail), at: detail.latest.ended ?? detail.latest.started, exit: detail.latest.exit } : text(t("schedule.none")));
+    if (detail.latest?.endReason) add("end", "schedule.endReason", { kind: "command", command: detail.latest.endReason });
+    add("cwd", "schedule.cwd", { kind: "path", path: detail.cwd });
+    add("command", "schedule.command", { kind: "command", command: detail.command });
+  }
+  const state: SectionState = read === "loading" && !detail ? "loading" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : read === "refreshFailed" ? "stale" : detail ? "ready" : "empty";
+  return <div class="definition-detail-page">
+    {feedbackLine}
+    <Section t={t} subject="definition-detail" language={model.lang.value}
+      spec={{ title: detail ? nameOf(detail) : t(kind === "schedule" ? "schedule.heading" : "service.heading"), rows, state }} />
+    {detail?.latest?.output && <Section t={t} subject="execution-output" spec={{ title: t("schedule.output"), state: "ready", view: { kind: "log", text: detail.latest.output } }} />}
+    {detail && <div class="definition-actions">{controls(detail)}</div>}
+    {confirmation}
+  </div>;
+}
+
+export function DefinitionListView(props: Parameters<typeof definitionListSection>[0]) {
+  return <Section {...definitionListSection(props)} />;
+}
+
+function definitionListSection({ t, kind, resource, disconnected, rows = [] }: {
   t: AppModel["t"]["value"]; kind: DefinitionKind;
   resource: { value: ReadonlyMap<string, ShellDefinition> | undefined; loading: boolean; error?: unknown } | undefined;
-  disconnected: boolean; collapsible?: boolean; children?: ComponentChildren; rows?: readonly SectionListRow[];
-}) {
-  const title = t(kind === "schedule" ? "schedule.heading" : "service.heading");
-  return <Section inspectorHeading disclosure={collapsible ? {} : undefined} title={title} count={resource?.value?.size}
-    status={panelStatus(resource, disconnected, false, t("common.loading"), t("activity.listReadFailed"), t("activity.refreshFailed"))}
-    list={panelList(t, kind, rows, resource?.value?.size)}
-    empty={!disconnected && resource?.value?.size === 0 ? t(kind === "service" ? "service.empty" : "schedule.empty") : undefined}>{children}</Section>;
+  disconnected: boolean; rows?: readonly ListRowSpec[];
+}): ComponentProps<typeof Section> {
+  const read = panelReadStatus(resource, disconnected);
+  const count = resource?.value?.size;
+  const state: SectionState = read === "loading" ? "loading" : read === "refreshFailed" ? "stale" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : count === 0 ? "empty" : "ready";
+  return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
+    rows, state, count: count === undefined ? undefined : { kind: "exact", n: count } } };
 }

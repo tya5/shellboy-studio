@@ -250,7 +250,7 @@ it('keeps Guide registry refresh and recovery independent of Add acknowledgement
       owner: { state: 'connected', info: { protocol_version: 87, instance_id: 'i1', capabilities: [] } } });
     render(<App context={f.context} />, f.host);
   });
-  const ready = publication(() => shows(t('guide.noSources')));
+  const ready = publication(() => shows(t('panel.emptyList')));
   await f.reply(nextList(beforeMount), { items: [] });
   await ready;
   await act(async () => click(section(), t('guide.addSource')));

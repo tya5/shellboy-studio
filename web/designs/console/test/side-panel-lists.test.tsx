@@ -3,41 +3,30 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { SidePanelReplyRow, SidePanelReplySection, SidePanelWorkSection, workListSections } from "../screens/SidePanelLists";
+import { Section } from "../system/section/Section";
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { canRestorePanelFocus, panelPage, transitionSidePanel } from "../screens/side-panel-state";
 
 const t = translator("en");
 
-it("renders Running and Pending loading, absent failure, accepted empty, retained failure and bounded empty", () => {
+it.each([
+  { state: "loading", status: "common.loading" },
+  { state: "failed", status: "section.readFailed" },
+  { state: "unavailable", status: "common.notReadable" },
+  { state: "sign-in-needed", status: "owners.signIn" },
+  { state: "empty", empty: true },
+  { state: "stale", status: "activity.refreshFailed" },
+  { state: "ready", partial: true },
+] as const)("renders Work state $state without inventing a count or empty label", scenario => {
   const host = document.createElement("div");
-  const none = t("schedule.none");
-  const loading = t("common.loading");
-  const refresh = t("activity.refreshFailed");
-  const refusal = { message: "first status refusal" };
-  const readError = t("common.readError", refusal);
-  const cases = [
-    { name: "loading", resource: { value: undefined, loading: true }, status: { running: loading, pending: loading } },
-    { name: "initial refusal", resource: { value: undefined, loading: false, error: refusal }, status: { running: readError, pending: readError } },
-    { name: "disconnected without a snapshot", disconnected: true, status: { running: t("activity.listReadFailed"), pending: t("activity.listReadFailed") } },
-    { name: "accepted empty", resource: { value: [], loading: false }, empty: true },
-    { name: "refreshing accepted empty", resource: { value: [], loading: true }, empty: true },
-    { name: "retained empty after a refusal", resource: { value: [], loading: false, error: refusal }, status: { running: refresh, pending: refresh } },
-    { name: "bounded empty", resource: { value: [], loading: false }, partial: true },
-  ];
   try {
-    for (const { name, resource, status, disconnected = false, empty = false, partial = false } of cases) {
-      act(() => render(<>{workListSections.map(section => <SidePanelWorkSection key={section.key} section={section} rows={[]}
-        resource={resource} disconnected={disconnected} partial={partial} t={t} />)}</>, host));
-      for (const [key, label] of [["running", "work.running"], ["pending", "panel.pending"]] as const) {
-        const where = `${name}: ${key}`;
-        const heading = [...host.querySelectorAll("h3")].find(node => node.textContent?.startsWith(t(label)));
-        const section = heading?.closest("section");
-        expect(section, where).toBeTruthy();
-        expect(section?.querySelector('[role="status"]')?.textContent, where).toBe(status?.[key]);
-        expect(section?.textContent?.includes(none), where).toBe(empty);
-        expect(heading?.textContent?.includes("0+"), where).toBe(partial);
-      }
-    }
+    act(() => render(<Section t={t} subject="work"
+      spec={{ title: t("panel.tab.work"), state: scenario.state, rows: [],
+        count: "partial" in scenario ? { kind: "lower-bound", n: 0 } : undefined }} />, host));
+    expectSectionAnatomy(host, 1);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(scenario.status ? t(scenario.status) : undefined);
+    expect(host.querySelector('[data-section-slot="empty"]')?.textContent).toBe("empty" in scenario ? t("panel.emptyList") : undefined);
+    expect(host.querySelector('.sect-count')?.textContent).toBe("partial" in scenario ? "0+" : undefined);
   } finally { act(() => render(null, host)); }
 });
 
@@ -45,19 +34,21 @@ it.each(["owed_by", "asked_by"] as const)("shows one muted line for empty %s", s
   const host = document.createElement("div");
   const owed = side === "owed_by";
   try {
-    act(() => render(<SidePanelReplySection emptyAllowed side={side} count={{ count: 0, exact: true }}
-      resource={{ value: [], loading: false }} disconnected={false} t={t}>{null}</SidePanelReplySection>, host));
-    expect([...host.querySelectorAll("section p")].map(line => line.textContent)).toEqual([t(owed ? "panel.empty.owed" : "panel.empty.asked")]);
+    act(() => render(<Section t={t} subject={side} spec={{ title: t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply"),
+      state: "empty", count: { kind: "exact", n: 0 }, rows: [] }} />, host));
+    expectSectionAnatomy(host, 1);
+    expect([...host.querySelectorAll("section p")].map(line => line.textContent)).toEqual([t("panel.emptyList")]);
   } finally { act(() => render(null, host)); }
 });
 
 it("uses the canonical unknown sender without substituting the missing body label", () => {
   const host = document.createElement("div");
   try {
-    act(() => render(<SidePanelReplyRow speaker={{ kind: "unknown", model: false }} side="owed_by" t={t} onSelect={() => {}} reply={{
-      message_id: "asked-child", created_at: "2026-01-01T00:00:00Z", asked_by: null, sender: { kind: "unknown" },
-      recipient: { kind: "thread", thread_id: "lead" }, excerpt: "Exact saved question",
-    }} />, host));
+    act(() => render(<Section t={t} subject="owed_by" spec={{ title: t("panel.heading.reply_needed"), state: "ready", rows: [{
+      family: "list", id: "asked-child", title: "Exact saved question", mark: { kind: "icon", icon: "panel.reply_needed" },
+      target: { kind: "none" }, line2: { left: { kind: "speaker", speaker: { kind: "unknown", model: false }, waitingOnOwnAsk: false } },
+    }] }} />, host));
+    expectSectionAnatomy(host, 1);
     const row = host.querySelector('[data-panel-row-id="asked-child"]');
     expect(row?.textContent).toContain(t("convo.unknownSender"));
     expect(row?.textContent).toContain("Exact saved question");

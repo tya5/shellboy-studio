@@ -53,7 +53,7 @@ it("ranks by the selected metric and scales only its decorative segments", async
 it("withholds rank and share when the completed cursor walk excluded records", async () => {
   const f = await mounted(true);
   try {
-    expect(f.host.textContent).toContain("Ranking unavailable");
+    expect(f.host.querySelector("section[data-section-state=failed] [data-section-slot=status]")?.textContent).toBe(f.model.t.value("section.readFailed"));
     expect(f.host.querySelector("table[data-compact]")).toBeNull();
   } finally { f.done(); }
 });

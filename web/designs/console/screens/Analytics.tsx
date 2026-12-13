@@ -1,29 +1,25 @@
+import type { AnalyticsCell } from "../system/section/spec";
 import { LargeThreads } from "./LargeThreads";
-import { CompactionInputCell, compactionKindLabel } from "./compaction-cells";
 import { Disclosure } from "../system/components/Disclosure";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
-  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, effectiveTokens, excludedUsageLabel, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
-  splitParts, type AnalyticsSection, type AppModel, type CompactionEvent, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
+  ANALYTICS_SECTIONS, analyticsSection, cacheRate, COMPACTION_ROWS, dayFacts, hourlyPeriod, periodBucket, DEFAULT_WEIGHTS, excludedUsageLabel, formatClock, formatDuration, formatRoute, formatTokens, groupEffective, groupIncomplete, meanInput, rankingParts, periodTotals, PERIODS, readWeights, formatDayKey, formatNumber,
+  type AnalyticsSection, type AppModel, type DayFacts, type DesignContext, type Translate, type UsageGroup, type WalkState, type Weights,
 } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Chart, type ChartPoint, type ChartSeries } from "../system/components/Chart";
-import { DataTable } from "../system/components/DataTable";
-import { Field } from "../system/components/Field";
+import { Section as TypedSection } from "../system/section/Section";
+import type { PropertyValue, SectionState, ViewSpec } from "../system/section/spec";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { RangeBar } from "../system/components/RangeBar";
-import { RankedBar, RankedBarLegend } from "../system/components/RankedBar";
-import { Section } from "../system/components/Section";
+import { RankedBarLegend } from "../system/components/RankedBar";
 import { Stat } from "../system/components/Stat";
-import { Tooltip } from "../system/components/Tooltip";
 import { SubView } from "../system/components/SubView";
 import { type IconRole } from "../system/components/Icon";
 import { IndexPane, MemoryPane, StoragePane } from "./Resources";
-import { tokenAmount, tokenTotal } from "./usage-label";
-import { ClockTime } from "./clock-display";
+import { tokenAmount } from "./usage-label";
 
 import { RollingOverview } from "./RollingOverview";
 
@@ -65,17 +61,19 @@ function Weighting({ context }: { context: DesignContext }) {
     const output = parse(next.m);
     context.setPrefs({ weights: readWeights({ cached: cached ?? weights.cached, output: output ?? weights.output }) });
   };
-  return (
-    <Section title={t("weights.title")} sub={<span class="mono">{t("weights.formula")}</span>}>
-      <div class="fieldrow">
-        <Field label={t("weights.n")} type="number" min="0" step="0.05" inputMode="decimal" value={draft.n} onInput={(e) => change({ ...draft, n: e.currentTarget.value })} />
-        <Field label={t("weights.m")} type="number" min="0" step="0.5" inputMode="decimal" value={draft.m} onInput={(e) => change({ ...draft, m: e.currentTarget.value })} />
-        <Button variant="ghost" onClick={() => { setDraft({ n: String(DEFAULT_WEIGHTS.cached), m: String(DEFAULT_WEIGHTS.output) }); context.setPrefs({ weights: DEFAULT_WEIGHTS }); }}>{t("weights.reset")}</Button>
-      </div>
-      {invalid ? <Notice tone="wait">{t("weights.invalid")}</Notice> : null}
-      <div class="muted caption">{t("weights.note")}</div>
-    </Section>
-  );
+  return <>
+    <TypedSection t={t} subject="analytics-weights" spec={{ title: t("weights.title"), state: "ready",
+      headingAction: { kind: "action", label: t("weights.reset"), run: () => {
+        setDraft({ n: String(DEFAULT_WEIGHTS.cached), m: String(DEFAULT_WEIGHTS.output) }); context.setPrefs({ weights: DEFAULT_WEIGHTS });
+      } }, rows: [
+        { family: "property", id: "n", label: t("weights.n"), value: { kind: "missing" }, editor: { kind: "decimal", draft: draft.n, min: 0, step: 0.05, input: n => change({ ...draft, n }) } },
+        { family: "property", id: "m", label: t("weights.m"), value: { kind: "missing" }, editor: { kind: "decimal", draft: draft.m, min: 0, step: 0.5, input: m => change({ ...draft, m }) } },
+      ],
+    }} />
+    <code>{t("weights.formula")}</code>
+    {invalid ? <Notice tone="wait">{t("weights.invalid")}</Notice> : null}
+    <div class="muted caption">{t("weights.note")}</div>
+  </>;
 }
 
 function walkComplete(walk: WalkState): boolean {
@@ -93,11 +91,13 @@ function usageColumns(t: Translate) {
   return [{ label: t("usage.input"), numeric: true }, { label: t("usage.cached"), numeric: true }, { label: t("usage.output"), numeric: true }];
 }
 
-function usageCells(t: Translate, language: string, parts: UsageGroup["conversation"], incomplete: boolean) {
-  return [parts.input, parts.cached, parts.output].map(sum => tokenTotal(t, sum, incomplete, language));
+function usageValues(parts: UsageGroup["conversation"], incomplete: boolean): PropertyValue[] {
+  return [parts.input, parts.cached, parts.output].map(sum => ({
+    kind: "tokens", known: sum.known, lowerBound: incomplete || sum.unknown > 0, inconsistent: sum.overflow,
+  }));
 }
 
-function ModelUsage({ model, threadId, title, onClose, nested = false }: { model: AppModel; threadId: string; title: string; onClose: () => void; nested?: boolean }) {
+function ModelUsage({ model, threadId, title, onClose }: { model: AppModel; threadId: string; title: string; onClose: () => void }) {
   const t = model.t.value;
   const i = model.insights;
   const period = i.period.value;
@@ -105,17 +105,21 @@ function ModelUsage({ model, threadId, title, onClose, nested = false }: { model
   useEffect(() => { void walk.start(); return () => walk.reset(); }, [walk]);
   const state = walk.state.value;
   const label = t("usage.models", { thread: title });
-  const content = <>
+  const complete = walkComplete(state);
+  const display: SectionState = state.groups.size ? state.status === "failed" ? "stale" : "ready"
+    : state.status === "loading" || state.status === "idle" ? "loading" : complete ? "empty" : state.status === "failed" ? "failed" : "ready";
+  const rows = [...state.groups.values()].map(g => ({ id: g.key, cells: [
+    { kind: "scope", name: g.key } satisfies PropertyValue, ...usageValues(g.conversation, !complete),
+  ] }));
+  return <>
     <WalkNotice t={t} state={state} onStop={() => walk.stop()} onContinue={() => void walk.continue()} onRetry={() => void walk.start()} />
     <Coverage language={model.lang.value} t={t} walk={state} source="usage.get group_by=model" />
     {state.capped ? <Notice tone="wait">{t("usage.unfinished")}</Notice> : null}
-    {state.groups.size ? <DataTable caption={label} columns={[{ label: t("usage.model") }, ...usageColumns(t)]}
-      rows={[...state.groups.values()].map(g => ({ key: g.key, cells: [g.key, ...usageCells(t, model.lang.value, g.conversation, !walkComplete(state))] }))} />
-      : walkComplete(state) ? <Notice>{t("analytics.empty")}</Notice> : null}
+    <TypedSection t={t} language={model.lang.value} subject="analytics-model-usage" spec={{ title: label, state: display,
+      headingAction: { kind: "icon", icon: "settings.close", label: t("usage.closeModels"), run: onClose },
+      view: { kind: "analytics-table", columns: [t("usage.model"), ...usageColumns(t)], rows },
+    }} />
   </>;
-  return nested ? <><div class="band"><h4 class="subhead">{label}</h4><IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} /></div>
-    <div class="muted caption">{t("usage.modelScope")}</div>{content}</>
-    : <Section title={label} sub={t("usage.modelScope")} actions={<IconButton glyph="settings.close" label={t("usage.closeModels")} onClick={onClose} />}>{content}</Section>;
 }
 
 const RANK_METRICS = [
@@ -166,38 +170,48 @@ function ByThread({ model, weights }: { model: AppModel; weights: Weights }) {
       returnTo.current = undefined;
     }
   }, [selected]);
+  const language = model.lang.value;
+  const table: Extract<ViewSpec, { kind: "analytics-table" }> = detail ? {
+    kind: "analytics-table", caption: detail.title, flat: true,
+    columns: [t("ranking.part"), { label: t("ranking.tokens"), numeric: true }],
+    rows: RANK_PARTS.map((part, index) => ({ id: part, cells: [{ kind: "scope", name: t(part) }, { kind: "tokens", known: detail.values[index], lowerBound: false }] })),
+  } : {
+    kind: "analytics-table", caption: t(metric.label), flat: true, centerRows: true, compact: true,
+    columns: [{ label: t("ranking.rank"), numeric: true }, t("threads.thread"), "", { label: t("ranking.tokens"), numeric: true }, { label: t("ranking.share"), numeric: true }],
+    rows: rows.slice(0, limit).map(({ key, title, parts, sum, excluded }, index) => ({ id: key, cells: [
+      sum === undefined ? { kind: "missing" } : { kind: "exact", n: index + 1 },
+      { kind: "table-action", label: title, accessibleLabel: t("ranking.open", { title }), excluded,
+        buttonRef: node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); },
+        run: () => { returnTo.current = key; select(key); } },
+      sum === undefined ? { kind: "blank" } : { kind: "rank-bar", parts: parts.map(value => value ?? 0), max: top },
+      { kind: "tokens", known: sum, lowerBound: excluded > 0 },
+      sum === undefined ? { kind: "missing" } : { kind: "rank-share", value: sum, total },
+    ] })),
+  };
   return <>
     <PeriodHead model={model} section="threads" />
     <Button variant="ghost" aria-pressed={details} onClick={() => setDetails(!details)}>{t("ranking.detailed")}</Button>
-    {details ? <ThreadUsageDetails model={model} weights={weights} /> : <Section title={t("threads.heading")} sub={t("ranking.note")}>
+    {details ? <ThreadUsageDetails model={model} weights={weights} /> : <>
+      <p class="muted caption">{t("ranking.note")}</p>
       <ButtonGroup label={t("ranking.metric")}>{RANK_METRICS.map((item, index) =>
         <Button key={item.label} aria-pressed={choice === index} onClick={() => choose(index)}>{t(item.label)}</Button>)}</ButtonGroup>
       <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
-      <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
-      {!complete ? <Notice tone="wait">{t(walk.status === "loading" ? "usage.aggregating" : "ranking.unavailable")}</Notice> :
-        !rows.length ? <Notice>{t("threads.none")}</Notice> : detail ? <>
-          <div class="band"><h4 class="subhead">{detail.title}</h4><Button variant="ghost" buttonRef={detailBack} onClick={() => select(undefined)}>{t("ranking.back")}</Button></div>
-          <div class="muted caption">{t("ranking.detail")}</div>
-          {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
-          <DataTable flat caption={detail.title} columns={[{ label: t("ranking.part") }, { label: t("ranking.tokens"), numeric: true }]}
-            rows={RANK_PARTS.map((part, index) => ({ key: part, cells: [t(part), detail.values[index] === undefined ? t("analytics.noValue") : tokenAmount(t, detail.values[index], model.lang.value)] }))} />
-          {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
-          {compactionLink(model, detail.key)}
-          <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} nested />
-        </> : <>
-          <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />
-          <DataTable flat centerRows compact caption={t(metric.label)} columns={[
-            { label: t("ranking.rank"), numeric: true }, { label: t("threads.thread") }, { label: "" },
-            { label: t("ranking.tokens"), numeric: true }, { label: t("ranking.share"), numeric: true },
-          ]} rows={rows.slice(0, limit).map(({ key, title, parts, sum, excluded }, index) => ({ key, cells: [sum === undefined ? "—" : index + 1,
-            <><Tooltip label={title}><Button variant="ghost" aria-label={t("ranking.open", { title })} buttonRef={node => { if (node) buttons.current.set(key, node); else buttons.current.delete(key); }}
-              onClick={() => { returnTo.current = key; select(key); }}>{title}</Button></Tooltip>{excluded ? <div class="muted caption">{excludedNote(t, excluded)}</div> : null}</>,
-            sum === undefined ? null : <RankedBar parts={parts.map(value => value ?? 0)} max={top} />,
-            sum === undefined ? t("analytics.noValue") : tokenAmount(t, sum, model.lang.value, excluded > 0), total === 0 || sum === undefined ? t("analytics.noValue") : sum === 0 ? "0%" : `${shareText(sum / total)}%`,
-          ] }))} />
-          {rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
-        </>}
-    </Section>}
+      <Coverage language={language} t={t} walk={walk} source="usage.get group_by=thread" />
+      {complete && rows.length > 0 && (detail ? <>
+        <div class="muted caption">{t("ranking.detail")}</div>
+        {detail.excluded ? <p>{excludedNote(t, detail.excluded)}</p> : null}
+      </> : <RankedBarLegend labels={RANK_PARTS.map((part, index) => included.includes(index) ? t(part) : undefined)} />)}
+      <TypedSection t={t} language={language} subject="analytics-thread-ranking" spec={{ title: detail?.title ?? t("threads.heading"),
+        state: !complete ? walk.status === "loading" ? "loading" : "failed" : rows.length ? "ready" : "empty", view: table,
+        headingAction: detail ? { kind: "action", label: t("ranking.back"), buttonRef: detailBack, run: () => select(undefined) } : undefined,
+      }} />
+      {complete && detail && <>
+        {threadRows.has(detail.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: detail.key })}>{detail.title}</a> : null}
+        {compactionLink(model, detail.key)}
+      </>}
+      {complete && !detail && rows.length > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
+    </>}
+    {!details && detail && <ModelUsage model={model} threadId={detail.key} title={detail.title} onClose={() => select(undefined)} />}
   </>;
 }
 
@@ -213,53 +227,37 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
   const nameOf = (key: string) => threadRows.get(key)?.summary.title ?? key.slice(0, 8);
   const complete = walkComplete(walk);
   const placeholder = periodPlaceholder(t, walk, complete);
+  const view: Extract<ViewSpec, { kind: "analytics-table" }> = { kind: "analytics-table",
+    columns: [{ label: t("threads.thread") }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }],
+    rows: rows.map(({ g, effective }) => {
+      const rate = cacheRate(g.conversation, g.unknownPairs, g.cachePairs);
+      const cells: AnalyticsCell[] = [
+        { kind: "table-thread", name: nameOf(g.key), href: threadRows.has(g.key) ? formatRoute({ view: "conversation", threadId: g.key }) : undefined, incomplete: groupIncomplete(g) },
+        ...usageValues(g.conversation, !complete),
+        walk.status === "loading" || effective.value === undefined ? { kind: "scope", name: placeholder } : { kind: "tokens", known: effective.value, lowerBound: effective.lowerBound || !complete },
+        { kind: "table-cache-rate", fraction: complete ? rate.value : undefined, missing: placeholder, excluded: rate.excluded },
+        { kind: "table-summary", requests: g.summaryRequests, lowerBound: !complete, tokens: g.summaryRequests || !complete
+          ? usageValues(g.summary, !complete).map((value, index) => ({ label: usageColumns(t)[index]!.label, value })) : undefined },
+        { kind: "tokens", known: meanInput(g), lowerBound: false },
+        { kind: "tokens", known: g.inputMax, lowerBound: false },
+        { kind: "exact", n: g.compactions },
+        { kind: "table-model-actions", thread: nameOf(g.key), opened: selected === g.key, toggle: () => select(selected === g.key ? undefined : g.key),
+          compactionHref: formatRoute({ view: "analytics", section: "compaction", threadId: g.key }) },
+      ];
+      return { id: g.key, cells };
+    }),
+  };
   return <>
-    <Section title={t("threads.heading")} sub={t("threads.sub")}>
-      {walk.capped ? <Notice tone="wait">{t("threads.groupsCapped")}</Notice> : null}
-      <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
-      <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
-      {rows.length > 0 ? <DataTable caption={t("threads.heading")}
-        columns={[{ label: t("threads.thread") }, ...usageColumns(t), { label: t("series.effective"), numeric: true }, { label: t("series.cacheRate"), numeric: true }, { label: t("usage.summary") }, { label: t("threads.mean"), numeric: true }, { label: t("threads.max"), numeric: true }, { label: t("threads.events"), numeric: true }, { label: "" }]}
-        rows={rows.map(({ g, effective }) => {
-          const rate = cacheRate(g.conversation, g.unknownPairs, g.cachePairs);
-          const mean = meanInput(g);
-          const count = t("usage.requests");
-          const requests = formatNumber(g.summaryRequests, model.lang.value);
-          const summary = g.summaryRequests || !complete ? <>
-            {usageCells(t, model.lang.value, g.summary, !complete).map((value, index) => <div key={index}>{usageColumns(t)[index]!.label}: {value}</div>)}
-            <div>{count}: {complete ? requests : t("usage.minimum", { value: requests })}</div>
-          </> : `${count}: ${requests}`;
-          return { key: g.key, cells: [
-            <>{threadRows.has(g.key) ? <a class="nav-link" href={formatRoute({ view: "conversation", threadId: g.key })}>{nameOf(g.key)}</a> : <span class="mono">{nameOf(g.key)}</span>}
-              {groupIncomplete(g) ? <div class="muted caption">{t("common.incomplete")}</div> : null}</>,
-            ...usageCells(t, model.lang.value, g.conversation, !complete), walk.status === "loading" || effective.value === undefined ? placeholder : tokenAmount(t, effective.value, model.lang.value, effective.lowerBound || !complete), <>{!complete || rate.value === undefined ? placeholder : percent(rate.value)}{rate.excluded ? <div class="muted caption">{excludedNote(t, rate.excluded)}</div> : null}</>, summary,
-            mean !== undefined ? tokenAmount(t, mean, model.lang.value) : t("analytics.noValue"),
-            g.inputMax !== undefined ? tokenAmount(t, g.inputMax, model.lang.value) : t("analytics.noValue"), formatNumber(g.compactions, model.lang.value),
-            <><Button variant="ghost" aria-pressed={selected === g.key} aria-label={`${t("usage.showModels")}: ${nameOf(g.key)}`} onClick={() => select(selected === g.key ? undefined : g.key)}>{t("usage.showModels")}</Button>
-              {compactionLink(model, g.key)}</>,
-          ] };
-        })} />  : complete ? <div class="muted">{t("threads.none")}</div> : null}
-      {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
-    </Section>
+    <p class="muted caption">{t("threads.sub")}</p>
+    {walk.capped ? <Notice tone="wait">{t("threads.groupsCapped")}</Notice> : null}
+    <WalkNotice t={t} state={walk} onStop={() => i.byThread.stop()} onContinue={() => void i.byThread.continue()} onRetry={() => void i.byThread.start()} />
+    <Coverage language={model.lang.value} t={t} walk={walk} source="usage.get group_by=thread" />
+    <TypedSection t={t} language={model.lang.value} subject="analytics-thread-ranking" spec={{ title: t("threads.heading"), view,
+      state: rows.length ? "ready" : complete ? "empty" : walk.status === "loading" ? "loading" : "failed",
+    }} />
+    {walk.groups.size > limit ? <Button variant="ghost" onClick={() => setLimit(limit + 25)}>{t("usage.moreRows")}</Button> : null}
     {selected ? <ModelUsage model={model} threadId={selected} title={nameOf(selected)} onClose={() => select(undefined)} /> : null}
   </>;
-}
-
-const REASON: Record<string, Parameters<Translate>[0]> = { proactive_threshold: "compact.proactive", failure: "compact.failure" };
-
-function Effect({ t, e, max, shared, language }: { t: Translate; language: string; e: CompactionEvent; max: number; shared: boolean }) {
-  const input = <CompactionInputCell t={t} event={e} language={language} />;
-  if (!e.triggerApplies && !e.afterApplies) return <span class="muted">{input}</span>;
-  return (
-    <>
-      <div class="mono">
-        {input}
-      </div>
-      {e.triggerInput !== undefined && e.afterInput !== undefined ? <RangeBar from={e.triggerInput} to={e.afterInput} max={max} aria={t("compact.aria", { from: e.triggerInput, to: e.afterInput })} /> : null}
-      {!e.triggerApplies ? <div class="muted caption">{t("compact.manual")}</div> : null}
-      {shared ? <div class="muted caption">{t("compact.shared")}</div> : null}
-    </>
-  );
 }
 
 function CompactionEffect({ model, weights }: { model: AppModel; weights: Weights }) {
@@ -267,58 +265,18 @@ function CompactionEffect({ model, weights }: { model: AppModel; weights: Weight
   const c = model.insights.compaction.value;
   const threadRows = model.rowById.value;
   const name = c.threadId ? (threadRows.get(c.threadId)?.summary.title ?? c.threadId.slice(0, 8)) : "";
-  return (
-    <Section title={t("compact.heading")} sub={c.threadId ? t("compact.sub", { thread: name, n: COMPACTION_ROWS }) : t("compact.noThread")} actions={<a class="nav-link" href={formatRoute({ view: "analytics", section: "threads" })}>{t("compact.other")}</a>}>
-      {c.error ? <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice> : null}
-      {c.status === "loading" ? <div class="muted">{t("common.loading")}</div> : null}
-      {c.threadId && c.status === "idle" ? <div class="muted">{t("analytics.notRead")}</div> : null}
-      {c.status === "done" && c.events.length === 0 ? <div class="muted">{t("compact.none")}</div> : null}
-      {c.events.length > 0 ? <CompactionEffectTable t={t} events={c.events} weights={weights} dateKey={model.localDate} language={model.lang.value} /> : null}
-      {c.limited ? <div class="muted caption">{t("compact.limited")}</div> : null}
-      {c.more ? <div class="muted caption">{t("compact.more")}</div> : null}
-    </Section>
-  );
-}
-
-export function CompactionEffectTable({ t, events, weights, dateKey, language }: {
-  t: Translate; events: readonly CompactionEvent[]; weights: Weights;
-  dateKey: AppModel["localDate"]; language: AppModel["lang"]["value"];
-}) {
-  const max = Math.max(0, ...events.flatMap((e) => [e.triggerInput ?? 0, e.afterInput ?? 0]));
-  const attempts = new Map<string, number>();
-  for (const e of events) if (e.afterAttempt) attempts.set(e.afterAttempt, (attempts.get(e.afterAttempt) ?? 0) + 1);
-  return (
-    <DataTable
-      caption={t("compact.heading")}
-      columns={[{ label: t("compact.at") }, { label: t("compact.kind") }, { label: t("compact.effect") }, { label: t("compact.cost"), numeric: true }]}
-      rows={events.map((e) => {
-        const split = e.summary ? splitParts(e.summary) : undefined;
-        const effective = e.summary ? effectiveTokens(e.summary, weights) : undefined;
-        const kind = compactionKindLabel(t, e.kind);
-        const reason = e.reason ? REASON[e.reason] : undefined;
-        return {
-          key: e.id,
-          cells: [
-            <span class="mono">{e.at ? <ClockTime dateKey={dateKey} at={e.at} language={language} /> : t("analytics.noValue")}</span>,
-            <>
-              {kind ?? <span class="mono">{e.kind}</span>}
-              {reason ? <div class="muted caption">{t(reason)}</div> : null}
-              {e.state ? <div class="muted caption mono">{e.state}</div> : null}
-            </>,
-            <Effect t={t} e={e} language={language} max={max} shared={!!e.afterAttempt && (attempts.get(e.afterAttempt) ?? 0) > 1} />,
-            split && effective !== undefined ? (
-              <>
-                {tokenAmount(t, effective, language)}
-                <div class="muted caption">{t("compact.costNote", { requests: formatNumber(e.summaryRequests ?? 0, language) })}</div>
-              </>
-            ) : (
-              <span class="muted">{t("analytics.noValue")}</span>
-            ),
-          ],
-        };
-      })}
-    />
-  );
+  const state: SectionState = c.events.length ? c.error ? "stale" : "ready" : c.error || !c.threadId || c.status === "idle" ? "failed" : c.status === "loading" ? "loading" : "empty";
+  return <>
+    {c.error && <Notice tone="bad">{t("common.readError", { message: c.error.message })}</Notice>}
+    <TypedSection t={t} language={model.lang.value} subject={c.threadId ? "analytics-compaction" : "analytics-compaction-no-thread"} spec={{
+      title: t("compact.heading"), state,
+      headingAction: { kind: "action", label: t("compact.other"), href: formatRoute({ view: "analytics", section: "threads" }) },
+      view: { kind: "compaction-table", events: c.events, weights, dateKey: model.localDate },
+    }} />
+    {c.threadId && <p class="muted caption">{t("compact.sub", { thread: name, n: COMPACTION_ROWS })}</p>}
+    {c.limited && <p class="muted caption">{t("compact.limited")}</p>}
+    {c.more && <p class="muted caption">{t("compact.more")}</p>}
+  </>;
 }
 
 const ICONS: Record<AnalyticsSection, IconRole> = { overview: "analytics.overview", tokens: "analytics.tokens", compaction: "analytics.compaction", threads: "analytics.threads", storage: "analytics.storage", memory: "analytics.memory", index: "analytics.index" };
@@ -405,7 +363,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   ];
   const point = (d: DayFacts, values: ChartPoint["values"], note = noteOf(t, d)): ChartPoint => ({
     key: d.key, label: hourly ? d.key.slice(11, 16) : formatDayKey(d.key, language), values,
-    note: [partialHours.has(d.key) ? t("analytics.partialHour") : undefined, !complete && d.recorded ? t("usage.unfinished") : undefined, note].filter(Boolean).join(" · ") || undefined,
+    note: [partialHours.has(d.key) ? t("analytics.partialHour") : undefined, !complete && d.recorded ? t("usage.unfinished") : undefined, note].filter(Boolean).join("; ") || undefined,
   });
   const tokens = (n: number) => formatTokens(n);
   const exact = (n: number) => formatNumber(n, language, { maximumSignificantDigits: 21 });
@@ -425,7 +383,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
       note={[
         summaryCount !== undefined ? t("stat.summaryRequests", { n: complete ? summaryCount : t("usage.minimum", { value: summaryCount }) }) : undefined,
         summaryShare !== undefined ? t("stat.summaryShare", { share: summaryShare }) : undefined,
-      ].filter(Boolean).join(" · ") || undefined}
+      ].filter(Boolean).join("; ") || undefined}
     />
   );
   const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? complete ? formatNumber(totals.compactions, language) : t("usage.minimum", { value: formatNumber(totals.compactions, language) }) : undefined)} note={t("stat.compactionsNote")} />;

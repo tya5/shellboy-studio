@@ -1,0 +1,56 @@
+import type { VNode } from "preact";
+import type { ThreadPart } from "../../screens/inspector-layout";
+import type { ListRowSpec, MetricRowSpec, SectionSpec } from "./spec";
+
+declare const list: ListRowSpec;
+declare const metric: MetricRowSpec;
+const accepts = (_section: SectionSpec) => {};
+const row = (_row: ListRowSpec) => {};
+
+accepts({ title: "Work", state: "ready", rows: [list] });
+// @ts-expect-error A section has exactly one family.
+accepts({ title: "Work", state: "ready", rows: [list, metric] });
+// @ts-expect-error A section cannot contain rows and an embedded view.
+accepts({ title: "Work", state: "ready", rows: [list], view: { kind: "log", text: "Log" } });
+// @ts-expect-error There is no free content slot, even for a nested Section.
+accepts({ title: "Work", state: "ready", rows: [], children: { title: "Inner", state: "empty", rows: [] } });
+// @ts-expect-error A state is a discriminant, not display copy.
+accepts({ title: "Work", state: "Reading", rows: [] });
+// @ts-expect-error R0 has no string meta slot.
+row({ ...list, meta: "state / party / elapsed" });
+// @ts-expect-error A duration must carry a committed time or number.
+row({ ...list, line2: { right: "A minute ago" } });
+// @ts-expect-error A text button cannot occupy the row control slot.
+row({ ...list, control: { kind: "action", label: "Stop", run() {} } });
+
+const legacy = { title: "Work", state: "ready" as const, rows: [list], sub: "extra" };
+// @ts-expect-error A legacy prop also fails through inferred publication objects.
+accepts(legacy);
+
+
+declare const jsx: VNode;
+declare const publisher: (_part: ThreadPart) => void;
+const ready = { title: "Thread", state: "ready" as const, rows: [list] };
+// @ts-expect-error The Inspector cannot publish arbitrary components.
+publisher(() => ({ component: jsx }));
+// @ts-expect-error Embedded views cannot carry pre-rendered JSX.
+accepts({ title: "Log", state: "ready", view: { kind: "log", text: jsx } });
+// @ts-expect-error Embedded views cannot supply a renderer.
+accepts({ title: "Log", state: "ready", view: { kind: "log", text: "text", render: () => jsx } });
+// @ts-expect-error Grouping is composition, not a descriptor escape hatch.
+accepts({ ...ready, group: jsx });
+// @ts-expect-error State markup and source labels belong to the shared owner.
+accepts({ ...ready, source: jsx });
+// @ts-expect-error Arbitrary heading status is not a body state.
+accepts({ ...ready, headingStatus: "Reading" });
+// @ts-expect-error Compact actions are not a Section variant.
+accepts({ ...ready, compactActions: true });
+// @ts-expect-error A Section cannot delegate display state to a disclosure.
+accepts({ ...ready, disclosure: { open: true } });
+
+const execution = { family: "list", id: "exec", title: "Execution", target: { kind: "none" }, mark: { kind: "execution", icon: "work.terminal" } } as const;
+row(execution);
+// @ts-expect-error Execution facts supply their own secondary line.
+row({ ...execution, line2: { right: { kind: "duration", ms: 100 } } });
+// @ts-expect-error Execution facts cannot be paired with ordinary row values.
+row({ ...execution, value: { kind: "thread-status", state: "idle" } });

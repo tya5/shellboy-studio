@@ -7,10 +7,9 @@ import { Button } from "../system/components/Button";
 import { DataTable } from "../system/components/DataTable";
 import { Disclosure } from "../system/components/Disclosure";
 import { Field } from "../system/components/Field";
-import { PickerListRow } from "../system/components/ListRow";
 import { Notice } from "../system/components/Notice";
 import { PathBreadcrumb } from "../system/components/PathBreadcrumb";
-import { Picker } from "../system/components/Picker";
+import { Picker, PickerOption } from "../system/components/Picker";
 import { Switch } from "../system/components/Switch";
 
 export type CorePathViewState = {
@@ -93,8 +92,8 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
         browse(typed ?? listing?.directory);
       }} /></div>}
     places={<Disclosure touchTarget open={placesOpen}><summary>{t("picker.places")}</summary>
-      {places.flatMap(([title, path]) => path ? [<PickerListRow key={title} id={title} title={title} wrapTitle icon="thread.directory" onSelect={() => onIntent({ type: "browse", path })} />] : [])}
-      {guidePlaces?.map(source => <PickerListRow key={`guide:${source.name}`} id={`guide:${source.name}`} title={source.name} wrapTitle icon="thread.directory" onSelect={() => onIntent({ type: "browse", path: source.path, resolveChoice: false })} />)}
+      {places.flatMap(([title, path]) => path ? [<PickerOption key={title} title={title} wrapTitle icon="thread.directory" onSelect={() => onIntent({ type: "browse", path })} />] : [])}
+      {guidePlaces?.map(source => <PickerOption key={`guide:${source.name}`} title={source.name} wrapTitle icon="thread.directory" onSelect={() => onIntent({ type: "browse", path: source.path, resolveChoice: false })} />)}
     </Disclosure>}
     table={{ onKeyDown: onResultKeyDown, controls: <>
       {suggestions.length ? <section data-picker-suggestions aria-labelledby={suggestionLabelId}>
@@ -112,8 +111,8 @@ export function CorePathPickerView({ view, onIntent, returnFocus, onResultKeyDow
       {!busy && !error && listing?.listing_status === "unavailable" && <Notice tone="bad">{t("picker.listingUnavailable")}</Notice>}
       {!busy && !error && listing?.listing_status === "truncated" && <Notice tone="wait">{t("picker.truncated")}</Notice>}
     </> }} results={<DataTable contained flat centerRows caption={t("picker.contents")} columns={columns} rows={results.map(row => ({ key: row.path, cells: [
-        <PickerListRow id={row.path} title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === choice} disabled={busy}
-          pickerResult onSelect={() => onIntent(row.folder ? { type: "browse", path: row.path } : { type: "stage", selected: row })}
+        <PickerOption title={row.name} icon={row.folder ? "thread.directory" : "artifact.text"} selected={row.path === choice} disabled={busy}
+          result onSelect={() => onIntent(row.folder ? { type: "browse", path: row.path } : { type: "stage", selected: row })}
           onActivate={row.folder ? undefined : () => onIntent({ type: "choose", selected: row })} />,
         row.modified === null ? "—" : new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(row.modified * 1000),
         row.bytes === null ? "—" : `${(row.bytes / 1024).toFixed(1)} KB`,

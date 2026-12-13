@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { DEFAULT_WEIGHTS, translator } from "../../../ui-core/src";
 import { settleCompactions } from "../../../ui-core/src/thread-compactions";
-import { CompactionEffectTable } from "../screens/Analytics";
-import { RecentCompactions } from "../screens/Conversation";
+import { Section } from "../system/section/Section";
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 
 const at = "2026-11-07T02:24:23Z";
 const reduction = {
@@ -32,7 +32,7 @@ describe.each(["en", "ja"] as const)("compaction input cells (%s)", language => 
       kind: t("compact.automatic"), input: range(unreadable, unreadable), exact: undefined, measured: false },
     { name: "fractional trigger and negative after are unreadable", row: { ...reduction, trigger: { input_tokens: 2.5 }, post_compaction_input_tokens: -1 },
       kind: t("compact.automatic"), input: range(unreadable, unreadable), exact: undefined, measured: false },
-  ])("$name in both tables", ({ row, kind, input, exact, measured }) => {
+  ])("$name in the typed table", ({ row, kind, input, exact, measured }) => {
     const read = settleCompactions({ failed: false }, { ok: true, value: {
       items: [row], limit: 3, filters: { thread_id: "lead" }, more: false, period: null,
       coverage: { candidate_limit_reached: false },
@@ -55,9 +55,9 @@ describe.each(["en", "ja"] as const)("compaction input cells (%s)", language => 
       return cell;
     };
     try {
-      act(() => render(<RecentCompactions t={t} read={read} loading={false} dateKey={dateKey} language={language} />, host));
-      check(t("threadSettings.inputBeforeAfter"));
-      act(() => render(<CompactionEffectTable t={t} events={read.cut?.rows ?? []} weights={DEFAULT_WEIGHTS} dateKey={dateKey} language={language} />, host));
+      act(() => render(<Section t={t} language={language} subject="analytics-compaction" spec={{ title: t("compact.heading"), state: "ready",
+        view: { kind: "compaction-table", events: read.cut?.rows ?? [], weights: DEFAULT_WEIGHTS, dateKey } }} />, host));
+      expectSectionAnatomy(host, 1);
       const cell = check(t("compact.effect"));
       expect(Boolean(cell?.querySelector('[role="img"]'))).toBe(measured);
     } finally { render(null, host); }

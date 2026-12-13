@@ -143,7 +143,7 @@ it('tags Core stderr ranges across pages and keeps Raw as one exact text node', 
   expect(r.t.calls('shell.read').map(call => call.args)).toEqual([
     { execution_id: 'exec-1', segments: true }, { execution_id: 'exec-1', segments: true, cursor: 'next' },
   ]);
-  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 3 lines · stderr: 1');
+  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 3 lines (stderr: 1)');
   const panel = r.host.querySelector('[data-panel-detail]')!;
   expect(panel.querySelector('.output-log pre')?.textContent).toBe(first + tail);
   expect(panel.querySelector('[data-stream]')).toBeNull();
@@ -171,7 +171,7 @@ it('preserves the formatted JSON tree when stderr only supplied whitespace', asy
   expect(row.querySelector('.output-key')?.textContent).toContain('"outer":');
   expect(row.querySelector('.output-value')?.textContent).toContain('"answer": 42');
   expect(row.querySelector('[data-stream]')).toBeNull();
-  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 2 lines · stderr: 1');
+  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 2 lines (stderr: 1)');
   await act(async () => row.querySelector<HTMLButtonElement>('button[aria-label="Formatted"]')!.click());
   expect(row.querySelector('.output-log pre')?.textContent).toBe(text);
 });
@@ -185,7 +185,7 @@ it('counts stderr source lines beyond the mounted Output window', async () => {
     execution_id: 'exec-1', text, segments: [{ stream: 'stderr', start_byte: prefix.length, end_byte: text.length }],
   } } : answer(call);
   const row = await r.expand();
-  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 202 lines · stderr: 2');
+  expect(row.querySelector('.output-heading')?.textContent).toBe('Output · 202 lines (stderr: 2)');
   expect(row.querySelector('[data-stream]')).toBeNull();
   expect(row.querySelectorAll('.output-window > span').length).toBeLessThan(200);
 });

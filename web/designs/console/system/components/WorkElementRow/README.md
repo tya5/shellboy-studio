@@ -7,6 +7,13 @@
 
 Shared Work member chrome for tools, reasoning, notifications and problems.
 
+## Shared execution line
+
+History and Inspector Work bind the same `ExecutionLine`. It owns the leading kind icon, one-line title, localized status mark, right-aligned elapsed or completed duration, and a second line for the monospace command and the background placement glyph (foreground is accessible without a glyph). Timing and placement are optional accepted facts; omit them when unknown. Only shorten a command for display when its publisher has an owner-qualified absolute home path. Details keep the raw command. Do not use a working directory, browser setting, or unrelated picker result as home evidence.
+
+- **History disclosure:** `HistoryWork` uses the line as the disclosure summary with the localized status word. Use it when an already-admitted History execution owns a detail body; keep disclosure state, output and focus return with the History binding.
+- **Inspector row:** Publish the typed `execution` List mark via Section. The status mark leads the line with an accessible label and no visible word; the title uses body text. Time aligns at the end of line two beside the command and placement badge. The row itself opens details; if it has overflow, the trailing lane contains only that menu. The binding owns open and stop actions, not display formatting.
+
 Pass a formally issued WorkElementDisplay through formatWorkElementDisplay. Formatting retains the source and context references, exact state reason, wire/client provenance and exit code. Only issued description and time context values are selected for visible/accessible presentation; kind and identity metadata never become visible prefixes. Missing content must be stated honestly by the issuer, not replaced with a type label. Type labels appear in aria and native title only; touch tooltip behavior is not qualified.
 
 The native details element is controlled and owned only by this component. none/unavailable policies are noninteractive; actual detail policies require caller-owned open state and an already-authorized bounded body adapter. Keep output watch, execution association, stable keys and lifecycle in the caller. Empty arrays/fragments are not proof of body availability.

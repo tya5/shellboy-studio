@@ -3,10 +3,10 @@ import type { LauncherState, ProtocolRefusal, StartupStage } from "../../../data
 import type { Translate } from "../../../ui-core/src/i18n";
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
-import { KeyValue } from "../system/components/KeyValue";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Section } from "../system/components/Section";
+import { Section } from "../system/section/Section";
+import type { PropertyRowSpec } from "../system/section/spec";
 
 export function startupMessage(stage: StartupStage | null | undefined, t: Translate): string {
   switch (stage) {
@@ -36,7 +36,7 @@ export function protocolRefusalText(refusal: ProtocolRefusal, t: Translate): str
     `${t("conn.ownerProtocol")}: ${refusal.owner_protocol_version}`,
     refusal.owner_version ? `${t("studio.ownerVersion")}: ${refusal.owner_version}` : undefined,
     refusal.hint,
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("; ");
 }
 
 export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: LauncherState; t: Translate; dataDir?: string; onRetry(): boolean }) {
@@ -60,11 +60,9 @@ export function StartupTroubleshooting({ state, t, dataDir, onRetry }: { state: 
         if (!onRetry()) setFeedback(t("core.notSent"));
       }}>{t("desktop.failure.retry")}</Button>
     </EmptyState>
-    <Section title={t("desktop.failure.details")}>
-      <KeyValue rows={rows} />
-      <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
-      <p role="status">{feedback}</p>
-    </Section>
+    <Section t={t} subject="startup-diagnostics" spec={{ title: t("desktop.failure.details"), state: "ready", rows: diagnosticRows(rows) }} />
+    <CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`), ...(state.startup_stage ? [`stage: ${state.startup_stage}`] : [])].join("\n")} />
+    <p role="status">{feedback}</p>
   </main>;
 }
 
@@ -90,7 +88,12 @@ export function SetupWarning({ t, warning, dataDir, log }: { t: Translate; warni
     ...(dataDir ? [{ key: t("desktop.failure.directory"), value: dataDir }] : []),
     ...(log ? [{ key: t("desktop.failure.studioLog"), value: log }] : []),
   ];
-  return <Notice title={title} actions={<CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`)].join("\n")} />}>
-    <KeyValue rows={rows} />
-  </Notice>;
+  return <>
+    <Notice title={title} actions={<CopyDetails t={t} text={[title, ...rows.map(row => `${row.key}: ${row.value}`)].join("\n")} />} />
+    <Section t={t} subject="startup-diagnostics" spec={{ title: t("desktop.failure.details"), state: "ready", rows: diagnosticRows(rows) }} />
+  </>;
+}
+
+function diagnosticRows(rows: readonly { key: string; value?: string }[]): PropertyRowSpec[] {
+  return rows.map(row => ({ family: "property", id: row.key, label: row.key, value: row.value ? { kind: "scope", name: row.value } : { kind: "missing" } }));
 }

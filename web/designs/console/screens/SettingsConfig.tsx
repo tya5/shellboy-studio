@@ -1,24 +1,18 @@
+import type { PropertyRowSpec } from "../system/section/spec";
 import { AgentCommandEditor, AgentConnectionCheck, agentLaunchExplanation, type AgentConnectionCheckState } from "./AgentConnectionSettings";
-import { tokenAmount } from "./usage-label";
-import { useSignal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConfigFieldSpec, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type MessageKey } from "../../../ui-core/src";
+import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { isImeKeydown, CAPABILITY_CONFIG, formatRoute, CONNECTION_FIELDS, CONNECTION_SECRETS, fieldOf, isHidden, isHiddenName, showConfigValue, valueAt, type AppModel, type ConfigFacts, type ConnectionAdmission, type ConnectionIntent, type ConnectionReceipt, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { ButtonGroup } from "../system/components/ButtonGroup";
-import { Check } from "../system/components/Check";
-import { FactList, type Fact } from "../system/components/FactList";
+import { Section } from "../system/section/Section";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { DetailActionMenu } from "../system/components/DetailActionMenu";
 import type { MenuEntry } from "../system/components/Menu";
 import { PageHeader } from "../system/components/PageHeader";
-import { SettingRow } from "../system/components/SettingRow";
 import { Disclosure } from "../system/components/Disclosure";
-import { ConnectionModelList, ModelChooser, modelLabel, type ConnectionModel } from "../system/components/ModelPicker/ConnectionModelList";
 import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
-import { modelCatalogView, transitionModelCatalog, type CatalogDemand, type ModelCatalogState } from "./settings-model-state";
 import { Rich } from "./Rich";
 
 type T = AppModel["t"]["value"];
@@ -43,12 +37,8 @@ export function configRowValue(t: T, facts: ConfigFacts, path: readonly string[]
   return showConfigValue(v);
 }
 
-export function SettingFeedbackLine({ text, undoLabel, onUndo, busy, disabledReason }: { text: ComponentChildren; undoLabel: string; onUndo?: (() => void) | undefined; busy: boolean; disabledReason: string }) {
-  return <div class="muted caption" role="status">{text}{onUndo ? <Button variant="ghost" disabled={busy} disabledReason={disabledReason} onClick={onUndo}>{undoLabel}</Button> : null}</div>;
-}
-
 /** What the running owner has, when the file says something else. */
-export function SettingFeedback({ model, paths }: { model: AppModel; paths: readonly (readonly string[])[] }) {
+export function settingFeedbackSpec({ model, paths }: { model: AppModel; paths: readonly (readonly string[])[] }): PropertyRowSpec["feedback"] {
   const t = model.t.value;
   const config = model.config;
   const facts = config.read.value.value;
@@ -59,7 +49,8 @@ export function SettingFeedback({ model, paths }: { model: AppModel; paths: read
   const restart = saved?.restartRequired ?? (differs === true ? true : undefined);
   const errorText = error === "number" ? t("config.badNumber") : error === "json" ? t("config.badJson") : error === "placeholder" ? t("config.badPlaceholder") : error;
   const text = config.pendingField.value === field ? t("common.loading") : errorText ?? (config.changedElsewhere.value === field ? t("config.changedElsewhere") : restart === undefined ? null : t(restart ? "config.restartOwner" : "config.applyNow"));
-  return <SettingFeedbackLine text={text} undoLabel={t("config.undo")} disabledReason={t("activity.actionPending")} busy={config.fieldSaving.value} onUndo={saved?.undo.length && !errorText ? () => void config.undoLast() : undefined} />;
+  return text === null ? undefined : { kind: errorText ? "error" : "status", message: text,
+    undo: saved?.undo.length && !errorText ? { run: () => void config.undoLast(), disabled: config.fieldSaving.value, reason: t("activity.actionPending") } : undefined };
 }
 
 export function receiptLabel(model: AppModel, receipt: ConnectionReceipt): string {
@@ -100,55 +91,38 @@ function HiddenControl({ model, path, label, json, t, name }: { model: AppModel;
     {intent && <ConnectionSecretField model={model} intent={intent} label={t("config.newValue") + ": " + label} json={json} onClose={() => { config.closeConnectionAction(intent); setIntent(undefined); }} />}</div>;
 }
 
-function RejectedTextField({ rejection, ...props }: Parameters<typeof Field>[0] & { rejection?: object }) {
-  const [revision, setRevision] = useState(0);
-  useEffect(() => { if (rejection) setRevision((previous) => previous + 1); }, [rejection]);
-  return <Field key={revision} {...props} />;
-}
-
-/** The typed control for one key of the file. */
-export function ConfigControl({ model, path, label, spec, describedBy }: { model: AppModel; path: readonly string[]; label: string; spec: ConfigFieldSpec; describedBy?: string }) {
-  const t = model.t.value;
-  const config = model.config;
-  const facts = config.read.value.value;
-  const field = fieldOf(path);
-  const current = valueAt(facts?.file.values, path);
-  const connection = path[0] === "connections" ? path[1] : undefined;
-  const opening = useRef<ConnectionIntent>();
-  const [expiredEdit, setExpiredEdit] = useState(false);
-  const availability = connection ? config.connectionAdmission(connection, "edit") : undefined;
-  const open = () => connection ? config.openConnectionAction(connection, "edit", path) : undefined;
-  const saving = config.fieldSaving.value;
-  const error = config.fieldError.value?.field === field ? config.fieldError.value : undefined;
-  const commit = (raw: string, text = false) => {
-    if (connection) {
-      const intent = text ? opening.current : open();
-      if (intent && config.connectionAdmission(connection, "edit", intent) === "expired") setExpiredEdit(true);
-      if (intent) void config.submitConnectionAction(intent, { raw, kind: spec.kind });
-    } else if (!saving) void config.saveField(path, raw, spec.kind);
-  };
-  const disabled = availability ? availability !== "ready" : saving || !facts?.file.valid;
-  const disabledReason = availability ? admissionLabel(t, availability) : t(saving ? "activity.actionPending" : "config.fileUnavailable");
-  const receipt = connection ? config.settingsReceipt.value : undefined;
+function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback"> {
+  const t = model.t.value, config = model.config, name = path[1]!, field = fieldOf(path);
+  const current = valueAt(config.read.value.value?.file.values, path);
+  const admission = config.connectionAdmission(name, "edit");
+  const disabled = admission !== "ready", reason = admissionLabel(t, admission);
+  const open = () => config.openConnectionAction(name, "edit", path);
+  const save = (raw: string) => { const intent = open(); if (intent) void config.submitConnectionAction(intent, { raw, kind: spec.kind }); };
+  const remove = () => { const intent = open(); if (intent) void config.submitConnectionAction(intent); };
+  const receipt = config.settingsReceipt.value;
   const shown = receipt && receipt.intent.kind !== "check" && fieldOf(receipt.intent.path) === field && config.connectionReceiptBelongs(receipt) ? receipt : undefined;
-  let control;
-  if (spec.kind === "bool") control = <ButtonGroup label={label}><Button disabled={disabled} disabledReason={disabledReason} aria-pressed={current === true} onClick={() => commit("true")}>{t("config.on")}</Button><Button disabled={disabled} disabledReason={disabledReason} aria-pressed={current === false} onClick={() => commit("false")}>{t("config.off")}</Button>{spec.inherit ? <Button disabled={disabled || current === undefined} disabledReason={disabled ? disabledReason : t("config.alreadyInherited")} aria-pressed={current === undefined} onClick={() => { if (!connection) void config.removeField(path); else { const intent = open(); if (intent) void config.submitConnectionAction(intent); } }}>{t("config.inherit")}</Button> : null}</ButtonGroup>;
-  else if (spec.kind === "choice") {
-    const options = spec.options ?? Object.keys((facts?.file.values?.connections as Record<string, unknown> | undefined) ?? {});
-    control = <ButtonGroup label={label}>{options.map((option) => <Button key={option} disabled={disabled} disabledReason={disabledReason} aria-pressed={current === option} onClick={() => commit(option)}>{option}</Button>)}</ButtonGroup>;
-  } else if (spec.kind === "kinds") {
-    const kinds = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
-    const selected = Array.isArray(current) ? current.filter((v): v is string => typeof v === "string") : [];
-    control = <fieldset class="settings-checks" disabled={disabled}><legend>{label}</legend>{kinds.map((kind) => <Check key={kind} checked={selected.includes(kind)} onChange={(on) => commit((on ? [...selected, kind] : selected.filter((v) => v !== kind)).join(","))}>{t(`set.kind.${kind}`)}</Check>)}</fieldset>;
-  } else {
-    const raw = current === undefined || current === null ? "" : showConfigValue(current);
-    control = <RejectedTextField rejection={shown?.state === "rejected" || shown?.state === "expired" ? shown : error} ariaLabel={label} aria-describedby={describedBy} class="mono" inputMode={spec.kind === "int" ? "numeric" : undefined} placeholder={t("config.notSet")} value={raw} disabled={disabled} onFocus={() => { opening.current = open(); if (opening.current) setExpiredEdit(false); }} onKeyDown={(e) => { if (!isImeKeydown(e) && e.key === "Enter") commit(e.currentTarget.value, true); }} onBlur={(e) => { if (e.currentTarget.value !== raw) commit(e.currentTarget.value, true); opening.current = undefined; }} />;
-  }
   const undo = shown?.undo && config.connectionReceiptState(shown) === "confirmed" ? shown : undefined;
-  return <div class="stack">{control}{expiredEdit && <Notice tone="wait">{t("config.targetExpired")}</Notice>}{connection ? shown && <SettingFeedbackLine text={receiptLabel(model, shown)} undoLabel={t("config.undo")} busy={disabled} disabledReason={disabledReason} onUndo={undo ? () => {
-    const intent = config.openConnectionAction(connection, "undo", path, undo);
-    if (intent) void config.submitConnectionAction(intent);
-  } : undefined} /> : <SettingFeedback model={model} paths={[path]} />}</div>;
+  const issue = config.fieldError.value;
+  return {
+    editor: spec.kind === "bool" ? { kind: "config-boolean", current: typeof current === "boolean" ? current : undefined, disabled, reason, change: on => save(String(on)), inherit: "inherit" in spec ? remove : undefined }
+      : spec.kind === "choice" ? { kind: "config-choice", current: typeof current === "string" ? current : undefined, choices: spec.options, disabled, reason, change: save }
+      : { kind: "connection-input", numeric: spec.kind === "int", describedBy, saved: current == null ? "" : showConfigValue(current), disabled,
+        rejection: shown?.state === "rejected" || shown?.state === "expired" ? { field, reason: receiptLabel(model, shown) } : issue?.field === field ? issue : undefined,
+        begin: () => {
+          const intent = open();
+          if (!intent) return undefined;
+          return raw => {
+            const expired = config.connectionAdmission(name, "edit", intent) === "expired";
+            void config.submitConnectionAction(intent, { raw, kind: spec.kind });
+            if (expired) return "expired";
+          };
+        },
+      },
+    feedback: shown ? { kind: "status", message: receiptLabel(model, shown), undo: undo ? { disabled, reason, run: () => {
+      const intent = config.openConnectionAction(name, "undo", path, undo);
+      if (intent) void config.submitConnectionAction(intent);
+    } } : undefined } : undefined,
+  };
 }
 
 /** Entries whose values the owner hides: names, "set, hidden", replace, remove, add. */
@@ -177,81 +151,6 @@ export function SecretEntries({ model, path, label, json }: { model: AppModel; p
     const next = config.openConnectionAction(path[1]!, "edit", path);
     if (next) { intent.current = undefined; setOpening(next); }
   }}>{t("config.add")}</Button>}</div>;
-}
-
-/** The selected pair is always the one in the latest Core read. */
-export function ConnectionModelRow({ model, path, modelPath, label }: { model: AppModel; path: readonly string[]; modelPath: readonly string[]; label: string }) {
-  const t = model.t.value;
-  const config = model.config;
-  const readConnections = () => Object.keys(config.read.value.value?.file.values?.connections ?? {}).sort();
-  const readChoice = () => {
-    const values = config.read.value.value?.file.values;
-    return { connection: String(valueAt(values, path) ?? ""), model: String(valueAt(values, modelPath) ?? "") };
-  };
-  return <ConnectionModelBinding readConnections={readConnections} owner={model.data.owner} ops={model.ops} t={t} label={label} saving={config.fieldSaving.value}
-    readChoice={readChoice}
-    onSave={next => void config.saveModelPair(path, modelPath, next.connection, next.model)}
-    feedback={<SettingFeedback model={model} paths={[path, modelPath]} />} />;
-}
-
-export function ConnectionModelBinding({ readConnections, owner, ops, t, label, saving, readChoice, onSave, feedback }: {
-  readConnections(): readonly string[]; owner: AppModel["data"]["owner"]; ops: Pick<AppModel["ops"], "modelList">; t: T; label: string; saving: boolean;
-  readChoice(): ConnectionModel; onSave(choice: ConnectionModel): void; feedback?: ComponentChildren;
-}) {
-  const open = useSignal(false);
-  return <ConnectionModelRowView view={{ open: open.value, t, label, saving, choice: readChoice(), hasConnections: !!readConnections().length }}
-    onOpen={value => { open.value = value; }} feedback={feedback}
-    catalog={open.value ? <ModelCatalog readConnections={readConnections} owner={owner} ops={ops} readChoice={readChoice} t={t} onSelect={next => { open.value = false; onSave(next); }} /> : null} />;
-}
-
-function ConnectionModelRowView({ view, onOpen, catalog, feedback }: {
-  view: { open: boolean; t: T; label: string; saving: boolean; choice: ConnectionModel; hasConnections: boolean };
-  onOpen(value: boolean): void; catalog?: ComponentChildren; feedback?: ComponentChildren;
-}) {
-  const { open, t, label, saving, choice, hasConnections } = view;
-  return <div class="stack">
-    <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")} open={open} disabled={saving || !hasConnections} disabledReason={t(saving ? "activity.actionPending" : "model.empty")} onToggle={() => onOpen(!open)} onClose={() => onOpen(false)}>
-      {catalog}
-      <Button variant="ghost" onClick={() => onOpen(false)}>{t("model.close")}</Button>
-    </ModelChooser>
-    {feedback}
-  </div>;
-}
-
-function ModelCatalog({ readConnections, owner, ops, readChoice, t, onSelect }: {
-  readConnections(): readonly string[]; owner: AppModel["data"]["owner"]; ops: Pick<AppModel["ops"], "modelList">; readChoice(): ConnectionModel; t: T;
-  onSelect: (choice: ConnectionModel) => void;
-}) {
-  const state = useSignal<ModelCatalogState>({});
-  const demand = { owner: owner.value, connections: readConnections() };
-  const names = JSON.stringify(demand.connections);
-  const readDemand = () => ({ owner: owner.peek(), connections: readConnections() });
-  useEffect(() => {
-    const { state: next } = transitionModelCatalog(state.peek(), readDemand(), { type: "load" });
-    state.value = next;
-    const { request } = next;
-    if (!request) return;
-    void Promise.all(request.connections.map(connection => ops.modelList({ connection }))).then(replies => {
-      const results = replies.map(result => result.ok ? { models: result.value.models } : { models: [], error: result.error.message });
-      state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "result", request, results }).state;
-    });
-    return () => { state.value = transitionModelCatalog(state.peek(), readDemand(), { type: "retire", request }).state; };
-  }, [demand.owner, names, ops]);
-  return <ModelCatalogView state={state.value} demand={demand} current={readChoice()} t={t} onSelect={choice => {
-    const next = transitionModelCatalog(state.peek(), readDemand(), { type: "select", rendered: demand, choice, configured: readChoice() });
-    state.value = next.state;
-    if (next.save) onSelect(next.save);
-  }} />;
-}
-
-export function ModelCatalogView({ state, demand, current, t, onSelect }: {
-  state: ModelCatalogState; demand: CatalogDemand; current: ConnectionModel; t: T; onSelect(choice: ConnectionModel): void;
-}) {
-  const catalog = modelCatalogView(state, demand, current);
-  return <>
-    <ConnectionModelList choices={catalog.choices} selected={current} searchLabel={t("model.search")} emptyLabel={catalog.loading ? t("common.loading") : t("model.empty")} onSelect={onSelect} />
-    {catalog.errors.map((error, index) => <Notice key={index} tone="bad">{error}</Notice>)}
-  </>;
 }
 
 type ConnectionField = typeof CONNECTION_FIELDS[number] | typeof CONNECTION_SECRETS[number];
@@ -290,7 +189,9 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
         : !receipt.protocolSupported ? { kind: "incompatible" }
         : { kind: "ready", login: receipt.auth, canResume: receipt.resume, cwdChange: receipt.cwdChange } };
     return <><PageHeader title={name} toolbar={toolbar} />
-      <SettingRow label={t("setup.svc.label")} control={t("agentConnection.provider")} />
+      <Section t={t} subject="connection-properties" spec={{ title: t("setup.svc.label"), state: "ready", rows: [
+        { family: "property", id: "provider", label: t("setup.svc.label"), value: { kind: "scope", name: t("agentConnection.provider") } },
+      ] }} />
       <AgentCommandEditor model={model} name={name} accepted={command} hash={hash} feedback={saveFeedback} />
       <AgentConnectionCheck t={t} state={state} reply={replyState}
         checkFeedback={check?.state === "expired" ? <Notice tone="wait">{receiptLabel(model, check)}</Notice> : undefined}
@@ -298,28 +199,28 @@ export function ConnectionDetail({ model, facts, name, settings, onConfirm, tool
         disabled={model.config.connectionAdmission(name, "agent-check") !== "ready"} onCheck={() => void model.config.checkAgent(name)} onTryReply={() => void model.config.tryAgentReply(name)} />
     </>;
   }
-  const rows: Record<ConnectionField["placement"], Fact[]> = { main: [], advanced: [] };
-  for (const { name: connection, path, field, settingId, label: labelKey } of settings) {
+  const rows: Record<ConnectionField["placement"], PropertyRowSpec[]> = { main: [], advanced: [] };
+  const secrets: ConnectionSetting[] = [];
+  for (const setting of settings) {
+    const { name: connection, path, field, settingId, label: labelKey } = setting;
     if (connection !== name || !facts) continue;
-    const label = t(labelKey);
-    if ("json" in field) {
-      rows[field.placement].push({ settingId, label, control: <SecretEntries model={model} path={path} label={label} json={field.json} /> });
-      continue;
-    }
-    const { key, kind } = field;
+    if ("json" in field) { secrets.push(setting); continue; }
+    const { key } = field;
     const env = key === "api_key_env" ? valueAt(values, path) : undefined;
-    const describedBy = key === "max_tokens" ? `connection-output-tokens-${encodeURIComponent(name)}` : undefined;
-    const note = key === "api_key_env" ? <>{t("config.keyNote")} {typeof env === "string" && facts.credentialSet[env] !== undefined ? t(facts.credentialSet[env] ? "config.envSet" : "config.envUnset") : null}</> : describedBy ? <span id={describedBy}>{t("config.outputTokensNote")}</span> : "inheritNote" in field ? t(field.inheritNote) : undefined;
+    const helpId = key === "max_tokens" ? `connection-output-tokens-${encodeURIComponent(name)}` : `${settingId}-help`;
+    const note = key === "api_key_env" ? [t("config.keyNote"), typeof env === "string" && facts.credentialSet[env] !== undefined ? t(facts.credentialSet[env] ? "config.envSet" : "config.envUnset") : ""].filter(Boolean).join(" ")
+      : key === "max_tokens" ? t("config.outputTokensNote") : "inheritNote" in field ? t(field.inheritNote) : undefined;
     const tokenLimit = key === "max_tokens" ? valueAt(values, path) : undefined;
-    rows[field.placement].push({ settingId, label, note, ...(editable
-      ? { control: <ConfigControl model={model} path={path} label={label} describedBy={describedBy} spec={{ kind, ...("options" in field ? { options: field.options } : {}), ...("inherit" in field ? { inherit: field.inherit } : {}) }} /> }
-      : { mono: true, value: typeof tokenLimit === "number" ? tokenAmount(t, tokenLimit, model.lang.value) : configRowValue(t, facts, path) }) });
+    rows[field.placement].push({ family: "property", id: settingId, settingId, label: t(labelKey), help: note ? { id: helpId, text: note } : undefined,
+      value: typeof tokenLimit === "number" ? { kind: "tokens", known: tokenLimit, lowerBound: false } : { kind: "scope", name: configRowValue(t, facts, path) ?? t("common.notReadable") },
+      ...(editable ? connectionEditor(model, path, field, note ? helpId : undefined) : {}),
+    });
   }
-  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} toolbar={toolbar} onConfirm={onConfirm} />;
+  return <ConnectionDetailRows model={model} name={name} facts={facts} rows={rows} secrets={secrets} toolbar={toolbar} onConfirm={onConfirm} />;
 }
 
-function ConnectionDetailRows({ model, name, facts, rows, toolbar, onConfirm }: {
-  model: AppModel; name: string; facts?: ConfigFacts | undefined; rows: {main: Fact[]; advanced: Fact[]}; toolbar?: ComponentChildren;
+function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onConfirm }: {
+  model: AppModel; name: string; facts?: ConfigFacts | undefined; rows: { main: PropertyRowSpec[]; advanced: PropertyRowSpec[] }; secrets: readonly ConnectionSetting[]; toolbar?: ComponentChildren;
   onConfirm(confirmation: ConnectionConfirmation): boolean;
 }) {
   const t = model.t.value;
@@ -361,19 +262,23 @@ function ConnectionDetailRows({ model, name, facts, rows, toolbar, onConfirm }: 
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <div>
-      {rows.main.map(row => <SettingRow key={row.settingId ?? row.label} settingId={row.settingId} label={row.label} description={row.note}
-        control={row.control ?? (row.value === undefined ? t("common.notReadable") : row.mono ? <code>{row.value}</code> : row.value)} />)}
-      {valueAt(values, ["default_connection"]) === name && <SettingRow label={t("set.models.defaultModel")} description={t("set.models.defaults")}
-        read={typeof defaultModel === "string" ? <code>{defaultModel}</code> : t("config.noDefaultModel")}
-        control={<Button variant="ghost" href={formatRoute({ view: "settings", section: "general" })}>{t("set.section.general")}</Button>} />}
-      <SettingRow label={t("config.apiKey")} control={<span>{t(`config.keyValue.${credential}`)}</span>} />
-      {facts && <SettingRow label={t("config.connectionCheck")}
-        control={<Button variant="ghost" buttonRef={checkButton} disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={runCheck}>{t("config.check")}</Button>}
-        feedback={checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>} />}
-    </div>
+    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: facts ? "ready" : "loading", rows: [
+      ...rows.main,
+      ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
+        value: { kind: "scope" as const, name: typeof defaultModel === "string" ? defaultModel : t("config.noDefaultModel") },
+        help: { id: "default-model-help", text: t("set.models.defaults"), link: { href: formatRoute({ view: "settings", section: "general" }), label: t("set.section.general") } },
+      }] : []),
+      { family: "property", id: "api-key", label: t("config.apiKey"), value: { kind: "scope", name: t(`config.keyValue.${credential}`) } },
+    ] }} />
+    {facts && <div role="region" aria-label={t("config.connectionCheck")} class="stack">
+      <Button variant="ghost" buttonRef={checkButton} disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={runCheck}>{t("config.check")}</Button>
+      {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
+    </div>}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
-      <FactList missing={t("common.notReadable")} facts={rows.advanced} />
+      <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: facts ? "ready" : "loading", rows: rows.advanced }} />
+      {secrets.map(({ settingId, path, label, field }) => "json" in field && <div key={settingId} role="group" aria-label={t(label)} data-setting-id={settingId} class="stack">
+        <strong>{t(label)}</strong><SecretEntries model={model} path={path} label={t(label)} json={field.json} />
+      </div>)}
     </Disclosure>
   </>;
 }
@@ -402,8 +307,10 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
     {receipt && (phase !== "expired" || receipt.state !== "queued" && receipt.state !== "notSent" && receipt.state !== "expired") ? receiptLabel(model, receipt)
       : phase !== "expired" ? t(clear ? "config.clearKeyWarning" : "config.removeConnectionBody", { name: intent.name }) : null}
   </Notice>;
-  if (clear) return <SettingRow control={null} label={`${t("config.clearKey")} · ${intent.name}`} feedback={<>{feedback}{action}
-    <Button buttonRef={closeButton} variant="ghost" onClick={() => { focusReturn()?.focus(); close(); }}>{t("common.close")}</Button></>} />;
+  if (clear) return <div role="region" aria-label={`${t("config.clearKey")}: ${intent.name}`} class="stack">
+    <strong>{t("config.clearKey")}: {intent.name}</strong>{feedback}{action}
+    <Button buttonRef={closeButton} variant="ghost" onClick={() => { focusReturn()?.focus(); close(); }}>{t("common.close")}</Button>
+  </div>;
   return <WorkSheet open role="alertdialog" dismissOnOutside={false} committedReturn
     close={{ label: t(phase === "open" ? "core.cancel" : "common.close"), placement: "compact-footer", focus: "initial" }}
     title={t(receipt?.state === "unconfirmed" ? "config.connectionRemovalUnconfirmed" : receipt?.state === "rejected" ? "config.connectionNotRemoved" : "config.confirmRemoveConnection", { name: intent.name })} onClose={close} getReturnFocusTarget={focusReturn} confirmation={{ label: t("config.removeConnection"), visible: !retired, pending: admission !== "ready" || phase !== "open", activate: () => { void model.config.submitConnectionAction(intent); } }}>

@@ -4,10 +4,8 @@ import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
 import type { ShellboyData } from "../../../data/src/store";
 import type { DesignContext } from "../../../ui-core/src";
-import { Button } from "../system/components/Button";
 import { Disclosure } from "../system/components/Disclosure";
-import { ListRow, rowButton } from "../system/components/ListRow";
-import { Section, SectionBody } from "../system/components/Section";
+import { Section } from "../system/section/Section";
 
 interface AwaitingBinding {
   owner: OwnerContext;
@@ -30,19 +28,16 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
   const unavailable = page?.unavailable ?? false;
   const busy = !!page?.loading;
   const block = page ? pageContinuationBlock(page) : undefined;
-  const status = signInNeeded ? t("owners.signIn") : unavailable ? t("owners.unavailable")
-    : !page?.loaded ? t("common.loadingRows") : page.emptyAllowed ? t("owners.awaitingEmpty") : undefined;
-  return <Section title={label} headingStatus={status} compactActions actions={refresh &&
-    <Button variant="ghost" disabled={busy} aria-busy={page?.refreshing || undefined} onClick={refresh}>{t("owners.refreshNamed", { owner: label })}</Button>}>
-    <SectionBody>
-      {!signInNeeded && page?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id}
-        title={row.title || row.thread_id} subtitle={label} target={rowButton(() => { if (data) binding.open(data.threadContext(row.thread_id)); }, unavailable)} />)}
-      {!signInNeeded && !unavailable && (page?.loadingMore || page?.cursor !== undefined) &&
-        <Button variant="list-action" disabled={!!block} aria-busy={page?.loadingMore || undefined} onClick={() => void data?.awaitingHuman.more()}>
-          {t("owners.moreNamed", { owner: label })}
-        </Button>}
-    </SectionBody>
-  </Section>;
+  const state = signInNeeded ? "sign-in-needed" : unavailable ? "retained-unavailable" : !page?.loaded ? "loading" : page.emptyAllowed ? "empty" : "ready";
+  return <Section t={t} subject={owner.endpoint} spec={{ title: label, state,
+    headingAction: refresh ? { kind: "action", label: t("owners.refreshNamed", { owner: label }), disabled: busy, busy: page?.refreshing, run: refresh } : undefined,
+    rows: (page?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
+      mark: { kind: "icon", icon: "nav.conversation" }, line2: { left: { kind: "scope", name: label } },
+      target: unavailable ? { kind: "none" } : { kind: "open", open: () => { if (data) binding.open(data.threadContext(row.thread_id)); } },
+    })),
+    more: !unavailable && page && (page.loadingMore || page.cursor !== undefined) ? { hidden: "unknown", owner: label,
+      pending: page.loadingMore, blocked: block, open: () => { void data?.awaitingHuman.more(); } } : undefined,
+  }} />;
 }
 
 export function CombinedAwaiting({ bindings, t }: { bindings: readonly AwaitingBinding[]; t: Translate }) {

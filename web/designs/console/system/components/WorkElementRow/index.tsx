@@ -1,3 +1,6 @@
+import { useComputed, type ReadonlySignal } from "@preact/signals";
+import { activityStatusLabel, formatDuration, parseTime } from "../../../../../ui-core/src";
+import type { Translate } from "../../../../../ui-core/src/i18n";
 import { StatusMark } from "../StatusMark";
 import type { ShellStatusKey } from "../../../../../ui-core/src/status";
 import type { ComponentChildren } from "preact";
@@ -32,10 +35,59 @@ export function formatWorkElementDisplay(source: WorkElementDisplay): FormattedW
   };
 }
 
+export type ExecutionFacts = {
+  readonly title: string;
+  readonly command?: string;
+  readonly qualifiedHome?: string;
+  readonly icon: IconRole;
+  readonly status?: ShellStatusKey;
+  readonly placement?: "foreground" | "background";
+  readonly time?: { readonly kind: "elapsed"; readonly start: string } | { readonly kind: "duration"; readonly ms: number };
+};
+
+export type ExecutionLineProps = { facts: ExecutionFacts; t: Translate; clock?: ReadonlySignal<number>; statusWord?: boolean };
+
+function ExecutionElapsed({ clock, start }: { clock: ReadonlySignal<number>; start: number }) {
+  const elapsed = useComputed(() => formatDuration(Math.max(0, clock.value - start)));
+  return <>{elapsed.value}</>;
+}
+
+function displayExecutionCommand(command: string, home?: string): string {
+  if (!home || !(home.startsWith("/") || /^[A-Za-z]:[\\/]/.test(home) || home.startsWith("\\\\"))) return command;
+  const prefix = home.replace(/[\\/]+$/, "");
+  if (!prefix || /^[A-Za-z]:$/.test(prefix)) return command;
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Display only: match path boundaries, not lookalike prefixes or relatives.
+  return command.replace(new RegExp(`(^|[\\s'"=;&|()<>])${escaped}(?=$|[\\\\/\\s'";&|()<>])`, "g"), "$1~");
+}
+
+/** History and Inspector provide different triggers; both render this same execution line. */
+export function ExecutionLine({ facts, t, clock, statusWord = true }: ExecutionLineProps) {
+  const start = facts.time?.kind === "elapsed" ? parseTime(facts.time.start) : undefined;
+  const hasTime = facts.time?.kind === "duration" || (start !== undefined && clock !== undefined);
+  const leadingStatus = !statusWord && facts.status !== undefined;
+  const status = facts.status === undefined ? undefined : <StatusMark shell status={facts.status} label={activityStatusLabel(t, facts.status)} word={statusWord} />;
+  return <span class="execution-line" data-mark-leading={leadingStatus || undefined} data-execution-line="">
+    <span class="work-element-row__icon">{leadingStatus ? status : <Icon role={facts.icon} size="small" />}</span>
+    <span class="work-element-row__content" data-row-title="" data-icon-label="">{facts.title}</span>
+    {!leadingStatus && status && <span class="work-element-row__state">{status}</span>}
+    {facts.placement === "foreground" && <span class="execution-line__placement-label" data-section-slot="placement" role="img" aria-label={t("work.foreground")} />}
+    {statusWord && hasTime && <span class="execution-line__time">{facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />}</span>}
+    {(facts.command || facts.placement === "background" || (!statusWord && hasTime)) && <span class="execution-line__facts" data-section-slot="line2">
+      <code>{facts.command && displayExecutionCommand(facts.command, facts.qualifiedHome)}</code>
+      {facts.placement === "background" && <span data-section-slot="placement" role="img" aria-label={t("work.background")}>
+        <Icon role="work.backgroundPlacement" size="small" />
+      </span>}
+      {!statusWord && hasTime && <span class="execution-line__time">{facts.time?.kind === "duration" ? formatDuration(facts.time.ms) : clock && start !== undefined && <ExecutionElapsed clock={clock} start={start} />}</span>}
+    </span>}
+  </span>;
+}
+
 // Callers pass the formatted bundle unchanged; control and lifetime stay caller-owned.
 type DisplayFacts = {
   display: FormattedWorkElementDisplay;
   anchorKey: string;
+  execution?: ExecutionLineProps;
 };
 
 export type WorkElementRowProps = DisplayFacts & (
@@ -58,11 +110,13 @@ export function WorkElementRow(props: WorkElementRowProps) {
   const { display } = props;
   if (display.detailPolicy !== props.detailPolicy) throw new Error("WorkElementRow detail policy mismatch");
   if (!display.contentLabel.trim()) throw new Error("WorkElementRow requires factual contentLabel");
-  const accessibleLabel = [display.typeAccessibleLabel, display.contentLabel, ...display.visibleContext, display.stateSourceLabel, display.state].filter(value => value !== null && value !== "").join(". ");
-  const line = (
+  const execution = props.execution;
+  const stateLabel = execution?.facts.status !== undefined ? activityStatusLabel(execution.t, execution.facts.status) : display.state;
+  const accessibleLabel = [display.typeAccessibleLabel, display.contentLabel, ...display.visibleContext, display.stateSourceLabel, stateLabel].filter(value => value !== null && value !== "").join(". ");
+  const line = execution ? <ExecutionLine {...execution} /> : (
     <>
       <span class="work-element-row__icon"><Icon role={display.iconRole} /></span>
-      <span class="work-element-row__content" data-icon-label="">{display.contentLabel}{display.visibleContext.map((value, index) => <span key={index} class="work-element-row__context"> · {value}</span>)}</span>
+      <span class="work-element-row__content" data-icon-label="">{display.contentLabel}{display.visibleContext.map((value, index) => <span key={index} class="work-element-row__context"> {value}</span>)}</span>
       {display.state !== null && <span class="work-element-row__state">{display.stateSourceLabel !== null && <span>{display.stateSourceLabel}{" "}</span>}{display.executionStatus === undefined ? display.state : <StatusMark shell status={display.executionStatus} label={display.state} />}</span>}
     </>
   );

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import "@preact/signals";
 
 import { signal } from '@preact/signals-core';
@@ -35,7 +36,9 @@ it('renders stored preference without waiting for a release and dismisses only t
   const releaseLink = () => [...host.querySelectorAll('a[href]')].find(link => link.textContent === t('studio.updates.open')) as HTMLAnchorElement | undefined;
   try {
     await act(async () => render(<><StudioUpdates context={context} t={t} /><ReleaseNotice context={context} t={t} /></>, host));
+    expect(host.querySelector("[data-section-state]")).toBeNull();
     await publish(true, null);
+    expectSectionAnatomy(host, 1);
     expect(checked()).toBe('true');
     expect(releaseLink()).toBeUndefined();
     await act(async () => toggle().click());
@@ -58,6 +61,7 @@ it('renders stored preference without waiting for a release and dismisses only t
     expect(checked()).toBe('true');
     expect(toggle().disabled).toBe(false);
     expect(host.textContent).toContain(t('studio.updates.failed'));
+    expectSectionAnatomy(host, 1);
     await publish(true, 'v1.0.0');
     expect(releaseLink()?.href).toBe('https://github.com/tya5/shellboy-studio/releases/tag/v1.0.0');
     await act(async () => [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === t('studio.updates.dismiss'))!.click());

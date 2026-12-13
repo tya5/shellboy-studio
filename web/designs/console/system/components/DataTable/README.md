@@ -1,7 +1,7 @@
 # DataTable
 
 - **Use for:** Compare exact facts down columns; align numbers right in mono and stack label/value pairs on phones unless a `flat` table fits.
-- **Do not use for:** Use FactList for one subject's facts or Chart to emphasize a trend.
+- **Do not use for:** Use typed Property rows for one subject's facts or Chart to emphasize a trend.
 - **Why:** Stacking keeps labels and values available without sideways page scrolling; owner text is passed as children, not markup.
 - **Source:** 出典なし（この Studio で決めた）
 

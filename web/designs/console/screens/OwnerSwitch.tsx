@@ -4,9 +4,8 @@ import type { DesignContext } from "../../../ui-core/src";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { Button } from "../system/components/Button";
 import { useEffect } from "preact/hooks";
-import { AppSidebarListStatus } from "./AppFrame";
 import { Composer } from "../system/components/Composer";
-import { ListRow, rowButton } from "../system/components/ListRow";
+import { Section } from "../system/section/Section";
 import { Message } from "../system/components/Message";
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
 
@@ -28,13 +27,16 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   const selected = owners.selected.value === owner ? owners.thread.value : undefined;
   return <div class="side-list" data-remote-list="">
     <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
-    {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> : <>
-      {list?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id} title={row.title || row.thread_id}
-        selected={selected?.owner === owner && selected.threadId === row.thread_id} target={rowButton(() => { if (data && owners.open(data.threadContext(row.thread_id))) close(); })} />)}
-      {list?.action === "more" && <Button variant="list-action" disabled={list.actionBusy} disabledReason={t("common.loadingRows")}
-        onClick={() => void data?.loadMoreThreads()}>{t("threads.more")}</Button>}
-      <AppSidebarListStatus t={t} loading={!list?.loaded && (!list || list.loading)} empty={list?.emptyAllowed === true} filtered={false} />
-    </>}
+    {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
+      <Section t={t} subject="remote-threads" spec={{ title: t("threads.title"),
+        state: !list?.loaded && (!list || list.loading) ? "loading" : list?.emptyAllowed ? "empty" : "ready",
+        rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
+          mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
+          target: { kind: "open", open: () => { if (data && owners.open(data.threadContext(row.thread_id))) close(); } },
+        })),
+        more: list?.action === "more" ? { hidden: "unknown", blocked: list.actionBusy ? "busy" : undefined,
+          open: () => { void data?.loadMoreThreads(); } } : undefined,
+      }} />}
   </div>;
 }
 

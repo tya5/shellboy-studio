@@ -1,0 +1,282 @@
+import { AnalyticsTable } from "./analytics-table";
+import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
+import { renderSpeakerFacts } from "./speaker";
+import { EffortControl } from "../components/ModelPicker/EffortControl";
+import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
+import { PairingQr } from "../components/PairingQr";
+import type { ComponentChildren, ComponentProps } from "preact";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { type ReadonlySignal } from "@preact/signals";
+import { deliveryStateLabel } from "../../../../ui-core/src/status";
+import type { Translate } from "../../../../ui-core/src/i18n";
+import { activityStatusLabel, formatBytes, formatDuration, formatNumber, isImeKeydown, parseTime } from "../../../../ui-core/src";
+import { AppFrame } from "../components/AppFrame";
+import { CompositionBar, CompositionKey } from "../components/CompositionBar";
+import { Chart } from "../components/Chart";
+import { DataTable } from "../components/DataTable";
+import { LogBlock } from "../components/LogBlock";
+import { ButtonGroup } from "../components/ButtonGroup";
+import { Check } from "../components/Check";
+import { Button } from "../components/Button";
+import { Icon } from "../components/Icon";
+import { ListRow, readOnlyRow, rowButton } from "../components/ListRow";
+import { Field } from "../components/Field";
+import { CopyButton } from "../components/CopyButton";
+import { LocationPath } from "../components/LocationPath";
+import { CompactionTable } from "./compaction-table";
+import { SectionLanguage } from "./language";
+import { SectionPage } from "./navigation";
+import { hiddenRows, INDEX_CONTENT } from "./spec";
+import { StatusMark } from "../components/StatusMark";
+import { useRowMenu } from "../components/useRowMenu";
+import { Switch } from "../components/Switch";
+import type { Count, ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, ViewSpec } from "./spec";
+import "./list-section.css";
+
+function countText(count: Count | undefined) {
+  return count === undefined ? undefined : count.kind === "exact" ? String(count.n) : `${count.n}+`;
+}
+
+const stateLabel = {
+  loading: "common.loading",
+  empty: "panel.emptyList",
+  failed: "section.readFailed",
+  stale: "activity.refreshFailed",
+  "sign-in-needed": "owners.signIn",
+  unavailable: "common.notReadable",
+  "retained-unavailable": "owners.unavailable",
+} as const;
+
+function SpeakerSlot({ fact, t }: { fact: Extract<NonNullable<NonNullable<ListRowSpec["line2"]>["left"]>, { kind: "speaker" }>; t: Translate }) {
+  const display = renderSpeakerFacts(fact.speaker, fact.title, t);
+  return <>{display.label}{display.header?.fallbackId && <> {display.header.fallbackId}</>}{display.claim && <> {display.claim}</>}
+    {fact.waitingOnOwnAsk && <> {t("convo.relation.awaiting_own_ask")}</>}</>;
+}
+
+function clockTime(iso: string, language: string) {
+  return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+}
+
+function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentProps<typeof ListRow> {
+  const mark = row.mark;
+  const markNode = mark.kind === "execution" ? undefined : mark.kind === "icon" ? <Icon role={mark.icon} size="small" /> : mark.kind === "thread-status"
+    ? <StatusMark status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />
+    : <StatusMark shell status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />;
+  const target = row.target.kind === "none" ? readOnlyRow : row.target.kind === "open" ? rowButton(row.target.open, undefined, row.target.triggerRef)
+    : { kind: "link" as const, href: row.target.href, onNavigate: row.target.navigate };
+  const control = row.control;
+  const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
+  const line = row.line2;
+  const left = line?.left;
+  const right = line?.right;
+  const connection = left?.kind === "connection" ? <>
+    {left.model ? <code>{left.model}</code> : t("config.noDefaultModel")}
+    {left.default && <> / {t("model.effort.default")}</>}
+    <> / {t(`config.connectionCredential.${left.credential}`)}</>
+  </> : undefined;
+  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "storage-total" ? t("studioStorage.amount", { count: left.count, size: formatBytes(left.bytes) }) : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
+  const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
+  const topValue = row.value?.kind === "thread-status";
+  const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
+    : right.kind === "clock-time" ? clockTime(right.iso, language)
+    : right.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
+    : right.kind === "duration" ? formatDuration(right.ms) : right.kind === "size" ? formatBytes(right.bytes)
+    : right.kind === "elapsed" ? undefined : countText(right);
+  return {
+    execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!row.line2 || !!row.value && !topValue, trailingValue: topValue ? value : undefined,
+    error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
+    menuLabel: row.menu?.label,
+    actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
+      destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
+    subtitle: line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
+      <span>{clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText}</span></span>,
+    children: !topValue && value && <span data-section-slot="value">{value}</span>,
+    feedback: row.artifactReveal && <>
+      <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>
+        {row.artifactReveal.status === "revealed" ? t("artifact.reveal.revealed") : null}
+      </span>
+      {row.artifactReveal.status && row.artifactReveal.status !== "revealed" && row.artifactReveal.status !== "busy_request" &&
+        <span role="alert" class="artifact-reveal-message">{t(`artifact.reveal.${row.artifactReveal.status}`)}</span>}
+    </>,
+    afterActions: control && <span data-row-control={control.kind}>{control.kind === "switch"
+      ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} disabled={control.disabled} disabledReason={control.disabledReason} onChange={control.change} />
+      : <Button variant="ghost" icon actionTooltip={control.label} label={control.label} disabled={control.disabled} disabledReason={control.disabledReason} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
+  };
+}
+
+function ConfigInteger({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "config-integer" }>; label: string; t: Translate }) {
+  const [revision, setRevision] = useState(0);
+  const raw = editor.current === undefined ? "" : String(editor.current);
+  useLayoutEffect(() => { if (editor.rejection) setRevision(value => value + 1); }, [editor.rejection]);
+  return <Field key={revision} ariaLabel={label} class="mono" inputMode="numeric" value={raw} disabled={editor.disabled}
+    placeholder={t("config.notSet")}
+    onKeyDown={event => { if (!isImeKeydown(event) && event.key === "Enter") editor.commit(event.currentTarget.value); }}
+    onBlur={event => { if (event.currentTarget.value !== raw) editor.commit(event.currentTarget.value); }} />;
+}
+
+function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "connection-input" }>; label: string; t: Translate }) {
+  const [revision, setRevision] = useState(0);
+  const [expired, setExpired] = useState(false);
+  const opening = useRef<ReturnType<typeof editor.begin>>();
+  useLayoutEffect(() => { if (editor.rejection) setRevision(n => n + 1); }, [editor.rejection]);
+  const commit = (raw: string) => { if (opening.current?.(raw) === "expired") setExpired(true); };
+  return <div class="section-property-editor">
+    <Field key={revision} ariaLabel={label} aria-describedby={editor.describedBy} class="mono" inputMode={editor.numeric ? "numeric" : undefined}
+      placeholder={t("config.notSet")} value={editor.saved} disabled={editor.disabled}
+      onFocus={() => { opening.current = editor.begin(); if (opening.current) setExpired(false); }}
+      onKeyDown={event => { if (!isImeKeydown(event) && event.key === "Enter") commit(event.currentTarget.value); }}
+      onBlur={event => { if (event.currentTarget.value !== editor.saved) commit(event.currentTarget.value); opening.current = undefined; }} />
+    {expired && <p class="muted caption" role="status">{t("config.targetExpired")}</p>}
+  </div>;
+}
+
+function PropertyEditor({ editor, label, value, t }: { label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+  if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
+  if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} owner={editor.owner}
+    ops={editor.ops} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
+  if (editor.kind === "config-effort") return <EffortControl revealOther label={label} value={editor.current} reset={editor.rejection}
+    labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
+    disabled={editor.disabled} disabledReason={t("activity.actionPending")} onSelect={editor.change} onCommit={editor.change} />;
+  if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
+  if (editor.kind === "config-choice") return <ButtonGroup label={label}>
+    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} disabledReason={editor.reason ?? t("activity.actionPending")}
+      aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
+  </ButtonGroup>;
+  if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
+    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} disabledReason={editor.reason ?? t("activity.actionPending")}
+      aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
+    {editor.inherit && <Button disabled={editor.disabled || editor.current === undefined} disabledReason={editor.disabled ? editor.reason : t("config.alreadyInherited")}
+      aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
+  </ButtonGroup>;
+  if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
+    {INDEX_CONTENT.map(kind => <Check key={kind} checked={editor.selected.includes(kind)} onChange={on => editor.change(on ? [...editor.selected, kind] : editor.selected.filter(value => value !== kind))}>{t(`set.kind.${kind}`)}</Check>)}
+  </fieldset>;
+  if (editor.kind === "config-integer") return <ConfigInteger editor={editor} label={label} t={t} />;
+  if (editor.kind === "update") return <PropertyUpdate editor={editor} label={label} value={value} t={t} />;
+  if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} disabled={editor.disabled} disabledReason={editor.disabledReason} onChange={editor.change} />;
+  if (editor.kind === "location") return <LocationPath key={editor.path} path={editor.path}>
+    <CopyButton treatment="text" text={editor.path} canCopy={editor.current} label={t("set.locationsCopy")}
+      copiedLabel={t("set.locationsCopied")} failedLabel={t("output.copyFailed")} />
+    {editor.reveal && <Button variant="ghost" onClick={editor.reveal}>{t("set.locationsReveal")}</Button>}
+  </LocationPath>;
+  if (editor.kind === "integer-entry") return <Field ariaLabel={label} inputMode="numeric" value={editor.draft}
+    onInput={event => editor.input(event.currentTarget.value)} onBlur={event => editor.commit(event.currentTarget.value)}
+    onKeyDown={event => {
+      if (isImeKeydown(event)) return;
+      if (event.key === "Enter") editor.commit(event.currentTarget.value);
+      if (event.key === "Escape") editor.discard();
+    }} />;
+  if (editor.kind === "decimal") return <Field ariaLabel={label} type="number" min={String(editor.min)} step={String(editor.step)} inputMode="decimal" value={editor.draft} onInput={event => editor.input(event.currentTarget.value)} />;
+  if (editor.kind === "choose") return <select onChange={event => editor.select(event.currentTarget.value)}>{editor.choices.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}</select>;
+  return <form onSubmit={event => { event.preventDefault(); const value = new FormData(event.currentTarget).get("value"); if (typeof value === "string") editor.apply(value); }}>
+    <input name="value" defaultValue={editor.initial} /><button type="submit">{t("threadSettings.save")}</button></form>;
+}
+
+function PropertyUpdate({ editor, label, value, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "update" }>; label: string; value: ComponentChildren; t: Translate }) {
+  const root = useRef<HTMLDivElement>(null);
+  const draft = editor.draft;
+  const editing = draft !== undefined;
+  useLayoutEffect(() => { if (editing) root.current?.querySelector<HTMLElement>("input,select")?.focus(); }, [editing]);
+  if (!draft) return <Button variant="ghost" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} disabled={editor.disabled}
+    disabledReason={editor.reason} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
+  return <div class="section-property-editor" ref={root} onKeyDown={event => {
+    if (isImeKeydown(event) || editor.disabled || draft.pickerOpen) return;
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); draft.cancel(); }
+    if (event.key === "Enter" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) { event.preventDefault(); draft.save(); }
+  }}>
+    {draft.choices ? <Field ariaLabel={label} as="select" value={draft.value} disabled={editor.disabled} options={draft.choices} onSelectChange={draft.change} />
+      : <Field ariaLabel={label} value={draft.value} disabled={editor.disabled} onInput={event => draft.change(event.currentTarget.value)} />}
+    {draft.browse ? <Button variant="ghost" buttonRef={draft.browse.trigger} disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.browse.open}>{t("picker.browse")}</Button>
+      : draft.browseUnavailable && <span class="muted caption">{draft.browseUnavailable}</span>}
+    <div class="band end">
+      {draft.reset && <Button variant="ghost" disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
+      <Button disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
+      <Button variant="primary" disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.save}>{t("threadSettings.save")}</Button>
+    </div>
+  </div>;
+}
+
+function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: string; t: Translate; language: string }) {
+  switch (view.kind) {
+    case "composition-bar": return <CompositionBar total={view.total} subtotal={view.subtotal} parts={[...view.parts]} />;
+    case "qr-code": return <PairingQr value={view.url} label={view.label} url={view.url} />;
+    case "log": return <LogBlock text={view.text} boxed />;
+    case "editor": return <textarea aria-label={title} value={view.value} onInput={event => view.change(event.currentTarget.value)} />;
+    case "app-frame": return <AppFrame title={view.title} url={view.admittedUrl} hidden={view.hidden} />;
+    case "compaction-table": return <CompactionTable t={t} language={language} events={view.events} weights={view.weights} dateKey={view.dateKey} />;
+    case "analytics-table": return <AnalyticsTable view={view} title={title} t={t} language={language} />;
+    case "data-table": return <DataTable caption={view.caption ?? title} flat={view.flat} compact={view.compact} centerRows={view.centerRows}
+      columns={view.columns.map(column => typeof column === "string" ? { label: column } : column)}
+      rows={view.rows.map(row => ({ key: row.id, cells: row.cells.map(value => {
+        switch (value.kind) {
+          case "index-model": return <code>{value.connection ?? ""} / {value.model ?? ""}</code>;
+          case "index-state": return <>{value.state}{value.selected && <span class="muted caption section-value-note">{t("res.space.selected")}</span>}</>;
+          default: return formatProperty(value, t, language);
+        }
+      }) }))} />;
+    case "chart": return <Chart title={title} kind={view.plot} series={[...view.series]}
+      points={view.points.map(point => ({ key: point.id, label: point.label, values: point.values }))}
+      format={value => formatNumber(value, language)} ariaSummary={title} tableLabel={title}
+      categoryLabel={view.categoryLabel} noData={t("panel.emptyList")} />;
+  }
+}
+
+/** Components and formatters are private to this typed entry point. */
+export function Section({ spec, t, subject, clock, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string }) {
+  const modelLanguage = useContext(SectionLanguage)?.value;
+  const language = modelLanguage ?? formatterLanguage ?? "en";
+  const { state, more, headingAction } = spec;
+  const active = state === "ready" || state === "stale";
+  const list = spec.rows?.every(row => row.family === "list") ? spec.rows as readonly ListRowSpec[] : undefined;
+  const page = useContext(SectionPage);
+  const opener = useRef<HTMLButtonElement>(null), back = useRef<HTMLButtonElement>(null), restore = useRef(false);
+  const full = page?.active?.id === subject && page?.active?.group === undefined;
+  const cap = 5;
+  const hidden = list && hiddenRows(Math.min(cap, list.length), list.length, spec.count);
+  const capped = !!page && !full && hidden !== undefined;
+  const rows = active || state === "retained-unavailable" ? list?.slice(0, capped ? cap : undefined) : undefined;
+  useLayoutEffect(() => () => page?.retire({ id: subject }), [subject]);
+  useLayoutEffect(() => {
+    if (full) back.current?.focus();
+    else if (restore.current) { restore.current = false; opener.current?.focus(); }
+  }, [full]);
+  const values = active && !list ? spec.rows : undefined;
+  const status = state === "ready" ? (more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
+    : state === "empty" ? undefined : t(stateLabel[state]);
+  const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
+    disabledReason={more.blocked ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
+    {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : t("panel.showAll", { n: more.hidden })}
+  </Button></div> : undefined;
+  const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
+    entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
+      disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
+  const action = headingAction?.kind === "icon" ? <Button variant="ghost" icon label={headingAction.label} onClick={event => headingAction.run(event.currentTarget)} disabled={headingAction.disabled}>
+    <Icon role={headingAction.icon} size="small" /></Button> : headingAction?.kind === "action"
+    ? headingAction.href === undefined
+      ? <Button variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
+    : headingAction?.kind === "menu" ? <span data-row-menu-owner="">{menu.trigger}{menu.menu}</span> : undefined;
+  if (page?.active && !full) return null;
+  const count = countText(spec.count);
+  return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
+    {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
+    <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
+      {count ? <><span>{spec.title}</span><span class="sect-count">{count}</span></> : spec.title}</h3></div>{action}</div>
+    <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
+      {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
+      {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
+      {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
+      {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
+        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+        {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
+        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
+      </dl>)}
+      {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
+      {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
+        {t("panel.showAll", { n: hidden })}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
+      </Button></div>}
+      {!capped && continuation}
+    </div>
+  </section>;
+}

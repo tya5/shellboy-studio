@@ -2,8 +2,7 @@ import { useEffect } from "preact/hooks";
 import { settingSearch } from "./setting-search";
 import { LANGS, type DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { Switch } from "../system/components/Switch";
-import { SettingRow } from "../system/components/SettingRow";
+import { Section } from "../system/section/Section";
 import { NamedFileChoices } from "../system/components/NamedFileChoices";
 import { ButtonGroup } from "../system/components/ButtonGroup";
 
@@ -59,14 +58,18 @@ export function AppearanceChoices({ context, showLanguage = true, showTheme = tr
           </Button>
         ))}
       </ButtonGroup></> : null}
-      {searchable ? <SettingRow settingId={APPEARANCE.layout.id} label={t("layout.setting")}
-        control={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>} /> : null}
+      {searchable && <Section t={t} subject="appearance-layout" spec={{ title: t("layout.setting"), state: "ready", settingId: APPEARANCE.layout.id,
+        headingAction: { kind: "action", label: t("layout.reset"), run: () => context.layoutFiles?.reset() }, rows: [],
+      }} />}
       {searchable && context.layoutFiles ? <LayoutFileChoices context={context} /> : null}
-      {searchable ? <SettingRow settingId={APPEARANCE.externalImages.id} label={t("settings.externalImages")}
-        description={<span id="appearance-image-description">{t("settings.externalImagesNote")}</span>}
-        control={<Switch label={t("settings.externalImages")} describedBy="appearance-image-description"
-          checked={externalImages} stateLabel={t(externalImages ? "instructions.on" : "instructions.off")}
-          onChange={externalImages => setPrefs({ externalImages })} />} /> : null}
+      {searchable && <Section t={t} subject="appearance-images" spec={{ title: t("settings.externalImages"), state: "ready", rows: [{
+        family: "property", id: "images", label: t("settings.externalImages"), settingId: APPEARANCE.externalImages.id,
+        value: { kind: "boolean", on: externalImages },
+        help: { id: "appearance-image-description", text: t("settings.externalImagesNote") },
+        editor: { kind: "switch", label: t("settings.externalImages"), describedBy: "appearance-image-description", on: externalImages,
+          change: externalImages => setPrefs({ externalImages }) },
+      }] }} />}
+
     </>
   );
 }

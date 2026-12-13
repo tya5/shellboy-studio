@@ -4,6 +4,7 @@ import "@preact/signals"; // components re-render on the signals they read
 import { render } from "preact";
 import type { DesignContext, DesignModule } from "../../ui-core/src";
 import { OverlayHost } from "./system/components/OverlayHost";
+import { SectionLanguage } from "./system/section/language";
 import { SchedulerContext } from "./system/scheduler-context";
 import { StandaloneApp } from "./screens/StandaloneApp";
 import type { StandaloneLaunch } from "../../ui-core/src/app-launch-route";
@@ -16,12 +17,12 @@ import "./system/layout.css";
 
 export const mount: DesignModule["mount"] = (target, context: DesignContext) => {
   const element = target as HTMLElement;
-  render(<App context={context} />, element);
+  render(<SectionLanguage.Provider value={context.model.lang}><App context={context} /></SectionLanguage.Provider>, element);
   return () => render(null, element);
 };
 
 export function mountStandalone(target: HTMLElement, context: DesignContext, launch?: StandaloneLaunch): void {
-  render(<SchedulerContext.Provider value={context.model.scheduler}><OverlayHost>
+  render(<SectionLanguage.Provider value={context.model.lang}><SchedulerContext.Provider value={context.model.scheduler}><OverlayHost>
     <StandaloneApp context={context} launch={launch} />
-  </OverlayHost></SchedulerContext.Provider>, target);
+  </OverlayHost></SchedulerContext.Provider></SectionLanguage.Provider>, target);
 }

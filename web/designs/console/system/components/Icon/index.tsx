@@ -93,6 +93,7 @@ export const ICON_ROLES = [
   "work.group",
   "work.command",
   "work.execution",
+  "work.backgroundPlacement",
   "work.notification",
   "conversation.outputLimit",
   "work.unsupported",
@@ -132,6 +133,7 @@ export type IconRole = (typeof ICON_ROLES)[number];
 
 // Preact attaches parent links to mounted VNodes; never keep them in this table.
 const glyphs = {
+  backgroundPlacement: () => <><path d="M4 12h15m-6-6 6 6-6 6" /><path d="M4 17v3" /></>,
   reply: () => <><path d="M20 18v-2a4 4 0 0 0-4-4H4" /><path d="m9 17-5-5 5-5" /></>,
   hourglass: () => <><path d="M5 22h14" /><path d="M5 2h14" /><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" /><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" /></>,
   info: () => <><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>,
@@ -291,6 +293,7 @@ const iconTheme = {
   "work.group": "layers",
   "work.command": "term",
   "work.execution": "cube",
+  "work.backgroundPlacement": "backgroundPlacement",
   "work.notification": "inbox",
   "conversation.outputLimit": "info",
   "work.unsupported": "file",
