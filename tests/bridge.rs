@@ -923,7 +923,8 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     );
     next_t(&mut ws, "resync").await;
     let row = json!({
-        "thread_id":"t1", "title":"Example", "state":"running", "activity":"running",
+        "thread_id":"t1", "detail_revision":1, "title":"Example", "state":"running",
+        "activity":"running", "active":true,
         "cwd":"/", "excerpt":"", "updated_at":"now", "has_children":false,
         "awaiting_replies":0, "awaiting_named_count":0, "awaiting_thread_count":0,
         "awaiting_replies_count_exact":true, "awaiting_named_count_exact":true,
@@ -951,10 +952,11 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     assert_eq!(changed["thread_ids"], json!(["t1"]));
     assert_eq!(changed["summaries"]["from"], event_cursor("inst1", 5));
     assert_eq!(changed["summaries"]["to"], event_cursor("inst1", 9));
-    assert_eq!(
-        changed["summaries"]["changes"][0]["summary"]["state"],
-        "running"
-    );
+    let forwarded = &changed["summaries"]["changes"][0]["summary"];
+    assert_eq!(forwarded["thread_id"], "t1");
+    assert_eq!(forwarded["state"], "running");
+    assert_eq!(forwarded["detail_revision"], 1);
+    assert_eq!(forwarded["active"], true);
     assert_eq!(changed["list"], false);
     assert_eq!(
         changed["history"],
