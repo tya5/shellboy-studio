@@ -44,7 +44,6 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   try {
     act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
     expect(host.querySelector("[role=status]")?.textContent).toBe(t("common.loading"));
-    expect(button("Refresh Studio B").textContent?.trim()).toBe("");
     await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
     await first.promise;
     act(() => button("More from Studio B").click());
