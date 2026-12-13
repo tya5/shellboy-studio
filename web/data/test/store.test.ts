@@ -545,6 +545,39 @@ describe("resync, restart and loss", () => {
     } finally { list.close(); data.stop(); }
   });
 
+  it("keeps the previous Active title and membership when a page cannot charge all rows", async () => {
+    const { t, data, db } = await setup();
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const initial = t.request("thread.active", () => true);
+    const list = data.trackThreadList();
+    const original = summary("member", { title: "Old title" });
+    const renamed = { ...original, title: "New title" };
+    const entrant = summary("entrant");
+    const shown = signalArrival(() => data.activeThreadIds.value.includes("member") ? true : undefined);
+    const replaced = signalArrival(() => data.activeThreadIds.value.includes("entrant") && !data.activePartial.value ? true : undefined);
+    try {
+      t.ok((await initial).id, activeBaseline([original], 3));
+      await shown.promise;
+      const recovery = t.request("thread.active", () => true);
+      data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["member", "entrant"], list: false,
+        summaries: { from: activeCursor(3), to: activeCursor(5), changes: [
+          { thread_id: "member", seq: 4, summary: { ...renamed, active: true } },
+          { thread_id: "entrant", seq: 5, summary: { ...entrant, active: true } },
+        ] } });
+      const next = await recovery;
+      expect(data.activePartial.value).toBe(true);
+      expect(data.activeThreadIds.value).toEqual(["member"]);
+      expect(data.threadRows.value.get("member")?.title).toBe(original.title);
+      expect(data.threadRows.value.get("entrant")).toBeUndefined();
+      data.retainedBudget.setLimit(DEFAULT_RETAINED_BYTES);
+      t.ok(next.id, activeBaseline([renamed, entrant], 5));
+      await replaced.promise;
+      expect(data.threadRows.value.get("member")?.title).toBe(renamed.title);
+      expect(data.threadRows.value.get("entrant")?.title).toBe(entrant.title);
+    } finally { shown.dispose(); replaced.dispose(); list.close(); data.stop(); }
+  });
+
   it("uses the retained budget for racing pages and recovers uncovered evidence", async () => {
     const { t, data, db } = await setup();
     respondAsOwner(t, db, call => call.command !== "thread.active");
@@ -1629,21 +1662,28 @@ describe("pinned set", () => {
     sidebar.close(); data.stop();
   });
 
-  it("admits the summary of a newly active Thread outside Sidebar pages under pressure", async () => {
+  it("admits a member outside the Sidebar pages by evicting cold data", async () => {
     const { t, data, db } = await setup();
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const initial = t.request("thread.active", () => true);
     const sidebar = data.trackThreadList();
-    await settle(t, db);
+    const promoted = summary("promoted", { activity: "running", archived_at: "2026-02-01T00:00:00Z" });
+    const ready = signalArrival(() => data.activeThreadIds.value.includes("member") ? true : undefined);
+    const shown = signalArrival(() => data.activeThreadIds.value.includes("promoted") ? data.threadRows.value.get("promoted") : undefined);
     const budget = data.retainedBudget;
-    budget.setLimit(budget.usage.peek().pinned);
-    db.threads.promoted = summary("promoted", { activity: "running", archived_at: "2026-02-01T00:00:00Z" });
-    const answer = db.answer.bind(db);
-    db.answer = c => c.command === "thread.list" && !(c.args as { thread_ids?: string[] }).thread_ids
-      ? { ok: true, result: { items: [] } } : answer(c);
-    t.push({ t: "changed", config_changed: false, thread_ids: ["promoted"], list: true });
-    await settle(t, db);
-    expect(data.activeThreadIds.value).toContain("promoted");
-    expect(data.threadRows.value.get("promoted")?.activity).toBe("running");
-    sidebar.close(); data.stop();
+    let evicted = false;
+    const cold = budget.reserve(8192, () => { evicted = true; });
+    try {
+      t.ok((await initial).id, activeBaseline([summary("member")], 3));
+      await ready.promise;
+      budget.setLimit(budget.usage.peek().used);
+      t.push({ t: "changed", config_changed: false, thread_ids: ["promoted"], list: false,
+        summaries: { from: activeCursor(3), to: activeCursor(4), changes: [
+          { thread_id: "promoted", seq: 4, summary: { ...promoted, active: true } },
+        ] } });
+      expect((await shown.promise).activity).toBe("running");
+      expect(evicted).toBe(true);
+    } finally { cold?.release(); ready.dispose(); shown.dispose(); sidebar.close(); data.stop(); }
   });
 
   it.each([

@@ -196,6 +196,8 @@ changes from the existing owner-wide wait update membership from Core's
 unchanged. An inactive fact does not delete the Thread or change the ordinary
 list's authority. A membership-only entrant reuses an accepted display row;
 without one it loses coverage rather than starting an exact hydration read.
+A transition qualifies all candidate rows and charges them as one group with
+their membership keys before publishing either; denial leaves the last cut.
 Exact row reads prompted by a notice require a displayed index, open Thread,
 or Inbox that independently needs that key. Shared admission compares row
 proofs in the Core instance, independent of browser read epochs; a stream

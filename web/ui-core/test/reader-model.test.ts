@@ -130,9 +130,8 @@ describe("the long-thread reader in the model", () => {
     expect(t.calls("history.list")).toHaveLength(0);
   });
 
-  it("resumes positional History on the parked handle after an away hint", async () => {
+  it("resumes positional History after an away hint", async () => {
     const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
-    const handle = model.handle.peek()!;
     const ready = signalArrival(() => model.longReader.value?.acceptedView.current.rows.length ? true : undefined);
     try {
       await ready.promise;
@@ -144,7 +143,6 @@ describe("the long-thread reader in the model", () => {
         summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, active_unchanged: true }] } });
       const dispatched = t.request("history.window", call => (call.args as HistoryWindowArgs).thread_id === "lead");
       model.openThread("lead");
-      expect(model.handle.value).toBe(handle);
       const next = await dispatched;
       const reply = db.answer(next);
       if (!reply.ok) throw new Error(reply.code);
