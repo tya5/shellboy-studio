@@ -9,7 +9,7 @@ import type { Outcome, OpError } from "./errors";
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
 import { ReadLifecycle, readActivity, type Accepted, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 type Cut<T, H> = { items: T[]; header?: H; cursors: Set<string> };
-type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
+type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
 export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">) {
@@ -90,7 +90,11 @@ export class PageRun<T, H = never> {
       else if (event === "owner-replaced" && !resumable) this.close();
       else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced", request: this.plan(session, "hint") });
     });
-    session.watch = typeof hints === "function" ? hints(notify) : observeHints ? this.data.watchHints(hints.threadId, notify) : undefined;
+    if (typeof hints === "function") {
+      const attach = () => hints(notify);
+      if (displayOnly) session.attachOwnerWatch = attach;
+      session.watch = attach();
+    } else if (observeHints) session.watch = this.data.watchHints(hints.threadId, notify);
     return () => { if (this.session === session) this.close(); };
   }
 
@@ -103,10 +107,21 @@ export class PageRun<T, H = never> {
 
   close(): void { this.releaseBinding(); this.lifecycle.dispatch({ type: "retire" }); }
   deny(): void { this.releaseBinding(); this.lifecycle.dispatch({ type: "retire", denied: true }); }
-  cool(): void { this.lifecycle.dispatch({ type: "cool" }); }
+  cool(): void {
+    const session = this.session;
+    this.lifecycle.dispatch({ type: "cool" });
+    if (session?.attachOwnerWatch) {
+      session.watch?.close();
+      session.watch = undefined;
+    }
+  }
   resume(intent: "hint" | "reconcile" = "reconcile"): boolean {
-    if (!this.session || this.lifecycle.state.mode.attachment !== "cooled") return false;
-    this.lifecycle.dispatch({ type: "warm", request: this.plan(this.session, intent) });
+    const session = this.session;
+    if (!session || this.lifecycle.state.mode.attachment !== "cooled") return false;
+    this.lifecycle.dispatch({ type: "warm", request: this.plan(session, intent) });
+    if (this.session === session) {
+      session.watch ??= session.attachOwnerWatch?.();
+    }
     return true;
   }
   reread(): void { void this.request("restart", true); }

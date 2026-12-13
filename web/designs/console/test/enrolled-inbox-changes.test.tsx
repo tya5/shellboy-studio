@@ -19,9 +19,9 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     const arrival = new Promise<{ release: Release; signal?: AbortSignal }>(resolve => { arrive = resolve; });
     return { arrival, admit: (signal?: AbortSignal) => new Promise<unknown>(release => arrive({ release, signal })) };
   };
-  const firstChanges = reserve(), change = reserve(), removal = reserve(), failure = reserve(), denial = reserve();
-  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", failure]]);
-  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve(), recoveryQuestions = reserve();
+  const firstChanges = reserve(), change = reserve(), removal = reserve(), idle = reserve(), failure = reserve(), denial = reserve();
+  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", idle]]);
+  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve(), warmQuestions = reserve(), recoveryQuestions = reserve();
   let questions = firstQuestions;
   const denials = new Set<(owner: string) => void>();
   const request: EnrolledRequest = async (path, body, signal) => {
@@ -93,6 +93,31 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
       });
       expect(editor()).toBeUndefined();
     } finally { removed.dispose(); }
+    const toggle = (open: boolean) => {
+      const section = host.querySelector("details")!;
+      section.open = open;
+      section.dispatchEvent(new Event("toggle"));
+    };
+
+    const idleWait = await idle.arrival;
+    const stopped = new Promise<void>(resolve => idleWait.signal!.addEventListener("abort", () => resolve(), { once: true }));
+    await act(async () => { toggle(false); });
+
+    await stopped;
+    await act(async () => { idleWait.release(undefined); });
+    expect(answers.state.peek()?.transportReady).toBe(true);
+    expect(answers.state.peek()?.loaded).toBe(true);
+    changes.set("removed", failure);
+    questions = warmQuestions;
+    await act(async () => { toggle(true); });
+
+    expect((await failure.arrival).signal?.aborted).toBe(false);
+    expect(answers.state.peek()?.loaded).toBe(true);
+
+    const warmed = signalArrival(() => answers.state.value?.emptyAllowed ? true : undefined);
+    try {
+      await act(async () => { (await warmQuestions.arrival).release(reply([])); await warmed.promise; });
+    } finally { warmed.dispose(); }
     await act(async () => { (await failure.arrival).release(undefined); });
     expect(answers.state.peek()?.transportReady).toBe(false);
     expect(owners.signInNeeded.peek()).toBe(false);
