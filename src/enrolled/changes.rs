@@ -115,6 +115,7 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
         .filter_map(|change| {
             let covered = change
                 .summary
+                .map(|image| image.summary)
                 .filter(|row| row.thread_id == change.thread_id && row.archived_at.is_none());
             reconcile |= covered.is_none();
             covered.map(|row| row.thread_id)
@@ -221,7 +222,7 @@ mod tests {
             json!({
                 "thread_id":id, "title":"not an enrolled change fact", "state":"running",
                 "activity":"running", "cwd":"/", "excerpt":"", "updated_at":"now",
-                "has_children":false, "archived_at":archived_at,
+                "has_children":false, "archived_at":archived_at, "active":true, "detail_revision":0,
                 "awaiting_replies":0, "awaiting_named_count":0, "awaiting_thread_count":0,
                 "awaiting_replies_count_exact":true, "awaiting_named_count_exact":true,
                 "awaiting_thread_count_exact":true
