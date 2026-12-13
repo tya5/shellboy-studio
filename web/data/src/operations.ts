@@ -271,6 +271,8 @@ const summaryProblem = (v: unknown): string | undefined =>
       ? "thread summary lacks reply count exactness"
       : v.tags !== undefined && !(Array.isArray(v.tags) && v.tags.every((t) => typeof t === "string"))
       ? "thread summary tags is not a list of strings"
+      : v.detail_revision !== undefined && (typeof v.detail_revision !== "number" || !Number.isSafeInteger(v.detail_revision) || v.detail_revision < 0)
+        ? "thread summary detail_revision is not a non-negative safe integer"
       : !validEndMessage(v.last_end_message)
         ? "thread summary last_end_message is not an answer marker"
         : undefined;

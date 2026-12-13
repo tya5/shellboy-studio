@@ -874,7 +874,7 @@ export class ShellboyData {
           lease.hold(ref, ref.pin);
           entry.display("detail", lease);
           const scope = this.entryScope(entry);
-          entry.observation.value = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().readHint }, scope, { ok: true, value })!.state;
+          entry.observation.value = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().detailHint }, scope, { ok: true, value })!.state;
         } else void this.requestThread(threadId, false);
         void this.refreshThreadRows([threadId]);
       }
@@ -1118,10 +1118,14 @@ export class ShellboyData {
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
         if (f.config_changed) this.configChanged.value++;
         for (const id of f.thread_ids) {
-          this.invalidateThreadReads(id);
           const entry = this.entries.get(id);
+          const observed = entry?.observation.peek();
+          const revision = images?.joined.has(id) ? this.retainedRows.peek(id)?.row?.detail_revision : undefined;
+          const keepDetail = revision !== undefined && observed?.detailRevision === revision
+            && observed.detailEpoch === this.readQualificationEpoch && !observed.detail.loading && !observed.detail.stale && !observed.detail.error;
+          this.invalidateThreadReads(id);
           if (entry) {
-            entry.transition("changed");
+            entry.transition(keepDetail ? "summaryChanged" : "changed");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           const offer = history?.get(id);
@@ -1133,7 +1137,15 @@ export class ShellboyData {
             });
             entry.historyOffer = undefined;
           }
-          if (entry) void this.requestThread(id, !offer && !ends, true);
+          if (entry) void this.requestThread(id, !offer && !ends, true, !keepDetail);
+        }
+        if (f.config_changed) {
+          const keyed = new Set(f.thread_ids);
+          for (const [id, entry] of this.entries) if (!keyed.has(id)) {
+            this.reads.invalidate(id);
+            entry.transition("configChanged");
+            if (!entry.paused) void this.refresher.requestFresh(`thread:${id}`);
+          }
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);
@@ -1408,11 +1420,11 @@ export class ShellboyData {
     return this.link.connection.value === "open" && this.owner.value.state === "connected";
   }
 
-  private requestThread(id: string, history = true, hinted = false): Promise<void> {
+  private requestThread(id: string, history = true, hinted = false, detail = true): Promise<void> {
     const entry = this.entries.get(id);
     const kinds = threadRefresh(entry?.observation.peek(), history && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), !!entry?.workRefs);
     if (!kinds.length) return Promise.resolve();
-    return Promise.all(kinds.map(kind => hinted && (kind === "thread" || kind === "work")
+    return Promise.all(kinds.filter(kind => detail || kind !== "thread").map(kind => hinted && (kind === "thread" || kind === "work")
       ? this.refresher.requestFresh(`${kind}:${id}`) : this.refresher.request(`${kind}:${id}`))).then(() => undefined);
   }
 
@@ -1978,7 +1990,11 @@ export class ShellboyData {
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const receipt = { ...this.entryScope(entry), hint: entry.observation.peek().readHint };
+    const fact = this.retainedRows.peek(entry.id);
+    const scope = this.entryScope(entry);
+    const revision = fact?.exact?.fence?.epoch === scope.ownerEpoch && fact.exact.generation === this.listFactGeneration
+      ? fact.row?.detail_revision : undefined;
+    const receipt = { ...scope, hint: entry.observation.peek().detailHint, detailRevision: revision };
     const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);
