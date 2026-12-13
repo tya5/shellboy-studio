@@ -18,8 +18,9 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
     return { arrival, arrive };
   };
   const reads = new Map([[undefined, held()], ["next-duty", held()]] as const);
+  let wait = held();
   const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
-    if (path === "changes") return new Promise(() => {});
+    if (path === "changes") return new Promise(resolve => wait.arrive(resolve));
     if (path === "owner") return { owner: endpoint };
     const { awaiting_human, cursor } = body as { awaiting_human?: boolean; cursor?: string };
     if (path !== "thread-list" || awaiting_human !== true || (cursor !== undefined && cursor !== "next-duty")) return;
@@ -40,7 +41,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const published = (title: string) => domPublication(host, () => host.textContent?.includes(title) === true);
   const first = published("First duty"), later = published("Later duty"), refreshed = published("Updated duty");
   try {
-    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => void data.awaitingHuman.refreshPrefix() }} />, host));
+    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
     expect(host.querySelector("[role=status]")?.textContent).toContain("Loading");
     await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
     await first.promise;
@@ -59,6 +60,26 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
     await refreshed.promise;
     expect(host.textContent).toContain("Later duty");
     expect(button("Refresh Studio B").disabled).toBe(false);
+    const unavailable = published(t("owners.unavailable"));
+    try {
+      await act(async () => { (await wait.arrival)(undefined); });
+      await unavailable.promise;
+    } finally { unavailable.dispose(); }
+    expect(host.textContent).not.toContain("Updated duty");
+    expect(owners.signInNeeded.peek()).toBe(false);
+    wait = held();
+    const recovered = published("Recovered duty");
+    try {
+      await act(async () => {
+        button("Refresh Studio B").click();
+        await wait.arrival;
+        await reply(undefined, "first", "Recovered duty");
+      });
+      await recovered.promise;
+
+      expect(host.textContent).not.toContain(t("owners.unavailable"));
+      expect(owners.session.peek()?.data).toBe(data);
+    } finally { recovered.dispose(); }
   } finally {
     first.dispose(); refreshed.dispose(); later.dispose();
     act(() => render(null, host)); host.remove(); data.retireReadOwner();

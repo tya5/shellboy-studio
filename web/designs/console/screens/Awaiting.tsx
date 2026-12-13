@@ -64,7 +64,7 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
         close();
       } },
     { owner: remote, label: new URL(remote.endpoint).host, data, signInNeeded: owners.signInNeeded.value,
-      refresh: () => { const current = owners.session.peek()?.data; if (current) void current.awaitingHuman.refreshPrefix(); else owners.enableAwaiting(remote); },
+      refresh: () => owners.refreshAwaiting(remote),
       open: thread => { if (owners.openAwaiting(thread)) close(); } },
   ];
   return <Disclosure open={open} onToggle={event => {

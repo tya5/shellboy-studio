@@ -71,6 +71,13 @@ export class OwnerSwitch {
     });
   }
 
+  refreshAwaiting(owner: OwnerContext): void {
+    if (this.remote.peek() !== owner) return;
+    const data = this.session.peek()?.data;
+    if (!data) { this.enableAwaiting(owner); return; }
+    if (data.ownerContext === owner && !data.reenterEnrolledReads()) void data.awaitingHuman.refreshPrefix();
+  }
+
   async refreshSection(owner: OwnerContext): Promise<void> {
     if (this.remote.peek() !== owner) return;
     const session = this.session.peek();
