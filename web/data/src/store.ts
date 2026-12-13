@@ -1119,13 +1119,9 @@ export class ShellboyData {
         if (f.config_changed) this.configChanged.value++;
         for (const id of f.thread_ids) {
           const entry = this.entries.get(id);
-          const observed = entry?.observation.peek();
-          const revision = images?.joined.has(id) ? this.retainedRows.peek(id)?.row?.detail_revision : undefined;
-          const keepDetail = !f.config_changed && revision !== undefined && observed?.detailRevision === revision
-            && observed.detailEpoch === this.readQualificationEpoch && !observed.detail.loading && !observed.detail.stale && !observed.detail.error;
           this.invalidateThreadReads(id);
           if (entry) {
-            entry.transition(keepDetail ? "summaryChanged" : "changed");
+            entry.transition("changed");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           const offer = history?.get(id);
@@ -1137,7 +1133,7 @@ export class ShellboyData {
             });
             entry.historyOffer = undefined;
           }
-          if (entry) void this.requestThread(id, !offer && !ends, true, !keepDetail);
+          if (entry) void this.requestThread(id, !offer && !ends, true);
         }
         if (f.config_changed) {
           const keyed = new Set(f.thread_ids);
@@ -1420,11 +1416,11 @@ export class ShellboyData {
     return this.link.connection.value === "open" && this.owner.value.state === "connected";
   }
 
-  private requestThread(id: string, history = true, hinted = false, detail = true): Promise<void> {
+  private requestThread(id: string, history = true, hinted = false): Promise<void> {
     const entry = this.entries.get(id);
     const kinds = threadRefresh(entry?.observation.peek(), history && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW), !!entry?.workRefs);
     if (!kinds.length) return Promise.resolve();
-    return Promise.all(kinds.filter(kind => detail || kind !== "thread").map(kind => hinted && (kind === "thread" || kind === "work")
+    return Promise.all(kinds.map(kind => hinted && (kind === "thread" || kind === "work")
       ? this.refresher.requestFresh(`${kind}:${id}`) : this.refresher.request(`${kind}:${id}`))).then(() => undefined);
   }
 
@@ -1990,11 +1986,7 @@ export class ShellboyData {
   }
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
-    const fact = this.retainedRows.peek(entry.id);
-    const scope = this.entryScope(entry);
-    const revision = fact?.exact?.fence?.epoch === scope.ownerEpoch && fact.exact.generation === this.listFactGeneration
-      ? fact.row?.detail_revision : undefined;
-    const receipt = { ...scope, hint: entry.observation.peek().detailHint, detailRevision: revision };
+    const receipt = { ...this.entryScope(entry), hint: entry.observation.peek().detailHint };
     const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);

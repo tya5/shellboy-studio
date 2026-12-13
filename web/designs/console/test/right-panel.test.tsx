@@ -74,7 +74,7 @@ afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
  const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
-  db.threads={lead:summary('lead')};
+  db.threads={lead:summary('lead',{cwd:'/fixture/panel'})};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
   db.details.lead=details('lead',{run_id:'run-1',model:'model-a',effort:'high',connection:'test-connection',cwd:'/fixture/panel',pending_replies:{owed_by:{count:1,exact:true},asked_by:{count:1,exact:true}}});
