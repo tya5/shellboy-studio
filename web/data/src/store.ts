@@ -1121,7 +1121,7 @@ export class ShellboyData {
           const entry = this.entries.get(id);
           const observed = entry?.observation.peek();
           const revision = images?.joined.has(id) ? this.retainedRows.peek(id)?.row?.detail_revision : undefined;
-          const keepDetail = revision !== undefined && observed?.detailRevision === revision
+          const keepDetail = !f.config_changed && revision !== undefined && observed?.detailRevision === revision
             && observed.detailEpoch === this.readQualificationEpoch && !observed.detail.loading && !observed.detail.stale && !observed.detail.error;
           this.invalidateThreadReads(id);
           if (entry) {
