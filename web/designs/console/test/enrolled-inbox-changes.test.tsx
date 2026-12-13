@@ -10,7 +10,7 @@ import { signalArrival } from "../../../test-support/signal-arrival";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
 
-it("updates only the enrolled Inbox after an uncovered change and stops on denial", async () => {
+it("updates only the enrolled Inbox after an uncovered change, allows picking during a reread, and stops on denial", async () => {
   const endpoint = "https://remote.example";
   const reserve = () => {
     type Release = (reply: unknown) => void;
@@ -18,9 +18,9 @@ it("updates only the enrolled Inbox after an uncovered change and stops on denia
     const arrival = new Promise<{ release: Release; signal?: AbortSignal }>(resolve => { arrive = resolve; });
     return { arrival, admit: (signal?: AbortSignal) => new Promise<unknown>(release => arrive({ release, signal })) };
   };
-  const firstChanges = reserve(), change = reserve(), denial = reserve();
-  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", denial]]);
-  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve();
+  const firstChanges = reserve(), change = reserve(), removal = reserve(), denial = reserve();
+  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", denial]]);
+  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve();
   let questions = firstQuestions;
   const denials = new Set<(owner: string) => void>();
   const request: EnrolledRequest = async (path, body, signal) => {
@@ -66,6 +66,30 @@ it("updates only the enrolled Inbox after an uncovered change and stops on denia
       await published.promise;
     });
     expect(host.textContent).toContain("Question from remote");
+    questions = removalQuestions;
+    await act(async () => {
+      (await removal.arrival).release(ready({ cursor: "removed", reset: false, threads: [{ thread_id: "new-thread" }] }));
+      await removalQuestions.arrival;
+    });
+    const namedButton = (name: string) => [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === name);
+    const editor = () => [...host.querySelectorAll("textarea")].find(field =>
+      [...(field.labels ?? [])].some(label => label.textContent === "Answer to remote.example"));
+    await act(async () => { namedButton("remote.exampleQuestion from remote")!.click(); });
+    expect(editor()).toBeDefined();
+    await act(async () => {
+      editor()!.value = "Draft";
+      editor()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(editor()?.value).toBe("Draft");
+    expect(namedButton("Send answer")?.disabled).toBe(true);
+    const removed = signalArrival(() => answers.state.value?.emptyAllowed && !answers.state.value.refreshing ? true : undefined);
+    try {
+      await act(async () => {
+        (await removalQuestions.arrival).release(reply([]));
+        await removed.promise;
+      });
+      expect(editor()).toBeUndefined();
+    } finally { removed.dispose(); }
     await act(async () => {
       (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" });
       await retired.promise;

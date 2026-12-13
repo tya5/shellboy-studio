@@ -95,11 +95,6 @@ try {
     }), "function () { this.click(); }");
     const button = name => click("button", name);
     const question = name => `${endpoint} ${name}`;
-    const pickSettled = name => click("button", question(name), nodes => {
-      const region = inbox(nodes);
-      const refresh = find(region, "button", "Refresh");
-      return refresh && !disabled(refresh) ? region : [];
-    });
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
     const status = (text, scope = inbox) => wait(text, nodes => find(scope(nodes), "StaticText", text));
     const editor = nodes => find(inbox(nodes), "textbox", `Answer to ${endpoint}`);
@@ -116,27 +111,9 @@ try {
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     const answerCode = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(answerCode), 204);
-    const pickAfterEnrollment = async name => {
-      // Reserve the cursor handoff before starting the new enrollment's read.
-      await evalPage(`{
-        const original = window.fetch;
-        window.enrolledCursorReady = new Promise(resolve => {
-          window.fetch = (...args) => {
-            if (args[0] === '/enrolled-read/changes' && JSON.parse(args[1].body).cursor) {
-              window.fetch = original;
-              resolve(true);
-            }
-            return original(...args);
-          };
-        });
-        void 0;
-      }`);
-      await button("Refresh");
-      await evalPage("window.enrolledCursorReady");
-      await pickSettled(name);
-    };
+    await button("Refresh");
     const first = "Saved question B", second = "Saved question other B";
-    await pickAfterEnrollment(first);
+    await button(question(first));
     assert.equal(find(inbox(await tree()), "button", question("Saved question A")), undefined);
 
     // Lose the browser acknowledgement after the real relay has produced it.
@@ -165,7 +142,7 @@ try {
     await wait("saved question and editor leave without Refresh", nodes =>
       !find(inbox(nodes), "button", question(first)) && !editor(nodes) && find(inbox(nodes), "button", question(second)));
     await status("Answer not confirmed", nodes => outcome(nodes, first));
-    await pickSettled(second);
+    await button(question(second));
     await enter("Second answer from laptop");
     const toggleInbox = () => click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
     await toggleInbox();
@@ -199,7 +176,8 @@ try {
     assert.equal(find(inbox(revoked), "button", "Check answer"), undefined);
     const replacement = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(replacement), 204);
-    await pickAfterEnrollment("Saved question third B");
+    await button("Refresh");
+    await button(question("Saved question third B"));
     await enter("Draft for the new enrollment");
     await status(verify, retired);
     assert.equal(find(inbox(await tree()), "button", "Check answer"), undefined);
