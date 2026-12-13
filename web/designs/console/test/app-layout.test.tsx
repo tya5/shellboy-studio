@@ -17,9 +17,11 @@ import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { fixtureConversation } from "../../../ui-core/test/fixture";
 import { publicConversationFixture } from "./conversation-fixture";
 
+const legacySidebar = [{ container: "tabs", children: [{ part: "thread" }, { part: "decisions" }, { part: "activity" }] }];
+
 const custom = { ...defaultLayout, regions: { ...defaultLayout.regions,
   leftSidebar: [...defaultLayout.regions.leftSidebar].reverse(),
-  rightSidebar: [{container: "tabs", children: [{part: "thread"}, {part: "decisions"}, {part: "activity"}]}],
+  rightSidebar: [{container: "tabs", children: [{part: "thread"}, {part: "decisions"}, {part: "activity"}, {part: "outputs"}]}],
 } };
 
 it.each(["console", "light", "terminal"])("uses one layout binding and keeps the theme on whole-file rejection and reset (%s)", async theme => {
@@ -52,10 +54,10 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     await act(async () => render(<App context={settings} />, host));
     expect(tabNames()).toEqual(defaultTabs);
     await act(() => apply(custom));
-    expect(tabNames()).toEqual([t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
+    expect(tabNames()).toEqual([t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work"), t("panel.tab.outputs")]);
     expect(searchPrecedesThreads()).toBe(false);
     expect(resetInStatus()).toBeUndefined();
-    const unsupported = {...custom, regions: {...custom.regions, footer: [{part: "app"}]}};
+    const unsupported = {...custom, regions: {...custom.regions, rightSidebar: legacySidebar}};
     await act(() => apply(unsupported));
     expect(tabNames()).toEqual(defaultTabs);
     expect(searchPrecedesThreads()).toBe(true);
@@ -73,8 +75,9 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
 });
 
 
+
 it("admits one tab group per path while allowing tabs and stacks to compose", () => {
-  const parts = [{part: "decisions"}, {part: "activity"}, {part: "thread"}];
+  const parts = [{part: "decisions"}, {part: "activity"}, {part: "thread"}, {part: "outputs"}];
   const app = {part: "app", name: "monitor", threadId: "lead", height: "compact", params: {}};
   const admit = (outer: string, inner: string) => admitConsoleLayout(JSON.stringify({version: 1, regions: {
     ...defaultLayout.regions,

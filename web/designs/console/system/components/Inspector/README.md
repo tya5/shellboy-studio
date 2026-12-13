@@ -13,3 +13,5 @@ Each subject retains its Section and list identity through loading, read failure
 For retained paged facts, keep the continuation visible through transport loss. Use the reader’s admission state for its disabled reason; do not substitute a view-local connection check.
 
 For a link that can carry an in-app handoff, `onNavigate` handles only an unmodified primary click (including keyboard activation). Modified clicks keep the native `href` behavior and open the bare route without handoff authority.
+
+Register Conversation parts as scoped section publications, not arbitrary components. The Inspector boundary renders each publication with Section; paged subjects supply typed ListRow slots and a stable ID. Keep auxiliary body content for composed views such as Usage, Settings, and Automation disclosures, not for replacing a paged row or its read status.

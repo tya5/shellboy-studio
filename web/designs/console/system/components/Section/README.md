@@ -43,6 +43,6 @@ Use `headingStatus` for a short, noninteractive status scoped to a static card; 
 Use one rounded Section per subject (Apple inspector groups and Primer empty states).
 Pass a localized `status` for loading, errors, partial reads, or a retained read failure.
 Pass `empty` for an accepted empty list only; Section draws one muted line and no icon or explanation.
-`SectionPages` scopes the five-row preview to its panel. `list` accepts rows in owner order.
+`SectionPages` scopes the five-row preview to its panel. `list` accepts typed ListRow slots in owner order. Outside `SectionPages`, every accepted row and the continuation are shown directly. Use `beforeRows` for an uncounted status row, not a data row that should take a preview slot.
 The preview exposes one overflow action. Use the accepted exact count for Show all, or Show list when coverage is incomplete; only the isolated list shows continuation. Back restores the preview and returns focus. Keep the list ID stable through read transitions; the shared page owner retires an ID when its Section leaves.
 Use `SectionGroup` for secondary disclosures inside a card, not another rounded Section.

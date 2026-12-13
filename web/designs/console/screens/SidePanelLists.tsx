@@ -59,7 +59,11 @@ export function SidePanelReplySection({ side, count, resource, disconnected, rea
     empty={emptyAllowed && !disconnected ? t(owed ? "panel.empty.owed" : "panel.empty.asked") : undefined}>{children}</Section>;
 }
 
-export function SidePanelReplyRow({ reply, side, peerTitle, speaker, senderTitle, selectedThread, t, actions, ...slots }: ActionSlots & {
+export function SidePanelReplyRow(props: Parameters<typeof replyRowProps>[0]) {
+  return <ListRow {...replyRowProps(props)} />;
+}
+
+export function replyRowProps({ reply, side, peerTitle, speaker, senderTitle, selectedThread, t, actions, ...slots }: ActionSlots & {
   reply: PendingReply; side: ReplySide; peerTitle?: string; speaker: Speaker; senderTitle?: Parameters<typeof speakerDisplay>[1]; selectedThread?: string; t: Translate;
 }) {
   const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
@@ -71,7 +75,7 @@ export function SidePanelReplyRow({ reply, side, peerTitle, speaker, senderTitle
   const party = side === "owed_by" ? senderLabel
     : human ? t("convo.you") : (peerTitle || peer) ?? (reply.recipient.kind === "name" ? reply.recipient.name : undefined);
   const target = peer && peer !== selectedThread ? formatRoute({ view: "conversation", threadId: peer }) : undefined;
-  return <ListRow {...slots} card id={reply.message_id} title={reply.excerpt || t("work.textUnavailable")} stacked={{ label: party }}
-    waiting={side === "asked_by" && human} menuLabel={t("panel.rowActions")}
-    actions={[...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []), ...(actions ?? [])]} />;
+  return { ...slots, card: true, id: reply.message_id, title: reply.excerpt || t("work.textUnavailable"), stacked: { label: party },
+    waiting: side === "asked_by" && human, menuLabel: t("panel.rowActions"),
+    actions: [...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []), ...(actions ?? [])] } satisfies ComponentProps<typeof ListRow>;
 }

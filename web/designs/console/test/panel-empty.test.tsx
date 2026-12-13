@@ -3,8 +3,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
-import { Section, SectionPages } from "../system/components/Section";
-import { ListRow } from "../system/components/ListRow";
+import { Section, SectionPages, sectionRow } from "../system/components/Section";
 
 import { ArtifactListView } from "../screens/ArtifactPanel";
 import { AttachmentListView, ContextCommandsView } from "../screens/Conversation";
@@ -16,7 +15,7 @@ const page = { items: [], loaded: true, complete: true, loading: false, emptyAll
 const empty = { value: [], loading: false };
 
 it.each([
-  ["Artifacts", <ArtifactListView view={{ t, page, disconnected: false }} onMore={() => {}}>{null}</ArtifactListView>, t("artifact.empty")],
+  ["Artifacts", <ArtifactListView view={{ t, page, disconnected: false }} onMore={() => {}} />, t("artifact.empty")],
   ["Attachments", <AttachmentListView t={t} state={page} disconnected={false} />, t("panel.empty.attachments")],
   ["Running", <SidePanelWorkSection section={workListSections[0]} rows={[]} resource={empty} disconnected={false} partial={false} t={t} />, t("schedule.none")],
   ["Pending", <SidePanelWorkSection section={workListSections[1]} rows={[]} resource={empty} disconnected={false} partial={false} t={t} />, t("schedule.none")],
@@ -44,7 +43,7 @@ it.each([
   const { name: _name, ...cut } = scenario;
   try {
     act(() => render(<ArtifactListView view={{ t, page: { ...page, ...cut, emptyAllowed: false },
-      disconnected: "disconnected" in scenario }} onMore={() => {}}>{null}</ArtifactListView>, root));
+      disconnected: "disconnected" in scenario }} onMore={() => {}} />, root));
     expect(root.querySelector('[role="status"]')?.textContent).toBe(scenario.label ? t(scenario.label) : undefined);
     expect(root.textContent).not.toContain(t("artifact.empty"));
   } finally { act(() => render(null, root)); }
@@ -52,7 +51,7 @@ it.each([
 
 it("replaces a five-row preview with that section alone and restores the opener on Back", () => {
   const root = document.body.appendChild(document.createElement("div"));
-  const rows = Array.from({ length: 6 }, (_, i) => <ListRow key={i} id={`artifact-${i}`} title={`Report ${i + 1}`} onSelect={() => {}} />);
+  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `artifact-${i}`, title: `Report ${i + 1}`, onSelect: () => {} }));
   const button = (label: string) => [...root.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
   const show = (current: typeof rows | undefined) => render(<SectionPages>
     {current && <Section title="Artifacts" empty={!current.length ? "No artifacts" : undefined}
@@ -78,4 +77,17 @@ it("replaces a five-row preview with that section alone and restores the opener 
     act(() => show(undefined));
     expect(root.textContent).toContain("Attachments");
   } finally { act(() => render(null, root)); root.remove(); }
+});
+
+
+it("shows every accepted row and continuation outside a panel page owner", () => {
+  const root = document.createElement("div");
+  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `${i}`, title: `Report ${i + 1}`, leading: null }));
+  try {
+    act(() => render(<Section title="Reports" list={{ id: "reports", rows, showAll: () => "Show list", back: "Back",
+      continuation: <button>Load more</button> }} />, root));
+    expect(root.textContent).toContain("Report 6");
+    expect(root.textContent).toContain("Load more");
+    expect(root.textContent).not.toContain("Show list");
+  } finally { act(() => render(null, root)); }
 });
