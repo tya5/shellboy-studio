@@ -9,7 +9,7 @@
 use crate::{
     allowlist::{Access, access},
     apps::OpenIntent,
-    envelope::{BridgeError, ClientFrame, OwnerState, PathBrowse, ServerFrame},
+    envelope::{BridgeError, ClientFrame, HistoryOffer, OwnerState, PathBrowse, ServerFrame},
     hub::SessionGuard,
     owner::Owner,
     server::AppState,
@@ -18,7 +18,7 @@ use axum::extract::ws::{Message, WebSocket};
 use serde_json::{Value, json};
 use shellboy::protocol::Command;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -29,6 +29,8 @@ use tokio::{
     task::{AbortHandle, JoinSet},
 };
 
+// Same receive budget as web/data/src/protocol.ts MAX_SERVER_FRAME_BYTES.
+const MAX_SERVER_FRAME_BYTES: usize = 8_388_660;
 /// Up to what an app's `data.write` can carry (8 MiB of text), once escaped. Allocated only when sent.
 pub const MAX_CLIENT_FRAME: usize = 24 << 20;
 pub const SESSION_IN_FLIGHT: usize = 4;
@@ -76,6 +78,37 @@ async fn send(socket: &mut WebSocket, frame: &ServerFrame) -> bool {
         Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
         Err(_) => false,
     }
+}
+
+/// Preserve all keyed hints and summary facts; only append evidence spends the remainder.
+fn fit_history(
+    frame: &mut ServerFrame,
+    offers: impl IntoIterator<Item = Arc<HistoryOffer>>,
+    limit: usize,
+) -> serde_json::Result<()> {
+    let mut offers: Vec<_> = offers.into_iter().collect();
+    if offers.is_empty() {
+        return Ok(());
+    }
+    offers.sort_unstable_by_key(|offer| offer.change.seq);
+    let mut remaining = limit.saturating_sub(serde_json::to_string(frame)?.len());
+    let ServerFrame::Changed { history, .. } = frame else {
+        unreachable!("History only travels with Changed")
+    };
+    debug_assert!(history.is_empty());
+    for offer in offers {
+        let overhead = if history.is_empty() {
+            r#","history":[]"#.len()
+        } else {
+            1
+        };
+        let bytes = overhead + serde_json::to_string(offer.as_ref())?.len();
+        if bytes <= remaining {
+            history.push(Arc::unwrap_or_clone(offer));
+            remaining -= bytes;
+        }
+    }
+    Ok(())
 }
 
 fn path_browse<O: Owner>(state: &AppState<O>) -> PathBrowse {
@@ -305,21 +338,27 @@ pub async fn session<O: Owner>(
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
-                let bundled_end = pending.history.as_ref().and_then(|offer| offer.end.as_ref())
-                    .map(|end| (end.thread_id.clone(), end.seq));
-                if (!pending.threads.is_empty() || pending.config_changed || pending.index_changed || pending.retention_changed)
-                    && !send(&mut socket, &ServerFrame::Changed {
+                let mut bundled_ends = BTreeSet::new();
+                if !pending.threads.is_empty() || pending.config_changed || pending.index_changed || pending.retention_changed {
+                    let mut frame = ServerFrame::Changed {
                         thread_ids: pending.threads.into_iter().collect(),
                         list: false,
                         config_changed: pending.config_changed,
                         index_changed: pending.index_changed,
                         retention_changed: pending.retention_changed,
-                        history: pending.history.into_iter().collect(),
+                        history: Vec::new(),
                         summaries: pending.summaries.filter(|page| page.changes.iter().any(|change| change.summary.is_some())),
-                    }).await { break }
+                    };
+                    if fit_history(&mut frame, pending.history.into_values(), MAX_SERVER_FRAME_BYTES).is_err() { break }
+                    if let ServerFrame::Changed { history, .. } = &frame {
+                        bundled_ends.extend(history.iter().filter_map(|offer| offer.end.as_ref())
+                            .map(|end| (end.thread_id.clone(), end.seq)));
+                    }
+                    if !send(&mut socket, &frame).await { break }
+                }
                 let mut open = true;
                 for fact in pending.attempt_ends {
-                    if bundled_end.as_ref().is_some_and(|(id, seq)| *id == fact.thread_id && *seq == fact.seq) { continue; }
+                    if bundled_ends.contains(&(fact.thread_id.clone(), fact.seq)) { continue; }
                     open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
                     if !open { break }
                 }
@@ -1310,6 +1349,42 @@ fn apps_call<O: Owner>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changed_frame_spends_remaining_bytes_in_page_order_without_dropping_keys() {
+        use shellboy_protocol::event_reply::EventChange;
+        let offer = |id: &str, seq, attempt_id: &str| {
+            Arc::new(HistoryOffer {
+                change: EventChange { thread_id: id.into(), seq, summary: None, history: None },
+                end: Some(serde_json::from_value(json!({
+                    "thread_id":id,"attempt_id":attempt_id,"reply_id":id,"seq":seq - 1,"outcome":"adopted"
+                })).unwrap()),
+            })
+        };
+        let first = offer("z", 2u64, "\u{e9}");
+        let oversize = offer("m", 4, &"long".repeat(128));
+        let last = offer("a", 6, "last");
+        let mut frame = ServerFrame::Changed {
+            thread_ids: vec!["a".into(), "m".into(), "z".into()],
+            list: false,
+            config_changed: false,
+            index_changed: false,
+            retention_changed: false,
+            summaries: None,
+            history: Vec::new(),
+        };
+        let limit = serde_json::to_string(&frame).unwrap().len()
+            + r#","history":[]"#.len()
+            + 1
+            + serde_json::to_string(first.as_ref()).unwrap().len()
+            + serde_json::to_string(last.as_ref()).unwrap().len();
+        fit_history(&mut frame, [last.clone(), oversize, first.clone()], limit).unwrap();
+        let text = serde_json::to_string(&frame).unwrap();
+        assert_eq!(text.len(), limit);
+        let changed: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(changed["thread_ids"], json!(["a", "m", "z"]));
+        assert_eq!(changed["history"], json!([first.as_ref(), last.as_ref()]));
+    }
 
     #[test]
     fn app_open_ingress_cannot_turn_malformed_focus_into_open() {
