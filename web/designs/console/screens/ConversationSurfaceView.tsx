@@ -89,13 +89,6 @@ export function ConversationHistoryView({ t, history }: { t: AppModel["t"]["valu
   }
 }
 
-export function AcceptedHistoryNotes({ t, unavailable, overflow }: {
-  t: AppModel["t"]["value"]; unavailable: boolean; overflow: boolean;
-}) {
-  return <>{unavailable ? <div role="status" data-work-scope-rejected="" data-state-source="client" data-state-value="scope-qualification-rejected">CLIENT: {t("work.textUnavailable")} (scope-qualification-rejected)</div> : null}
-    {overflow ? <div class="caption muted" data-live-overflow="">{t("convo.handoffLimit")}</div> : null}</>;
-}
-
 export function SavedMessageView({ t, phone, threadId, nodeId, mark, ...message }: Omit<ComponentProps<typeof Message>, "actions" | "actionMenu"> & {
   t: AppModel["t"]["value"]; phone: boolean; threadId: string | undefined; nodeId: string; mark?: ComponentChildren;
 }) {
