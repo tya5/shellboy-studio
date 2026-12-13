@@ -116,7 +116,7 @@ it("renders the covered header image while the independent detail read is held",
       const old = await older;
       await act(async () => {
         f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
-          summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: before.thread_id, summary: after }] } });
+          summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: before.thread_id, summary: { ...after, active: false } }] } });
         await nextDetail;
         await changed.promise;
       });

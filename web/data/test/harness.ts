@@ -127,7 +127,7 @@ export const connectedWithHistory: OwnerState = { state: "connected", info: { pr
 
 export function summary(id: string, extra: Record<string, unknown> = {}): import("../src/protocol").ThreadSummary {
   const parent = typeof extra.parent_thread_id === "string" ? extra.parent_thread_id : undefined;
-  return { thread_id: id, title: `t-${id}`, cwd: "/", state: "idle", activity: "idle", updated_at: "u", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true,
+  return { thread_id: id, detail_revision: 1, title: `t-${id}`, cwd: "/", state: "idle", activity: "idle", updated_at: "u", excerpt: "", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true,
     ...extra, ...(parent === undefined ? {} : { parent_thread_id: parent }) };
 }
 export function details(id: string, extra: Record<string, unknown> = {}): ThreadDetails {
