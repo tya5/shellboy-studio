@@ -1526,8 +1526,7 @@ export class ShellboyData {
         // before the same budget admits the resulting display rows.
         for (const { charge } of flight.pages) charge.close();
         if (out.ok && out.value.coverage === "complete") {
-          const at = activePosition(out.value.change_cursor, instance)!;
-          const rows = out.value.items.map(({ active: _active, ...row }) => ({ row, seq: at }));
+          const { at, rows } = out.value;
           baseline = this.acceptActive({ at, ids: new Set(rows.map(({ row }) => row.thread_id)), rows }, instance);
           if (baseline) for (const { page } of flight.pages) {
             if (!this.extendActive(page, instance)) break;

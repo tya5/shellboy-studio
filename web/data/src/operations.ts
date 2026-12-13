@@ -1,4 +1,4 @@
-import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ActiveRow } from "./active-cut";
+import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ProvedActiveRow } from "./active-cut";
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
 import { type BoundThread, type OwnerBinding, type OwnerAvailability, type OwnerReadProvenance, type ReadProvenance, type ThreadContext, type ThreadReadProvenance } from "./owner-context";
 import { layerTarget, readLayerPage, type InstructionLayer, type LayerPage, type LayerWrite } from "./instruction-layers";
@@ -1039,10 +1039,21 @@ export class Operations {
         return { ok: true, value: { coverage: "incomplete" } };
       }
       if (isObject(raw) && raw.coverage === "complete" && typeof raw.change_cursor === "string"
-        && activePosition(raw.change_cursor, instance) !== undefined && Array.isArray(raw.items) && raw.items.length <= ACTIVE_LIMIT
-        && raw.items.every(row => isObject(row) && row.active === true && !!decodeSummaryImage(row))
-        && new Set(raw.items.map(row => row.thread_id)).size === raw.items.length) {
-        return { ok: true, value: { coverage: "complete", items: raw.items as ActiveRow[], change_cursor: raw.change_cursor } };
+        && Array.isArray(raw.items) && raw.items.length <= ACTIVE_LIMIT) {
+        const at = activePosition(raw.change_cursor, instance);
+        if (at !== undefined) {
+          const rows: ProvedActiveRow[] = [];
+          const ids = new Set<string>();
+          for (const item of raw.items as unknown[]) {
+            if (!isObject(item) || item.active !== true) break;
+            const decoded = decodeSummaryImage(item);
+            if (!decoded || ids.has(decoded.thread_id)) break;
+            const { active: _active, ...row } = decoded as ThreadSummary & { active: true };
+            ids.add(row.thread_id);
+            rows.push({ row, seq: at });
+          }
+          if (rows.length === raw.items.length) return { ok: true, value: { coverage: "complete", at, rows } };
+        }
       }
       return { ok: false, reason: "Invalid Active baseline from Core" };
     }), { ...read, selectedInstance: instance }, undefined);

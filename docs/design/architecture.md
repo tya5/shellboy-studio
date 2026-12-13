@@ -207,9 +207,11 @@ never arms an ordinary summary join, and a join-only receipt does not write a
 row. The bridge envelope is qualified once for both consumers.
 
 The bridge forwards the existing page's facts, including a fence advance with
-no keyed changes. Lossy coalescing preserves the page envelope and marks lost
-coverage, never retagging a fact. The browser qualifies advances against the
-selected instance and the accepted fence; at most 64 entries of in-flight
+no keyed changes. Lossy coalescing preserves the from/to frontier and keyed
+hints, marks lost coverage, and drops summary bodies. The Active baseline decoder
+passes its qualified position and decoded display rows to the Store. The browser
+qualifies advances against the selected instance and the accepted fence; at most
+64 entries of in-flight
 evidence can race a baseline, charged to the existing retained budget. A page
 that cannot be retained leaves only its high-water mark. Studio publishes a complete reply and its proved
 contiguous extension before one bounded recovery for unmatched evidence. A

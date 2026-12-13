@@ -18,7 +18,9 @@ export function summaryImages(raw: unknown, hinted: readonly string[], instance:
   const from = activePosition(raw.from, instance), to = activePosition(raw.to, instance);
   if (from === undefined || to === undefined || from >= to) return;
   const range = { from: raw.from, to: raw.to, through: to };
-  if (raw.coverage_lost === true || !Array.isArray(raw.changes) || raw.changes.length !== hinted.length || hinted.length > 64) return range;
+  // A lossy page carries only a frontier; keyed hints remain outside the envelope.
+  if (raw.coverage_lost === true) return range;
+  if (!Array.isArray(raw.changes) || raw.changes.length !== hinted.length || hinted.length > 64) return range;
   const expected = new Set(hinted);
   const rows = new Map<string, { row: ThreadSummary; proof: RowFence }>();
   const facts: ActiveFact[] = [];

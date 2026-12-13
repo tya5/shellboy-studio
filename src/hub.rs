@@ -493,15 +493,16 @@ impl Hub {
             Some(SummaryPage {
                 from: from.to_owned(),
                 to: incoming.to.clone(),
-                changes: incoming.changes.clone(),
+                changes: Vec::new(),
                 coverage_lost: true,
             })
         };
         let (from, previous) = match &pending.summaries {
-            Some(page) if !page.coverage_lost && page.to == incoming.from => {
+            Some(page) if !incoming.coverage_lost && !page.coverage_lost && page.to == incoming.from => {
                 (&page.from, page.changes.as_slice())
             }
             Some(page) => return lost(&page.from),
+            None if pending.threads.is_empty() && incoming.coverage_lost => return lost(&incoming.from),
             None if pending.threads.is_empty() => (&incoming.from, &[][..]),
             // A keyed hint without a fence cannot be ordered by this page.
             None => return None,
@@ -935,7 +936,7 @@ mod tests {
         assert_eq!(wire["summaries"]["from"], "quiet");
         assert_eq!(wire["summaries"]["to"], "notice");
         assert_eq!(wire["summaries"]["coverage_lost"], true);
-        assert_eq!(wire["summaries"]["changes"][0]["active_unchanged"], true);
+        assert_eq!(wire["summaries"]["changes"], serde_json::json!([]));
         assert_eq!(wire["thread_ids"], serde_json::json!(["a"]));
 
         offer("first", "second", vec![image("a", 5)]);
@@ -944,7 +945,7 @@ mod tests {
         let gap = pending.summaries.unwrap();
         assert!(gap.coverage_lost);
         assert_eq!((gap.from.as_str(), gap.to.as_str()), ("first", "last"));
-        assert_eq!(gap.changes, vec![image("b", 6)]);
+        assert!(gap.changes.is_empty());
         assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
     }
 
