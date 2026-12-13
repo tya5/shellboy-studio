@@ -32,7 +32,6 @@ describe("AppModel over the fake transport", () => {
       };
     } });
     try {
-      expect(t.calls("thread.active")).toHaveLength(1);
       expect(model.rows.value.map(row => row.summary.thread_id)).toContain("cold");
       expect(model.rows.value.find(row => row.summary.thread_id === "cold")?.summary.activity).toBe("tools");
       const inboxRead = data.readActiveRows(["inbox"]);

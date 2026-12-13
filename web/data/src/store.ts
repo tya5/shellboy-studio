@@ -1,4 +1,4 @@
-import { activePosition, applyActivePage, type ActivePage, type ActiveRow } from "./active-cut";
+import { activePosition, applyActivePage, type ActivePage, type ProvedActiveRow } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { acceptSummaryImage, summaryImages, summaryRange, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
@@ -10,7 +10,7 @@ import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerConte
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
 import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
-import { INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
+import { INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
 export { MAX_WATCHED_THREADS, type OwnerView } from "./store-session";
@@ -405,7 +405,7 @@ export class ShellboyData {
   private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
-  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: ExactReceipt }>;
+  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: ExactReceipt; rowFence?: RowFence }>;
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
@@ -1101,10 +1101,11 @@ export class ShellboyData {
           if (entry) void this.requestThread(id, !offer && !ends, true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
+        const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);
         const rows = f.thread_ids.filter(id => {
           const open = this.entries.has(id);
           const joined = images?.joined.has(id) === true;
-          return joined ? !open && inboxIds.includes(id) : this.listRefs > 0 || open || inboxIds.includes(id);
+          return joined ? !open && inboxIds.includes(id) : indexed.has(id) || open || inboxIds.includes(id);
         });
         if (rows.length) void this.refreshThreadRows(rows, { fenceOnly: imageOffered });
         if (globalMembership || keyed) {
@@ -1271,16 +1272,19 @@ export class ShellboyData {
     this.admitThreadFacts(rows.map(row => [row.thread_id, row] as const));
   }
 
-  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact?: ExactReceipt, publish = true): boolean {
+  private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined, RowFence?]>, exact?: ExactReceipt, publish = true): boolean {
     let complete = true;
     const changed = new Map<string, ThreadSummary | undefined>();
-    for (const [id, row] of facts) {
+    for (const [id, row, proof] of facts) {
       const prior = this.retainedRows.peek(id);
-      if (!admitsRow(this.listFactGeneration, prior?.exact, exact)) continue;
+      const priorReceipt = prior?.exact && { ...prior.exact, rowFence: publish ? prior.rowFence : undefined };
+      if (!admitsRow(this.listFactGeneration, priorReceipt, proof && exact ? { ...exact, rowFence: proof } : exact)) continue;
       const same = row ? sameRow(prior?.row, row) : !prior?.row;
-      if (prior && same && prior.exact === exact) { this.retainedRows.touch(id); continue; }
+      if (prior && same && prior.exact === exact && !proof) { this.retainedRows.touch(id); continue; }
       const accepted = same && prior?.row ? prior.row : row;
-      if (!this.retainedRows.set(id, { row: accepted, exact }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
+      // Join-only reads advance stream continuity, not the displayed row's proof.
+      const rowFence = publish ? proof ?? exact?.rowFence : prior?.rowFence;
+      if (!this.retainedRows.set(id, { row: accepted, exact, rowFence }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
       else if (publish && !sameRow(accepted, this.threadRowsSig.peek().get(id))) changed.set(id, accepted);
     }
     if (changed.size) {
@@ -1420,25 +1424,18 @@ export class ShellboyData {
     flight?.cancel.cancel();
   }
 
-  private publishActive(at: number, cursor: string, instance: string, ids: ReadonlySet<string>, rows: readonly ActiveRow[], complete = true): boolean {
+  private publishActive(at: number, cursor: string, instance: string, ids: ReadonlySet<string>, rows: readonly ProvedActiveRow[], complete = true): boolean {
     return batch(() => {
       const epoch = this.readQualificationEpoch;
       const generation = this.listFactGeneration;
-      // Do not replace an independently accepted row without an older fence.
-      const eligible = rows.filter(row => {
-        const existing = this.retainedRows.peek(row.thread_id);
-        if (!existing?.row) return true;
-        const fence = existing.exact?.fence;
-        return fence?.epoch === epoch && (activePosition(fence.cursor, instance) ?? at) < at;
-      });
-      // A membership bit is not a row. Hold all candidates through admission so
-      // an independently accepted row cannot be evicted between the check and cut.
-      const offered = new Set(eligible.map(row => row.thread_id));
+      // Pin the display candidates across shared admission, including reused rows.
+      const offered = new Set(rows.map(({ row }) => row.thread_id));
       if ([...ids].some(id => !offered.has(id) && !this.threadRowsSig.peek().has(id))) return false;
       const release = [...ids].map(id => this.retainedRows.pin(id));
       try {
         const receipt = { generation, sequence: ++this.exactReadSequence, fence: { epoch, cursor } };
-        if (!this.admitThreadFacts(eligible.map(({ active: _active, ...row }) => [row.thread_id, row] as const), receipt)) return false;
+        const facts = rows.map(({ row: { active: _active, ...row }, seq }) => [row.thread_id, row, { instance, seq }] as const);
+        if (!this.admitThreadFacts(facts, receipt)) return false;
         if ([...ids].some(id => !this.threadRowsSig.peek().has(id))) return false;
         this.activeAt = complete ? at : undefined;
         const current = this.activeThreadIdsSig.peek();
@@ -1503,22 +1500,22 @@ export class ShellboyData {
     let cursor = out.value.change_cursor;
     let at = activePosition(cursor, instance)!;
     let ids: ReadonlySet<string> = new Set(out.value.items.map(row => row.thread_id));
-    const rows = new Map(out.value.items.map(row => [row.thread_id, row]));
+    const rows = new Map(out.value.items.map(row => [row.thread_id, { row, seq: at }]));
     for (const page of flight.pages) {
       const next = applyActivePage(ids, at, page, instance);
       if (!next) break;
-      const supplied = new Set(next.rows.map(row => row.thread_id));
+      const supplied = new Set(next.rows.map(({ row }) => row.thread_id));
       if ([...next.ids].some(id => !supplied.has(id) && !rows.has(id) && !this.threadRowsSig.peek().has(id))) break;
       if (next.at > at) cursor = page.to;
       at = next.at;
       ids = next.ids;
-      for (const row of next.rows) rows.set(row.thread_id, row);
+      for (const fact of next.rows) rows.set(fact.row.thread_id, fact);
     }
     // Publish the baseline and any proved extension even if the rest of the
     // stream is uncertain. An unmatched envelope or unfenced hint can cover
     // a later commit; coalesce all such evidence into one recovery, never a loop.
     const complete = !flight.unfenced && at >= flight.through;
-    if (!this.publishActive(at, cursor, instance, ids, [...rows.values()].filter(row => ids.has(row.thread_id)), complete)) {
+    if (!this.publishActive(at, cursor, instance, ids, [...rows.values()].filter(({ row }) => ids.has(row.thread_id)), complete)) {
       this.activeAt = undefined;
       this.activePartial.value = true;
     }
@@ -1721,7 +1718,17 @@ export class ShellboyData {
         }
         // Open headers consume the canonical exact row, independently of sidebar cuts.
         const open = [...facts].filter(([id]) => this.entries.has(id));
-        this.admitThreadFacts(open, receipt);
+        const owner = this.session.peek().owner;
+        const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+        const from = instance ? activePosition(page.from, instance) : undefined;
+        const to = instance ? activePosition(page.to, instance) : undefined;
+        const marks = new Map(page.activePage?.facts.map(fact => [fact.id, fact.seq]));
+        this.admitThreadFacts(open.map(([id, row]) => {
+          const seq = marks.get(id);
+          const proof = instance && from !== undefined && to !== undefined && seq !== undefined && from < seq && seq <= to
+            ? { instance, seq } : undefined;
+          return [id, row, proof] as const;
+        }), receipt);
         this.admitThreadFacts([...facts.keys()].filter(id => !this.entries.has(id))
           .map(id => [id, this.retainedRows.peek(id)?.row] as const), receipt, false);
         return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
@@ -1970,8 +1977,15 @@ export class ShellboyData {
     if (!out.ok || epoch !== this.readQualificationEpoch || exact.generation !== this.listFactGeneration) return false;
     if (this.canUseSummaryImages() && out.value.change_cursor && out.value.next_cursor === undefined) {
       exact.fence = { epoch, cursor: out.value.change_cursor };
+      const owner = this.session.peek().owner;
+      const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+      const seq = instance && activePosition(out.value.change_cursor, instance);
+      if (!missingFence && instance && typeof seq === "number") exact.rowFence = { instance, seq };
     }
-    const receipts = new Map(ids.map(id => [id, this.retainedRows.peek(id)?.exact]));
+    const receipts = new Map<string, ExactReceipt | undefined>(ids.map(id => {
+      const prior = this.retainedRows.peek(id);
+      return [id, prior?.exact && { ...prior.exact, rowFence: missingFence ? undefined : prior.rowFence }] as const;
+    }));
     for (const cut of this.pendingCuts) if (cut.epoch === epoch && cut.generation === exact.generation) {
       for (const id of ids) {
         const observed = cut.members.get(id)?.exact;

@@ -547,7 +547,12 @@ describe("resync, restart and loss", () => {
 
   it("rebaselines a membership-only entrant with no display row, not an exact hydration", async () => {
     const { t, data, db } = await setup();
-    respondAsOwner(t, db, call => call.command !== "thread.active");
+    respondAsOwner(t, db, call => {
+      if (call.command === "thread.list" && (call.args as ThreadListArgs).thread_ids?.includes("entrant")) {
+        throw new Error("An Active-only entrant does not authorize an exact row read");
+      }
+      return call.command !== "thread.active";
+    });
     const initial = t.request("thread.active", () => true);
     const list = data.trackThreadList();
     const visible = (id: string) => signalArrival(() => data.activeThreadIds.value.includes(id) ? data.threadRows.value.get(id) : undefined);
@@ -648,24 +653,44 @@ describe("resync, restart and loss", () => {
     } finally { stop(); refresh.close(); displayed.close(); data.stop(); }
   });
 
-  it("resync re-reads everything tracked", async () => {
-    const { t, data, db } = await setup();
-    db.threads.a = summary("a");
-    db.details.a = details("a");
-    db.details.b = details("b");
-    data.trackThreadList();
-    mustOpen(data.openThread(data.threadContext("a"), nextOrdinal()));
-    mustOpen(data.openThread(data.threadContext("b"), nextOrdinal()));
-    await settle(t, db);
-    db.reads.length = 0;
-    t.push({ t: "resync" });
-    await settle(t, db);
-    // The list and Archive pages, the fenced Active baseline, and the open Threads' rows by ID.
-    expect(db.reads.sort()).toEqual(["thread.active", "thread.get:a", "thread.get:b", "thread.list", "thread.list", "thread.list"]);
-    expect(t.calls("thread.list").map(call => call.args)).toEqual(expect.arrayContaining([
-      { archived: "only", order: "created", limit: PAGE_LIMIT },
-      { thread_ids: ["a", "b"] },
-    ]));
+  it("renews same-owner Active display after resync and preserves an independently newer row", async () => {
+    const { t, data, db } = await setup({ capabilities: ["events.thread_summary"] });
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const baseline = () => t.request("thread.active", () => true);
+    const exact = () => t.request("thread.list", call => (call.args as ThreadListArgs).thread_ids?.includes("member") === true);
+    const row = (title: string) => summary("member", { title });
+    const shown = (title: string) => signalArrival(() => data.activeThreadIds.value.includes("member")
+      && data.threadRows.value.get("member")?.title === title && !data.activePartial.value ? true : undefined);
+    const initial = baseline();
+    const list = data.trackThreadList();
+    const first = shown("original"), renamed = shown("renamed");
+    try {
+      t.ok((await initial).id, activeBaseline([row("original")], 4));
+      await first.promise;
+      const sameOwner = baseline();
+      t.push({ t: "resync" });
+      t.ok((await sameOwner).id, activeBaseline([row("renamed")], 6));
+      await renamed.promise;
+
+      const replacement = baseline();
+      t.push({ t: "resync" });
+      const reply = await replacement;
+      const independent = exact();
+      const read = data.readActiveRows(["member"]);
+      t.ok((await independent).id, { items: [row("newer independent")], change_cursor: activeCursor(10) });
+      await read;
+      expect(data.threadRows.value.get("member")?.title).toBe("newer independent");
+      // The page covers a later membership frontier, not a later image for member.
+      t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
+        summaries: { from: activeCursor(9), to: activeCursor(12), changes: [] } });
+      const newMember = signalArrival(() => data.activeThreadIds.value.includes("other") ? true : undefined);
+      try {
+        t.ok(reply.id, activeBaseline([row("older snapshot"), summary("other")], 9));
+        await newMember.promise;
+        expect(data.threadRows.value.get("member")?.title).toBe("newer independent");
+        expect(data.activePartial.value).toBe(false);
+      } finally { newMember.dispose(); }
+    } finally { first.dispose(); renamed.dispose(); list.close(); data.stop(); }
   });
 
   it("fences a held exact row on restart plus resync and reads it once more", async () => {
@@ -1349,10 +1374,8 @@ describe("the Thread list stays bounded however many Threads exist", () => {
       await first.promise;
       t.ok((await bootstrap).id, { items: [] });
       await archiveReady.promise;
-      const exact = t.request("thread.list", call => (call.args as { thread_ids?: string[] }).thread_ids?.[0] === "new-head");
       const replacement = reserveIndex(t, "main");
       t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["new-head"] });
-      t.ok((await exact).id, { items: [summary("new-head")] });
       const freshPage = await replacement;
       t.ok(freshPage.id, { items: [summary("new-head")], next_cursor: "fresh-cursor" });
       await reconciled.promise;

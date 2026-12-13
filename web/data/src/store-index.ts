@@ -169,8 +169,11 @@ export function qualifiedRows(members: PendingCut) {
   return { rows, exactRows };
 }
 
-export type ExactReceipt = { generation: number; sequence: number; fenceOnly?: boolean; fence?: { epoch: number; cursor: string } };
+export type RowFence = { instance: string; seq: number };
+export type ExactReceipt = { generation: number; sequence: number; fenceOnly?: boolean; rowFence?: RowFence; fence?: { epoch: number; cursor: string } };
 export function admitsRow(generation: number, prior: ExactReceipt | undefined, next: ExactReceipt | undefined): boolean {
+  const before = prior?.rowFence, after = next?.rowFence;
+  if (before && after && before.instance === after.instance && before.seq !== after.seq) return before.seq < after.seq;
   return prior?.generation !== generation || (next !== undefined && prior.sequence <= next.sequence);
 }
 
