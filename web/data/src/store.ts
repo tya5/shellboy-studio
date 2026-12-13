@@ -421,18 +421,20 @@ export class ShellboyData {
   private readonly inboxTitleSources = signal<ReadonlySet<() => Iterable<string>>>(new Set());
   private stopInboxTitles?: () => void;
   private inboxIdHold?: RetainedReservation;
-  private readonly activePartialSig = signal(false);
-  readonly activePartial: ReadonlySignal<boolean> = this.activePartialSig;
+  // Hold the published membership while discovery and exact rows revalidate independently.
+  private readonly activeCoverage = signal<{ partial: boolean; held?: readonly string[] }>({ partial: false });
+  readonly activePartial = computed(() => this.activeCoverage.value.partial);
   /** Accepted owner identity for tree focus and reveal, unchanged by transport gaps. */
   readonly sidebarOwner = computed(() => this.session.value.sidebarOwner);
   private readonly threadActionScopeSig = signal(new ThreadActionScope(false));
   readonly threadActionScope: ReadonlySignal<ThreadActionScope> = this.threadActionScopeSig;
   private activeIdsMemo: readonly string[] = [];
-  private readonly activeThreadIdsSig = computed(() => {
+  private readonly observedActiveIds = computed(() => {
     const ids = [...this.threadRowsSig.value.values()].filter(isActiveSummary).map(row => row.thread_id);
     if (!sameIds(ids, this.activeIdsMemo)) this.activeIdsMemo = ids;
     return this.activeIdsMemo;
   });
+  private readonly activeThreadIdsSig = computed(() => this.activeCoverage.value.held ?? this.observedActiveIds.value);
   private exactReadSequence = 0;
   private readonly exactReads = new Map<string, { epoch: number; generation: number }>();
   private readonly bandDemand: Partial<Record<"archive" | "pinned", { filter: Readonly<ListFilter>; epoch: number; hint: number }>> = {};
@@ -703,6 +705,8 @@ export class ShellboyData {
         if (closed) return;
         closed = true;
         if (--this.listRefs === 0) {
+          this.retireActiveWalk();
+          this.activeCoverage.value = { partial: false };
           if (this.authorizeEachRead) this.listPages.machine.dispatch({ type: "cool" });
           else this.retireList(this.listPages);
           this.retireBands();
@@ -1013,6 +1017,7 @@ export class ShellboyData {
   resyncAll(): Promise<void> {
     const jobs: Promise<void>[] = [];
     if (this.listRefs > 0) {
+      this.holdActiveCoverage();
       this.refreshChildTotals();
       for (const pages of this.childPages.values()) jobs.push(this.refresher.requestFresh(`children:${pages.key}`));
       jobs.push(this.refresher.request("list"));
@@ -1080,7 +1085,7 @@ export class ShellboyData {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
           this.retireActiveWalk();
-          this.activePartialSig.value = true;
+          if (this.listRefs) this.holdActiveCoverage();
         }
         if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
@@ -1117,7 +1122,7 @@ export class ShellboyData {
         if (globalMembership || keyed) {
           const hadWalk = this.activeWalk !== undefined;
           this.refreshCoreWork();
-          if (this.listRefs > 0 && (hadWalk || this.activePartialSig.peek())) void this.refresher.requestFresh("active");
+          if (this.listRefs > 0 && (listOnly || hadWalk || this.activePartial.peek())) void this.refresher.requestFresh("active");
         }
         if (listOnly || f.thread_ids.length) this.trimChange.value = listOnly ? {} : { ids: f.thread_ids };
         break;
@@ -1206,7 +1211,7 @@ export class ShellboyData {
           if (next.identity) {
             this.threadActionScopeSig.peek().retire();
             this.threadActionScopeSig.value = new ThreadActionScope();
-            this.activePartialSig.value = false;
+            this.activeCoverage.value = { partial: false };
           }
           if (next.identity === "replaced") {
             this.discardSessionPreviews("owner_restarted");
@@ -1286,7 +1291,7 @@ export class ShellboyData {
 
   private pinRows(): void {
     const held = new Set([...this.entries.keys(), ...this.inboxThreadIdsSig.peek()]);
-    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedCut.peek().items, ...[...this.childPages.values()].flatMap(pages => pages.state.peek().items)]) held.add(id);
+    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.observedActiveIds.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedCut.peek().items, ...[...this.childPages.values()].flatMap(pages => pages.state.peek().items)]) held.add(id);
     this.retainedRows.select(held);
   }
 
@@ -1413,8 +1418,21 @@ export class ShellboyData {
     walk?.hold?.release();
   }
 
+  private holdActiveCoverage(): void {
+    const cut = this.activeCoverage.peek();
+    if (!cut.held) this.activeCoverage.value = { ...cut, held: this.activeThreadIdsSig.peek() };
+  }
+
+  private finishActiveCoverage(partial: boolean): void {
+    batch(() => {
+      this.activeCoverage.value = { partial };
+      this.pinRows();
+    });
+  }
+
   private async readActive(onSent: () => void): Promise<void> {
-    if (!this.canRead()) return;
+    if (!this.listRefs || !this.canRead()) return;
+    this.holdActiveCoverage();
     const epoch = this.readQualificationEpoch;
     const previous = this.activeWalk;
     if (previous && (previous.epoch !== epoch || !previous.position.retryable)) this.retireActiveWalk();
@@ -1435,7 +1453,7 @@ export class ShellboyData {
         const page = nextActivePage(walk.position, walk.seen, out);
         if (page.kind === "partial") {
           walk.position = { ...walk.position, retryable: page.retryable };
-          this.activePartialSig.value = true;
+          this.finishActiveCoverage(true);
           return;
         }
         const next = page.position.cursor;
@@ -1449,8 +1467,11 @@ export class ShellboyData {
           });
           unpin = walk.hold?.pin();
         } else if (!walk.hold.resize(bytes)) this.retireActiveWalk();
-        this.activePartialSig.value = true;
-        if (!walk.hold || this.activeWalk !== walk) { if (this.activeWalk === walk) this.retireActiveWalk(); return; }
+        if (!walk.hold || this.activeWalk !== walk) {
+          if (this.activeWalk === walk) this.retireActiveWalk();
+          this.finishActiveCoverage(true);
+          return;
+        }
         walk.position = page.position;
         walk.cursorBytes = cursorBytes;
         if (next !== undefined) walk.seen.add(next);
@@ -1461,17 +1482,15 @@ export class ShellboyData {
         })(), epoch, currentWalk);
         if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
       }
-      const current = this.activeThreadIdsSig.peek();
+      const current = new Set([...this.activeThreadIdsSig.peek(), ...this.observedActiveIds.peek()]);
       const reconcile = function* () {
         yield* walk.ids;
         for (const id of current) if (!walk.ids.has(id)) yield id;
       };
       const reconciled = await this.refreshActiveRows(reconcile(), epoch, currentWalk);
       if (epoch !== this.readQualificationEpoch || this.activeWalk !== walk) return;
-      batch(() => {
-        this.activePartialSig.value = !reconciled;
-        this.retireActiveWalk();
-      });
+      this.retireActiveWalk();
+      this.finishActiveCoverage(!reconciled);
     } finally { unpin?.(); }
   }
 

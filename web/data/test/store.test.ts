@@ -622,64 +622,50 @@ describe("resync, restart and loss", () => {
     } finally { thread.close(); list.close(); data.stop(); }
   });
 
-  it("applies exact active facts during an incomplete discovery walk", async () => {
+  it("keeps the accepted Active cut while revalidating and marks only settled partial coverage", async () => {
     const { t, data, db } = await setup();
     const lead = summary("lead", { state: "running", activity: "running" });
+    const next = summary("next", { state: "failed", activity: "failed" });
     db.threads.lead = lead;
-    const answer = db.answer.bind(db);
-    db.answer = call => {
-      const args = call.args as { thread_id?: string; cursor?: string; limit?: number };
-      if (call.command === "status" && !args.thread_id && args.limit === 200 && !args.cursor) return {
-        ok: true, result: { items: [{ kind: "run", id: "run", state: "live", thread_id: "lead" }], next_cursor: "tail" },
-      };
-      return answer(call);
+    const lastSource = (call: ReturnType<typeof t.calls>[number]) => {
+      const args = call.args as { state?: string; archived?: string };
+      return call.command === "thread.list" && args.state === "recovery_wait" && args.archived === "include";
     };
-    let tail: number | undefined;
-    t.onCall = call => {
-      if (call.command === "status" && (call.args as { cursor?: string }).cursor === "tail") {
-        tail = call.id;
-        db.answered.add(call.id);
-      }
-    };
-    const hint = (thread_id: string) => t.push({ t: "changed", list: true, thread_ids: [thread_id], config_changed: false });
+    const holdLastSource = () => t.request("thread.list", lastSource);
+    respondAsOwner(t, db, call => !lastSource(call));
+    const initial = holdLastSource();
     const list = data.trackThreadList();
+    const acceptedInitial = signalArrival(() => data.activeThreadIds.value.includes("lead") ? true : undefined);
+    const acceptedPartial = signalArrival(() => data.activePartial.value ? true : undefined);
     try {
-      await settle(t, db);
-      expect(tail).toBeDefined();
-      expect(data.activePartial.value).toBe(true);
-      expect(data.activeThreadIds.value).toEqual(["lead"]);
-      const count = t.calls("status").length;
-      hint("unrelated");
-      await settle(t, db);
-      expect(t.calls("status")).toHaveLength(count);
-      expect(data.activeThreadIds.value).toEqual(["lead"]);
-      db.threads.lead = summary("lead", { state: "completed", activity: "idle" });
-      db.threads.next = summary("next", { state: "running", activity: "running" });
-      t.push({ t: "changed", list: true, thread_ids: ["lead", "next"], config_changed: false });
-      await settle(t, db);
-      expect(data.activeThreadIds.value).toEqual(["next"]);
-      expect(data.threadRows.value.get("next")?.activity).toBe("running");
-      expect(t.calls("status")).toHaveLength(count);
-      expect(t.cancels()).not.toContain(tail);
-      t.onCall = undefined;
-      t.ok(tail!, { items: [] });
-      await settle(t, db);
+      const heldInitial = await initial;
       expect(data.activePartial.value).toBe(false);
-      expect(data.activeThreadIds.value).toEqual(["next"]);
+      expect(data.activeThreadIds.value).toEqual([]);
+      t.ok(heldInitial.id, { items: [] });
+      await acceptedInitial.promise;
 
-      // Discovery can see a restarted Run even though an earlier exact row was idle.
-      db.threads.lead = lead;
-      const discover = db.answer.bind(db);
-      db.answer = call => {
-        const args = call.args as { thread_ids?: string[]; order?: string };
-        if (call.command === "thread.list" && !args.thread_ids && args.order === "created") return { ok: true, result: { items: [] } };
-        return discover(call);
-      };
-      t.push({ t: "resync" });
-      await settle(t, db);
+      db.threads.lead = summary("lead", { state: "completed", activity: "idle" });
+      db.threads.next = next;
+      const revalidation = holdLastSource();
+      t.push({ t: "changed", list: false, thread_ids: [], index_changed: true, config_changed: false });
+      const heldRevalidation = await revalidation;
+      expect(data.threadRows.value.get("next")?.activity).toBe("failed");
+      expect(data.activeThreadIds.value).toEqual(["lead"]);
       expect(data.activePartial.value).toBe(false);
-      expect(data.activeThreadIds.value).toEqual(expect.arrayContaining(["lead", "next"]));
-    } finally { list.close(); data.stop(); }
+      t.ownerError(heldRevalidation.id, "unavailable", "Fixture page unavailable");
+      await acceptedPartial.promise;
+      expect(data.activeThreadIds.value).toContain("next");
+
+      const retry = holdLastSource();
+      const done = data.refreshActiveStatus();
+      const heldRetry = await retry;
+      expect(data.activePartial.value).toBe(true);
+      expect(data.activeThreadIds.value).toContain("next");
+      t.ok(heldRetry.id, { items: [] });
+      await done;
+      expect(data.activePartial.value).toBe(false);
+      expect(data.activeThreadIds.value).toEqual(["next"]);
+    } finally { acceptedInitial.dispose(); acceptedPartial.dispose(); list.close(); data.stop(); }
   });
 
   it("invalidates the retained list before synchronous resync observers read it", async () => {

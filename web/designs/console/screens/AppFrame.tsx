@@ -63,12 +63,15 @@ export function AppSidebarTools({children}: {children: ComponentChildren}) {
   return <div class="side-search" ref={extent}>{children}</div>;
 }
 
-export function AppSidebarBand({ label, count, loading, open, onFold, t, rows, continuation }: {
-  label: string; count: string; loading: boolean; open: boolean; onFold(add: boolean): void;
+export function AppSidebarBand({ label, count, partial, loading, open, onFold, t, rows, continuation }: {
+  label: string; count: string; partial?: boolean; loading: boolean; open: boolean; onFold(add: boolean): void;
   t: Translate; rows?: ComponentChildren; continuation?: ComponentChildren;
 }) {
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
-  return <ThreadGroup label={label} count={count || (loading ? <LoadingCount /> : "")} countLoading={loading} fold={fold}>
+  const partialLabel = partial ? t("threads.activePartial") : undefined;
+  const displayCount = count || (loading ? <LoadingCount /> : "");
+  return <ThreadGroup label={label} count={<>{displayCount}{partial ? <span aria-hidden="true"> !</span> : null}</>} countLoading={loading}
+    fold={partialLabel ? { ...fold, hideLabel: `${fold.hideLabel}, ${partialLabel}`, showLabel: `${fold.showLabel}, ${partialLabel}` } : fold}>
     {open && rows ? <SidebarTree name={count ? `${label}, ${count}` : label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}
   </ThreadGroup>;
