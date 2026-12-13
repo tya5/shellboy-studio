@@ -1302,18 +1302,20 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const modelStep = ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model"
     ? { model: detail?.model ?? undefined } : undefined;
   const runId = handle?.detail.value.value?.run_id;
-  const shellPage = handle?.panelReads.shells.state.value;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
   const workRead = handle?.work.value;
   const work = workRegions(workRead?.value, runId, shells, model.acceptedSavedMessageIds(context), handle?.workBodies.value);
   const rowCount = work.running.length + work.pending.length + (modelStep ? 1 : 0);
-  const coverage: Parameters<AppModel["t"]["value"]>[0] | undefined = !ownerReady ? "common.notReadable" : workRead?.error || shellPage?.error ? "activity.listReadFailed"
-    : work.partial || shellPage?.cursor ? "panel.partial" : !workRead?.value || workRead.loading || shellPage?.loading ? "common.loading" : undefined;
-  const count = acceptedCount(rowCount, ownerReady && !!workRead?.value && !workRead.error && !work.partial && !shellPage?.cursor && !shellPage?.error);
+  // The shell list enriches accepted rows; its cursor covers historical executions, not Work membership.
+  const complete = ownerReady && !!workRead?.value && !workRead.error && !work.partial;
+  const count = acceptedCount(rowCount, complete);
+  const state: SectionState = !ownerReady ? rowCount ? "stale" : "unavailable"
+    : workRead?.error ? rowCount ? "stale" : "failed"
+    : rowCount ? "ready" : complete ? "empty" : workRead?.value ? "unavailable" : "loading";
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,
-    work: { work, shells, modelStep, count, coverage, shellPage }, cards: {
+    work: { work, shells, modelStep, count, state }, cards: {
     children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
       rows: childRows, questions, action: childPage?.action,
       count: acceptedCount(childRows.length, ownerReady && !childPartial),
@@ -1445,14 +1447,8 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       control: holder ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(holder, opener); } } : undefined,
       target: live ? { kind: "open", open: () => jumpQueued(row.id) } : { kind: "none" } });
   }
-  const page = card?.shellPage;
-  const more: ContinuationSpec | undefined = page?.cursor ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: () => void readers?.shells.more() } : undefined;
-  const coverage = card?.coverage;
-  const state: SectionState = !card || coverage === "common.loading" && !rows.length ? "loading"
-    : coverage === "common.notReadable" || coverage === "activity.listReadFailed" ? rows.length ? "stale" : coverage === "common.notReadable" ? "unavailable" : "failed"
-    : !coverage && !rows.length ? "empty" : "ready";
-  return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined,  spec: {
-    title: t("panel.liveWork"), count: card?.count, rows, state, more,
+  return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
+    title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
       run: (opener: HTMLElement | null) => { if (opener) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
   } } as const;

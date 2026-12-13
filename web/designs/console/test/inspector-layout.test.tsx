@@ -113,16 +113,10 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
-      const find = (label: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label);
-      expect(host.querySelector("[data-section-slot=show-all]")).toBeNull();
-      const more = find(f.model.t.value("section.showMore"));
-      expect(more).toBeDefined();
+      expect(host.querySelector(".sect-count")?.textContent).toBe("2");
+      expect(host.querySelector("[data-section-slot=show-all], [data-section-slot=continuation]")).toBeNull();
+      expect(host.textContent).toContain("exec-continued");
       expect(host.textContent).not.toContain("B continued execution");
-      act(() => more?.click());
-      await published(host, "B continued execution");
-      expect(host.textContent).toContain("B continued execution");
-      expect(host.textContent).not.toContain(aFact);
-      expect(host.textContent).toContain(bFact);
     }
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });
