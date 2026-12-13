@@ -82,7 +82,9 @@ export class EnrolledAnswers {
   readonly focusedHeld = computed(() => !!this.attempts.get(this.focus.value ?? "")?.uncertain);
   readonly canSend = computed(() => {
     const question = this.current.value;
-    return !!question?.text_answer && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
+    const page = this.state.value;
+    // The accepted cut supports picking and drafting, but not sending during a read.
+    return !!question?.text_answer && !!page && !page.loading && !page.refreshing && this.draft.value.trim() !== "" && new TextEncoder().encode(this.draft.value).length <= TEXT_LIMIT
       && !this.busy.value && !this.attempts.get(key(question)) && !this.attempts.full;
   });
 
@@ -211,7 +213,7 @@ export class EnrolledAnswers {
 
   private visibleQuestion(id?: string, messageId?: string): Question | undefined {
     const page = this.state.value, scope = this.liveScope();
-    if (!scope || !page?.header || !sameScope(scope, page.header) || page.error || page.transportReady === false || page.loading || page.refreshing) return;
+    if (!scope || !page?.header || !sameScope(scope, page.header) || page.error || page.transportReady === false) return;
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 
