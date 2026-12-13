@@ -489,10 +489,22 @@ impl Hub {
         incoming: Option<&SummaryPage>,
     ) -> Option<SummaryPage> {
         let incoming = incoming?;
+        let lost = |from: &str| {
+            Some(SummaryPage {
+                from: from.to_owned(),
+                to: incoming.to.clone(),
+                changes: incoming.changes.clone(),
+                coverage_lost: true,
+            })
+        };
         let (from, previous) = match &pending.summaries {
-            Some(page) if page.to == incoming.from => (&page.from, page.changes.as_slice()),
+            Some(page) if !page.coverage_lost && page.to == incoming.from => {
+                (&page.from, page.changes.as_slice())
+            }
+            Some(page) => return lost(&page.from),
             None if pending.threads.is_empty() => (&incoming.from, &[][..]),
-            _ => return None,
+            // A keyed hint without a fence cannot be ordered by this page.
+            None => return None,
         };
         let mut by_thread = BTreeMap::new();
         for change in previous.iter().chain(&incoming.changes) {
@@ -502,10 +514,10 @@ impl Hub {
             {
                 // The newer notice does not repeat the earlier fact. Do not
                 // replace that fact with a claim that the whole span preserved it.
-                return None;
+                return lost(from);
             }
             if by_thread.len() > shellboy::protocol::MAX_EVENT_CHANGES {
-                return None;
+                return lost(from);
             }
         }
         let mut changes: Vec<_> = by_thread.into_values().cloned().collect();
@@ -514,6 +526,7 @@ impl Hub {
             from: from.clone(),
             to: incoming.to.clone(),
             changes,
+            coverage_lost: false,
         })
     }
 
@@ -887,6 +900,7 @@ mod tests {
                         from: from.into(),
                         to: to.into(),
                         changes,
+                        coverage_lost: false,
                     }),
                     ..EventUpdate::default()
                 },
@@ -918,13 +932,19 @@ mod tests {
         .unwrap();
         offer("committed", "notice", vec![preserving]);
         let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
-        assert!(wire["summaries"].is_null());
+        assert_eq!(wire["summaries"]["from"], "quiet");
+        assert_eq!(wire["summaries"]["to"], "notice");
+        assert_eq!(wire["summaries"]["coverage_lost"], true);
+        assert_eq!(wire["summaries"]["changes"][0]["active_unchanged"], true);
         assert_eq!(wire["thread_ids"], serde_json::json!(["a"]));
 
         offer("first", "second", vec![image("a", 5)]);
         offer("gap", "last", vec![image("b", 6)]);
         let pending = hub.take(&tab).0;
-        assert!(pending.summaries.is_none());
+        let gap = pending.summaries.unwrap();
+        assert!(gap.coverage_lost);
+        assert_eq!((gap.from.as_str(), gap.to.as_str()), ("first", "last"));
+        assert_eq!(gap.changes, vec![image("b", 6)]);
         assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
     }
 

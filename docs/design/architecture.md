@@ -194,15 +194,17 @@ Only complete coverage establishes membership, including an empty set. Keyed
 changes from the existing owner-wide wait update membership from Core's
 `active` fact (full image or membership only); a preserving notice leaves it
 unchanged. An inactive fact does not delete the Thread or change the ordinary
-list's authority. Names come from accepted summary rows, never from a new
-membership hydration read.
+list's authority. A membership-only entrant reuses an accepted display row;
+without one it loses coverage rather than starting an exact hydration read.
 
 The bridge forwards the existing page's facts, including a fence advance with
-no keyed changes. Coalescing that would hide an earlier membership fact leaves
-a gap. The browser qualifies advances against the selected instance and the
-accepted fence; at most 64 entries of in-flight evidence can race a baseline.
-Missing proof or resync requests another bounded baseline. An incomplete reply
-leaves any previously accepted display in place without a new fence. There is
+no keyed changes. Lossy coalescing preserves the page envelope and marks lost
+coverage, never retagging a fact. The browser qualifies advances against the
+selected instance and the accepted fence; at most 64 entries of in-flight
+evidence can race a baseline. It publishes a complete reply and its proved
+contiguous extension before one bounded recovery for unmatched evidence. A
+second racing loss leaves the coverage mark without another automatic read. An
+incomplete reply retains the previously accepted display without a new fence. There is
 no Active status scan, list walk, or periodic read.
 
 ## 3.2 Bridge ↔ browser

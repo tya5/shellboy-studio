@@ -73,6 +73,8 @@ pub struct SummaryPage {
     pub from: String,
     pub to: String,
     pub changes: Vec<shellboy_protocol::event_reply::EventChange>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub coverage_lost: bool,
 }
 
 /// A failure of the bridge itself (not an owner reply).

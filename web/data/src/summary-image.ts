@@ -8,10 +8,15 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function summaryRange(raw: unknown) {
+  if (!record(raw) || typeof raw.from !== "string" || !raw.from || typeof raw.to !== "string" || !raw.to || raw.from === raw.to) return;
+  return { from: raw.from, to: raw.to };
+}
+
 /** Validate message evidence without knowing any cut, view or lease. */
 export function summaryImages(raw: unknown, hinted: readonly string[]) {
-  if (!record(raw) || typeof raw.from !== "string" || !raw.from || typeof raw.to !== "string" || !raw.to
-    || raw.from === raw.to || !Array.isArray(raw.changes) || raw.changes.length !== hinted.length || hinted.length > 64) return undefined;
+  const range = summaryRange(raw);
+  if (!range || !record(raw) || raw.coverage_lost === true || !Array.isArray(raw.changes) || raw.changes.length !== hinted.length || hinted.length > 64) return undefined;
   const expected = new Set(hinted);
   const rows = new Map<string, ThreadSummary>();
   const facts: ActiveFact[] = [];
@@ -30,7 +35,7 @@ export function summaryImages(raw: unknown, hinted: readonly string[]) {
       || (exact && (membership !== undefined || unchanged)) || (unchanged && membership !== undefined)) activeValid = false;
     else facts.push({ id: change.thread_id, seq: change.seq, active: exact?.active ?? membership, unchanged, row: exact });
   }
-  return { from: raw.from, to: raw.to, rows, activePage: activeValid ? { from: raw.from, to: raw.to, facts } : undefined };
+  return { ...range, rows, activePage: activeValid ? { ...range, facts } : undefined };
 }
 
 export function acceptSummaryImage(page: NonNullable<ReturnType<typeof summaryImages>>, id: string, baseline: string | undefined) {

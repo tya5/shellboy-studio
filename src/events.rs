@@ -289,6 +289,7 @@ async fn observe<O, F, Read>(
             .map(|from| crate::envelope::SummaryPage {
                 from,
                 to: result.change_cursor,
+                coverage_lost: false,
                 changes: changes
                     .iter()
                     .map(|change| shellboy_protocol::event_reply::EventChange {
