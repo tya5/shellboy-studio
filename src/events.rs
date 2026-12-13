@@ -277,25 +277,10 @@ async fn observe<O, F, Read>(
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
         let ends = result.attempt_ends.unwrap_or_default();
-        let history = if history_capable && !owner_changed && !reset {
-            changes.iter().find_map(|change| {
-                let image = change.history.as_ref()?;
-                let end = ends.iter().find(|end| {
-                    end.thread_id == change.thread_id
-                        && end.seq <= change.seq
-                        && end.reply_id.as_deref() == Some(image.row.node_id.as_str())
-                        && end.outcome
-                            == shellboy_protocol::event_reply::EventAttemptOutcome::Adopted
-                });
-                let mut change = change.clone();
-                change.summary = None;
-                Some(crate::envelope::HistoryOffer {
-                    change,
-                    end: end.cloned(),
-                })
-            })
+        let history_changes = if history_capable && !owner_changed && !reset {
+            changes
         } else {
-            None
+            &[]
         };
         let summaries = from
             .filter(|_| summary_capable && !owner_changed && !reset && !changes.is_empty())
@@ -326,7 +311,7 @@ async fn observe<O, F, Read>(
                 shell_placements: result.shell_placement_changes,
                 output: result.output.unwrap_or_default(),
                 summaries,
-                history,
+                history_changes,
             },
         );
         if status_demand {

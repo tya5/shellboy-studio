@@ -75,14 +75,6 @@ pub struct SummaryPage {
     pub changes: Vec<shellboy_protocol::event_reply::EventChange>,
 }
 
-/// One in-flight Core History offer, joined only to its same-page exact reply disposition.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct HistoryOffer {
-    pub change: shellboy_protocol::event_reply::EventChange,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub end: Option<shellboy_protocol::event_reply::EventAttemptEnd>,
-}
-
 /// A failure of the bridge itself (not an owner reply).
 #[derive(Debug, Serialize)]
 pub struct BridgeError {

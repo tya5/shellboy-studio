@@ -806,7 +806,7 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
 
 #[tokio::test]
 async fn watched_tab_receives_each_append_or_its_exact_adoption_without_the_body() {
-    use shellboy_studio::{envelope::HistoryOffer, hub::EventUpdate};
+    use shellboy_studio::hub::EventUpdate;
     let (owner, _tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner, false).await;
     let cookie = login(addr, &state).await;
@@ -836,18 +836,15 @@ async fn watched_tab_receives_each_append_or_its_exact_adoption_without_the_body
                 "context":{"state":"completed"},"selection":{"thread_id":id,"ordinal":1,"current_cwd":"/"},
                 "execution_count":0,"executions_truncated":false}});
         let end = json!({"thread_id":id,"attempt_id":format!("attempt-{id}"),"reply_id":node,"seq":seq-1,"outcome":"adopted"});
-        let offer = HistoryOffer {
-            change: serde_json::from_value(json!({"thread_id":id,"seq":seq,"history":image}))
-                .unwrap(),
-            end: Some(serde_json::from_value(end.clone()).unwrap()),
-        };
+        let changes =
+            [serde_json::from_value(json!({"thread_id":id,"seq":seq,"history":image})).unwrap()];
         state.hub.apply_events(
             None,
             [id.as_str()],
             None,
-            offer.end.iter().cloned().collect(),
+            vec![serde_json::from_value(end.clone()).unwrap()],
             EventUpdate {
-                history: Some(offer),
+                history_changes: &changes,
                 ..EventUpdate::default()
             },
         );
@@ -979,6 +976,80 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
             "t":"shell_output", "thread_id":"t1", "execution_id":"visible",
             "output_at":"2026-12-12T21:00:01Z", "seq":10
         })
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn core_page_without_image_pairs_only_adoptions_covered_by_its_keyed_marks() {
+    let (owner, tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut ws, "hello").await;
+    put(
+        &mut ws,
+        json!({"t":"watch","thread_ids":["t1","t2"],"list":false}),
+    )
+    .await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+    )
+    .await;
+    next_t(&mut ws, "result").await;
+    let mut baseline = events("inst1", "baseline", 5, &[], false);
+    baseline
+        .as_mut()
+        .unwrap()
+        .0
+        .capabilities
+        .push("events.history_image".into());
+    tx.send(baseline).unwrap();
+    next_t(&mut ws, "owner").await;
+    next_t(&mut ws, "resync").await;
+
+    let adoption = |thread: &str, id: &str, seq| {
+        json!({
+            "thread_id":thread,"attempt_id":format!("attempt-{id}"),"reply_id":id,"seq":seq,"outcome":"adopted"
+        })
+    };
+    let covered = [
+        adoption("t1", "saved-first", 6),
+        adoption("t1", "saved-second", 8),
+    ];
+    let independent = [
+        adoption("t2", "no-mark", 10),
+        adoption("t1", "after-mark", 11),
+    ];
+    let mut page = events("inst1", "changed", 11, &["t1"], false);
+    let (welcome, response) = page.as_mut().unwrap();
+    welcome.capabilities.push("events.history_image".into());
+    let result = response.result.as_mut().unwrap();
+    result["changes"][0]["seq"] = json!(9);
+    result["attempt_ends"] = json!(covered.iter().chain(&independent).collect::<Vec<_>>());
+    tx.send(page).unwrap();
+
+    let changed = next(&mut ws).await;
+    assert_eq!(changed["t"], "changed");
+    assert_eq!(changed["thread_ids"], json!(["t1"]));
+    assert!(changed.get("history").is_none());
+    assert_eq!(changed["history_ends"], json!(covered));
+    for end in independent {
+        let mut want = end;
+        want["t"] = json!("attempt_end");
+        assert_eq!(next(&mut ws).await, want);
+    }
+    put(
+        &mut ws,
+        json!({"t":"call","id":2,"command":"thread.list","args":{}}),
+    )
+    .await;
+    let after = next(&mut ws).await;
+    assert_eq!(
+        (after["t"].as_str(), after["id"].as_u64()),
+        (Some("result"), Some(2))
     );
     cancel.cancel();
 }

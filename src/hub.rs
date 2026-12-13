@@ -8,7 +8,7 @@
 //! - no per-message queue: every update merges into the session's `Pending`.
 //!
 //! Owner of all state: the `Hub` (dropped with the server). No task is spawned here.
-use crate::envelope::{HistoryOffer, OwnerEvent, OwnerInfo, OwnerState, ServerFrame, SummaryPage};
+use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState, ServerFrame, SummaryPage};
 use crate::live::{self, Seen};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -123,7 +123,7 @@ impl Pending {
 }
 
 #[derive(Default)]
-pub struct EventUpdate {
+pub struct EventUpdate<'a> {
     pub output: Vec<shellboy_protocol::event_reply::EventOutput>,
     pub shell_placements: Vec<shellboy_protocol::event_reply::EventShellPlacementChange>,
     pub reset: bool,
@@ -132,7 +132,7 @@ pub struct EventUpdate {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
-    pub history: Option<HistoryOffer>,
+    pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
 }
 
 struct Session {
@@ -528,20 +528,34 @@ impl Hub {
             index_changed,
             retention_changed,
             summaries,
-            history,
+            history_changes,
             shell_placements,
-        }: EventUpdate,
+        }: EventUpdate<'_>,
     ) {
         const MAX_PENDING_ENDS: usize = 256;
-        let (history, adoption) = history.map_or((None, None), |offer| {
-            let change = offer.change;
-            let body = serde_json::value::to_raw_value(&change)
-                .ok()
-                .map(|json| HistoryBody {
+        use shellboy_protocol::event_reply::{EventAttemptOutcome, EventChange};
+        // Core marks the Thread after settling its reply. Classify terminal
+        // facts against this cut, whether or not it offers a canonical row.
+        let history_marks: BTreeMap<_, _> = history_changes
+            .iter()
+            .map(|change| (change.thread_id.as_str(), change.seq))
+            .collect();
+        let history = history_changes.iter().find_map(|change| {
+            let body = change.history.as_ref()?;
+            let json = serde_json::value::to_raw_value(&EventChange {
+                thread_id: change.thread_id.clone(),
+                seq: change.seq,
+                summary: None,
+                history: Some(body.clone()),
+            })
+            .ok()?;
+            Some((
+                change.thread_id.as_str(),
+                HistoryBody {
                     seq: change.seq,
                     json: Arc::from(json),
-                });
-            (body.map(|body| (change.thread_id, body)), offer.end)
+                },
+            ))
         });
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
@@ -588,7 +602,7 @@ impl Hub {
                 for id in thread_ids.clone() {
                     session.pending.history.remove(id);
                     if let Some((_, body)) = history.as_ref().filter(|(key, _)| {
-                        key == id
+                        *key == id
                             && session.watch.contains(id)
                             && !session.pending.threads.contains(id)
                     }) {
@@ -610,7 +624,11 @@ impl Hub {
                         touched = true;
                         break;
                     }
-                    if adoption.as_ref() == Some(end)
+                    if end.outcome == EventAttemptOutcome::Adopted
+                        && end.reply_id.is_some()
+                        && history_marks
+                            .get(end.thread_id.as_str())
+                            .is_some_and(|seq| end.seq < *seq)
                         && session.pending.threads.contains(&end.thread_id)
                     {
                         session.pending.history_ends.push(end.clone());

@@ -30,7 +30,8 @@ With `events.history_image` (IPC 112), the same shared native wait asks for
 History only on exact watched Thread keys (up to Core's 64-key filter bound).
 The host keeps at most one pending offer per watched key in the existing
 coalescer. Exact same-page adoption is owned by the keyed change, not by the
-optional row, and shares the existing terminal bound with independent facts.
+optional row, including when Core never offered a row. Keyed adoption shares
+the existing terminal bound with independent facts.
 An undrained change for the same key retires its row without affecting other
 keys or losing adoption. At coalescing time, encoded rows spend the remaining space in the existing
 8,388,660-byte browser frame in Core page order, after reserving the keyed
