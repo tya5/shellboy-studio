@@ -19,6 +19,7 @@ export interface ObservationState {
   lifetime: "reading" | "paused" | "closed";
   detail: Resource<ThreadDetails>;
   detailEpoch?: number;
+  savedSettings?: SavedSettingsReceipt;
   definitionRefs: number;
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
@@ -33,7 +34,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "historyNotification" | "changed" | "configChanged" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "historyNotification" | "changed" | "unqualifiedDetail" | "configChanged" | "disconnected" | "initiallyUnavailable";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -49,6 +50,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       } : s.definitions };
     case "invalidateReads": return { ...s, readHint: s.readHint + 1, detailHint: s.detailHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
+    case "unqualifiedDetail": return { ...s, savedSettings: undefined };
     case "configChanged": return { ...s, detailHint: s.detailHint + 1, detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "changed": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false), detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
@@ -58,7 +60,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
 }
 
 export function retireObservation(s: ObservationState): ObservationState {
-  return { ...s, detail: empty(true), detailEpoch: undefined, definitions: { schedule: empty(true), service: empty(true) } };
+  return { ...s, detail: empty(true), detailEpoch: undefined, savedSettings: undefined, definitions: { schedule: empty(true), service: empty(true) } };
 }
 
 export function beginDetail(s: ObservationState): ObservationState {
@@ -80,14 +82,32 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
+type SavedSettingsReceipt = { ownerEpoch: number; revision?: number; config: number; generation: number };
+const savedSettingFields = ["connection", "model", "effort", "agents_path", "auto_compact_at",
+  "auto_compact_target_percent", "summary_max_chars", "max_tokens", "spill"] as const;
+
+function acceptDetail(previous: ThreadDetails | undefined, next: ThreadDetails, last: SavedSettingsReceipt | undefined, receipt: Partial<SavedSettingsReceipt>) {
+  if (!previous || !last || receipt.revision === undefined || last.revision !== receipt.revision
+    || last.ownerEpoch !== receipt.ownerEpoch || last.config !== receipt.config || last.generation !== receipt.generation) return next;
+  // Only saved overrides share the revision. Every other field comes from this reply.
+  const detail: ThreadDetails = { ...next };
+  for (const key of savedSettingFields) {
+    if (Object.hasOwn(previous, key)) (detail as Record<string, unknown>)[key] = previous[key];
+    else delete detail[key];
+  }
+  return detail;
+}
+
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number } & Partial<SavedSettingsReceipt>, now: EntryScope, out: Outcome<ThreadDetails>) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
   if (receipt.hint !== s.detailHint) {
     return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
   }
-  const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
+  const detail = out.ok ? accepted(acceptDetail(s.detail.value, out.value, s.savedSettings, receipt)) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
     : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
-  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch }, display: out.ok };
+  const savedSettings = out.ok && receipt.revision !== undefined && receipt.config !== undefined && receipt.generation !== undefined
+    ? { ownerEpoch: receipt.ownerEpoch, revision: receipt.revision, config: receipt.config, generation: receipt.generation } : undefined;
+  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch, savedSettings }, display: out.ok };
 }
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });

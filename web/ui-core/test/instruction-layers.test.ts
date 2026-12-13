@@ -30,16 +30,16 @@ it('starts a read on changed and accepts only the walk covering the latest deman
   expect(stale.state).toBe(changed.state);
   const hint = step(stale.state, { type: 'demand', demand: { ...demand, hint: 3 } });
   expect(hint.read?.demand.hint).toBe(3);
-  const turn = step(hint.state, { type: 'demand', demand: { ...demand, hint: 3, turn: 'new' } });
-  expect(turn.read?.demand.turn).toBe('new');
+  const revision = step(hint.state, { type: 'demand', demand: { ...demand, hint: 3, revision: 1 } });
+  expect(revision.read?.demand.revision).toBe(1);
   for (const read of [changed.read!, hint.read!]) {
-    expect(step(turn.state, { type: 'publication', read, result: accepted }).state).toBe(turn.state);
+    expect(step(revision.state, { type: 'publication', read, result: accepted }).state).toBe(revision.state);
   }
-  expect(turn.state.publication).toEqual({ hint: 1, rows: [row] });
-  const current = step(turn.state, { type: 'publication', read: turn.read!, result: accepted });
-  expect(current.state.publication).toEqual({ hint: 3, turn: 'new', ...accepted });
+  expect(revision.state.publication).toEqual({ hint: 1, rows: [row] });
+  const current = step(revision.state, { type: 'publication', read: revision.read!, result: accepted });
+  expect(current.state.publication).toEqual({ hint: 3, revision: 1, ...accepted });
   expect(current.state.write).toEqual({ kind: 'done' });
-  expect(step(turn.state, { type: 'publication', read: turn.read!, result: { error: refusal } }).state.write)
+  expect(step(revision.state, { type: 'publication', read: revision.read!, result: { error: refusal } }).state.write)
     .toEqual({ kind: 'unavailable', target: 'lead' });
 });
 

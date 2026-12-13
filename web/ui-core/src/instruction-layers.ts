@@ -2,15 +2,15 @@ import { batch, signal } from '@preact/signals-core';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerWrite, type OpError, type Operations } from '../../data/src';
 import { RetainedMap, retainedStringBytes, type RetainedBudget } from '../../data/src/retained-budget';
 
-type Demand = { instance: string; thread?: string; turn?: unknown; hint: number };
-type Publication = { hint: number; turn?: unknown } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
+type Demand = { instance: string; thread?: string; revision?: number; hint: number };
+type Publication = { hint: number; revision?: number } & ({ rows: readonly InstructionLayer[] } | { error: OpError });
 type Receipt = 'changed' | 'unchanged';
 export type WriteState = { kind: 'writing' | 'awaiting'; target: string } | { kind: 'done' }
   | { kind: 'failed'; target: string; error: OpError } | { kind: 'unavailable'; target: string };
 const invalid = (message: string): OpError => ({ kind: 'invalid_response', message });
 const target = (write: LayerWrite) => write.kind === 'add' ? write.id : layerIdentity(write.row);
 const keyOf = (demand: Demand) => JSON.stringify([demand.instance, demand.thread ?? null]);
-const sameGeneration = (a: { hint: number; turn?: unknown } | undefined, b: Demand) => a?.hint === b.hint && a.turn === b.turn;
+const sameGeneration = (a: { hint: number; revision?: number } | undefined, b: Demand) => a?.hint === b.hint && a.revision === b.revision;
 export const resolveInstruction = (rows: readonly InstructionLayer[] | undefined, target: InstructionLayer) =>
   rows?.find(row => layerIdentity(row) === layerIdentity(target) && row.registration === target.registration);
 
@@ -49,9 +49,9 @@ export function transitionInstructionLayers(state: State, event: Event): { state
     }
     case 'publication': {
       if (state.read !== event.read) return { state };
-      const { hint, turn } = event.read.demand;
+      const { hint, revision } = event.read.demand;
       const { write } = state;
-      return { state: { ...state, read: undefined, publication: { hint, turn, ...event.result },
+      return { state: { ...state, read: undefined, publication: { hint, revision, ...event.result },
         write: write.kind !== 'awaiting' ? write : 'error' in event.result ? { kind: 'unavailable', target: write.target } : { kind: 'done' } } };
     }
   }
@@ -117,7 +117,7 @@ export class InstructionLayers {
     const publish = (result: { rows: readonly InstructionLayer[] } | { error: OpError }) => batch(() => {
       if (this.state.read !== read) return;
       staging?.release();
-      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, turn: demand.turn, ...result }, bytes)) {
+      if ('rows' in result && !this.retained.set(key, { hint: demand.hint, revision: demand.revision, ...result }, bytes)) {
         result = { error: invalid('Instruction list exceeds retained capacity') };
       }
       this.advance({ type: 'publication', read, result });
