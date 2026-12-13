@@ -1,6 +1,6 @@
 # StableValue
 
-Use for a changing count, short status, or elapsed value beside another fact or control. Mount the slot even when its value is absent. Tokens reserve the same width in each variant and longer values ellipsize, retaining their text for assistive technology. Do not use for prose, a whole status announcement, or a badge whose established contract is an overlay (PanelTabs).
+Use for a short status or elapsed value beside another fact or control. Mount the slot even when its value is absent. Tokens reserve the same width in each variant and longer values ellipsize, retaining their text for assistive technology. Do not use for prose, a whole status announcement, or a badge whose established contract is an overlay (PanelTabs).
 
 Styles: style.css in this directory.
 
@@ -19,8 +19,9 @@ Styles: style.css in this directory.
 
 The inventory covers changing facts adjacent to other controls or facts; a
 standalone announcement, paragraph, skeleton collection, or a changed list
-membership is not a badge. `npm run check` checks the raw count markup boundary
-and compares actual Chrome boxes; captures are opt-in with `BADGE_CAPTURES`.
+membership is not a badge. `npm run check` checks the typed count and markup boundary without a browser.
+`npm run check:badge-layout` is the Chrome-qualified invariant. Captures are
+opt-in with `BADGE_CAPTURES`.
 
 References: [VS Code Activity Bar](https://code.visualstudio.com/docs/editing/getting-started/userinterface#_activity-bar)
 for the overlay precedent; [Claude Desktop](https://claude.com/download),
@@ -28,4 +29,4 @@ for the overlay precedent; [Claude Desktop](https://claude.com/download),
 and [Codex app](https://openai.com/index/introducing-the-codex-app/) for sidebar
 context, not as sources for changing Studio's existing badge contract.
 
-Use `CountBadge` for compact badges with the `9+` cap and one-digit lower bounds. The full count remains available in the tooltip, and callers with a titled control keep the exact or lower-bound count in their accessible name. Use `StableValue kind="count"` for non-badge count facts.
+Use `CountBadge` for compact badges with the `9+` cap and one-digit lower bounds. The full count remains available in the tooltip, and callers with a titled control keep the exact or lower-bound count in their accessible name. Use `CountValue` for non-badge count facts; pass a typed count and exactness, not formatted JSX or status.

@@ -17,3 +17,5 @@
 .page-header-phone-description{margin:0;font:var(--type-body);color:var(--muted)}
 .page-header-top[data-phone-section-opener]:has(>.page-header-actions) .page-header-copy{flex:1 1 0}
 .page-header-top[data-phone-section-opener] h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page-header-count{min-block-size:1lh}

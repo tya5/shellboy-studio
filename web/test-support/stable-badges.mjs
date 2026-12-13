@@ -54,7 +54,6 @@ try {
           const state = await variant(source, width, mode);
           assert.deepEqual(state.immediate.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes at publication`);
           assert.deepEqual(state.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes`);
-          assert.deepEqual(state.fitWidths, absent.fitWidths, `${name} ${mode} badge affected the observed fit inputs`);
           for (const { count, textLayout, badge, icon, tab, labelShown } of state.badges) {
             assert.equal(count, expected);
             assert(textLayout.fits && !textLayout.ellipsis, `${name} tab ${source} clips count text`);

@@ -983,7 +983,7 @@ it("keeps the bulk checkbox separate while the rest of its heading toggles", asy
   const selected: boolean[] = [], toggled: boolean[] = [];
   const fold = { open: false, show: "Open", hide: "Close", showLabel: "Open folder", hideLabel: "Close folder", onToggle: () => toggled.push(!fold.open) };
   try {
-    await act(async () => render(<ThreadGroup label="folder" count="3" selectLabel="Select folder" onSelect={value => selected.push(value)} fold={fold} />, host));
+    await act(async () => render(<ThreadGroup label="folder" count={{ count: 3, exact: true }} selectLabel="Select folder" onSelect={value => selected.push(value)} fold={fold} />, host));
     const checkbox = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     const toggle = host.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
     expect(toggle.className).toBe("btn tgroup-toggle");
@@ -1335,7 +1335,7 @@ it("holds band totals through folds and nested paging", async () => {
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
     setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
   const band = (name: string) => host.querySelector(`section[aria-label="${name}"]`)!;
-  const count = (name: string) => band(name).querySelector(".tgroup-count")?.textContent;
+  const count = (name: string) => band(name).querySelector(".tgroup-count [data-stable-value]")?.textContent;
   const link = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`);
   const expand = async (id: string) => { await act(async () => { press(treeItem(link(id))!, "ArrowRight"); }); await act(async () => { await settle(f.t, f.db); }); };
   try {

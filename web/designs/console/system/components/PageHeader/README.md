@@ -19,4 +19,4 @@ In a phone SubView, the title row takes the shared SectionNav opener first (#387
 
 The title row declares its leading extent to the shell when footer App slots are active.
 
-The optional metadata toolbar reserves a stable trailing lane; select the toolbar by its structure, not by whether the metadata is present.
+The optional metadata toolbar reserves a stable trailing lane; declare the optional `metadata` structure independent of its `value`. Without metadata or toolbar controls there is no second row.

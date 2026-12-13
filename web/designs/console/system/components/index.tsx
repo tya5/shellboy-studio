@@ -20,4 +20,4 @@ export { NamedFileChoices } from "./NamedFileChoices";
 export { MetricRow } from "./MetricRow";
 export { PropertyRow } from "./PropertyRow";
 
-export { CountBadge, StableValue } from "./StableValue";
+export { CountBadge, CountValue, StableValue, type CountFact } from "./StableValue";

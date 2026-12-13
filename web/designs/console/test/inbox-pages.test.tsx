@@ -122,7 +122,7 @@ it.each(["changed", "resync"] as const)("shows named groups in Core order after 
     expect(names()).toEqual(["You", "claude", "mika"]);
     for (const [name, count] of [["You", 2], ["claude", 2], ["mika", 1]] as const)
       expect(countShown(region(el, name)!, String(count))).toBe(true);
-    expect(badge(el)).toBe("2");
+    expect(badge(el)?.textContent).toBe("2");
     const questionIn = (name: string, question: string) => buttons(region(el, name)!).find(button => button.textContent?.includes(question));
     expect(questionIn("claude", "Review the outline")).toBeDefined();
     expect(questionIn("claude", "Confirm the appendix")).toBeUndefined();
@@ -142,7 +142,7 @@ it.each(["changed", "resync"] as const)("shows named groups in Core order after 
     db.replies = db.replies.filter(reply => reply.message_id !== "mika-0");
     await act(async () => { t.push(hint === "resync" ? { t: "resync" } : { t: "changed", thread_ids: ["lead"], list: true, config_changed: false }); await settle(t, db); });
     expect(names()).toEqual(["You", "claude"]);
-    expect(badge(el)).toBe("2");
+    expect(badge(el)?.textContent).toBe("2");
   } finally { model.dispose(); }
 });
 
@@ -160,13 +160,13 @@ it("retains human rows when the recipients directory omits You", async () => {
     await act(async () => { await settle(t, db); });
     expect(countShown(region(el, "You")!, "5+")).toBe(true);
     expect(rows(el)).toHaveLength(2);
-    expect(badge(el)).toBe("2");
+    expect(badge(el)?.textContent).toBe("2");
     humanInDirectory = false;
     await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); await settle(t, db); });
     expect(region(el, "You")).toBeDefined();
     expect(rows(el)).toHaveLength(2);
     expect(countShown(region(el, "You")!, "2")).toBe(false);
     expect(el.querySelector("textarea")).toBeTruthy();
-    expect(badge(el)).toBe("2");
+    expect(badge(el)?.textContent).toBe("2");
   } finally { model.dispose(); }
 });
