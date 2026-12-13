@@ -834,7 +834,7 @@ it("renders overlapping pins as separate roots without reopening the pinned ance
   expect([...expanded.demand.keys()]).toEqual([childPageKey("parent", "exclude"), childPageKey("child", "exclude")]);
   const t = translator("en");
   const host = document.createElement("div");
-  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} presentation={projectThread(node.row, new Map())}
+  const row = (node: SidebarOccurrence) => <AppSidebarOccurrence key={node.occurrence} node={node} firstLoading={false} presentation={projectThread(node.row, new Map())}
     selected={facts.selected} t={t} lang="en" onFold={() => {}}
     group={node.children.length ? <div role="group">{node.children.map(row)}</div> : undefined} />;
   const links = (band: string, id: string) => host.querySelectorAll(`section[data-band="${band}"] a[href="#/conversation/${id}"]`);
@@ -1522,7 +1522,7 @@ it.each(["owner restart", "event gap"] as const)("releases and reacquires the ex
     expect(page()).toMatchObject({ firstLoading: true, loadingMore: false });
     expect(group()?.getAttribute("aria-busy")).toBe("true");
     expect(group()?.querySelector('[role="status"]')).toBeNull();
-    expect(parent()?.closest('[role="treeitem"]')?.querySelector("[data-child-loading]")).not.toBeNull();
+    expect(group()?.textContent).not.toContain(f.model.t.value("common.loadingRows"));
     expect(group()?.querySelector("button")).toBeNull();
 
     f.db.threads = { parent: parentRow, seed: childRow("seed"), newArchive: summary("newArchive", { archived_at }) };
@@ -1599,11 +1599,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
     act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }));
     expect(status()).toBeNull();
     expect(host.querySelector('[role="group"]')?.getAttribute("aria-busy")).toBe("true");
-    expect(host.querySelector(".thread-loading-skeleton")).toBeNull();
-    act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 60));
-    expect(host.querySelectorAll(".thread-loading-skeleton")).toHaveLength(50);
     act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 3));
-    expect(host.querySelectorAll(".thread-loading-skeleton")).toHaveLength(3);
     const prefix: ChildPageState = { ...empty, loaded: true, items: ["accepted"], rows: [child] };
     await act(async () => { show({ ...prefix, partial: false }); });
     expect(treeRow("accepted")).toBeTruthy();
@@ -1625,7 +1621,14 @@ it("renders first-load offline and hands continuation focus back to the parent o
     expect(status()?.textContent).toBe(labels.failure);
     act(() => { button()!.focus(); button()!.click(); });
     expect(requestPage).toHaveBeenCalledExactlyOnceWith({ parent: "parent", archiveMode: "only" }, "retry");
+    act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 3));
+    expect(host.querySelector('[role="group"]')?.getAttribute("aria-busy")).toBe("true");
+    expect(button()?.textContent).toContain(labels.retry);
+    expect(button()?.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button());
+    expect(host.textContent).not.toContain(labels.loading);
     await act(async () => { show({ ...prefix, partial: false }); accept(["accepted"]); });
+    expect(treeRow("parent")?.querySelector(':scope > [aria-live="polite"]')?.textContent).toBe(labels.loaded);
     expect(status()).toBeNull();
     expect(button()).toBeNull();
     expect(document.activeElement).toBe(treeRow("accepted"));
@@ -1830,7 +1833,7 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
       pins: [], pinIds: [], listed: [parent], archived: [], flat: false, visible: true, closed: [],
       open: open ? [JSON.stringify(["all", "parent"])] : [], allMore: false, archiveMore: false });
     const node = groups.find(group => group.key === "all")!.roots[0]!;
-    render(<AppSidebarOccurrence node={node} presentation={projectThread(node.row, new Map())} t={t} lang={lang}
+    render(<AppSidebarOccurrence node={node} firstLoading={false} presentation={projectThread(node.row, new Map())} t={t} lang={lang}
       onFold={next => { open = next; publish(); }} />, host);
   };
   try {
