@@ -1,3 +1,4 @@
+import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import { OWN_SEND_CAPACITY } from "../../data/src/protocol";
 import type { TrimAskSettlement } from "./thread-trim";
@@ -1039,6 +1040,7 @@ export class AppModel {
         return h.readWindow({ ...args, include_placement: true, outstanding_operation_ids: ids, terminal_reply_id }, cancel);
       } }, {
         ownerPlacement: () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT),
+        historyImages: () => this.data.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY),
         bodyStore: this.retainedBodies, budget: this.data.retainedBudget, cache: h.readCache, scope: h.threadId,
         setTimer: (callback, ms) => scheduler.timeout(callback, ms),
       });
@@ -1052,9 +1054,11 @@ export class AppModel {
     const tickChanged = tick !== this.readerTick;
     if (tickChanged) this.readerTick = tick;
     const reader = this.longReader.peek()!;
+    const offered = tickChanged ? h.takeHistoryOffer() : undefined;
+    const applied = offered !== undefined && untracked(() => reader.applyHistoryImage(offered));
     this.composeWindowDisplay(reader, h);
     this.retainReaderToolState(reader);
-    if (tickChanged && this.longReader.peek() === reader && this.handle.peek() === h) reader.changed();
+    if (tickChanged && !applied && this.longReader.peek() === reader && this.handle.peek() === h) reader.changed();
   }
 
   private windowConversationSource(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[]) {

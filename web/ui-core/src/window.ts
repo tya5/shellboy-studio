@@ -1,9 +1,10 @@
+import type { HistoryOffer } from "../../data/src/history-image";
 import { mayFollowEdge } from "./scroll-intent";
 import { coversSelectedTail, planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
-import type { HistoryWindowInput } from '../../data/src/history-input';
+import { MAX_HISTORY_ROWS, type HistoryWindowInput } from '../../data/src/history-input';
 import { conversationIdentityEqual, savedAttemptIds, type ConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import type { ThreadHandle } from "../../data/src/store";
 import { isActiveWorkTurn, projectHistoryWindowItems } from './conversation-items';
@@ -28,6 +29,7 @@ export interface WindowReader {
   read(args: WindowReadArgs, cancel: Cancel): Promise<Outcome<HistoryWindowInput>>;
 }
 export interface WindowOptions {
+  historyImages?: () => boolean;
   bodyStore?: RetainedBodies;
   budget: RetainedBudget;
   cache: ReadCache;
@@ -44,6 +46,7 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly displayPlan?: ConversationDisplayPlan;
   readonly ownerPlacement?: boolean;
   readonly placement?: HistoryWindowResult["placement"];
+  readonly changeCursor?: string;
   readonly outstandingReplyId?: string;
   readonly observedReply?: NonNullable<NonNullable<HistoryWindowResult["placement"]>["live"]>;
   readonly savedReply?: WindowAcceptedSnapshot["observedReply"];
@@ -192,7 +195,10 @@ export class ConversationWindow {
   readonly pathChanged = signal(false);
   total = 0;
 
+  private readonly historyImages?: () => boolean;
+
   constructor(reader: WindowReader, options: WindowOptions) {
+    this.historyImages = options.historyImages;
     this.ownerPlacement = options.ownerPlacement;
     this.budget = options.budget;
     this.cache = options.cache;
@@ -352,7 +358,7 @@ export class ConversationWindow {
     const follow = managed ? atBottom : atBottom && mayFollowEdge(now.last === this.total - 1, pendingTail, wasFollowing);
     if (follow !== wasFollowing) {
       if (!managed) this.viewportPlanner.submit(follow ? "reattach" : "detach");
-      if (follow && this.newer.peek()) void this.readTail();
+      if (follow && this.newer.peek()) void this.readTail(this.historyImages?.());
     }
     this.updateBucketPins();
     const r = now;
@@ -400,6 +406,52 @@ export class ConversationWindow {
   /** A live child changed layout; the screen remains the sole owner of DOM scroll writes. */
   layoutChanged(): void { if (!this.disposed) this.version.value++; }
 
+  /** A committed append owns exactly one new saved row, never a replacement. */
+  applyHistoryImage(offer: HistoryOffer): boolean {
+    const prior = this.acceptedView.peek(), capability = this.acceptedView.currentCapability;
+    const binding = this.currentThread;
+    const nodeId = offer.row.node_id!;
+    if (!this.historyImages?.() || !binding || binding.epoch !== binding.handle.liveEpoch()
+      || !this.acceptedView.isCurrent(prior) || !prior.changeCursor || !this.following.peek()
+      || !coversSelectedTail(prior) || this.tailCancel || this.verifying || this.invalidated
+      || prior.revision !== offer.baseRevision || prior.total + 1 !== offer.total
+      || prior.rows.at(-1)?.node_id !== offer.predecessor || prior.rows.some(row => row.node_id === nodeId)) return false;
+    const end = offer.end;
+    if (end ? end.outcome !== "adopted" || end.reply_id !== nodeId : prior.outstandingReplyId === nodeId) return false;
+    if (prior.total - (prior.range?.first ?? 0) !== prior.rows.length) return false;
+    const rows = Object.freeze([...prior.rows, offer.row].slice(-MAX_HISTORY_ROWS));
+    const first = prior.total + 1 - rows.length;
+    const range = { first, last: offer.total - 1 };
+    const draft = this.snapshotForSelection({ generation: this.nextAcceptedGeneration(), epoch: this.epoch,
+      rows, range, total: offer.total, revision: offer.revision, pending: false });
+    const snapshot = { ...draft, changeCursor: prior.changeCursor, promotedReply: end?.reply_id,
+      outstandingReplyId: prior.outstandingReplyId === end?.reply_id ? undefined : prior.outstandingReplyId };
+    const positions = new Map<string, number>();
+    const buckets = new Map<number, Bucket>();
+    for (const [indexInCut, row] of rows.entries()) {
+      const ordinal = first + indexInCut;
+      if (!row.node_id || ordinalOf(row) !== ordinal || positions.has(row.node_id)) return false;
+      positions.set(row.node_id, ordinal);
+      const index = Math.floor(ordinal / WINDOW_NODES);
+      let bucket = buckets.get(index);
+      if (!bucket) { bucket = new Bucket(); buckets.set(index, bucket); }
+      bucket.items[ordinal % WINDOW_NODES] = row;
+      bucket.filled++;
+    }
+    const staged = this.prepareAccepted(snapshot, capability, false);
+    if (!staged || !this.commitSelectedPublication(staged, buckets, positions, prior, capability, () => {
+      if (end) binding.handle.releaseAcceptedHandoff(end.attempt_id);
+      this.tailKnown = { ordinal: range.last, nodeId };
+      this.lastAnchor = undefined;
+      for (const ordinal of this.heights.h.keys()) if (ordinal < range.first) this.heights.clear(ordinal);
+      this.scrollRequest = Number.MAX_SAFE_INTEGER;
+      this.newer.value = false;
+    })) return false;
+    this.updateBucketPins();
+    this.version.value++;
+    return true;
+  }
+
   /** Called after hints for this Thread. At the bottom this reads the last window only. */
   changed(): void {
     if (this.disposed) return;
@@ -408,7 +460,10 @@ export class ConversationWindow {
       this.tailAgain = true;
       this.drainTailHint();
     }
-    if (this.following.peek()) void this.readTail();
+    if (this.following.peek()) {
+      if (this.historyImages?.() && this.revision !== undefined && !this.tailCancel && !this.verifying) void this.refreshSelection(this.revision, true);
+      else void this.readTail(this.historyImages?.());
+    }
     else {
       this.newer.value = true;
       if (this.ownerPlacement?.() && !this.restoringViewport) {
@@ -655,7 +710,10 @@ export class ConversationWindow {
     const membership = planReplyRows({ ...selection, selectedTail }, savedReply, observedReply,
       presented, receipt?.state === 'saved' ? receipt.reply_id : undefined);
     const replyRows = membership.rows.filter(row => !row.edge || showEdge);
-    return { ...selection, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, selectedTail, promotedReply: membership.saved, disposed: false };
+    const changeCursor = page?.change_cursor ?? (sameSelection ? prior.changeCursor : undefined);
+    const promotedReply = membership.saved ?? (sameSelection && selection.rows.some(row => row.node_id === prior.promotedReply)
+      ? prior.promotedReply : undefined);
+    return { ...selection, changeCursor, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, selectedTail, promotedReply, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {
@@ -701,7 +759,11 @@ export class ConversationWindow {
     let owner=expected;
     const semanticOwnerCurrent=()=>{
       const accepted=this.acceptedView.peek(),input=this.acceptedInput;
-      return !!startIdentity&&input?.ref===accepted&&conversationIdentityEqual(startIdentity,input.identity);
+      if (!startIdentity || input?.ref !== accepted) return false;
+      // Work supplies the separate live cue, not the saved cut. Compose the
+      // accepted read with current Work without restarting it on a Work update.
+      const identity = this.historyImages?.() && follow ? { ...input.identity, work: startIdentity.work } : input.identity;
+      return conversationIdentityEqual(startIdentity, identity);
     };
     const captureResponseOwner=()=>{
       const accepted=this.acceptedView.peek();
@@ -721,7 +783,7 @@ export class ConversationWindow {
     let observed: TailProof | undefined;let revision:number|undefined,total:number|undefined;
     let placementPage: HistoryWindowResult | undefined;
     const restore = this.restoringViewport;
-    const anchor = follow ? this.tailKnown : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
+    const anchor = follow ? (this.historyImages?.() ? undefined : this.tailKnown) : restore?.anchor ?? this.lastAnchor ?? this.anchor(this.viewTop);
     let anchorLost = false;
     try{
       if (rewrite) {
@@ -789,7 +851,7 @@ export class ConversationWindow {
           if (follow) observed = { latestTailProof: page.observation?.ended_turn_ids };
         }
       }
-      if(!readOwnerCurrent()||revision===undefined||total===undefined)return;
+      if(!captureResponseOwner()||!readOwnerCurrent()||revision===undefined||total===undefined)return;
       // An upward gesture during the owned latest read is not permission to navigate away.
       if(follow&&!this.following.peek()){this.newer.value=true;return;}
       const cursor={revision,total};
@@ -1070,7 +1132,8 @@ export class ConversationWindow {
     if (!this.tailAgain || this.disposed || this.tailCancel || this.verifying) return;
     this.tailAgain = false;
     if (this.restoringViewport?.recovery) void this.refreshSelection(this.revision ?? 0, true);
-    else if (this.restoringViewport || this.following.peek()) void this.readTail();
+    else if (this.following.peek() && this.historyImages?.() && this.revision !== undefined && !this.restoringViewport) void this.refreshSelection(this.revision, true);
+    else if (this.restoringViewport || this.following.peek()) void this.readTail(this.historyImages?.());
     else if (this.ownerPlacement?.()) void this.refreshSelection(this.revision ?? 0, true);
     else this.newer.value = true;
   }

@@ -120,7 +120,9 @@ impl Owner for IpcOwner {
         origin: Option<Origin>,
         announce: &mut (dyn FnMut(&str) + Send),
     ) -> Result<Response<Value>, ApiError> {
-        ipc::call_announcing(&self.data_dir, command, origin, announce).await
+        ipc::Client::inherited(self.data_dir.clone())
+            .call_announcing(command, origin, announce)
+            .await
     }
 }
 

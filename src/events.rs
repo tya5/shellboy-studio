@@ -118,15 +118,22 @@ async fn observe<O, F, Read>(
     let mut last_instance: Option<String> = None;
     let mut last_epoch = String::new();
     let mut backoff = config.backoff_min;
+    let mut history_demand = hub.history_demand();
     loop {
-        let args = seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
+        let mut args =
+            seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
+        let demand = history_demand.borrow_and_update().clone();
+        if cfg!(feature = "next-shellboy") {
+            args.history_thread_ids = demand;
+        }
         let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
         tokio::pin!(wait);
         let outcome = loop {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return,
-                outcome = &mut wait => break outcome,
+                outcome = &mut wait => break Some(outcome),
+                _ = history_demand.changed(), if cfg!(feature = "next-shellboy") => break None,
                 (instance, epoch, locations, newer) = async {
                     let LocationPublication::Reading { read, newer_demand } = &mut publication else { unreachable!() };
                     let (instance, epoch, locations) = read.await;
@@ -141,6 +148,7 @@ async fn observe<O, F, Read>(
 
             }
         };
+        let Some(outcome) = outcome else { continue };
         // "Local IPC work capacity is busy": nothing was applied. Routine for a looping client:
         // keep the cursor and the connection state, wait, and poll again (events-and-external-protocol 2.5).
         let refusal = match &outcome {
@@ -212,6 +220,10 @@ async fn observe<O, F, Read>(
             .capabilities
             .iter()
             .any(|cap| cap == "events.thread_summary");
+        let history_capable = welcome
+            .capabilities
+            .iter()
+            .any(|cap| cap == "events.history_image");
         let instance = Some(welcome.instance_id.clone());
         let restarted = last_instance
             .as_deref()
@@ -235,7 +247,9 @@ async fn observe<O, F, Read>(
                             .extend(welcome.capabilities.into_iter().filter(|capability| {
                                 matches!(
                                     capability.as_str(),
-                                    "history.window.placement" | "events.thread_summary"
+                                    "history.window.placement"
+                                        | "events.thread_summary"
+                                        | "events.history_image"
                                 )
                             }));
                     }
@@ -262,18 +276,47 @@ async fn observe<O, F, Read>(
         }
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
+        let ends = result.attempt_ends.unwrap_or_default();
+        let history = if history_capable && !owner_changed && !reset {
+            changes.iter().find_map(|change| {
+                let image = change.history.as_ref()?;
+                let end = ends.iter().find(|end| {
+                    end.thread_id == change.thread_id
+                        && end.seq <= change.seq
+                        && end.reply_id.as_deref() == Some(image.row.node_id.as_str())
+                        && end.outcome
+                            == shellboy_protocol::event_reply::EventAttemptOutcome::Adopted
+                });
+                let mut change = change.clone();
+                change.summary = None;
+                Some(crate::envelope::HistoryOffer {
+                    change,
+                    end: end.cloned(),
+                })
+            })
+        } else {
+            None
+        };
         let summaries = from
             .filter(|_| summary_capable && !owner_changed && !reset && !changes.is_empty())
             .map(|from| crate::envelope::SummaryPage {
                 from,
                 to: result.change_cursor,
-                changes: changes.to_vec(),
+                changes: changes
+                    .iter()
+                    .map(|change| shellboy_protocol::event_reply::EventChange {
+                        thread_id: change.thread_id.clone(),
+                        seq: change.seq,
+                        summary: change.summary.clone(),
+                        history: None,
+                    })
+                    .collect(),
             });
         hub.apply_events(
             owner_transition,
             changes.iter().map(|change| change.thread_id.as_str()),
             text,
-            result.attempt_ends.unwrap_or_default(),
+            ends,
             EventUpdate {
                 reset,
                 resync: owner_changed || matches!(result.status, EventsWaitStatus::ResyncRequired),
@@ -283,6 +326,7 @@ async fn observe<O, F, Read>(
                 shell_placements: result.shell_placement_changes,
                 output: result.output.unwrap_or_default(),
                 summaries,
+                history,
             },
         );
         if status_demand {
