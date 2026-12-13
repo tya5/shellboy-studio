@@ -65,9 +65,9 @@ try {
     const stopped = once(b.bridge, "exit");
     b.bridge.kill();
     await Promise.race([stopped, once(limit, "abort").then(() => { throw Error("B did not stop"); })]);
-    await evalPage(`[...${remote}.querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(`Refresh ${remoteLabel}`)}).click()`);
+    await evalPage(`[...${remote}.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(`Refresh ${remoteLabel}`)}).click()`);
     await waitFor(`${remote}?.querySelector('[role="status"]')?.textContent.includes('Unavailable')`);
-    assert(await evalPage(`${local}.innerText.includes('Owner A duty') && ${remote}.innerText.includes('Owner B duty') && ${remote}.querySelector('[data-panel-row-trigger]').disabled`));
+    assert(await evalPage(`${local}.innerText.includes('Owner A duty') && ${remote}.innerText.includes('Owner B duty') && !${remote}.querySelector('[data-panel-row-trigger]')`));
     await snap("studio-434-b-unavailable.png");
     await evalPage(`${local}.querySelector('[data-panel-row-trigger]').click()`);
     await waitFor(`document.querySelector('[data-composer-owner]')?.textContent === 'This Studio' && document.querySelector('[data-conversation-panel]')?.innerText.includes('Saved question A')`);
