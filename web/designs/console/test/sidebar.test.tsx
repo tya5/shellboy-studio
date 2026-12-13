@@ -90,6 +90,7 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
 it("updates joined header images and reads details only on a moved revision or config change", async () => {
   const before = summary("lead", { title: "Header before", cwd: "/work/before", detail_revision: 0 });
   const after = { ...before, title: "Header from image", cwd: "/work/after", detail_revision: 1 };
+  let exactCut = { items: [before], change_cursor: activeCursor(1) };
   const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
     && (call.args as ThreadListArgs).thread_ids?.includes(before.thread_id) === true;
   const detail = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.get"
@@ -100,7 +101,7 @@ it("updates joined header images and reads details only on a moved revision or c
     db.threads = { lead: before, settled: summary("settled", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" }) };
     db.details.lead = initial;
     const answer = db.answer.bind(db);
-    db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: activeCursor(1) } } : answer(call);
+    db.answer = call => exact(call) ? { ok: true, result: exactCut } : answer(call);
   } });
   const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
   const mainTitle = (title: string) => [...host.querySelectorAll("header b")].some(node => node.textContent === title);
@@ -143,19 +144,21 @@ it("updates joined header images and reads details only on a moved revision or c
       try {
         await act(async () => {
           f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
-            summaries: { from: "after", to: "renamed", changes: [{ thread_id: before.thread_id, summary: renamed }] } });
+            summaries: { from: activeCursor(2), to: activeCursor(3), changes: [{ seq: 3, thread_id: before.thread_id, summary: renamed }] } });
           await rename.promise;
         });
         expect(mainTitle(renamed.title)).toBe(true);
         expect(unexpected).toBe(false);
         expect(f.model.details.value?.model).toBe("Updated Model");
       } finally { rename.dispose(); f.db.answer = answer; }
+      exactCut = { items: [renamed], change_cursor: activeCursor(4) };
+      f.db.threads.lead = renamed;
       const configDetail = f.t.request("thread.get", detail);
       const effective = signalArrival(() => f.model.details.value?.model === "Effective Model" ? true : undefined);
       try {
         await act(async () => {
           f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [before.thread_id],
-            summaries: { from: "renamed", to: "configured", changes: [{ thread_id: before.thread_id, summary: renamed }] } });
+            summaries: { from: activeCursor(3), to: activeCursor(4), changes: [{ seq: 4, thread_id: before.thread_id, summary: renamed }] } });
           f.t.ok((await configDetail).id, { ...initial, model: "Effective Model" });
           await effective.promise;
         });
