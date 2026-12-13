@@ -58,27 +58,39 @@ describe("AppModel over the fake transport", () => {
       expect(model.rows.value.map(row => row.summary.thread_id)).toContain("inbox");
     } finally { model.dispose(); }
   });
-  it("fetches a tried body candidate once per reader, then permits a changed tail candidate", async () => {
-    const { model } = await fixtureModel();
-    const internals = model as unknown as {
-      composeWindowDisplay(reader: object, handle: object): void;
-      loadBody: ReturnType<typeof vi.fn>;
-    };
-    const candidate = (node_id: string) => ({ node_id, kind: "assistant_response", items: [{ kind: "text", text_complete: false }] });
-    const snapshot = { total: 1, range: { last: 0 }, rows: [candidate("first")] };
-    const reader = { acceptedView: { peek: () => snapshot, isCurrent: () => true }, refreshConversationInput: () => {} };
-    const handle = {};
-    vi.spyOn(model, "bodyState").mockReturnValue(undefined);
-    const fetch = vi.spyOn(model, "loadBody").mockResolvedValue(undefined);
+  it("reuses an accepted newest body and reads a different tail candidate", async () => {
+    const { model, data, t, db } = await fixtureModel({ route: "inbox", ownerResponds: () => true });
+    const candidate = (node_id: string) => ({ node_id, kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "Excerpt", text_complete: false }] });
+    const matches = (args: unknown, id: string) => (args as { node_id?: string }).node_id === id;
+    const fetch = (id: string) => t.request("history.read", call => matches(call.args, id));
+    const reply = (call: { id: number }, node_id: string, text: string) =>
+      t.ok(call.id, { node_id, kind: "assistant_response", text });
+    const first = fetch("first");
+    const firstBody = signalArrival(() => model.bodyState("first")?.text === "First full" ? true : undefined);
+    const secondBody = signalArrival(() => model.bodyState("second")?.text === "Second full" ? true : undefined);
     try {
-      internals.composeWindowDisplay(reader, handle);
-      internals.composeWindowDisplay(reader, handle);
-      expect(fetch).toHaveBeenCalledTimes(1);
-      snapshot.rows = [candidate("second")];
-      internals.composeWindowDisplay(reader, handle);
-      expect(fetch).toHaveBeenCalledTimes(2);
-      expect(fetch.mock.calls.map(([node]) => node)).toEqual(["first", "second"]);
-    } finally { model.dispose(); }
+      db.history.lead = [candidate("first")];
+      model.openThread("lead");
+      const initial = await first;
+      reply(initial, "first", "First full");
+      await firstBody.promise;
+      const reader = model.longReader.peek()!;
+      const observed = signalArrival(() => reader.acceptedView.current.revision === 2 ? true : undefined);
+      try {
+        db.historyRevisions.lead = 2;
+        reader.jumpToEnd();
+        await observed.promise;
+      } finally { observed.dispose(); }
+      expect(model.bodyState("first")?.text).toBe("First full");
+      expect(t.calls("history.read").some(call => matches(call.args, "first") && call.id !== initial.id)).toBe(false);
+
+      const second = fetch("second");
+      db.history.lead = [candidate("first"), candidate("second")];
+      db.historyRevisions.lead = 3;
+      reader.jumpToEnd();
+      reply(await second, "second", "Second full");
+      await secondBody.promise;
+    } finally { firstBody.dispose(); secondBody.dispose(); model.dispose(); data.stop(); }
   });
 
   it("opens the newest Thread by default and shows only conversation rows", async () => {
