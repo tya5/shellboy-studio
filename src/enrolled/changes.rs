@@ -28,18 +28,11 @@ pub(super) struct Request {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Fact {
-    thread_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    summary: Option<ThreadSummary>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Changes {
     cursor: String,
     reset: bool,
-    threads: Vec<Fact>,
+    reconcile: bool,
+    threads: Vec<ThreadSummary>,
 }
 
 pub(super) async fn handle<O: Owner>(
@@ -117,19 +110,23 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
     if events.changes.len() > LIMIT {
         return Err(StatusCode::BAD_GATEWAY);
     }
+    let mut reconcile = false;
+    let threads = events
+        .changes
+        .into_iter()
+        .filter_map(|change| {
+            let covered = change
+                .summary
+                .filter(|row| row.thread_id == change.thread_id && row.archived_at.is_none());
+            reconcile |= covered.is_none();
+            covered
+        })
+        .collect();
     Ok(Changes {
         cursor: events.change_cursor,
         reset: matches!(events.status, EventsWaitStatus::ResyncRequired),
-        threads: events
-            .changes
-            .into_iter()
-            .map(|change| Fact {
-                summary: change
-                    .summary
-                    .filter(|row| row.thread_id == change.thread_id && row.archived_at.is_none()),
-                thread_id: change.thread_id,
-            })
-            .collect(),
+        reconcile,
+        threads,
     })
 }
 
@@ -191,7 +188,7 @@ mod tests {
     use tokio::sync::Notify;
 
     #[test]
-    fn projection_carries_thread_hints_without_core_flags_or_payloads() {
+    fn projection_reconciles_unknown_membership_without_exposing_keys_or_core_payloads() {
         let reply: EventsWaitResult = serde_json::from_value(json!({
             "status":"changed", "change_cursor":"opaque", "changes":[{"thread_id":"thread", "seq":4}],
             "more":true, "config_changed":true, "index_changed":true, "retention_changed":true,
@@ -200,7 +197,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(project(reply).unwrap()).unwrap(),
             json!({
-                "cursor":"opaque", "reset":false, "threads":[{"thread_id":"thread"}]
+                "cursor":"opaque", "reset":false, "reconcile":true, "threads":[]
             })
         );
     }

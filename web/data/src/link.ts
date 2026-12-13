@@ -3,7 +3,7 @@
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import { fromBridgeError, type OpError } from "./errors";
 import type { ClientFrame, OwnerResponse, ServerFrame } from "./protocol";
-import type { Transport } from "./transport";
+import type { EnrolledChanges, Transport } from "./transport";
 
 /**
  * Calls on the wire at once. Equals the bridge's per-session running bound
@@ -17,6 +17,7 @@ export const MAX_OUTSTANDING = 256;
 export type ConnectionState = "connecting" | "open" | "closed";
 
 export type LinkEvent =
+  | { kind: "enrolled_changes"; changes: EnrolledChanges }
   | { kind: "open" }
   | { kind: "closed" }
   | { kind: "frame"; frame: Exclude<ServerFrame, { t: "result" | "operation_id" }> }
@@ -103,6 +104,7 @@ export class Link {
         this.emit({ kind: "open" });
       },
       onClose: () => this.onClose(),
+      onEnrolledChanges: changes => this.emit({ kind: "enrolled_changes", changes }),
       onInvalidFrame: (reason) => this.emit({ kind: "invalid_frame", reason }),
       onFrame: (frame) => {
         if (frame.t === "result") this.onResult(frame);

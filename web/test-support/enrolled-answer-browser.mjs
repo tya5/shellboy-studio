@@ -85,31 +85,28 @@ try {
     const use = async (node, functionDeclaration, args = []) => {
       const { object } = await cdp("DOM.resolveNode", { backendNodeId: node.backendDOMNodeId });
       const result = await cdp("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration,
-        arguments: args.map(value => ({ value })), returnByValue: true });
+        arguments: args.map(value => ({ value })), returnByValue: true, awaitPromise: true });
       assert(!result.exceptionDetails, result.exceptionDetails?.exception?.description);
       return result.result.value;
     };
     const click = async (role, name, scope = inbox) => use(await wait(name, nodes => {
       const node = find(scope(nodes), role, name);
       return node && !disabled(node) && node;
-    }), "function () { this.click(); }");
-    // Observe the actionable control and click in the same browser callback.
-    // The read gate may otherwise close between an AX snapshot and a CDP click.
-    const sendAnswer = () => evalPage(`new Promise(resolve => {
-      const observer = new MutationObserver(admit);
-      function admit() {
-        const region = [...document.querySelectorAll('section[aria-label]')].find(node =>
-          node.getAttribute('aria-label') === ${JSON.stringify(`Questions and answers on ${endpoint}`)});
-        const send = [...(region?.querySelectorAll('button') ?? [])].find(node =>
-          node.textContent.trim() === 'Send answer' && !node.disabled);
-        if (!send) return;
-        observer.disconnect();
-        send.click();
-        resolve(true);
-      }
-      observer.observe(document, { subtree: true, childList: true, attributes: true });
-      admit();
-    })`);
+    }), `function () {
+      // Honor the enabled-action boundary even if it changes after the AX read.
+      return new Promise(resolve => {
+        const observer = new MutationObserver(admit);
+        const target = this;
+        function admit() {
+          if (target.disabled) return;
+          observer.disconnect();
+          target.click();
+          resolve(true);
+        }
+        observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
+        admit();
+      });
+    }`);
     const button = name => click("button", name);
     const question = name => `${endpoint} ${name}`;
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
@@ -149,7 +146,7 @@ try {
     }`);
     await loseAcknowledgment();
     await enter("Answer from laptop");
-    await sendAnswer();
+    await button("Send answer");
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     assert.equal(await evalPage("window.answerWasSaved"), true);
     const exact = b.call("message", "get", "--message", b.id.question);
@@ -181,7 +178,7 @@ try {
     await wait("second editor reopens without a settled outcome", nodes => editor(nodes) && firstOutcome(nodes).length === 0);
 
     await loseAcknowledgment();
-    await sendAnswer();
+    await button("Send answer");
     await status("Answer not confirmed", nodes => outcome(nodes, second));
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     await status("Sign-in needed");

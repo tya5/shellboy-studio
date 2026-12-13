@@ -11,28 +11,34 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   let sink: TransportHandlers | undefined;
   let watch: AbortController | undefined;
   let cursor: string | undefined;
+  let open = false;
+  const unavailable = (handlers: TransportHandlers, controller: AbortController) => {
+    if (watch !== controller || sink !== handlers) return;
+    open = false;
+    for (const id of reads.keys()) abort(id);
+    handlers.onClose();
+  };
   const follow = async (handlers: TransportHandlers, controller: AbortController) => {
     try {
       while (watch === controller && sink === handlers) {
         const raw = await request("changes", { cursor }, controller.signal) as {
-          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; threads?: { thread_id?: string; summary?: unknown }[] };
+          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; threads?: { thread_id: string }[] };
         } | undefined;
         if (watch !== controller || sink !== handlers) return;
-        if (raw?.owner !== endpoint) return;
+        if (raw?.owner !== endpoint) return unavailable(handlers, controller);
         if (raw.state === "sign_in_needed") { denied(); return; }
         const page = raw.page;
         if (raw.state !== "ready" || typeof page?.cursor !== "string" || !page.cursor || page.cursor.length > 1024
-          || typeof page.reset !== "boolean" || !Array.isArray(page.threads) || page.threads.length > 64
-          || page.threads.some(row => typeof row?.thread_id !== "string" || !row.thread_id || row.thread_id.length > 128)) return;
-        const from = cursor;
+          || typeof page.reset !== "boolean" || typeof page.reconcile !== "boolean" || !Array.isArray(page.threads) || page.threads.length > 64
+          || page.threads.some(row => typeof row?.thread_id !== "string" || !row.thread_id || row.thread_id.length > 128)) return unavailable(handlers, controller);
+        const baseline = cursor === undefined;
         cursor = page.cursor;
-        const ids = page.threads.map(row => row.thread_id!);
-        if (page.reset || !from || ids.length) handlers.onFrame({
-          t: "changed", list: true, config_changed: false, index_changed: page.reset || !from,
-          thread_ids: ids,
-          ...(from && ids.length ? { summaries: { from, to: cursor, changes: page.threads } } : {}),
-        });
+        if (baseline || page.reset || page.reconcile || page.threads.length) {
+          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threads: page.threads });
+        }
       }
+    } catch {
+      unavailable(handlers, controller);
     } finally {
       if (watch === controller) watch = undefined;
     }
@@ -43,6 +49,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     start(handlers) {
       sink = handlers;
       unwatchDenial = request.watchDenial?.(owner => { if (owner === endpoint && sink === handlers) denied(); });
+      open = true;
       handlers.onOpen();
       // The relay never grants the local IPC protocol or a reusable Core read cut.
       handlers.onFrame({ t: "hello", bridge_version: "", owner: { state: "connected", info: {
@@ -58,18 +65,19 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       unwatchDenial?.();
       unwatchDenial = undefined;
       for (const id of reads.keys()) abort(id);
-      handlers?.onClose();
+      if (open) handlers?.onClose();
+      open = false;
     },
     send(frame: ClientFrame) {
       const handlers = sink;
-      if (!handlers) return false;
+      if (!handlers || !open) return false;
       if (frame.t === "watch") {
         if (!frame.list && frame.thread_ids.length === 0) {
           watch?.abort();
           watch = undefined;
         } else if (!watch) {
           watch = new AbortController();
-          void follow(handlers, watch).catch(() => {});
+          void follow(handlers, watch);
         }
         return true;
       }

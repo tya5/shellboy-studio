@@ -15,6 +15,7 @@ async function fixture() {
   const budget = new RetainedBudget();
   let failHistory = false, revoked = false, revision = 1;
   const model = new OwnerSwitch(budget, async (path, args) => {
+    if (path === "changes") return new Promise(() => {});
     if (path === "owner") return { owner: owner.endpoint };
     if (revoked && path === "history" && "thread_id" in args && args.thread_id === "first")
       return { owner: owner.endpoint, state: "sign_in_needed" };
@@ -114,7 +115,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
   "zero returned rows with Core total $total publish Empty=$empty", async ({ total, empty }) => {
     let deliver!: (reply: unknown) => void;
     const held = new Promise(resolve => { deliver = resolve; });
-    const model = new OwnerSwitch(new RetainedBudget(), async path => path === "owner" ? { owner: owner.endpoint } : path === "thread-list" ? page("first") : held);
+    const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "owner" ? { owner: owner.endpoint } : path === "thread-list" ? page("first") : held);
     const { session: { data, historyView }, demand } = await openSection(model);
     const listed = signalArrival(() => data.threadList.value.items.find(row => row.thread_id === "first"));
     const accepted = signalArrival(() => historyView.value.loaded ? historyView.value : undefined);
@@ -132,6 +133,7 @@ test.each([{ total: 0, empty: true }, { total: 3, empty: false }])(
 test("awaiting observers share one enrolled cut, and only that cut authorizes its exact History", async () => {
   let unavailable = false, revalidated = false, resumedOld = false, openingLater = false;
   const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+    if (path === "changes") return new Promise(() => {});
     if (path === "owner") return { owner: owner.endpoint };
     if (path === "history" && "thread_id" in args) {
       if (openingLater && args.thread_id === "ordinary") resumedOld = true;
@@ -186,6 +188,7 @@ test("awaiting observers share one enrolled cut, and only that cut authorizes it
 
 test("the exact target title follows the list that admitted navigation", async () => {
   const model = new OwnerSwitch(new RetainedBudget(), async (path, args) => {
+    if (path === "changes") return new Promise(() => {});
     if (path === "owner") return { owner: owner.endpoint };
     if (path === "history") return history("shared");
     if (path === "thread-list") return reply({ limit: 50, filters: {}, items: [
@@ -213,7 +216,7 @@ test("the exact target title follows the list that admitted navigation", async (
 
 
 test("an admitted list Thread selects its exact owner and History together", async () => {
-  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "owner" ? { owner: owner.endpoint }
+  const model = new OwnerSwitch(new RetainedBudget(), async path => path === "changes" ? new Promise(() => {}) : path === "owner" ? { owner: owner.endpoint }
     : path === "thread-list" ? page("first") : history("first"));
   await model.discover();
   model.enableAwaiting(model.remote.peek()!);

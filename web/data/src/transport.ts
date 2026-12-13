@@ -2,7 +2,10 @@
 // of the desktop app implements the same `Transport` interface.
 import { parseServerFrame, type ClientFrame, type ServerFrame } from "./protocol";
 
+export type EnrolledChanges = { baseline: boolean; reset: boolean; reconcile: boolean; threads: readonly { thread_id: string }[] };
+
 export interface TransportHandlers {
+  onEnrolledChanges?(changes: EnrolledChanges): void;
   onOpen(): void;
   onFrame(frame: ServerFrame): void;
   onClose(): void;
