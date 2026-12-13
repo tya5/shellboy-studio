@@ -1,11 +1,10 @@
 import type { ThreadSummary } from "./protocol";
 
 export const ACTIVE_LIMIT = 200;
-export type ActiveRow = ThreadSummary & { active: boolean };
 export type ProvedActiveRow = { row: ThreadSummary; seq: number };
 export type ActiveFact = { id: string; seq: number; active?: boolean; unchanged?: boolean; row?: ThreadSummary };
 export type ActivePage = { from: number; to: number; facts: readonly ActiveFact[] };
-export type ActiveBaseline = { coverage: "incomplete" } | { coverage: "complete"; items: ActiveRow[]; change_cursor: string };
+export type ActiveBaseline = { coverage: "incomplete" } | { coverage: "complete"; at: number; rows: ProvedActiveRow[] };
 
 // Interpret only the pinned Core cursor version; the browser never mints a cursor.
 export function activePosition(token: string, instance: string): number | undefined {
