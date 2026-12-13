@@ -25,7 +25,7 @@ import { loadPrefs, savePrefs } from "../../../ui-core/src/prefs";
 import { DESIGNS } from "../../registry";
 import { App, SidebarOccurrenceNode } from "../screens/App";
 import { projectThread } from "../../../ui-core/src";
-import { AppSidebarOccurrence, sidebarLinkId } from "../screens/AppFrame";
+import { AppSidebarBand, AppSidebarOccurrence, sidebarLinkId } from "../screens/AppFrame";
 import { SettingsView } from "../screens/SettingsView";
 import { StatusMark } from "../system/components/StatusMark";
 import { ThreadGroup } from "../system/components/ThreadGroup";
@@ -35,6 +35,25 @@ const press = (target: HTMLElement, key: string) => target.dispatchEvent(new Key
 
 const pageCalls = (transport: FakeTransport) => transport.calls("thread.list")
   .filter(call => !(call.args as { count_only?: boolean }).count_only);
+
+it("labels the All fold with partial Active coverage without adding prose to the heading", () => {
+  const host = document.createElement("div");
+  const t = translator("en");
+  const label = t("sidebar.all");
+  const collapse = t("sidebar.collapseGroup", { name: label });
+  const draw = (partial: boolean) => act(() => render(<AppSidebarBand label={label} count="3" loading={false}
+    partial={partial} open onFold={() => {}} t={t} />, host));
+  const heading = () => host.querySelector("button")!;
+  try {
+    draw(false);
+    expect(buttonAccessibleName(heading())).toBe(collapse);
+    draw(true);
+    expect(buttonAccessibleName(heading())).toContain(t("threads.activePartial"));
+    expect(heading().textContent).not.toContain(t("threads.activePartial"));
+    draw(false);
+    expect(buttonAccessibleName(heading())).toBe(collapse);
+  } finally { act(() => render(null, host)); }
+});
 
 it("keeps theme choices in Appearance, not the header or its quick settings", async () => {
   const f = await fixtureModel({ route: "settings" });
