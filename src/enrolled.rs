@@ -1,5 +1,6 @@
 //! One opt-in Studio-to-Studio session. Neither bridge persists remote facts.
 mod answer;
+mod changes;
 mod grant;
 use crate::{
     auth,
@@ -36,6 +37,7 @@ const HISTORY: &str = "/enrolled-read/window";
 #[derive(Default)]
 pub(crate) struct Enrolled {
     issuer: Option<Mutex<Slot>>,
+    revoked: tokio::sync::watch::Sender<()>,
     upstream: Option<Upstream>,
 }
 
@@ -55,6 +57,7 @@ impl Enrolled {
     pub(crate) fn new(issuer: bool, upstream: Option<&str>) -> Result<Self, String> {
         Ok(Self {
             issuer: issuer.then(Mutex::default),
+            revoked: tokio::sync::watch::channel(()).0,
             upstream: upstream.map(Upstream::new).transpose()?,
         })
     }
@@ -131,6 +134,12 @@ pub(crate) fn routes<O: Owner>(
                 "/enrolled-read/thread-list",
                 post(thread_list::<O>).layer(DefaultBodyLimit::max(4096)),
             );
+    }
+    if enrolled.issuer.is_some() || enrolled.upstream.is_some() {
+        router = router.route(
+            changes::PATH,
+            post(changes::handle::<O>).layer(DefaultBodyLimit::max(4096)),
+        );
     }
     answer::routes(router, enrolled)
 }
@@ -234,14 +243,20 @@ async fn revoke<O: Owner>(
     headers: HeaderMap,
 ) -> Result<StatusCode, StatusCode> {
     person(&state, &headers)?;
-    *state
+    let mut slot = state
         .enrolled
         .issuer
         .as_ref()
         .expect("issuer route")
         .lock()
-        .await = Slot::Empty;
+        .await;
+    revoke_slot(&state.enrolled, &mut slot);
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn revoke_slot(enrolled: &Enrolled, slot: &mut Slot) {
+    *slot = Slot::Empty;
+    enrolled.revoked.send_replace(());
 }
 
 async fn redeem<O: Owner>(

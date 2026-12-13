@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+import "@preact/signals";
+import { act } from "preact/test-utils";
+import { expect, it } from "vitest";
+import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
+import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
+import { RetainedBudget } from "../../../data/src/retained-budget";
+import { render } from "../../../test/mounted-render";
+import { signalArrival } from "../../../test-support/signal-arrival";
+import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import { EnrolledInbox } from "../screens/EnrolledInbox";
+
+it("updates only the enrolled Inbox after an uncovered change and stops on denial", async () => {
+  const endpoint = "https://remote.example";
+  const reserve = () => {
+    type Release = (reply: unknown) => void;
+    let arrive!: (value: { release: Release; signal?: AbortSignal }) => void;
+    const arrival = new Promise<{ release: Release; signal?: AbortSignal }>(resolve => { arrive = resolve; });
+    return { arrival, admit: (signal?: AbortSignal) => new Promise<unknown>(release => arrive({ release, signal })) };
+  };
+  const firstChanges = reserve(), change = reserve(), denial = reserve();
+  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", denial]]);
+  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve();
+  let questions = firstQuestions;
+  const denials = new Set<(owner: string) => void>();
+  const request: EnrolledRequest = async (path, body, signal) => {
+    if (path === "owner") return { owner: endpoint };
+    const { cursor } = body as { cursor?: string };
+    if (path === "changes") return changes.get(cursor)?.admit(signal);
+    if (path === "questions" && cursor === undefined) return questions.admit(signal);
+  };
+  request.watchDenial = notify => { denials.add(notify); return () => { denials.delete(notify); }; };
+  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  await owners.discover();
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), request, owner => { for (const notify of denials) notify(owner); }, () => "");
+  const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
+  const reply = (items: unknown[]) => ({ owner: endpoint, state: "ready", result: {
+    grant: "a".repeat(64), instance: "remote-instance", epoch: "remote-instance.1", items, next_cursor: null,
+  } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const published = signalArrival(() => answers.state.value?.items.some(row => row.message_id === "question") ? true : undefined);
+  const retired = signalArrival(() => owners.signInNeeded.value ? true : undefined);
+  try {
+    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" />, host); });
+    await act(async () => {
+      const section = host.querySelector("details")!;
+      section.open = true;
+      section.dispatchEvent(new Event("toggle"));
+    });
+    const first = await firstQuestions.arrival;
+    questions = baselineQuestions;
+    await act(async () => {
+      first.release(reply([]));
+      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, threads: [] }));
+    });
+    const baseline = await baselineQuestions.arrival;
+    await act(async () => {
+      baseline.release(reply([]));
+    });
+    questions = revisedQuestions;
+    await act(async () => {
+      (await change.arrival).release(ready({ cursor: "next", reset: false, threads: [{ thread_id: "new-thread" }] }));
+      (await revisedQuestions.arrival).release(reply([{ thread_id: "new-thread", message_id: "question", excerpt: "Question from remote", text_answer: true }]));
+      await published.promise;
+    });
+    expect(host.textContent).toContain("Question from remote");
+    await act(async () => {
+      (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" });
+      await retired.promise;
+    });
+    expect(host.textContent).not.toContain("Question from remote");
+    expect(owners.session.peek()).toBeUndefined();
+  } finally {
+    published.dispose(); retired.dispose();
+    await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
+    host.remove();
+  }
+});
