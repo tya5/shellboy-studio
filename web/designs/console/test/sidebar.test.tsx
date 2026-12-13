@@ -113,8 +113,10 @@ it("renders the covered header image while the independent detail read is held",
     expect(mainTitle(before.title)).toBe(true);
     const changed = signalArrival(() => f.model.selectedRow.value?.summary.title === after.title ? true : undefined);
     const nextDetail = f.t.request("thread.get", detail);
-    const snapshot = new Set(f.t.calls("thread.list").filter(exact));
+    const older = f.t.request("thread.list", exact);
+    const olderRead = f.data.readActiveRows([before.thread_id]);
     try {
+      const old = await older;
       await act(async () => {
         f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
           summaries: { from: "before", to: "after", changes: [{ thread_id: before.thread_id, summary: after }] } });
@@ -128,7 +130,10 @@ it("renders the covered header image while the independent detail read is held",
         const call = await nextDetail;
         await act(async () => { f.t.ok(call.id, { ...initial, model: "Updated Model" }); await accepted.promise; });
       } finally { accepted.dispose(); }
-      expect(f.t.calls("thread.list").filter(call => exact(call) && !snapshot.has(call)).map(call => call.args)).toEqual([]);
+      await act(async () => {
+        f.t.ok(old.id, { items: [before], change_cursor: "before" });
+        await olderRead;
+      });
       expect(mainTitle(after.title)).toBe(true);
     } finally { changed.dispose(); }
   } finally {
