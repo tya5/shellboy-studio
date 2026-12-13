@@ -18,7 +18,7 @@ def main():
         core.chmod(0o755)
         services = root / "services"
         (services / "bin").mkdir(parents=True)
-        for name in ("shellboy-acp", "shellboy-editor", "shellboy-mcp", "shellboy-extra"):
+        for name in ("shellboy-acp", "shellboy-editor", "shellboy-mcp", "shellboy-path-picker", "shellboy-extra"):
             path = services / "bin" / name
             path.write_bytes(b"synthetic service")
             path.chmod(0o755)
@@ -31,17 +31,14 @@ def main():
         assert (appdir / "shellboy-studio.png").read_bytes() == package["BRAND_ICON"].read_bytes()
         assert (appdir / "usr/bin/shellboy-studio-desktop").read_bytes() == studio.read_bytes()
         assert (appdir / "usr/bin/shellboy").read_bytes() == core.read_bytes()
-        for name in ("shellboy-acp", "shellboy-editor", "shellboy-mcp"):
+        for name in ("shellboy-acp", "shellboy-editor", "shellboy-mcp", "shellboy-path-picker"):
             assert (appdir / "usr/bin" / name).is_file()
         assert (appdir / "usr/recipes/fixture/SKILL.md").is_file()
-        missing = root / "missing-services"
-        (missing / "bin").mkdir(parents=True)
-        (missing / "bin/shellboy-acp").write_bytes(b"only one tool")
-        (missing / "LICENSE").write_text("fixture license", encoding="utf-8")
+        (services / "bin/shellboy-path-picker").unlink()
         try:
-            package["app_dir"](root / "bad", studio, core, missing)
-        except ValueError:
-            pass
+            package["app_dir"](root / "bad", studio, core, services)
+        except ValueError as error:
+            assert "shellboy-path-picker" in str(error)
         else:
             raise AssertionError("incomplete service bundle accepted")
     assert package["artifact_name"]("v1.2.3") == "shellboy-studio-desktop-v1.2.3-x86_64.AppImage"
