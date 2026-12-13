@@ -17,12 +17,12 @@ describe("bounded conversation work", () => {
     expect(regions.coverage).toBe("partial");
   });
 
-  it("qualifies a cursorless cut only after active shell membership can be classified", () => {
+  it("does not qualify a cursorless cut against missing or lagging Run detail", () => {
     const page = { items: [{ kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
     expect(workRegions(undefined, undefined, new Map()).coverage).toBe("unobserved");
     expect(workRegions(page, undefined, new Map())).toMatchObject({ running: [], coverage: "partial" });
     expect(workRegions(page, "r", new Map())).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
-    expect(workRegions(page, "other", new Map())).toMatchObject({ running: [], coverage: "complete" });
+    expect(workRegions(page, "previous-run", new Map())).toMatchObject({ running: [], coverage: "partial" });
     expect(workRegions({ items: [], next_cursor: "more" }, "r", new Map()).coverage).toBe("partial");
   });
 
