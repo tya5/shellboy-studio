@@ -31,6 +31,7 @@ it.each([true,false])('shows inherited output in Thread Settings with capability
 
 it('routes readback to the existing editor and sends an explicit title reset only from Rename', async () => {
  const r = await fixtureModel({capabilities:['thread.settings'], configure(db) {
+  db.threads.lead = { ...db.threads.lead!, title: 'Saved title' };
   Object.assign(db.details.lead!, { title:'Saved title', connection:'proxy', model:'fixture-model', effort:'high' });
  }});
  const host = document.createElement('div'); document.body.append(host);
@@ -67,6 +68,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   await act(async () => { r.t.ok(pending.id,accepted); });
   await act(async () => {
    r.db.details.lead = accepted;
+   r.db.threads.lead = { ...r.db.threads.lead!, title: accepted.title };
    r.t.push({ t:'changed',thread_ids:['lead'],list:false,config_changed:false });
    await settle(r.t,r.db);
   });
