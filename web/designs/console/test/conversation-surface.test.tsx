@@ -1,3 +1,4 @@
+import { WINDOW_NODES } from "../../../ui-core/src/window";
 import { ViewportPlanner } from "../../../ui-core/src/viewport-planner";
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals-core";
@@ -190,13 +191,18 @@ it("renders no selection, loading, and unsupported History without a fallback re
 
 it("shows the destination's saved History without a previous Thread's live text or a scope diagnostic", async () => {
   const f = await fixtureConversation({ nodes: [{ node_id: "lead-message", kind: "user", excerpt: "Source saved message" }], ownerResponds: () => true });
-  const shown = async (message: string) => {
-    const publication = domPublication(host, () => host.textContent?.includes(message) === true);
+  const shown = async (message: string, without?: string) => {
+    const publication = domPublication(host, () => host.textContent?.includes(message) === true
+      && (without === undefined || !host.textContent.includes(without)));
     try { await publication.promise; } finally { publication.dispose(); }
   };
   try {
     f.db.details.child = details("child", { title: "Destination Thread" });
-    f.db.history.child = [{ node_id: "child-message", kind: "user", excerpt: "Destination saved message" }];
+    const tailText = "Destination latest message", olderText = "Destination older message";
+    f.db.history.child = Array.from({ length: 3 * WINDOW_NODES }, (_, ordinal) => ({
+      node_id: `child-${ordinal}`, kind: "user", excerpt: ordinal === 0 ? olderText
+        : ordinal === 3 * WINDOW_NODES - 1 ? tailText : `Saved message ${ordinal}`,
+    }));
     act(() => render(<CurrentSavedView fixture={f} />, host));
     await shown("Source saved message");
     act(() => f.t.push({ t: "live", thread_id: "lead", attempt_id: "lead-live", gap: false,
@@ -205,11 +211,31 @@ it("shows the destination's saved History without a previous Thread's live text 
 
     const destination = f.t.request("history.window", call => (call.args as { thread_id: string }).thread_id === "child");
     act(() => f.model.openThread("child"));
-    const call = await destination;
-    const reply = f.db.answer(call);
-    if (!reply.ok) throw new Error(`Destination History fixture failed: ${reply.code}`);
-    act(() => f.t.ok(call.id, reply.result));
-    await shown("Destination saved message");
+    const deliver = async (request: typeof destination) => {
+      const call = await request;
+      const reply = f.db.answer(call);
+      if (!reply.ok) throw new Error(`Destination History fixture failed: ${reply.code}`);
+      act(() => f.t.ok(call.id, reply.result));
+    };
+    await deliver(destination);
+    await shown(tailText);
+    const reader = f.model.longReader.value!;
+    for (const ordinal of [WINDOW_NODES, 0]) {
+      const earlier = f.t.request("history.window", call => {
+        const args = call.args as { thread_id: string; ordinal?: number };
+        return args.thread_id === "child" && args.ordinal === ordinal;
+      });
+      act(() => reader.requestOlder());
+      await deliver(earlier);
+      await shown(ordinal === 0 ? olderText : `Saved message ${ordinal}`);
+    }
+    // Navigate to the oldest loaded page and let the normal budget evict the cold tail.
+    act(() => {
+      reader.view(0, 1, false);
+      const budget = f.data.retainedBudget;
+      budget.setLimit(budget.usage.peek().pinned);
+    });
+    await shown(olderText, tailText);
     expect(host.textContent).not.toContain("Source live text");
     expect(host.textContent).not.toContain("scope-qualification-rejected");
     expect(host.textContent).not.toContain("CLIENT:");
