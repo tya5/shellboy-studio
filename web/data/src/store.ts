@@ -1,6 +1,6 @@
 import { activePosition, applyActivePage, type ActivePage, type ActiveRow } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
-import { acceptSummaryImage, summaryImages, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
+import { acceptSummaryImage, summaryImages, summaryRange, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
 import { PageRun } from "./page-run";
 import { ThreadPanelReads } from "./thread-panel-reads";
@@ -410,7 +410,7 @@ export class ShellboyData {
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
   private readonly pinnedPages = this.makeListPages(this.pinnedCut, filter => listArgs({ ...filter, archived: "exclude", tags: [...(filter.tags ?? []), "pin"] }));
-  private activeFlight?: { cancel: Cancel; pages: ActivePage[]; size: number; lost: boolean };
+  private activeFlight?: { cancel: Cancel; pages: ActivePage[]; size: number; through: number; unfenced: boolean };
   private activeAt?: number;
   private readonly activeThreadIdsSig = signal<readonly string[]>([]);
   readonly activePartial = signal(false);
@@ -1420,7 +1420,7 @@ export class ShellboyData {
     flight?.cancel.cancel();
   }
 
-  private publishActive(at: number, cursor: string, instance: string, ids: ReadonlySet<string>, rows: readonly ActiveRow[]): boolean {
+  private publishActive(at: number, cursor: string, instance: string, ids: ReadonlySet<string>, rows: readonly ActiveRow[], complete = true): boolean {
     return batch(() => {
       const epoch = this.readQualificationEpoch;
       const generation = this.listFactGeneration;
@@ -1431,14 +1431,19 @@ export class ShellboyData {
         const fence = existing.exact?.fence;
         return fence?.epoch === epoch && (activePosition(fence.cursor, instance) ?? at) < at;
       });
-      const release = eligible.map(row => this.retainedRows.pin(row.thread_id));
+      // A membership bit is not a row. Hold all candidates through admission so
+      // an independently accepted row cannot be evicted between the check and cut.
+      const offered = new Set(eligible.map(row => row.thread_id));
+      if ([...ids].some(id => !offered.has(id) && !this.threadRowsSig.peek().has(id))) return false;
+      const release = [...ids].map(id => this.retainedRows.pin(id));
       try {
         const receipt = { generation, sequence: ++this.exactReadSequence, fence: { epoch, cursor } };
         if (!this.admitThreadFacts(eligible.map(({ active: _active, ...row }) => [row.thread_id, row] as const), receipt)) return false;
-        this.activeAt = at;
+        if ([...ids].some(id => !this.threadRowsSig.peek().has(id))) return false;
+        this.activeAt = complete ? at : undefined;
         const current = this.activeThreadIdsSig.peek();
         if (ids.size !== current.length || current.some(id => !ids.has(id))) this.activeThreadIdsSig.value = [...ids];
-        this.activePartial.value = false;
+        this.activePartial.value = !complete;
         this.pinRows();
         return true;
       } finally { for (const close of release) close(); }
@@ -1449,17 +1454,25 @@ export class ShellboyData {
     if (!this.listRefs || this.authorizeEachRead || !this.canRead() || (raw === undefined && !hinted.length)) return;
     const owner = this.session.peek().owner;
     if (owner.state !== "connected" || !owner.info.instance_id) return;
+    const range = summaryRange(raw);
+    const from = range && activePosition(range.from, owner.info.instance_id);
+    const to = range && activePosition(range.to, owner.info.instance_id);
+    const through = from !== undefined && to !== undefined && from < to ? to : undefined;
     const page = summaryImages(raw, hinted)?.activePage;
     const flight = this.activeFlight;
     if (flight) {
-      // At most one wait page worth of evidence can race the baseline reply.
-      if (!flight.lost && page && flight.size + Math.max(1, page.facts.length) <= 64) {
+      if (through === undefined) flight.unfenced = true;
+      else flight.through = Math.max(flight.through, through);
+      // Retain at most one wait page of facts. The high-water mark still lets
+      // a newer baseline cover evidence that did not fit or failed decoding.
+      if (page && flight.size + Math.max(1, page.facts.length) <= 64) {
         flight.pages.push(page);
         flight.size += Math.max(1, page.facts.length);
-      } else flight.lost = true;
+      }
       return;
     }
     const at = this.activeAt;
+    if (through !== undefined && at !== undefined && through <= at) return;
     if (page && at !== undefined) {
       const next = applyActivePage(new Set(this.activeThreadIdsSig.peek()), at, page, owner.info.instance_id);
       if (next && (next.at === at || this.publishActive(next.at, page.to, owner.info.instance_id, next.ids, next.rows))) return;
@@ -1467,16 +1480,17 @@ export class ShellboyData {
     // Incomplete is not an invitation to retry on every later hint.
     if (at !== undefined || !this.activePartial.peek()) {
       this.activeAt = undefined;
+      this.activePartial.value = true;
       void this.refresher.request("active");
     }
   }
 
-  private async readActive(onSent: () => void): Promise<void> {
+  private async readActive(onSent: () => void, mayRecover = true): Promise<void> {
     const owner = this.session.peek().owner;
     if (!this.listRefs || this.authorizeEachRead || !this.canRead() || owner.state !== "connected" || !owner.info.instance_id) return;
     const instance = owner.info.instance_id;
     const epoch = this.readQualificationEpoch;
-    const flight: NonNullable<typeof this.activeFlight> = { cancel: new Cancel(), pages: [], size: 0, lost: false };
+    const flight: NonNullable<typeof this.activeFlight> = { cancel: new Cancel(), pages: [], size: 0, through: 0, unfenced: false };
     this.activeFlight = flight;
     const out = await this.operations.threadActive(instance, { onSent, cancel: flight.cancel });
     if (this.activeFlight !== flight || epoch !== this.readQualificationEpoch) return;
@@ -1492,19 +1506,23 @@ export class ShellboyData {
     const rows = new Map(out.value.items.map(row => [row.thread_id, row]));
     for (const page of flight.pages) {
       const next = applyActivePage(ids, at, page, instance);
-      if (!next) { flight.lost = true; break; }
+      if (!next) break;
+      const supplied = new Set(next.rows.map(row => row.thread_id));
+      if ([...next.ids].some(id => !supplied.has(id) && !rows.has(id) && !this.threadRowsSig.peek().has(id))) break;
       if (next.at > at) cursor = page.to;
       at = next.at;
       ids = next.ids;
       for (const row of next.rows) rows.set(row.thread_id, row);
     }
-    if (flight.lost) {
-      this.activeAt = undefined;
-      void this.refresher.requestFresh("active");
-    } else if (!this.publishActive(at, cursor, instance, ids, [...rows.values()].filter(row => ids.has(row.thread_id)))) {
+    // Publish the baseline and any proved extension even if the rest of the
+    // stream is uncertain. An unmatched envelope or unfenced hint can cover
+    // a later commit; coalesce all such evidence into one recovery, never a loop.
+    const complete = !flight.unfenced && at >= flight.through;
+    if (!this.publishActive(at, cursor, instance, ids, [...rows.values()].filter(row => ids.has(row.thread_id)), complete)) {
       this.activeAt = undefined;
       this.activePartial.value = true;
     }
+    if (!complete && mayRecover && epoch === this.readQualificationEpoch) await this.readActive(onSent, false);
   }
 
   /** Derive one charged read set from the Inbox owners' accepted pages. */

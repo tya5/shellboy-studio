@@ -536,40 +536,66 @@ describe("resync, restart and loss", () => {
       expect(data.activeThreadIds.value).toEqual(["entrant"]);
       expect(data.threadRows.value.get("entrant")?.title).toBe(entered.title);
       push(6, 7, []);
-      push(7, 9, [{ thread_id: "entrant", seq: 8, active_unchanged: true }, { thread_id: "settled", seq: 9, active: true }]);
+      push(7, 9, [{ thread_id: "entrant", seq: 8, active_unchanged: true }, { thread_id: "settled", seq: 9, summary: { ...settled, active: true } }]);
       expect(data.activeThreadIds.value).toEqual(["entrant", "settled"]);
       push(9, 10, [{ thread_id: "entrant", seq: 10, summary: { ...entered, activity: "running", active: false } }]);
       expect(data.activeThreadIds.value).toEqual(["settled"]);
-      expect(t.calls("thread.active")).toHaveLength(1);
-      expect(t.calls("thread.list").some(call => (call.args as ThreadListArgs).archived === "include")).toBe(false);
+      expect(data.activePartial.value).toBe(false);
+      expect(data.threadRows.value.get("entrant")?.title).toBe(entered.title);
     } finally { list.close(); data.stop(); }
   });
 
-  it("retains the accepted Active cut on incomplete recovery, then accepts fenced zero on resync", async () => {
+  it("rebaselines a membership-only entrant with no display row, not an exact hydration", async () => {
     const { t, data, db } = await setup();
     respondAsOwner(t, db, call => call.command !== "thread.active");
     const initial = t.request("thread.active", () => true);
     const list = data.trackThreadList();
+    const visible = (id: string) => signalArrival(() => data.activeThreadIds.value.includes(id) ? data.threadRows.value.get(id) : undefined);
+    const member = visible("member"), entrant = visible("entrant");
     try {
-      const member = summary("member", { activity: "idle" });
-      t.ok((await initial).id, activeBaseline([member], 3));
-      await flush();
-      expect(data.activeThreadIds.value).toEqual(["member"]);
+      t.ok((await initial).id, activeBaseline([summary("member")], 3));
+      await member.promise;
       const recovery = t.request("thread.active", () => true);
-      t.push({ t: "changed", config_changed: false, thread_ids: ["member"], list: false });
-      t.ok((await recovery).id, { coverage: "incomplete" });
-      await flush();
+      t.push({ t: "changed", config_changed: false, thread_ids: ["entrant"], list: false,
+        summaries: { from: activeCursor(3), to: activeCursor(4), changes: [{ thread_id: "entrant", seq: 4, active: true }] } });
+      const held = await recovery;
       expect(data.activeThreadIds.value).toEqual(["member"]);
       expect(data.activePartial.value).toBe(true);
+      expect(data.threadRows.value.get("entrant")).toBeUndefined();
+      t.ok(held.id, activeBaseline([summary("member"), summary("entrant")], 4));
+      expect((await entrant.promise).title).toBe(summary("entrant").title);
+      expect(data.activePartial.value).toBe(false);
+    } finally { member.dispose(); entrant.dispose(); list.close(); data.stop(); }
+  });
+
+  it("publishes a racing baseline despite an unfenced hint, then accepts fenced zero on resync", async () => {
+    const { t, data, db } = await setup();
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const initial = t.request("thread.active", () => true);
+    const list = data.trackThreadList();
+    const member = signalArrival(() => data.activeThreadIds.value.includes("member") ? data.threadRows.value.get("member") : undefined);
+    let published = false;
+    const zero = signalArrival(() => !data.activePartial.value && !data.activeThreadIds.value.length && published ? true : undefined);
+    try {
+      const held = await initial;
+      const recovery = t.request("thread.active", () => true);
       t.push({ t: "changed", config_changed: false, thread_ids: ["member"], list: false });
-      expect(t.calls("thread.active")).toHaveLength(2);
+      t.ok(held.id, activeBaseline([summary("member")], 3));
+      await member.promise;
+      published = true;
+      expect(data.activePartial.value).toBe(true);
+      const rebaseline = await recovery;
+      t.push({ t: "changed", config_changed: false, thread_ids: ["member"], list: false });
+      expect(data.activeThreadIds.value).toEqual(["member"]);
+      const latest = signalArrival(() => data.activeThreadIds.value.includes("latest") ? true : undefined);
+      t.ok(rebaseline.id, activeBaseline([summary("latest")], 5));
+      try { await latest.promise; } finally { latest.dispose(); }
+      expect(data.activePartial.value).toBe(true);
       const replacement = t.request("thread.active", () => true);
       t.push({ t: "resync" });
       t.ok((await replacement).id, activeBaseline([], 8));
-      await flush();
-      expect(data.activeThreadIds.value).toEqual([]);
-      expect(data.activePartial.value).toBe(false);
-    } finally { list.close(); data.stop(); }
+      await zero.promise;
+    } finally { member.dispose(); zero.dispose(); list.close(); data.stop(); }
   });
 
   it("reconciles a held ordinary page without publishing its stale row", async () => {
@@ -578,12 +604,14 @@ describe("resync, restart and loss", () => {
     const idle = summary("lead", { title: "Exact title", activity: "idle" });
     db.threads.lead = running;
     respondAsOwner(t, db);
+    const active = t.request("thread.active", () => true);
     const initial = reserveIndex(t, "main");
     const list = data.trackThreadList();
     const accepted = new Set<string>();
     const observe = effect(() => { for (const row of data.threadList.value.items) accepted.add(row.title!); });
     const current = signalArrival(() => data.threadList.value.items[0]?.title === idle.title ? true : undefined);
     try {
+      t.ok((await active).id, activeBaseline([], 0));
       const held = await initial;
       const reconcile = reserveIndex(t, "main");
       db.threads.lead = idle;
