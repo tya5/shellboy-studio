@@ -88,9 +88,9 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
   }
 });
 
-it("renders the covered header image while the independent detail read is held", async () => {
-  const before = summary("lead", { title: "Header before", cwd: "/work/before" });
-  const after = { ...before, title: "Header from image", cwd: "/work/after" };
+it("updates joined header images and reads details only on a moved revision or config change", async () => {
+  const before = summary("lead", { title: "Header before", cwd: "/work/before", detail_revision: 0 });
+  const after = { ...before, title: "Header from image", cwd: "/work/after", detail_revision: 1 };
   const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
     && (call.args as ThreadListArgs).thread_ids?.includes(before.thread_id) === true;
   const detail = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.get"
@@ -133,6 +133,34 @@ it("renders the covered header image while the independent detail read is held",
         await olderRead;
       });
       expect(mainTitle(after.title)).toBe(true);
+      const renamed = { ...after, title: "Another joined title" };
+      const rename = signalArrival(() => f.model.selectedRow.value?.summary.title === renamed.title ? true : undefined);
+      let unexpected = false;
+      const answer = f.db.answer;
+      f.db.answer = call => {
+        if (detail(call)) unexpected = true;
+        return answer(call);
+      };
+      try {
+        await act(async () => {
+          f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
+            summaries: { from: "after", to: "renamed", changes: [{ thread_id: before.thread_id, summary: renamed }] } });
+          await rename.promise;
+        });
+        expect(mainTitle(renamed.title)).toBe(true);
+        expect(unexpected).toBe(false);
+        expect(f.model.details.value?.model).toBe("Updated Model");
+      } finally { rename.dispose(); f.db.answer = answer; }
+      const configDetail = f.t.request("thread.get", detail);
+      const effective = signalArrival(() => f.model.details.value?.model === "Effective Model" ? true : undefined);
+      try {
+        await act(async () => {
+          f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [] });
+          f.t.ok((await configDetail).id, { ...initial, model: "Effective Model" });
+          await effective.promise;
+        });
+        expect(mainTitle(renamed.title)).toBe(true);
+      } finally { effective.dispose(); }
     } finally { changed.dispose(); }
   } finally {
     row.dispose();
