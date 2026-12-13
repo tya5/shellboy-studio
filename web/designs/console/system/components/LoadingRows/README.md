@@ -12,3 +12,5 @@
 A section or page action keeps its action label while a read runs (for example "Refresh", never "Reading"): disable it and put a `role="status"` line such as "Reading…" in `type-caption` `muted` beside it.
 
 Styles: style.css in this directory
+
+`LoadingCount rowPlaceholder` reuses the skeleton surface for a short decorative line inside an indented Thread placeholder (#451); use the default count variant for numeric counters.

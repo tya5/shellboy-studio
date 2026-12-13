@@ -5,6 +5,7 @@ import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
 import type { ComponentChildren, ComponentProps, JSX } from "preact";
 import { Button } from "../Button";
+import { LoadingCount } from "../LoadingRows";
 import { ListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
 
@@ -13,6 +14,10 @@ const threadItemDepthClass = (depth: number) => `thread-item-depth-${Math.min(de
 type ContinuationProps = Omit<Extract<ComponentProps<typeof Button>, { href?: never }>, "class" | "role" | "variant">;
 export function ThreadItemContinuation({ depth, ...props }: ContinuationProps & { depth: number }) {
   return <Button {...props} variant="list-action" role="treeitem" class={`thread-tree-continuation ${threadItemDepthClass(depth)}`} />;
+}
+
+export function ThreadItemLoadingRows({ depth, rows }: { depth: number; rows: number }) {
+  return <div aria-hidden="true">{Array.from({ length: rows }, (_, i) => <div key={i} class={`thread-loading-skeleton ${threadItemDepthClass(depth)}`}><LoadingCount rowPlaceholder /></div>)}</div>;
 }
 
 export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: JSX.MouseEventHandler<HTMLAnchorElement>; menu?: { label: string; entries: MenuEntry[] } }) {
@@ -41,4 +46,8 @@ export function ThreadItem(props: { href: string; linkId?: string; shellLeading?
       if (!fold?.onToggle || (event.key !== "ArrowLeft" && event.key !== "ArrowRight") || (event.key === "ArrowRight") === fold.open) return;
       event.preventDefault(); fold.onToggle(event.key === "ArrowRight");
     }}>{link}{props.group}</div>;
+}
+
+export function ThreadItemLoadingAnnouncement({ message }: { message: string }) {
+  return <div class="thread-loading-announcement" aria-live="polite">{message}</div>;
 }

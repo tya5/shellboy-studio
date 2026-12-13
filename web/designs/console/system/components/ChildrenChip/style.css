@@ -9,3 +9,5 @@
   .children-chip:has(> .btn){position:relative}
   .children-chip>.btn::after{content:"";position:absolute;inset-inline:0;inset-block:calc((var(--size-chip-height) - var(--size-touch)) / 2)}
 }
+
+.children-chip-spinner,.children-chip-spinner .mark{display:inline-flex;place-content:center;inline-size:var(--size-chip-icon);block-size:var(--size-chip-icon)}

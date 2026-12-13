@@ -1520,7 +1520,9 @@ it.each(["owner restart", "event gap"] as const)("releases and reacquires the ex
     const before = await held;
     expect(before.args).toEqual(firstPage);
     expect(page()).toMatchObject({ firstLoading: true, loadingMore: false });
-    expect(group()?.querySelector('[role="status"]')).not.toBeNull();
+    expect(group()?.getAttribute("aria-busy")).toBe("true");
+    expect(group()?.querySelector('[role="status"]')).toBeNull();
+    expect(parent()?.closest('[role="treeitem"]')?.querySelector("[data-child-loading]")).not.toBeNull();
     expect(group()?.querySelector("button")).toBeNull();
 
     f.db.threads = { parent: parentRow, seed: childRow("seed"), newArchive: summary("newArchive", { archived_at }) };
@@ -1575,7 +1577,7 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const parent = summary("parent", { has_children: true, archived_at });
   const child = summary("accepted", { parent_thread_id: "parent", archived_at });
   const scope = {};
-  const labels = { more: "More", retry: "Retry", loading: "Loading", failure: "Child read failed", offline: "Core disconnected" };
+  const labels = { more: "More", retry: "Retry", loading: "Loading", loaded: "Child Threads loaded", failure: "Child read failed", offline: "Core disconnected" };
   let accept!: (ids: readonly string[]) => void;
   const requestPage = vi.fn((_query: SidebarOccurrence["query"]) => new Promise<readonly string[]>(resolve => { accept = resolve; }));
   const occurrence = JSON.stringify(["archive", "parent"]);
@@ -1584,8 +1586,8 @@ it("renders first-load offline and hands continuation focus back to the parent o
   const button = () => host.querySelector<HTMLButtonElement>("button");
   const status = () => host.querySelector('[role="status"]');
   const treeRow = (id: string) => host.querySelector(`[data-id="${id}"]`);
-  const show = (page: ChildPageState) => {
-    const tree = sidebarTree({ pages: new Map([[key, page]]), listed: [], archived: [parent], pins: [], pinIds: [],
+  const show = (page: ChildPageState, count?: number) => {
+    const tree = sidebarTree({ pages: new Map([[key, page]]), totals: count === undefined ? undefined : new Map([[key, {count, exact: true}]]), listed: [], archived: [parent], pins: [], pinIds: [],
       flat: false, visible: true, closed: [], open: [occurrence], allMore: false, archiveMore: false });
     const node = tree.groups.find(band => band.key === "archive")!.roots[0]!;
     render(<SidebarOccurrenceNode present={row => projectThread(row, new Map())} scope={scope} requestPage={requestPage} node={node} labels={labels}
@@ -1595,12 +1597,22 @@ it("renders first-load offline and hands continuation focus back to the parent o
   };
   try {
     act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }));
-    expect(status()?.textContent).toBe(labels.loading);
+    expect(status()).toBeNull();
+    expect(host.querySelector('[role="group"]')?.getAttribute("aria-busy")).toBe("true");
+    expect(host.querySelector(".thread-loading-skeleton")).toBeNull();
+    act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 60));
+    expect(host.querySelectorAll(".thread-loading-skeleton")).toHaveLength(50);
+    act(() => show({ ...empty, firstLoading: true, loading: true, action: "busy" }, 3));
+    expect(host.querySelectorAll(".thread-loading-skeleton")).toHaveLength(3);
+    const prefix: ChildPageState = { ...empty, loaded: true, items: ["accepted"], rows: [child] };
+    await act(async () => { show({ ...prefix, partial: false }); });
+    expect(treeRow("accepted")).toBeTruthy();
+    expect(host.querySelector('[role="group"]')?.hasAttribute("aria-busy")).toBe(false);
+    expect(treeRow("parent")?.querySelector(':scope > [aria-live="polite"]')?.textContent).toBe(labels.loaded);
     expect(button()).toBeNull();
     act(() => show({ ...empty, action: "offline" }));
     expect(status()?.textContent).toBe(labels.offline);
     expect(button()).toBeNull();
-    const prefix: ChildPageState = { ...empty, loaded: true, items: ["accepted"], rows: [child] };
     act(() => show({ ...prefix, nextCursor: "more", action: "more" }));
     act(() => { button()!.focus(); });
     expect(document.activeElement).toBe(button());
