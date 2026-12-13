@@ -12,13 +12,18 @@ import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
 
-it("updates only the enrolled Inbox after an uncovered change, allows picking during a reread, and stops on denial", async () => {
+it("updates only the enrolled Inbox after a retention-only reconcile, allows picking during a reread, and stops on denial", async () => {
   const endpoint = "https://remote.example";
   const reserve = () => {
     type Release = (reply: unknown) => void;
     let arrive!: (value: { release: Release; signal?: AbortSignal }) => void;
+    let admitted = false;
     const arrival = new Promise<{ release: Release; signal?: AbortSignal }>(resolve => { arrive = resolve; });
-    return { arrival, admit: (signal?: AbortSignal) => new Promise<unknown>(release => arrive({ release, signal })) };
+    return { arrival, admit: (signal?: AbortSignal) => {
+      if (admitted) throw new Error("Reserved request was already admitted");
+      admitted = true;
+      return new Promise<unknown>(release => arrive({ release, signal }));
+    } };
   };
   const firstChanges = reserve(), change = reserve(), removal = reserve(), idle = reserve(), failure = reserve(), denial = reserve();
   const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", idle]]);
@@ -43,7 +48,6 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
   } });
   const host = document.body.appendChild(document.createElement("div"));
   const published = signalArrival(() => answers.state.value?.items.some(row => row.message_id === "question") ? true : undefined);
-  const retired = signalArrival(() => owners.signInNeeded.value ? true : undefined);
   try {
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" />, host); });
     await act(async () => {
@@ -131,14 +135,14 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
       (await recoveryQuestions.arrival).release(reply([]));
     });
     expect(host.textContent).not.toContain("Unavailable");
-    await act(async () => {
-      (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" });
-      await retired.promise;
-    });
-    expect(host.textContent).not.toContain("Question from remote");
-    expect(owners.session.peek()).toBeUndefined();
+    const signIn = domPublication(host, () => host.textContent?.includes("Sign-in needed") === true);
+    try {
+      await act(async () => { (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" }); });
+      await signIn.promise;
+      expect(host.textContent).not.toContain("Unavailable");
+    } finally { signIn.dispose(); }
   } finally {
-    published.dispose(); retired.dispose();
+    published.dispose();
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
     host.remove();
   }

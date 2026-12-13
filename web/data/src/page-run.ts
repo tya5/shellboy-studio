@@ -41,8 +41,8 @@ export class PageRun<T, H = never> {
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
-    if (typeof hints === "function") return this.observeBound(hints, load);
-    return this.data.binding.thread(hints, thread => this.observeBound(thread, load), () => {
+    if (typeof hints === "function") return this.observeBound({ load, resumable: false, displayOnly: false }, hints);
+    return this.data.binding.thread(hints, thread => this.observeThread(thread, load), () => {
       throw new Error("Page observer requires its Thread owner");
     });
   }
@@ -53,7 +53,7 @@ export class PageRun<T, H = never> {
     return this.data.binding.thread(context, thread => {
       let session = this.session;
       if (!session?.refs || session.context?.threadId !== thread.threadId) {
-        this.observeBound(thread, load, { observeHints, resumable });
+        this.observeThread(thread, load, observeHints, resumable);
         session = this.session!;
         session.refs = 0;
       }
@@ -68,19 +68,25 @@ export class PageRun<T, H = never> {
   }
 
   observeOwner(hints: (notify: () => void) => Handle, load: Load<T, H>): () => void {
-    return this.observeBound(hints, load, { resumable: true, displayOnly: true, ownerWatch: true });
+    const session: Session<T, H> = { load, resumable: true, displayOnly: true };
+    session.attachOwnerWatch = () => hints(this.notify(session));
+    return this.observeBound(session);
   }
 
-  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>,
-    { observeHints = true, resumable = false, displayOnly = false, ownerWatch = false } = {}): () => void {
-    this.releaseBinding();
-    const context = typeof hints === "function" ? undefined : hints;
-    const session: Session<T, H> = { context, load, resumable, displayOnly };
-    this.session = session;
-    const notify = (kind?: "owner" | "data") => {
-      if (this.session !== session) return;
-      if (kind !== "owner") void this.request("hint");
+  private observeThread(context: BoundThread, load: Load<T, H>, observeHints = true, resumable = false): () => void {
+    return this.observeBound({ context, load, resumable, displayOnly: false },
+      observeHints ? notify => this.data.watchHints(context.threadId, notify) : undefined);
+  }
+
+  private notify(session: Session<T, H>) {
+    return (kind?: "owner" | "data") => {
+      if (this.session === session && kind !== "owner") void this.request("hint");
     };
+  }
+
+  private observeBound(session: Session<T, H>, hints?: (notify: (kind?: "owner" | "data") => void) => Handle | undefined): () => void {
+    this.releaseBinding();
+    this.session = session;
     let binding = true;
     session.stopTransport = this.data.observePageTransport(event => {
       if (this.session !== session) return;
@@ -88,14 +94,10 @@ export class PageRun<T, H = never> {
         binding = false;
         this.lifecycle.dispatch({ type: "demand", newScope: true, available: event !== "unavailable", request: this.plan(session, "hint") });
       } else if (event === "unavailable") this.lifecycle.dispatch({ type: "cancel", unavailable: true });
-      else if (event === "owner-replaced" && !resumable) this.close();
+      else if (event === "owner-replaced" && !session.resumable) this.close();
       else this.lifecycle.dispatch({ type: "ready", replaced: event === "owner-replaced", request: this.plan(session, "hint") });
     });
-    if (typeof hints === "function") {
-      const attach = () => hints(notify);
-      if (ownerWatch) session.attachOwnerWatch = attach;
-      session.watch = attach();
-    } else if (observeHints) session.watch = this.data.watchHints(hints.threadId, notify);
+    if (this.session === session) session.watch = session.attachOwnerWatch?.() ?? hints?.(this.notify(session));
     return () => { if (this.session === session) this.close(); };
   }
 

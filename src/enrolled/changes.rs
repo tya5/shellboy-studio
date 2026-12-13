@@ -108,7 +108,7 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
     if events.changes.len() > LIMIT {
         return Err(StatusCode::BAD_GATEWAY);
     }
-    let mut reconcile = false;
+    let mut reconcile = events.retention_changed;
     let thread_ids = events
         .changes
         .into_iter()
@@ -189,7 +189,7 @@ mod tests {
     fn projection_reconciles_unknown_membership_without_exposing_keys_or_core_payloads() {
         let reply: EventsWaitResult = serde_json::from_value(json!({
             "status":"changed", "change_cursor":"opaque", "changes":[{"thread_id":"thread", "seq":4}],
-            "more":true, "config_changed":true, "index_changed":true, "retention_changed":true,
+            "more":true, "config_changed":true, "index_changed":true, "retention_changed":false,
             "output":[{"thread_id":"thread","execution_id":"private-output","output_at":"now","seq":4}]
         })).unwrap();
         assert_eq!(
@@ -198,6 +198,21 @@ mod tests {
                 "cursor":"opaque", "reset":false, "reconcile":true, "thread_ids":[]
             })
         );
+    }
+
+    #[test]
+    fn retention_loss_reconciles_without_keys_but_quiet_advances_do_not() {
+        for retention_changed in [false, true] {
+            let reply = serde_json::from_value(json!({
+                "status":"changed", "change_cursor":"opaque", "changes":[], "more":false,
+                "config_changed":false, "index_changed":false, "retention_changed":retention_changed
+            }))
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(project(reply).unwrap()).unwrap(),
+                json!({"cursor":"opaque", "reset":false, "reconcile":retention_changed, "thread_ids":[]})
+            );
+        }
     }
 
     #[test]
