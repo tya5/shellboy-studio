@@ -42,7 +42,10 @@ fn held_picker_child() {
 #[tokio::test]
 async fn paired_worker_reaps_before_releasing_admission_on_cancel_or_deadline() {
     use std::sync::Arc;
-    use tokio::{net::TcpListener, sync::Semaphore};
+    use tokio::{
+        net::TcpListener,
+        sync::{Semaphore, oneshot},
+    };
 
     for cancel_browse in [true, false] {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -67,22 +70,25 @@ async fn paired_worker_reaps_before_releasing_admission_on_cancel_or_deadline() 
         let admission = Arc::new(Semaphore::new(1));
         let permit = admission.clone().try_acquire_owned().unwrap();
         let cancel = CancellationToken::new();
-        // Start the worker while the child is held. The deadline is driven
-        // separately from the caller cancellation, not by child output or exit.
-        tokio::time::pause();
-        let deadline = Duration::from_secs(5);
-        let (result, ()) = tokio::join!(biased;
-            paired_worker(&mut child, b"{}", &cancel, deadline, permit),
-            async {
-                assert!(admission.try_acquire().is_err());
-                if cancel_browse {
-                    cancel.cancel();
-                } else {
-                    tokio::time::advance(deadline).await;
-                }
-            },
-        );
-        tokio::time::resume();
+        // Windows pipe I/O holds a blocking task while the child is alive.
+        // Drive the deadline independently of the runtime's clock.
+        let (expire, expired) = oneshot::channel();
+        let deadline = async { expired.await.expect("deadline signal") };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(biased;
+                paired_worker(&mut child, b"{}", &cancel, deadline, permit),
+                async {
+                    assert!(admission.try_acquire().is_err());
+                    if cancel_browse {
+                        cancel.cancel();
+                    } else {
+                        expire.send(()).unwrap();
+                    }
+                },
+            )
+        })
+        .await
+        .expect("held picker must exit and be reaped");
         assert_eq!(
             result.unwrap_err().kind(),
             if cancel_browse {
