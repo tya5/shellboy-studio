@@ -71,30 +71,42 @@ export class RetainedBudget {
     return hold;
   }
 
-  /** Admit a pinned group by its net charge before changing any reservation. */
-  replacePinned(changes: readonly { hold?: RetainedReservation; bytes: number; evict: () => void }[]): RetainedReservation[] | undefined {
-    let delta = 0;
-    const prior = new Set<Entry>();
+  /** Qualify the final pinned charge before installing rows or transferring selection. */
+  replacePinned(
+    changes: readonly { hold?: RetainedReservation; bytes: number; evict: () => void }[],
+    warm: readonly RetainedReservation[], retire: readonly RetainedReservation[],
+    install: (holds: readonly RetainedReservation[]) => void,
+  ): boolean {
+    let delta = 0, pinnedDelta = 0;
+    const warmEntries = new Set(warm.map(hold => this.reservations.get(hold)!));
+    for (const entry of warmEntries) pinnedDelta += entry.bytes;
+    for (const hold of retire) pinnedDelta -= this.reservations.get(hold)!.bytes;
     const plans = changes.map(({ hold, bytes, evict }) => {
       this.check(bytes);
       const entry = hold && this.reservations.get(hold);
-      if (hold && (!entry?.live || !entry.pins || prior.has(entry))) throw new Error("Expected a distinct pinned reservation");
-      if (entry) prior.add(entry);
       const total = bytes + ENTRY_BYTES;
-      delta += total - (entry?.bytes ?? 0);
-      return { hold, entry, total, evict };
+      const growth = total - (entry?.bytes ?? 0);
+      delta += growth;
+      if (!entry || entry.pins || warmEntries.has(entry)) pinnedDelta += growth;
+      return { hold, entry, total, growth, evict };
     });
-    if (delta > 0 && delta > this.limit - this.pinned) return;
+    if (pinnedDelta > 0 && pinnedDelta > this.limit - this.pinned) return false;
     return batch(() => {
-      const holds = plans.map(({ hold, entry, total, evict }) => {
-        if (entry && hold) { entry.bytes = total; return hold; }
-        return this.reservation({ bytes: total, pins: 1, live: true, display: false, evict }, true);
+      const holds = plans.map(({ hold, entry, total, growth, evict }) => {
+        if (entry && hold) {
+          entry.bytes = total;
+          if (entry.pins) this.pinned += growth;
+          return hold;
+        }
+        const added: Entry = { bytes: total, pins: 0, live: true, display: false, evict };
+        this.evictable.add(added);
+        return this.reservation(added, false);
       });
       this.used += delta;
-      this.pinned += delta;
+      install(holds);
       this.trim(0);
       this.publish();
-      return holds;
+      return true;
     });
   }
 
@@ -222,24 +234,30 @@ export class RetainedMap<K, V> {
     });
   }
 
-  /** Replace a group of already pinned keys without a partial map write. */
-  setPinned(values: ReadonlyMap<K, { value: V; bytes: number }>): boolean {
-    if (!values.size) return true;
-    return batch(() => {
-      const staged = [...values].map(([key, { value, bytes }]) => {
-        const pin = this.pins.get(key);
-        if (!pin) throw new Error("Expected a pinned key");
-        return { key, value, bytes, pin, hold: this.entries.get(key)?.hold, evict: () => this.evict(key) };
-      });
-      const holds = this.budget.replacePinned(staged);
-      if (!holds) return false;
-      staged.forEach(({ key, value, hold, pin }, i) => {
+  /** Replace the rows and transfer selection as one net admission. */
+  setPinned(values: ReadonlyMap<K, { value: V; bytes: number }>, keys: ReadonlySet<K>): boolean {
+    const warm: RetainedReservation[] = [], retire: RetainedReservation[] = [];
+    for (const key of keys) {
+      const entry = this.entries.get(key);
+      if (entry && !this.pins.has(key)) warm.push(entry.hold);
+    }
+    for (const key of this.selected.keys()) {
+      const entry = this.entries.get(key);
+      if (entry && !keys.has(key) && this.pins.get(key)?.count === 1) retire.push(entry.hold);
+    }
+    const staged = [...values].map(([key, { value, bytes }]) => {
+      if (!keys.has(key)) throw new Error("Expected a selected key");
+      return { key, value, bytes, hold: this.entries.get(key)?.hold, evict: () => this.evict(key) };
+    });
+    return this.budget.replacePinned(staged, warm, retire, holds => {
+      staged.forEach(({ key, value, hold }, i) => {
         const charged = holds[i]!;
         this.entries.set(key, { value, hold: charged });
-        if (!hold) pin.release = charged.unpinInitial;
+        const pin = this.pins.get(key);
+        if (pin && !hold) pin.release = charged.pin();
       });
-      this.version.value++;
-      return true;
+      this.select(keys);
+      if (staged.length) this.version.value++;
     });
   }
 

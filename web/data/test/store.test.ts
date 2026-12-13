@@ -545,6 +545,49 @@ describe("resync, restart and loss", () => {
     } finally { list.close(); data.stop(); }
   });
 
+  it.each(["page", "baseline", "ordinary pin"])("qualifies a net Active replacement at the limit: %s", async source => {
+    const { t, data, db } = await setup();
+    const old = summary("a", { title: "Before" });
+    const next = { ...old, thread_id: "b", title: "After!" };
+    if (source === "ordinary pin") db.threads.a = old;
+    respondAsOwner(t, db, call => call.command !== "thread.active");
+    const baseline = () => t.request("thread.active", () => true);
+    const initial = baseline();
+    const list = data.trackThreadList();
+    const ready = signalArrival(() => data.activeThreadIds.value.includes("a")
+      && (source !== "ordinary pin" || data.threadList.value.items.some(row => row.thread_id === "a")) ? true : undefined);
+    const replacement = signalArrival(() => data.activeThreadIds.value.includes("b") && !data.activePartial.value
+      ? data.threadRows.value.get("b") : undefined);
+    try {
+      t.ok((await initial).id, activeBaseline([old], 3));
+      await ready.promise;
+      data.retainedBudget.setLimit(data.retainedBudget.usage.peek().pinned);
+      if (source === "baseline") {
+        const fresh = baseline();
+        t.push({ t: "resync" });
+        t.ok((await fresh).id, activeBaseline([next], 5));
+      } else {
+        const recovery = source === "ordinary pin" ? baseline() : undefined;
+        t.push({ t: "changed", config_changed: false, thread_ids: ["a", "b"], list: false,
+          summaries: { from: activeCursor(3), to: activeCursor(5), changes: [
+            { thread_id: "a", seq: 4, active: false },
+            { thread_id: "b", seq: 5, summary: { ...next, active: true } },
+          ] } });
+        if (recovery) {
+          const held = await recovery;
+          expect(data.activePartial.value).toBe(true);
+          expect(data.activeThreadIds.value).toEqual(["a"]);
+          expect(data.threadRows.value.get("a")?.title).toBe(old.title);
+          expect(data.threadRows.value.get("b")).toBeUndefined();
+          t.ok(held.id, activeBaseline([next], 5));
+          return;
+        }
+      }
+      expect((await replacement.promise).title).toBe(next.title);
+      expect(data.activeThreadIds.value).toEqual(["b"]);
+    } finally { ready.dispose(); replacement.dispose(); list.close(); data.stop(); }
+  });
+
   it("keeps the previous Active title and membership when a page cannot charge all rows", async () => {
     const { t, data, db } = await setup();
     respondAsOwner(t, db, call => call.command !== "thread.active");
