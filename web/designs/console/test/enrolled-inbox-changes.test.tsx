@@ -6,6 +6,7 @@ import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
+import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
@@ -85,49 +86,51 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     });
     expect(editor()?.value).toBe("Draft");
     expect(namedButton("Send answer")?.disabled).toBe(true);
-    const removed = signalArrival(() => answers.state.value?.emptyAllowed && !answers.state.value.refreshing ? true : undefined);
+    const retained = { thread_id: "new-thread", message_id: "other-question", excerpt: "Retained question", text_answer: true };
+    const removed = domPublication(host, () => host.textContent?.includes(retained.excerpt) === true);
     try {
-      await act(async () => {
-        (await removalQuestions.arrival).release(reply([]));
-        await removed.promise;
-      });
+      await act(async () => { (await removalQuestions.arrival).release(reply([retained])); });
+      await removed.promise;
       expect(editor()).toBeUndefined();
+      expect(host.textContent).not.toContain("Question from remote");
     } finally { removed.dispose(); }
     const toggle = (open: boolean) => {
       const section = host.querySelector("details")!;
       section.open = open;
       section.dispatchEvent(new Event("toggle"));
     };
-
     const idleWait = await idle.arrival;
     const stopped = new Promise<void>(resolve => idleWait.signal!.addEventListener("abort", () => resolve(), { once: true }));
     await act(async () => { toggle(false); });
-
     await stopped;
     await act(async () => { idleWait.release(undefined); });
-    expect(answers.state.peek()?.transportReady).toBe(true);
-    expect(answers.state.peek()?.loaded).toBe(true);
+    expect(host.textContent).not.toContain(retained.excerpt);
+
     changes.set("removed", failure);
     questions = warmQuestions;
     await act(async () => { toggle(true); });
-
     expect((await failure.arrival).signal?.aborted).toBe(false);
-    expect(answers.state.peek()?.loaded).toBe(true);
-
-    const warmed = signalArrival(() => answers.state.value?.emptyAllowed ? true : undefined);
+    expect(host.textContent).toContain(retained.excerpt);
+    expect(host.textContent).not.toContain("Unavailable");
+    const warmed = domPublication(host, () => host.textContent?.includes("No questions awaiting an answer") === true);
     try {
-      await act(async () => { (await warmQuestions.arrival).release(reply([])); await warmed.promise; });
+      await act(async () => { (await warmQuestions.arrival).release(reply([])); });
+      await warmed.promise;
+      expect(host.textContent).not.toContain(retained.excerpt);
     } finally { warmed.dispose(); }
-    await act(async () => { (await failure.arrival).release(undefined); });
-    expect(answers.state.peek()?.transportReady).toBe(false);
-    expect(owners.signInNeeded.peek()).toBe(false);
+    const unavailable = domPublication(host, () => host.textContent?.includes("Unavailable") === true);
+    try {
+      await act(async () => { (await failure.arrival).release(undefined); });
+      await unavailable.promise;
+      expect(host.textContent).not.toContain("Sign-in needed");
+    } finally { unavailable.dispose(); }
     changes.set(undefined, denial);
     questions = recoveryQuestions;
     await act(async () => {
       namedButton("Refresh")!.click();
       (await recoveryQuestions.arrival).release(reply([]));
     });
-    expect(answers.state.peek()?.transportReady).toBe(true);
+    expect(host.textContent).not.toContain("Unavailable");
     await act(async () => {
       (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" });
       await retired.promise;

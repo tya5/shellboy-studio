@@ -53,7 +53,7 @@ export class PageRun<T, H = never> {
     return this.data.binding.thread(context, thread => {
       let session = this.session;
       if (!session?.refs || session.context?.threadId !== thread.threadId) {
-        this.observeBound(thread, load, observeHints, resumable);
+        this.observeBound(thread, load, { observeHints, resumable });
         session = this.session!;
         session.refs = 0;
       }
@@ -68,10 +68,11 @@ export class PageRun<T, H = never> {
   }
 
   observeOwner(hints: (notify: () => void) => Handle, load: Load<T, H>): () => void {
-    return this.observeBound(hints, load, true, true, true);
+    return this.observeBound(hints, load, { resumable: true, displayOnly: true, ownerWatch: true });
   }
 
-  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>, observeHints = true, resumable = false, displayOnly = false): () => void {
+  private observeBound(hints: BoundThread | ((notify: () => void) => Handle), load: Load<T, H>,
+    { observeHints = true, resumable = false, displayOnly = false, ownerWatch = false } = {}): () => void {
     this.releaseBinding();
     const context = typeof hints === "function" ? undefined : hints;
     const session: Session<T, H> = { context, load, resumable, displayOnly };
@@ -92,7 +93,7 @@ export class PageRun<T, H = never> {
     });
     if (typeof hints === "function") {
       const attach = () => hints(notify);
-      if (displayOnly) session.attachOwnerWatch = attach;
+      if (ownerWatch) session.attachOwnerWatch = attach;
       session.watch = attach();
     } else if (observeHints) session.watch = this.data.watchHints(hints.threadId, notify);
     return () => { if (this.session === session) this.close(); };
