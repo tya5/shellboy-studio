@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use shellboy_protocol::{
     command_args::EventsWaitArgs,
     event_reply::{EventsWaitResult, EventsWaitStatus},
-    thread_reply::ThreadSummary,
 };
 
 pub(super) const PATH: &str = "/enrolled-read/changes";
@@ -32,7 +31,7 @@ struct Changes {
     cursor: String,
     reset: bool,
     reconcile: bool,
-    threads: Vec<ThreadSummary>,
+    thread_ids: Vec<String>,
 }
 
 pub(super) async fn handle<O: Owner>(
@@ -111,7 +110,7 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
         return Err(StatusCode::BAD_GATEWAY);
     }
     let mut reconcile = false;
-    let threads = events
+    let thread_ids = events
         .changes
         .into_iter()
         .filter_map(|change| {
@@ -119,14 +118,14 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
                 .summary
                 .filter(|row| row.thread_id == change.thread_id && row.archived_at.is_none());
             reconcile |= covered.is_none();
-            covered
+            covered.map(|row| row.thread_id)
         })
         .collect();
     Ok(Changes {
         cursor: events.change_cursor,
         reset: matches!(events.status, EventsWaitStatus::ResyncRequired),
         reconcile,
-        threads,
+        thread_ids,
     })
 }
 
@@ -197,9 +196,36 @@ mod tests {
         assert_eq!(
             serde_json::to_value(project(reply).unwrap()).unwrap(),
             json!({
-                "cursor":"opaque", "reset":false, "reconcile":true, "threads":[]
+                "cursor":"opaque", "reset":false, "reconcile":true, "thread_ids":[]
             })
         );
+    }
+
+    #[test]
+    fn projection_keeps_only_proven_keys_and_one_scoped_indication() {
+        let summary = |id: &str, archived_at: Option<&str>| {
+            json!({
+                "thread_id":id, "title":"not an enrolled change fact", "state":"running",
+                "activity":"running", "cwd":"/", "excerpt":"", "updated_at":"now",
+                "has_children":false, "archived_at":archived_at,
+                "awaiting_replies":0, "awaiting_named_count":0, "awaiting_thread_count":0,
+                "awaiting_replies_count_exact":true, "awaiting_named_count_exact":true,
+                "awaiting_thread_count_exact":true
+            })
+        };
+        let reply = serde_json::from_value(json!({
+            "status":"changed", "change_cursor":"opaque", "changes":[
+                {"thread_id":"covered", "seq":1, "summary":summary("covered", None)},
+                {"thread_id":"archived", "seq":2, "summary":summary("archived", Some("now"))},
+                {"thread_id":"mismatched", "seq":3, "summary":summary("different", None)}
+            ]
+        }))
+        .unwrap();
+        let cut = project(reply).unwrap();
+        assert!(cut.reconcile);
+        assert_eq!(cut.thread_ids, ["covered"]);
+        let wire = serde_json::to_value(cut).unwrap();
+        assert!(!wire.to_string().contains("not an enrolled change fact"));
     }
 
     struct Waiting {

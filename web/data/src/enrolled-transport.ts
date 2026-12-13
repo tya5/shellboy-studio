@@ -22,19 +22,19 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
     try {
       while (watch === controller && sink === handlers) {
         const raw = await request("changes", { cursor }, controller.signal) as {
-          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; threads?: { thread_id: string }[] };
+          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[] };
         } | undefined;
         if (watch !== controller || sink !== handlers) return;
         if (raw?.owner !== endpoint) return unavailable(handlers, controller);
         if (raw.state === "sign_in_needed") { denied(); return; }
         const page = raw.page;
         if (raw.state !== "ready" || typeof page?.cursor !== "string" || !page.cursor || page.cursor.length > 1024
-          || typeof page.reset !== "boolean" || typeof page.reconcile !== "boolean" || !Array.isArray(page.threads) || page.threads.length > 64
-          || page.threads.some(row => typeof row?.thread_id !== "string" || !row.thread_id || row.thread_id.length > 128)) return unavailable(handlers, controller);
+          || typeof page.reset !== "boolean" || typeof page.reconcile !== "boolean" || !Array.isArray(page.thread_ids) || page.thread_ids.length > 64
+          || page.thread_ids.some(id => typeof id !== "string" || !id || id.length > 128)) return unavailable(handlers, controller);
         const baseline = cursor === undefined;
         cursor = page.cursor;
-        if (baseline || page.reset || page.reconcile || page.threads.length) {
-          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threads: page.threads });
+        if (baseline || page.reset || page.reconcile || page.thread_ids.length) {
+          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threadIds: page.thread_ids });
         }
       }
     } catch {

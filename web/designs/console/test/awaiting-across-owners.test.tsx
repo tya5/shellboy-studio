@@ -78,7 +78,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
       await recovered.promise;
 
       expect(host.textContent).not.toContain(t("owners.unavailable"));
-      expect(owners.session.peek()?.data).toBe(data);
+      expect(host.textContent).not.toContain(t("owners.signIn"));
     } finally { recovered.dispose(); }
   } finally {
     first.dispose(); refreshed.dispose(); later.dispose();
