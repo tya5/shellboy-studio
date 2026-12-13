@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
+    future::Future,
     io,
     path::{Path, PathBuf},
     process::Stdio,
@@ -193,45 +194,59 @@ async fn exchange(
     }
     #[cfg(windows)]
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    paired_worker(&mut command.spawn()?, request, cancel, deadline, permit).await
+    paired_worker(
+        &mut command.spawn()?,
+        request,
+        cancel,
+        tokio::time::sleep(deadline),
+        permit,
+    )
+    .await
 }
 
 async fn paired_worker(
     child: &mut Child,
     request: &[u8],
     cancel: &CancellationToken,
-    deadline: Duration,
+    deadline: impl Future<Output = ()>,
     _permit: OwnedSemaphorePermit,
 ) -> io::Result<Vec<u8>> {
-    let mut stdin = child.stdin.take().expect("piped stdin");
-    let stdout = child.stdout.take().expect("piped stdout");
-    let transfer = async {
-        let write = async move { stdin.write_all(request).await };
-        let read = async move {
-            let mut bytes = Vec::new();
-            stdout
-                .take((RESPONSE_BYTES + 1) as u64)
-                .read_to_end(&mut bytes)
-                .await?;
-            if bytes.len() > RESPONSE_BYTES {
-                return Err(io::ErrorKind::InvalidData.into());
+    let result = {
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let transfer = async {
+            let write = async move { stdin.write_all(request).await };
+            let read = async move {
+                let mut bytes = Vec::new();
+                stdout
+                    .take((RESPONSE_BYTES + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .await?;
+                if bytes.len() > RESPONSE_BYTES {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                Ok::<_, io::Error>(bytes)
+            };
+            let ((), bytes) = tokio::try_join!(write, read)?;
+            if !child.wait().await?.success() {
+                return Err(io::Error::other("Path picker failed"));
             }
-            Ok::<_, io::Error>(bytes)
+            Ok(bytes)
         };
-        let ((), bytes) = tokio::try_join!(write, read)?;
-        if !child.wait().await?.success() {
-            return Err(io::Error::other("Path picker failed"));
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(io::ErrorKind::Interrupted.into()),
+            _ = deadline => Err(io::ErrorKind::TimedOut.into()),
+            result = transfer => result,
         }
-        Ok(bytes)
     };
-    let result = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err(io::ErrorKind::Interrupted.into()),
-        result = tokio::time::timeout(deadline, transfer) => result.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
-    };
-    if result.is_err() {
-        let _ = child.start_kill();
+    if result.is_err()
+        && let Err(kill_error) = child.kill().await
+    {
+        // Exit can race the kill. Even if it fails, do not give back the
+        // admission permit until the child has been collected.
         child.wait().await?;
+        return Err(kill_error);
     }
     result
 }
