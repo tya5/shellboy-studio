@@ -780,6 +780,28 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
+ it('keeps accepted shell membership while Thread detail advances and admits the replacement status cut', async () => {
+  const f=await setup(undefined, undefined, "header");
+  const work=()=>f.host.querySelector('#panel-page-work:not([hidden])');
+  const row=()=>work()?.querySelector('[data-panel-row-id="shell-running"]');
+  try {
+   await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
+   await observePublication(f.host,()=>!!row());
+   const read=threadRead(f,'status');
+   f.db.details.lead={...f.db.details.lead!,run_id:'replacement-run'};
+   f.db.work.lead=[];
+   act(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   const refresh=await read;
+   await observePublication(f.host,()=>f.model.details.value?.run_id==='replacement-run');
+   expect(row()).not.toBeNull();
+   expect(row()?.closest('section')?.querySelector('.sect-count')?.textContent).toBe('1');
+   expect(work()?.querySelector('[role=status], [data-section-slot=continuation]')).toBeNull();
+   await act(async()=>f.t.ok(refresh.id,{items:[]}));
+   await observePublication(f.host,()=>!!work()?.textContent?.includes(f.model.t.value('panel.emptyList')));
+   expect(row()).toBeNull();
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
@@ -800,7 +822,6 @@ describe('right panel purpose',()=>{
    expect(count()).toBe('1');
    expect(count()).toBe(sectionCount());
    f.db.work.lead=[];
-   f.db.details.lead = {...f.db.details.lead!, run_id: 'replacement-run'};
    const workRead = threadRead(f, 'status');
    act(hint);
    const refresh = await workRead;
