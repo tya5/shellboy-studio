@@ -154,7 +154,8 @@ it("updates joined header images and reads details only on a moved revision or c
       const effective = signalArrival(() => f.model.details.value?.model === "Effective Model" ? true : undefined);
       try {
         await act(async () => {
-          f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [] });
+          f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [before.thread_id],
+            summaries: { from: "renamed", to: "configured", changes: [{ thread_id: before.thread_id, summary: renamed }] } });
           f.t.ok((await configDetail).id, { ...initial, model: "Effective Model" });
           await effective.promise;
         });
