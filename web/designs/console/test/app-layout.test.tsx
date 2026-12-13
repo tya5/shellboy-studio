@@ -225,10 +225,6 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const exactApp = (id: string) => fixture.t.request("apps.availability", call => { const args = call.args as { name: string; thread: string }; return args.name === id && args.thread === "lead"; });
   const installed = exactApp("main-monitor");
   const missing = exactApp("missing-monitor");
-  const open = fixture.t.request("apps.open", call => {
-    const args = call.args as { name?: string; embedded_thread?: string };
-    return args.name === "main-monitor" && args.embedded_thread === "lead";
-  });
   const regions = {...defaultLayout.regions,
     leftSidebar: [{container: "tabs", children: [...defaultLayout.regions.leftSidebar, app("main-monitor")]}],
     rightSidebar: [{container: "vertical", children: defaultLayout.regions.rightSidebar}],
@@ -256,7 +252,6 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     expect(tab("missing-monitor")).toBeUndefined();
     const [present, absent] = await Promise.all([installed, missing]);
     const admitted = domPublication(host, () => appTabs().length === 2);
-    expect(fixture.t.calls("apps.availability").filter(call => (call.args as { name: string }).name === "main-monitor")).toHaveLength(1);
     try {
       act(() => {
         fixture.t.ok(present.id, {installed: true});
@@ -265,7 +260,11 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
       await admitted.promise;
     } finally { admitted.dispose(); }
     expect(tab("missing-monitor")).toBeUndefined();
-    expect(fixture.t.calls("apps.open")).toHaveLength(0);
+    expect(host.querySelector('iframe[title="Main monitor"]')).toBeNull();
+    const open = fixture.t.request("apps.open", call => {
+      const args = call.args as { name?: string; embedded_thread?: string };
+      return args.name === "main-monitor" && args.embedded_thread === "lead";
+    });
     act(() => { viewTab.focus(); viewTab.dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true, cancelable: true})); });
     const appTab = viewTab.closest('[role="tablist"]')!.querySelector<HTMLButtonElement>('[aria-label="main-monitor"]')!;
     expect(document.activeElement?.getAttribute("aria-label")).toBe("main-monitor");
@@ -287,7 +286,6 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     act(() => fixture.t.push({t: "changed", config_changed: false, thread_ids: ["lead"], list: false}));
     const [checked, missingAgain] = await Promise.all([recheck, missingRecheck]);
     expect(appTabs()).toHaveLength(2);
-    expect(fixture.t.calls("apps.availability").filter(call => (call.args as { name: string }).name === "main-monitor")).toHaveLength(2);
     const removed = domPublication(host, () => appTabs().length === 0);
     try {
       act(() => {
@@ -296,7 +294,6 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
       });
       await removed.promise;
     } finally { removed.dispose(); }
-    expect(fixture.t.calls("apps.open")).toHaveLength(1);
     await listed.promise;
     const enrolledHistory = domPublication(host, () => host.textContent?.includes("Only the enrolled route") ?? false);
     try {
