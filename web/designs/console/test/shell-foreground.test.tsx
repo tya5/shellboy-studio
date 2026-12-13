@@ -54,7 +54,7 @@ function placement(f: Awaited<ReturnType<typeof open>>, execution_id = "exec-fg"
 }
 
 const row = (id: string) => host!.querySelector<HTMLElement>(`[data-panel-row-id="${id}"]`)!;
-const placementLabel = (id: string) => row(id).querySelector(".marked-list-meta")?.textContent?.split("·").map(fact => fact.trim()).find(fact => /^(Foreground|Background|前面|裏)$/.test(fact)) ?? "";
+const placementLabel = (id: string) => row(id).querySelector(".panel-list-meta")?.textContent?.split("·").map(fact => fact.trim()).find(fact => /^(Foreground|Background|前面|裏)$/.test(fact)) ?? "";
 async function openActions(container: HTMLElement) {
   const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Shell actions"]')!;
   await act(async () => { trigger.click(); await flush(); });

@@ -4,7 +4,7 @@ import { speakerDisplay, type Speaker } from "../../../ui-core/src/conversation"
 import { formatRoute } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { toolLabel, type WorkRow } from "../../../ui-core/src/work";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { StatusMark } from "../system/components/StatusMark";
 import { Section } from "../system/components/Section";
 import { panelStatus } from "./panel-read";
@@ -25,15 +25,15 @@ export function SidePanelWorkSection({ section, rows, resource, partial, disconn
     empty={!disconnected && !rows.length && !partial && resource?.value !== undefined ? t("schedule.none") : undefined}>{children}</Section>;
 }
 
-type ActionSlots = Pick<Extract<ComponentProps<typeof ListRow>, { onSelect: unknown }>, "actions" | "error" | "onSelect" | "selected" | "subtitle">;
-export function SidePanelWorkRow({ row, section, foreground, t, ...slots }: ActionSlots & {
+type ActionSlots = Pick<Extract<ComponentProps<typeof ListRow>, { navigation?: false }>, "actions" | "error" | "selected" | "subtitle"> & { onSelect(opener: HTMLButtonElement): void };
+export function SidePanelWorkRow({ row, section, foreground, t, onSelect, ...slots }: ActionSlots & {
   row: WorkRow; section: WorkSection; foreground?: boolean | null; t: Translate;
 }) {
   const command = section.kind === "step" ? row.command : undefined;
   const label = toolLabel(row.label, command, t("work.textUnavailable"));
   const running = section.kind === "step" && row.state === "running";
   const placement = running && typeof foreground === "boolean" ? foreground ? "foreground" : "background" : undefined;
-  return <ListRow {...slots} card id={row.id} title={label} stacked={running} command={command?.trim() !== label ? command : undefined}
+  return <ListRow {...slots} target={rowButton(onSelect)} card id={row.id} title={label} stacked={running} command={command?.trim() !== label ? command : undefined}
     icon={section.icon} menuLabel={t("panel.rowActions")}>
     {placement ? <StatusMark shell status="running" label={t(`work.${placement}`)} /> : null}
   </ListRow>;
@@ -63,7 +63,7 @@ export function SidePanelReplyRow(props: Parameters<typeof replyRowProps>[0]) {
   return <ListRow {...replyRowProps(props)} />;
 }
 
-export function replyRowProps({ reply, side, peerTitle, speaker, senderTitle, selectedThread, t, actions, ...slots }: ActionSlots & {
+export function replyRowProps({ reply, side, peerTitle, speaker, senderTitle, selectedThread, t, actions, onSelect, ...slots }: ActionSlots & {
   reply: PendingReply; side: ReplySide; peerTitle?: string; speaker: Speaker; senderTitle?: Parameters<typeof speakerDisplay>[1]; selectedThread?: string; t: Translate;
 }) {
   const human = reply.recipient.kind === "name" && reply.recipient.name === "human";
@@ -75,7 +75,7 @@ export function replyRowProps({ reply, side, peerTitle, speaker, senderTitle, se
   const party = side === "owed_by" ? senderLabel
     : human ? t("convo.you") : (peerTitle || peer) ?? (reply.recipient.kind === "name" ? reply.recipient.name : undefined);
   const target = peer && peer !== selectedThread ? formatRoute({ view: "conversation", threadId: peer }) : undefined;
-  return { ...slots, card: true, id: reply.message_id, title: reply.excerpt || t("work.textUnavailable"), stacked: { label: party },
+  return { ...slots, target: rowButton(onSelect), card: true, id: reply.message_id, title: reply.excerpt || t("work.textUnavailable"), stacked: { label: party },
     waiting: side === "asked_by" && human, menuLabel: t("panel.rowActions"),
     actions: [...(target ? [{ key: "open", icon: "nav.conversation" as const, label: t("panel.openThread"), href: target }] : []), ...(actions ?? [])] } satisfies ComponentProps<typeof ListRow>;
 }

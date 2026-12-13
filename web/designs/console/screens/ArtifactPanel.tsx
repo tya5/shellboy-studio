@@ -10,7 +10,7 @@ import { Disclosure } from "../system/components/Disclosure";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
 import { panelContinuation, panelList, panelStatus } from "./panel-read";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { IconButton } from "../system/components/Button";
 import type { IconRole } from "../system/components/Icon";
 
@@ -110,7 +110,7 @@ function useArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & {
   return { card: true, stacked: true, id: row.artifact_id, title: row.latest.title, icon: artifactIcon(row.latest.mime),
     subtitle: `${row.latest.version > 1 ? `v${row.latest.version} · ` : ""}${time(row.updated_at, model.lang.value)}`,
     selected: !!onSelect && opener?.kind === "artifact" && opener.id === row.artifact_id,
-    afterActions: action, feedback, disabled: !onSelect, onSelect: opener => onSelect?.(row.artifact_id, opener), children: <Icon role="artifact.detail" size="small" /> };
+    afterActions: action, feedback, target: rowButton(opener => onSelect?.(row.artifact_id, opener), !onSelect), children: <Icon role="artifact.detail" size="small" /> };
 }
 
 export function artifactListSection(props: ArtifactListProps) {
@@ -131,7 +131,7 @@ function artifactListViewSection({ view, onMore, rows = [] }: {
   const count = page?.loaded ? page.complete ? page.items.length : `${page.items.length}+` : undefined;
   const continuation = page?.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : undefined;
   const status = panelStatus({ value: page?.loaded ? page.items : undefined, loading: !page || page.loading, error: page?.error }, disconnected, page?.loaded && !page.complete, t("artifact.loading"), t("artifact.failed"), t("activity.refreshFailed"));
-  return { title: t("artifact.band"), count, status: page?.loadingMore ? t("artifact.loading") : status,
+  return { subject: "artifacts", title: t("artifact.band"), count, status: page?.loadingMore ? t("artifact.loading") : status,
     empty: page?.emptyAllowed && !disconnected ? t("artifact.empty") : undefined, list: panelList(t, "artifacts", rows, count, continuation) };
 }
 
@@ -284,7 +284,7 @@ export function ArtifactDetailView({ view, onIntent }: { view: ArtifactDetailVie
       <summary>{t("artifact.versions")} ({row.latest.version - 1})</summary>
       {cut.items.filter(item => item.version < row.latest.version).map(item => <ListRow key={item.version} id={`${row.artifact_id}:v${item.version}`}
         title={`v${item.version}`} subtitle={time(item.created_at, lang)} selected={selection === item.version}
-        onSelect={() => onIntent({ type: "select", version: item.version })} />)}
+        target={rowButton(() => onIntent({ type: "select", version: item.version }))} />)}
       {cut.error ? <p role="alert">{t("artifact.failed")}</p> : null}
       {cut.cursor !== undefined ? <Button variant="list-action" disabled={cut.loadingMore} disabledReason={t("common.loadingRows")} onClick={() => onIntent({ type: "more" })}>{t("panel.attachmentsMore")}</Button> : null}
     </Disclosure> : null}

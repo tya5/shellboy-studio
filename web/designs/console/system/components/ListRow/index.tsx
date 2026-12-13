@@ -3,7 +3,21 @@ import { useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { Icon, type IconRole } from "../Icon";
 
+export type RowTarget =
+  | { kind: "link"; href: string; onNavigate?: () => void }
+  | { kind: "button"; onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void }
+  | { kind: "read-only" };
+
+export const readOnlyRow: RowTarget = { kind: "read-only" };
+export function rowButton(onSelect: (opener: HTMLButtonElement) => void, disabled?: boolean, triggerRef?: (button: HTMLButtonElement | null) => void): RowTarget {
+  return { kind: "button", onSelect, disabled, triggerRef };
+}
+
 type PanelRowBase = {
+  readonly target: RowTarget;
+  readonly leading?: ComponentChildren;
+  readonly meta?: ComponentChildren;
+
   readonly card?: boolean;
   readonly id: string;
   readonly title: string;
@@ -21,14 +35,9 @@ type PanelRowBase = {
   readonly menuLabel?: string;
   readonly error?: string;
   readonly feedback?: ComponentChildren;
-  readonly disabled?: boolean;
-  readonly pickerResult?: boolean;
-  readonly onActivate?: () => void;
   readonly wrapTitle?: boolean;
-  readonly triggerRef?: (button: HTMLButtonElement | null) => void;
-  readonly onSelect: (opener: HTMLButtonElement) => void;
 };
-type PanelRow = PanelRowBase & (
+type PanelRow = PanelRowBase & { readonly selected?: boolean; readonly children?: ComponentChildren } & (
   | { readonly navigation: true; readonly actions?: never; readonly afterActions?: never; readonly card?: never }
   | { readonly navigation?: false; readonly actions?: readonly { readonly key: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly run?: MenuItem["onSelect"]; readonly href?: string; readonly disabled?: boolean; readonly disabledReason?: string }[]; readonly afterActions?: ComponentChildren }
 );
@@ -39,21 +48,61 @@ type ThreadRow = {
   readonly afterActions?: ComponentChildren;
 };
 
-function ExistingListRow(props: (PanelRow | ThreadRow) & { readonly selected?: boolean; readonly children?: ComponentChildren }) {
-  const panel = "onSelect" in props ? props : undefined;
-  const thread = "rowProps" in props ? props : undefined;
-  const entries: MenuEntry[] | undefined = panel?.actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
-  const options = thread?.menu ?? (panel && entries?.length ? { label: panel.menuLabel ?? `Actions for ${panel.title}`, entries } : undefined);
+export function ThreadListRow({ rowProps, sidebar, menu: options, afterActions, selected, children }: ThreadRow & { selected?: boolean; children?: ComponentChildren }) {
   const menu = useRowMenu(options);
-  const root = thread?.rowProps;
-  const subtitle = panel?.subtitle ? <span class="panel-list-subtitle">{panel.subtitle}</span> : null;
-  return <><div {...root} class={root?.class ? `list-row ${root.class}` : "list-row"} data-row-menu-owner="" data-thread-row={thread ? true : undefined} data-sidebar-row={thread?.sidebar || undefined} data-panel-row-id={panel?.id} data-panel-row-navigation={panel?.navigation || undefined} data-card-row={panel?.card || undefined} data-panel-row-stacked={!!panel?.stacked || undefined} data-waiting={panel?.waiting || undefined} data-row-selected={props.selected || undefined} data-menu-open={menu.open || undefined} aria-current={panel && props.selected ? "true" : undefined} {...menu.rowHandlers}>
-    {panel ? <button ref={panel.triggerRef} data-panel-row-trigger="" class="panel-list-main" type="button" onClick={event => { if (!panel.pickerResult || panel.onActivate || event.detail < 2) panel.onSelect(event.currentTarget); }} disabled={panel.disabled} data-wrap-title={panel.wrapTitle || undefined} data-picker-result={panel.pickerResult || panel.onActivate || undefined} onDblClick={panel.onActivate} onKeyDown={event => { if (panel.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); panel.onActivate(); } }}>{panel.icon ? <Icon role={panel.icon} size="small" /> : null}{panel.command ? <span class="panel-list-copy"><span class="panel-list-title">{panel.title}</span><span class="panel-list-title mono muted caption">{panel.command}</span></span> : <span class="panel-list-title" data-row-title="" data-icon-label={panel.icon && !panel.stacked ? "" : undefined}>{panel.title}</span>}{panel.stacked ? <span class={typeof panel.stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>{typeof panel.stacked === "object" && panel.stacked.label ? <><span class="panel-list-party">{panel.stacked.label}</span>{subtitle ? <span aria-hidden="true">·</span> : null}</> : null}{subtitle}{props.children}</span> : <>{subtitle}{props.children}</>}{panel.navigation ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</button> : props.children}
-    {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
-    {panel && props.afterActions ? <ActionSlot>{props.afterActions}</ActionSlot> : props.afterActions}{menu.menu}
-  </div>{panel?.error ? <div role="alert">{panel.error}</div> : null}{panel?.feedback ? <div class="list-row-feedback">{panel.feedback}</div> : null}</>;
+  return <div {...rowProps} class={rowProps.class ? `list-row ${rowProps.class}` : "list-row"} data-row-menu-owner="" data-thread-row
+    data-sidebar-row={sidebar || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined} {...menu.rowHandlers}>
+    {children}{options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}{afterActions}{menu.menu}
+  </div>;
 }
 
+type PickerGesture = { pickerResult?: boolean; onActivate?: () => void };
+export function PickerListRow({ onSelect, disabled, triggerRef, pickerResult, onActivate, ...props }: Pick<PanelRowBase, "id" | "title" | "icon" | "wrapTitle"> & PickerGesture & {
+  selected?: boolean;
+  onSelect: (opener: HTMLButtonElement) => void; disabled?: boolean; triggerRef?: (button: HTMLButtonElement | null) => void;
+}) {
+  return <Row {...props} target={rowButton(onSelect, disabled, triggerRef)} pickerGesture={{ pickerResult, onActivate }} />;
+}
+
+export function ListRow(props: PanelRow) {
+  return <Row {...props} />;
+}
+
+function Row({ target, leading, meta, icon, subtitle, stacked, command, title, id, navigation, card, waiting, selected,
+  actions, menuLabel, afterActions, wrapTitle, children, error, feedback, pickerGesture }: PanelRow & { pickerGesture?: PickerGesture }) {
+  const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive,
+    disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
+  const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
+  const menu = useRowMenu(options);
+  const marked = leading !== undefined;
+  const sub = subtitle ? <span class="panel-list-subtitle">{subtitle}</span> : null;
+  const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
+  const primary = <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
+    {command || meta ? <span class="panel-list-copy">{titleLine}
+      {command ? <span class="panel-list-title mono muted caption">{command}</span> : null}
+      {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
+    {stacked ? <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
+      {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
+      {sub}{children}</span> : <>{sub}{children}</>}
+    {(navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
+  const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-panel-row-marked={marked || undefined}
+    data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
+    data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
+    aria-current={selected ? "true" : undefined} {...menu.rowHandlers}>
+    {target.kind === "link" ? <a {...trigger} href={target.href} onClick={event => {
+      if (!target.onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault(); target.onNavigate();
+    }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
+      data-picker-result={pickerGesture?.pickerResult || pickerGesture?.onActivate || undefined}
+      onClick={event => { if (!pickerGesture?.pickerResult || pickerGesture.onActivate || event.detail < 2) target.onSelect(event.currentTarget); }}
+      onDblClick={pickerGesture?.onActivate} onKeyDown={event => {
+        if (pickerGesture?.onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); pickerGesture.onActivate(); }
+      }}>{primary}</button> : <div class="panel-list-main">{primary}</div>}
+    {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
+    {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}{menu.menu}
+  </div>{error ? <div role="alert">{error}</div> : null}{feedback ? <div class="list-row-feedback">{feedback}</div> : null}</>;
+}
 
 /**
  * The panel row's visible action slot. When an owner update removes the action while that action
@@ -64,30 +113,9 @@ class ActionSlot extends Component<{ children: ComponentChildren }> {
   override componentWillUnmount() {
     const action = this.base as Element | null | undefined;
     const active = document.activeElement;
-    if (action && active && (action === active || action.contains(active))) action.closest(".list-row")?.querySelector<HTMLButtonElement>(".panel-list-main")?.focus();
+    if (action && active && (action === active || action.contains(active))) action.closest(".list-row")?.querySelector<HTMLElement>("[data-panel-row-trigger]")?.focus();
   }
   render() {
     return this.props.children;
   }
-}
-
-export function ListRow(props: Parameters<typeof ExistingListRow>[0] | Parameters<typeof MarkedRow>[0]) {
-  return "leading" in props ? <MarkedRow {...props} /> : <ExistingListRow {...props} />;
-}
-
-function MarkedRow({ id, title, meta, leading, secondary, href, onSelect, onNavigate }: {
-  id: string; title: string; meta?: ComponentChildren; leading: ComponentChildren; secondary?: ComponentChildren;
-  href?: string; onNavigate?: () => void; onSelect?: (opener: HTMLButtonElement) => void;
-}) {
-  const content = <><span class="marked-list-mark">{leading}</span><span class="marked-list-copy"><span class="marked-list-title">{title}</span>{meta ? <span class="marked-list-meta">{meta}</span> : null}</span>{href || onSelect ? <Icon role="list.openDetail" size="small" /> : null}</>;
-  return <div class="marked-list-row" data-panel-row-id={id}>
-    {href ? <a class="marked-list-target" href={href} onClick={e => {
-      if (!onNavigate || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      onNavigate();
-    }} data-panel-row-trigger>{content}</a>
-      : onSelect ? <button class="marked-list-target" type="button" data-panel-row-trigger onClick={e => onSelect(e.currentTarget)}>{content}</button>
-        : <div class="marked-list-target">{content}</div>}
-    {secondary ? <span class="marked-list-action">{secondary}</span> : null}
-  </div>;
 }

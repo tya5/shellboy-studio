@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { expect, it } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
+import { rowButton, readOnlyRow } from "../system/components/ListRow";
 import { Section, SectionPages, sectionRow } from "../system/components/Section";
 
 import { ArtifactListView } from "../screens/ArtifactPanel";
@@ -51,7 +52,7 @@ it.each([
 
 it("replaces a five-row preview with that section alone and restores the opener on Back", () => {
   const root = document.body.appendChild(document.createElement("div"));
-  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `artifact-${i}`, title: `Report ${i + 1}`, onSelect: () => {} }));
+  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `artifact-${i}`, title: `Report ${i + 1}`, target: rowButton(() => {}) }));
   const button = (label: string) => [...root.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
   const show = (current: typeof rows | undefined) => render(<SectionPages>
     {current && <Section title="Artifacts" empty={!current.length ? "No artifacts" : undefined}
@@ -82,7 +83,7 @@ it("replaces a five-row preview with that section alone and restores the opener 
 
 it("shows every accepted row and continuation outside a panel page owner", () => {
   const root = document.createElement("div");
-  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `${i}`, title: `Report ${i + 1}`, leading: null }));
+  const rows = Array.from({ length: 6 }, (_, i) => sectionRow(i, { id: `${i}`, title: `Report ${i + 1}`, leading: null, target: readOnlyRow }));
   try {
     act(() => render(<Section title="Reports" list={{ id: "reports", rows, showAll: () => "Show list", back: "Back",
       continuation: <button>Load more</button> }} />, root));

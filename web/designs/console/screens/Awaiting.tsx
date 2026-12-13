@@ -6,7 +6,7 @@ import type { ShellboyData } from "../../../data/src/store";
 import type { DesignContext } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Disclosure } from "../system/components/Disclosure";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { Section, SectionBody } from "../system/components/Section";
 
 interface AwaitingBinding {
@@ -36,7 +36,7 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
     <Button variant="ghost" disabled={busy} aria-busy={page?.refreshing || undefined} onClick={refresh}>{t("owners.refreshNamed", { owner: label })}</Button>}>
     <SectionBody>
       {!signInNeeded && !unavailable && page?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id}
-        title={row.title || row.thread_id} subtitle={label} onSelect={() => { if (data) binding.open(data.threadContext(row.thread_id)); }} />)}
+        title={row.title || row.thread_id} subtitle={label} target={rowButton(() => { if (data) binding.open(data.threadContext(row.thread_id)); })} />)}
       {!signInNeeded && !unavailable && (page?.loadingMore || page?.cursor !== undefined) &&
         <Button variant="list-action" disabled={!!block} aria-busy={page?.loadingMore || undefined} onClick={() => void data?.awaitingHuman.more()}>
           {t("owners.moreNamed", { owner: label })}

@@ -9,8 +9,7 @@ Shared list shell for one item with a reserved, in-flow action slot. It owns the
 menu state, placement and keyboard handling through `useRowMenu`. Actions reveal
 on hover, row focus, selection or while open; touch always shows the action.
 
-Panel items provide a title, an optional `command` caption, and `onSelect`, which receives the actual row button
-for focus return. `subtitle` is noninteractive row metadata inside the selection button: text, or a
+Panel items provide a title, an optional `command` caption, and an explicit `target`: a link for a destination, a button for an action, or `readOnlyRow` for static facts. `rowButton` passes the actual row button for focus return. `subtitle` is noninteractive row metadata inside the selection button: text, or a
 component that updates on its own (an elapsed-time caption reads the clock itself, so a tick re-renders
 only that caption, not the row or its list). Never put controls or links in it. Use `error` for a per-target error, or `feedback` for custom
 status and alert content. ListRow places feedback on its own line after the row,
@@ -51,6 +50,8 @@ Use the stacked panel-row layout when people need the title to identify an item,
 
 An Activity attachment row may use the visible action slot for Remove. Keep the selection button separate from the action; use WorkSheet for confirmation and keep unselected references read-only.
 
+`PickerListRow` retains picker gestures without changing ordinary panel targets. `ThreadListRow` is the separate shell for sidebar drag/drop and Thread controls.
+
 Picker Places opt into wrapped titles; Picker results can provide a distinct Enter/double-click activation without changing ordinary selection.
 
 Picker result buttons use native click/keyboard for folder navigation and ignore repeated clicks in a multi-click gesture. File results may supply a separate Choose activation.
@@ -69,7 +70,7 @@ with independent trailing actions or menus.
 
 References: [Apple HIG: Lists and tables](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables) and [Material 3: Lists](https://m3.material.io/components/lists/guidelines).
 
-Use `triggerRef` to restore focus to a navigation row after returning from its
+Use the button target’s `triggerRef` to restore focus to a navigation row after returning from its
 same-pane detail, including when the list has remounted. Use the existing row
 button, not a second focus target around it.
 

@@ -6,7 +6,7 @@ import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
 import type { ComponentChildren, ComponentProps, JSX } from "preact";
 import { Button } from "../Button";
 import { LoadingCount } from "../LoadingRows";
-import { ListRow } from "../ListRow";
+import { ThreadListRow } from "../ListRow";
 import type { MenuEntry } from "../Menu";
 
 const threadItemDepthClass = (depth: number) => `thread-item-depth-${Math.min(depth, 3)}`;
@@ -28,12 +28,12 @@ export function ThreadItem(props: { href: string; linkId?: string; shellLeading?
     ? [props.title, props.status ? props.statusLabel : undefined, translator(lang)("sidebar.ownQuestions", { n: pendingNumeral })].filter(Boolean).join(lang === "ja" ? "、" : ", ")
     : undefined;
   const depthClass = props.sidebar && props.depth > 0 ? ` ${threadItemDepthClass(props.depth)}` : "";
-  const link = <ListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}<a id={props.linkId} class="tree-link" ref={extent} href={props.href} tabIndex={props.treePosition ? -1 : undefined}
+  const link = <ThreadListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}<a id={props.linkId} class="tree-link" ref={extent} href={props.href} tabIndex={props.treePosition ? -1 : undefined}
     aria-label={linkLabel} aria-current={props.current ? "true" : undefined} onClick={props.onSelect} onKeyDown={event => {
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault(); props.childrenFold.onToggle(event.key === "ArrowRight");
     }
-  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}{pendingNumeral ? <span class="count" aria-hidden="true">{pendingNumeral}</span> : null}</a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ListRow>;
+  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}{pendingNumeral ? <span class="count" aria-hidden="true">{pendingNumeral}</span> : null}</a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ThreadListRow>;
   if (!props.treePosition) return link;
   return <div class="thread-tree-item" id={`${props.linkId}-item`} role="treeitem" tabIndex={-1} aria-labelledby={props.linkId}
     aria-level={props.depth + 1} aria-expanded={props.childrenFold?.open} aria-current={props.current ? "true" : undefined}

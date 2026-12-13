@@ -6,7 +6,7 @@ import { Button } from "../system/components/Button";
 import { useEffect } from "preact/hooks";
 import { AppSidebarListStatus } from "./AppFrame";
 import { Composer } from "../system/components/Composer";
-import { ListRow } from "../system/components/ListRow";
+import { ListRow, rowButton } from "../system/components/ListRow";
 import { Message } from "../system/components/Message";
 type RemoteProps = { context: DesignContext; owners: OwnerSwitch };
 
@@ -30,7 +30,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
     <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> : <>
       {list?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id} title={row.title || row.thread_id}
-        selected={selected?.owner === owner && selected.threadId === row.thread_id} onSelect={() => { if (data && owners.open(data.threadContext(row.thread_id))) close(); }} />)}
+        selected={selected?.owner === owner && selected.threadId === row.thread_id} target={rowButton(() => { if (data && owners.open(data.threadContext(row.thread_id))) close(); })} />)}
       {list?.action === "more" && <Button variant="list-action" disabled={list.actionBusy} disabledReason={t("common.loadingRows")}
         onClick={() => void data?.loadMoreThreads()}>{t("threads.more")}</Button>}
       <AppSidebarListStatus t={t} loading={!list?.loaded && (!list || list.loading)} empty={list?.emptyAllowed === true} filtered={false} />

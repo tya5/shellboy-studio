@@ -3,7 +3,7 @@ import { useState } from "preact/hooks";
 import type { AppModel } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 import { Field } from "../Field";
-import { ListRow } from "../ListRow";
+import { PickerListRow } from "../ListRow";
 import { Notice } from "../Notice";
 import { Picker } from "../Picker";
 
@@ -34,6 +34,6 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
     returnFocus={() => opener() ?? fallback()} preview={preview} ghostCancel committedReturn
     choice={selected === undefined ? undefined : <span role="status">{selected}</span>}
     input={<Field autoFocus ariaLabel={t("org.moveFilter")} placeholder={t("org.moveFilter")} value={filter} onInput={event => setFilter(event.currentTarget.value)} />}
-    results={<><ListRow id="no-parent" title={noParent} pickerResult selected={choice === ""} onSelect={() => setChoice("")} />
-      {candidates.map(row => <ListRow key={row.thread_id} id={row.thread_id} title={row.title} pickerResult disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={choice === row.thread_id} onSelect={() => setChoice(row.thread_id)} />)}</>} />;
+    results={<><PickerListRow id="no-parent" title={noParent} pickerResult selected={choice === ""} onSelect={() => setChoice("")} />
+      {candidates.map(row => <PickerListRow key={row.thread_id} id={row.thread_id} title={row.title} pickerResult disabled={move.kind === "picking" && move.parentId === row.thread_id} selected={choice === row.thread_id} onSelect={() => setChoice(row.thread_id)} />)}</>} />;
 }
