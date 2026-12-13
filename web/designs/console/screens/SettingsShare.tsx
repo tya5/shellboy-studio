@@ -2,15 +2,14 @@ import { RestartAfterSetup } from "./SetupParts";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
-import { CAPABILITY_CONFIG, formatRoute, showConfigValue, type AppModel, type MessageKey } from "../../../ui-core/src";
-import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
+import { CAPABILITY_CONFIG, formatRoute, type AppModel, type MessageKey } from "../../../ui-core/src";
+import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type ConfigPreviewValue, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
-import { FactList } from "../system/components/FactList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
-import { SettingRow } from "../system/components/SettingRow";
+import { Section } from "../system/section/Section";
+import type { PropertyRowSpec } from "../system/section/spec";
 
 import { initShare, projectShare, transitionShare, type ShareEvent, type ShareFacts, type ShareIntent, type ShareState } from "./settings-share-state";
 
@@ -106,13 +105,18 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
     if (file) onIntent({ type: "pick", file });
     input.value = "";
   }} /></div>;
-  const transitions = (changes: readonly { field: string; before: unknown; value?: unknown }[]) => changes.map(({ field, before, value }) => ({
-    label: field, mono: true, value: `${showConfigValue(before) ?? t("share.unset")} → ${showConfigValue(value) ?? t("share.unset")}`,
+  const transitions = (changes: readonly { field: string; before: ConfigPreviewValue; value?: ConfigPreviewValue }[]): PropertyRowSpec[] => changes.map(({ field, before, value }, index) => ({
+    family: "property", id: `change:${index}`, label: field, value: { kind: "config-transition", before, after: value },
   }));
-  return <Section title={t("share.title")} sub={file && !hash ? t("share.preview", { name: file.name }) : t("share.intro")} {...(settingId ? { settingId } : {})}>
+  const previewTitle = file && !hash ? t("share.preview", { name: file.name }) : undefined;
+  return <div class="stack" role="region" aria-label={t("share.title")} data-setting-id={settingId}>
+    <h3>{t("share.title")}</h3>
+    {!previewTitle && <p class="muted caption">{t("share.intro")}</p>}
     {!firstRun ? <>
-      <SettingRow label={t("share.export")} read={t("share.portable")} control={<Button variant="ghost" disabled={!ready || locked} disabledReason={t(locked ? "activity.actionPending" : !facts.connected ? "activity.actionDisconnected" : "config.fileUnavailable")} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button>} />
-      <SettingRow label={t("share.importAction")} read={file?.name ?? t("share.noFile")} control={<Button variant="ghost" aria-expanded={open} disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button>} />
+      <div class="band"><div><strong>{t("share.export")}</strong><p class="muted caption">{t("share.portable")}</p></div>
+        <Button variant="ghost" disabled={!ready || locked} disabledReason={t(locked ? "activity.actionPending" : !facts.connected ? "activity.actionDisconnected" : "config.fileUnavailable")} onClick={() => onIntent({ type: "export" })}>{t("share.export")}</Button></div>
+      <div class="band"><div><strong>{t("share.importAction")}</strong><p class="muted caption">{file?.name ?? t("share.noFile")}</p></div>
+        <Button variant="ghost" aria-expanded={open} disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "toggle" })}>{t("threadSettings.change")}</Button></div>
     </> : null}
     {!supported ? <Notice tone="wait">{t("config.readonlyError")}</Notice> : null}
     {error ? <Notice tone="bad">{t(...error)}</Notice> : null}
@@ -124,14 +128,16 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
     {open && plan && file ? <>
       {!hash ? <>
         <Notice tone="wait">{t("share.intro")}</Notice>
-        <FactList missing={t("share.unset")} facts={[
-          ...plan.added.map(name => ({ label: name, value: t("share.added") })),
-          ...plan.replaced.map(name => ({ label: name, value: t("share.replaced") })),
+        <Section t={t} subject="settings-share-preview" spec={{ title: previewTitle!, state: "ready", rows: [
+          ...plan.added.map((name): PropertyRowSpec => ({ family: "property", id: `added:${name}`, label: name, value: { kind: "scope", name: t("share.added") } })),
+          ...plan.replaced.map((name): PropertyRowSpec => ({ family: "property", id: `replaced:${name}`, label: name, value: { kind: "scope", name: t("share.replaced") } })),
           ...transitions(plan.rows),
-        ]} />
+        ] }} />
         {plan.warnings.map(warning => <div class="stack" key={warning.name}>
           <Notice tone="wait">{t(warning.source === "stored" ? "share.savedKeyRoute" : "share.otherKeyRoute", { name: warning.name, url: warning.url })}</Notice>
-          <FactList missing={t("share.unset")} facts={transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` })))} />
+          <Section t={t} subject="settings-share-preview" spec={{ title: warning.name, state: "ready",
+            rows: transitions(warning.routing.map(row => ({ ...row, field: `${warning.name}.${row.field}` }))),
+          }} />
         </div>)}
         {warningIdentity ? <Check checked={!needsConfirmation} onChange={checked => onIntent({ type: "ack", checked })}>{t("share.confirmRouting")}</Check> : null}
         <div class="setup-actions"><Button variant="primary" disabled={!!block} disabledReason={block ? t(block) : ""} onClick={() => onIntent({ type: "apply" })}>{t("share.apply")}</Button><Button variant="ghost" disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button></div>
@@ -152,5 +158,5 @@ export function SettingsShareView({ state, facts, t, firstRun, settingId, restar
       </Notice>{firstRun ? <a class="nav-link" href={formatRoute({ view: "conversation" })} onClick={() => onIntent({ type: "start" })}>{t("share.start")}</a> : null}</> : null}
       {hash && (invalidated || (confirmed && !next)) ? <Button variant="ghost" disabled={locked} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "reset" })}>{t("share.cancel")}</Button> : null}
     </> : null}
-  </Section>;
+  </div>;
 }

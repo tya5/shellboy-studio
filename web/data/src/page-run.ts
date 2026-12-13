@@ -12,7 +12,7 @@ type Cut<T, H> = { items: T[]; header?: H; cursors: Set<string> };
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
-export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">) {
+export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
   if (page.transportReady === false) return "unavailable";
   if (page.loadingMore || page.refreshing) return "busy";
 }

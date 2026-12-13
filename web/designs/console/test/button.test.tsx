@@ -21,3 +21,18 @@ it("keeps navigation a native link and actions native buttons", () => {
     render(null, host);
   }
 });
+
+it("renders continuation as one text action without a separate glyph", () => {
+  const host = document.createElement("div");
+  const more = vi.fn();
+  try {
+    render(<Button variant="list-action" onClick={more}>Show 12 more</Button>, host);
+    const button = host.querySelector("button");
+    expect(button?.textContent).toBe("Show 12 more");
+    expect(button?.children.length).toBe(0);
+    button?.click();
+    expect(more).toHaveBeenCalledOnce();
+  } finally {
+    render(null, host);
+  }
+});

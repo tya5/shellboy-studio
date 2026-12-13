@@ -15,7 +15,8 @@ import { Check } from "../system/components/Check";
 import { EmptyState } from "../system/components/EmptyState";
 import { Field } from "../system/components/Field";
 import { Icon } from "../system/components/Icon";
-import { KeyValue } from "../system/components/KeyValue";
+import { Section } from "../system/section/Section";
+import type { PropertyRowSpec } from "../system/section/spec";
 import { LoadingRows } from "../system/components/LoadingRows";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
@@ -47,20 +48,23 @@ function LineCard({ t, language, lane, name, parentName, now, picked, onPick }: 
   const facts = [origin, ...(i.pathNodes !== undefined ? [t("branches.messages", { n: formatNumber(i.pathNodes, language) })] : []), ...(age ? [t("branches.lastAt", { age })] : [])];
   return <LaneTinted as="li" mark={markOf(lane)} class="branch-line" data-picked={picked || undefined}>
     <span class="branch-line-head"><LaneName mark={markOf(lane)} name={name} strong /><LaneStatus t={t} item={i} /></span>
-    <span class="caption muted">{facts.join(" · ")}</span>
+    <span class="caption muted">{facts.map((fact, index) => <span key={index}>{index > 0 ? " / " : ""}{fact}</span>)}</span>
     <Check checked={picked} onChange={onPick}>{t("branches.compare")}</Check>
   </LaneTinted>;
 }
 
 function RewindFactsView({ t, facts, lane, ordinal, at }: { t: Translate; facts: RewindFacts; lane: string; ordinal: number | undefined; at: NodeExcerpt | undefined }) {
+  const property = (id: string, label: string, name: string): PropertyRowSpec => ({ family: "property", id, label, value: { kind: "scope", name } });
+  const rows = [
+    ...(facts.removedNodes !== undefined ? [property("leaves", t("branches.leaves"), t("branches.leavesValue", { nodes: facts.removedNodes, turns: facts.removedTurns ?? 0, lane }))] : []),
+    ...(ordinal !== undefined ? [property("ends", t("branches.endsAt"), `#${ordinal + 1}${at?.excerpt ? ` “${plainExcerpt(at.excerpt)}”` : ""}`)] : []),
+    property("kept", t("branches.keptAs"), t("branches.keptAsValue")),
+    property("shells", t("branches.notUndoneKey"), t("branches.notUndoneValue", { n: facts.shells.count })),
+    property("other", t("branches.alsoKey"), t("branches.alsoValue", { children: facts.children.count, replies: facts.pendingReplies.count, attachments: facts.attachmentsRemoved })),
+  ];
   return <>
-    <KeyValue rows={[
-      ...(facts.removedNodes !== undefined ? [{ key: t("branches.leaves"), value: t("branches.leavesValue", { nodes: facts.removedNodes, turns: facts.removedTurns ?? 0, lane }) }] : []),
-      ...(ordinal !== undefined ? [{ key: t("branches.endsAt"), value: <>#{ordinal + 1}{at?.excerpt ? <> “{plainExcerpt(at.excerpt)}”</> : null}</> }] : []),
-      { key: t("branches.keptAs"), value: t("branches.keptAsValue") },
-      { key: t("branches.notUndoneKey"), value: <>{t("branches.notUndoneValue", { n: facts.shells.count })}{facts.shells.items.length ? <>: {facts.shells.items.map((c, k) => <><code key={k}>{c}</code>{k < facts.shells.items.length - 1 ? ", " : ""}</>)}</> : null}</> },
-      { key: t("branches.alsoKey"), value: t("branches.alsoValue", { children: facts.children.count, replies: facts.pendingReplies.count, attachments: facts.attachmentsRemoved }) },
-    ]} />
+    <Section t={t} subject="rewind-facts" spec={{ title: t("branches.rewindConfirm", { lane }), state: "ready", rows }} />
+    {facts.shells.items.length > 0 && <ul>{facts.shells.items.map((command, index) => <li key={index}><code>{command}</code></li>)}</ul>}
     {facts.shells.truncated || facts.children.truncated || facts.pendingReplies.truncated ? <p class="muted caption">{t("branches.truncated")}</p> : null}
     {facts.intoSummary ? <p class="muted caption">{t("branches.intoSummary")}</p> : null}
     <Notice tone="wait">{t("branches.notUndone")}</Notice>
@@ -117,7 +121,7 @@ function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Tr
   const first = side.busy && side.pages.length === 0;
   return <LaneTinted as="article" mark={mark} class="branch-side">
     <header class="branch-side-head"><LaneName mark={mark} name={name} strong /><LaneStatus t={t} item={side.item} /></header>
-    {count !== undefined ? <p class="caption muted">{[t("branches.afterSplit", { n: formatNumber(count, language) }), ...(age ? [t("branches.lastAt", { age })] : [])].join(" · ")}</p> : null}
+    {count !== undefined ? <p class="caption muted">{t("branches.afterSplit", { n: formatNumber(count, language) })}{age && <span> / {t("branches.lastAt", { age })}</span>}</p> : null}
     {first ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
     {side.error ? <Notice tone="wait">{t("branches.compareError")}</Notice> : null}
     <ol class="branch-msgs">{rows.map((row) => <li key={row.node_id}>

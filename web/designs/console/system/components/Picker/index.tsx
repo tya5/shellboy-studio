@@ -1,6 +1,7 @@
 import { ownedScrollport } from '../../owned-scrollport';
 import type { ComponentChildren, JSX } from 'preact';
 import { Button } from '../Button';
+import { Icon, type IconRole } from '../Icon';
 import { WorkSheet } from '../WorkSheet';
 import './style.css';
 
@@ -30,4 +31,19 @@ export function Picker({ title, cancelLabel, chooseLabel, places, navigation, in
     {preview ? preview.body : <>{navigation}{input}<div data-picker-layout={places ? 'with-places' : ''}>{places}{table ? <div data-picker-table-column><div data-picker-table-controls>{table.controls}</div>
       <div data-picker-table-scroll onKeyDown={table.onKeyDown} onFocusIn={keepTableFocusVisible}>{results}</div></div> : <div>{results}</div>}</div></>}
   </WorkSheet>;
+}
+
+/** Picker selection is not Section navigation. A result can stage and separately activate. */
+export function PickerOption({ title, icon, wrapTitle, selected, disabled, result, onSelect, onActivate }: {
+  title: string; icon?: IconRole; wrapTitle?: boolean; selected?: boolean; disabled?: boolean;
+  result?: boolean; onSelect(): void; onActivate?(): void;
+}) {
+  return <button type="button" class="picker-option" aria-current={selected || undefined} disabled={disabled}
+    data-picker-result={result || undefined} data-wrap-title={wrapTitle || undefined}
+    onClick={event => { if (!result || onActivate || event.detail < 2) onSelect(); }} onDblClick={onActivate}
+    onKeyDown={event => {
+      if (onActivate && event.key === "Enter" && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); onActivate(); }
+    }}>
+    {icon && <Icon role={icon} size="small" />}<span>{title}</span>
+  </button>;
 }

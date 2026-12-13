@@ -68,7 +68,7 @@ it.each(['pending', 'replied', 'ignored', 'cancelled', 'awaiting_own_ask'] as co
     const t = r.model.t.value;
     const caption = r.host.querySelector('[data-message-relation="request"]');
     expect(caption?.firstChild?.textContent).toBe(t('convo.relationRequest'));
-    expect(caption?.textContent).toContain(` · ${t(`convo.relation.${state}`)}`);
+    expect(caption?.textContent).toContain(`: ${t(`convo.relation.${state}`)}`);
   },
 );
 
@@ -82,7 +82,7 @@ it('reads a visible request but not a mounted request in overscan', async () => 
   }, 'lead', { rows: 32, height: 216 });
   const caption = (id: string) => r.host.querySelector(`[data-node="${id}"] [data-message-relation="request"]`);
   const t = r.model.t.value;
-  expect(caption('duty-30')?.textContent).toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
+  expect(caption('duty-30')?.textContent).toBe(`${t('convo.relationRequest')}: ${t('convo.relation.pending')}`);
   expect(caption('duty-27')?.textContent).toBe(t('convo.relationRequest'));
   const reads = r.t.calls('message.get').map(call => call.args);
   expect(reads).toContainEqual({ message_id: 'duty-30' });
@@ -95,7 +95,7 @@ it('reads a visible request but not a mounted request in overscan', async () => 
     await settle(r.t, r.db);
   });
   expect(r.t.calls('message.get').map(call => call.args)).toContainEqual({ message_id: 'duty-27' });
-  expect(caption('duty-27')?.textContent).toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
+  expect(caption('duty-27')?.textContent).toBe(`${t('convo.relationRequest')}: ${t('convo.relation.pending')}`);
 });
 
 describe('Core protocol 43 awaiting_own_ask reply state', () => {
@@ -105,7 +105,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
         provenance: { sender: { kind: 'model', thread_id: 'child' }, message: { expect_reply: true, reply_state: 'awaiting_own_ask' } } }];
     });
     const relation = r.host.querySelector('[data-message-relation="request"]');
-    expect(relation?.textContent).toBe(`${r.model.t.value('convo.relationRequest')} · ${r.model.t.value('convo.relation.awaiting_own_ask')}`);
+    expect(relation?.textContent).toBe(`${r.model.t.value('convo.relationRequest')}: ${r.model.t.value('convo.relation.awaiting_own_ask')}`);
   });
 
   it('keeps a held receipt on the request as marker-only History changes', async () => {
@@ -157,7 +157,7 @@ describe('Core protocol 43 awaiting_own_ask reply state', () => {
     expect(gets()).toEqual([exact, exact]);
     const t = r.model.t.value;
     expect(r.host.querySelector('[data-node="duty"] [data-message-relation="request"]')?.textContent)
-      .toBe(`${t('convo.relationRequest')} · ${t('convo.relation.pending')}`);
+      .toBe(`${t('convo.relationRequest')}: ${t('convo.relation.pending')}`);
     const held = receiptCalls()[1]!;
     r.t.onCall = onCall;
     await act(async () => { r.t.ok(held.id, r.db.messages.duty); await settle(r.t, r.db); });

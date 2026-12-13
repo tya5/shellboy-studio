@@ -15,6 +15,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `action.archive` | Archive the current Thread; row action before it is archived. | Lucide `archive` (`icons/archive.svg`) |
 | `action.unarchive` | Restore an archived Thread; archive-toggle row action. | Lucide `archiveArrowUp` (`icons/archive-arrow-up.svg`) |
 | `action.stop` | Stop the active model Turn, Run, or shell; labeled controls distinguish the scope. | Lucide `square` (`icons/square.svg`) |
+| `work.backgroundPlacement` | A running execution's committed background placement. Display only; use `action.shellBackground` for the move action. | Dedicated placement glyph |
 | `action.shellBackground` | Move a running shell to background execution. | Lucide `arrowRight` (`icons/arrow-right.svg`) |
 | `action.retry` | Retry a recoverable Run; recovery and Analytics controls. | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
 | `action.delete` | Delete a Thread after its exact preview is confirmed, or remove a schedule after confirmation; destructive last row-menu item. | Lucide `trash` (`icons/trash.svg`) |

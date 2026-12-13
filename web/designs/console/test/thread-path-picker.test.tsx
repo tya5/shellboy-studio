@@ -171,7 +171,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     act(() => render(<OverlayHost><ThreadSettingsPanel model={model} details={details} /></OverlayHost>, host));
     const row = host.querySelector('[data-setting-id="thread.cwd"]')!;
     const draft = () => row.querySelector('input')?.value;
-    click(row, t('threadSettings.change'));
+    act(() => row.querySelector<HTMLButtonElement>(`button[aria-label="${t('threadSettings.changeNamed', { field: t('threadSettings.cwd') })}"]`)!.click());
     click(row, t('picker.browse'));
     await deliver(prior, listing(file));
     click(dialog(), t('threadSettings.cancel'));

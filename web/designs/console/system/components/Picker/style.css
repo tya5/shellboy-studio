@@ -23,7 +23,12 @@ dialog[data-picker-sheet] {
 [data-picker-sheet] :is(th,td):first-child { padding-inline-start:0; }
 [data-picker-sheet] th button { padding-inline:0; }
 [data-picker-sheet] [data-panel-row-trigger] { padding-block:0; padding-inline:0; }
-[data-picker-sheet] [data-wrap-title] [data-row-title] { white-space:normal; overflow:visible; overflow-wrap:anywhere; text-align:start; }
+.picker-option{display:flex;align-items:center;gap:var(--space-8);inline-size:100%;min-inline-size:0;min-block-size:var(--size-control);padding:var(--space-8);border:0;border-radius:var(--radius);background:none;color:inherit;text-align:start;cursor:pointer}
+.picker-option[aria-current]{background:var(--accent-bg)}
+.picker-option > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-option[data-wrap-title] > span{white-space:normal;overflow-wrap:anywhere}
+@media (any-pointer:coarse){.picker-option{min-block-size:var(--size-touch)}}
+@container app (max-width:899px){.picker-option{min-block-size:var(--size-touch)}}
 [data-picker-sheet] [data-panel-row-trigger] > svg { flex:none; align-self:center; }
 @media (min-width:37.5625rem) {
   [data-picker-layout='with-places'] { grid-template-columns:var(--picker-places) minmax(0,1fr); }

@@ -5,7 +5,8 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { AppModel, noPending, translator } from "../../../ui-core/src";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { expect, it } from "vitest";
-import { MemoryPane, StoragePane } from "../screens/Resources";
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
+import { IndexPane, MemoryPane, StoragePane } from "../screens/Resources";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { act } from "preact/test-utils";
 import { signalArrival } from "../../../test-support/signal-arrival";
@@ -27,6 +28,23 @@ const noUiOwner = "UI cache owner is not available";
 const ownerCaches = [cache("attachment", 0), cache("replay", 56 * 1024)];
 const missingUiCaches = [cache("body", undefined, noUiOwner), cache("layout", undefined, noUiOwner)];
 
+it("uses the same Section anatomy for an accepted Index table and an authoritative empty read", async () => {
+ const f = await fixtureModel();
+ const host = document.createElement("div");
+ try {
+  const facts = readIndex({});
+  f.model.insights.index.value = published({ ...facts, spaces: [{ id: "main", connection: "local", model: "vectors", dimension: 768, segments: 2, vectorBytes: 1024, state: "ready", selected: true, retained: true }], spacesTotal: 1 });
+  act(() => render(<IndexPane model={f.model} />, host));
+  expectSectionAnatomy(host, 1);
+  expect(host.querySelector("tbody")?.textContent).toContain("local / vectors");
+  expect(host.querySelector("tbody")?.textContent).toContain("1 KiB");
+  act(() => { f.model.insights.index.value = published(facts); });
+  expectSectionAnatomy(host, 1);
+  expect(host.querySelector("table")).toBeNull();
+  expect(host.querySelector('[data-section-slot="empty"]')?.textContent).toBe(f.model.t.value("panel.emptyList"));
+ } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
 it.each([
  { name: "serve", caches: [...missingUiCaches, ...ownerCaches] },
  { name: "TUI", caches: [cache("body", 1024), cache("layout", 2048), ...ownerCaches] },
@@ -44,6 +62,7 @@ it.each([
  try {
   show(caches);
   const t = model.t.value;
+  expectSectionAnatomy(host, name === "all caches omitted" ? 2 : 3);
   const section = host.querySelector(`section[aria-label="${t("res.caches")}"]`);
   expect(host.querySelector(`section[aria-label="${t("res.memory")}"]`)?.textContent).toContain("1 KiB");
   if (name === "all caches omitted") {
@@ -51,9 +70,9 @@ it.each([
    return;
   }
   expect(section).not.toBeNull();
-  const meter = (name: string, used: number) => section!.querySelector(`[role="meter"][aria-label="${t("res.cacheAria", { name, used, limit: 65536 })}"]`);
-  expect(meter(t("res.cache.attachment"), 0)?.getAttribute("aria-valuemax")).toBe("65536");
-  expect(meter(t("res.cache.replay"), 56 * 1024)).not.toBeNull();
+  const metric = (name: string) => [...section!.querySelectorAll('[data-row-family="metric"]')].find(row => row.querySelector("dt")?.textContent === name)?.querySelector("dd")?.textContent;
+  expect(metric(t("res.cache.attachment"))).toContain("0 B");
+  expect(metric(t("res.cache.replay"))).toContain("56 KiB");
   if (name === "serve") {
    expect(host.textContent).not.toContain(t("res.cache.body"));
    expect(host.textContent).not.toContain(t("res.cache.layout"));
@@ -62,8 +81,8 @@ it.each([
    show(ownerCaches);
    expect(host.textContent).toBe(withAbsentCaches);
   } else if (name === "TUI") {
-   expect(meter(t("res.cache.body"), 1024)).not.toBeNull();
-   expect(meter(t("res.cache.layout"), 2048)).not.toBeNull();
+   expect(metric(t("res.cache.body"))).toContain("1 KiB");
+   expect(metric(t("res.cache.layout"))).toContain("2 KiB");
   } else {
    expect(section!.textContent).toContain(t("res.cache.body"));
    expect(section!.textContent).toContain(t("common.notReported"));
@@ -71,7 +90,7 @@ it.each([
  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a stable localized cache card for %s without changing owner state", async issue => {
+it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a stable localized cache failure for %s without changing owner state", async issue => {
  for (const lang of ["en", "ja"] as const) {
   const f=await fixtureModel();const host=document.createElement("div");document.body.append(host);
   try {
@@ -82,12 +101,11 @@ it.each(["unsupported", "invalid_response", "disconnected"] as const)("renders a
    f.model.insights.bridge.value={loading:false,value:{rssBytes:1024,reason:undefined},error:undefined};
    const ownerBefore=f.model.data.owner.peek();
    render(<MemoryPane model={f.model}/>,host);
-   const memory=host.querySelector('.meters[data-memory-cache-cards]');
-   const card=memory?.querySelector('.meters .meter');
-   expect(memory).not.toBeNull();expect(card).not.toBeNull();
-   expect(card?.querySelector('.meter-text span')?.textContent).toBe(f.model.t.value('res.caches'));
-   expect(card?.querySelector('.meter-text .caption')?.textContent).toBe(f.model.t.value(`res.memory.${issue}`));
-   expect(card?.querySelector('[role="meter"]')).toBeNull();
+   expectSectionAnatomy(host, 3);
+   const card = host.querySelector(`section[aria-label="${f.model.t.value('res.caches')}"]`)!;
+   expect(card.getAttribute('data-section-state')).toBe('failed');
+   expect(card.querySelector('[data-section-slot="status"]')?.textContent).toBe(f.model.t.value('section.readFailed'));
+   expect(host.textContent).toContain(f.model.t.value(`res.memory.${issue}`));
    const bridge=[...host.querySelectorAll('section')].find(section=>section.getAttribute('aria-label')===f.model.t.value('res.bridge'));
    expect(bridge).not.toBeNull();expect(bridge?.textContent).toContain("1 KiB");
    expect(f.model.data.owner.peek()).toBe(ownerBefore);
@@ -113,22 +131,23 @@ it.each(["en", "ja"] as const)("shows a localized failed-refresh state while ret
   const cacheSection=[...host.querySelectorAll("section")].find(section=>section.getAttribute("aria-label")===f.model.t.value("res.caches"))!;
   expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.attachment"));
   expect(cacheSection.textContent).toContain(f.model.t.value("res.cache.replay"));
-  expect(host.querySelector('[role="status"]')?.textContent).toContain(f.model.t.value("res.memory.unsupported"));
-  expect(host.querySelector('[role="status"]')?.textContent).toContain(f.model.t.value("res.memory.readFailedStale"));
+  expectSectionAnatomy(host, 3);
+  const diagnostic = [...host.querySelectorAll('[role="status"]')].find(node => node.textContent?.includes(f.model.t.value("res.memory.unsupported")));
+  expect(diagnostic?.textContent).toContain(f.model.t.value("res.memory.readFailedStale"));
   expect(cacheSection.textContent).toContain("56 KiB");
  } finally {render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
 
-it("renders one localized first-failure Meter without stale-value wording or raw transport text", async () => {
+it("renders one localized first-failure Section without stale-value wording or raw transport text", async () => {
  const f=await fixtureModel();const host=document.createElement("div");document.body.append(host);
  try {
   f.model.lang.value="ja";
   f.model.insights.memory.value={loading:false,value:undefined,error:{kind:"busy",message:"PRIVATE TRANSPORT DETAIL"}};
   render(<MemoryPane model={f.model}/>,host);
-  const cards=host.querySelectorAll('.meters[data-memory-cache-cards] .meter');
-  expect(cards).toHaveLength(1);
-  expect(cards[0]?.textContent).toContain(f.model.t.value("res.memory.readFailed"));
+  const cards = [...host.querySelectorAll('section[data-section-state="failed"]')];
+  expect(cards.some(c => c.getAttribute('aria-label') === f.model.t.value('res.caches'))).toBe(true);
+  expect(host.textContent).toContain(f.model.t.value("res.memory.readFailed"));
   expect(host.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
   expect(host.textContent).not.toContain(f.model.t.value("res.memory.readFailedStale"));
  } finally {render(null,host);host.remove();f.model.dispose();f.data.stop();}
@@ -159,7 +178,7 @@ it.each(["en", "ja"] as const)("retries an owner admission refusal only on click
   const ownerBefore = f.model.data.owner.peek();
   f.model.applyRoute({ view: "analytics", section: "memory" }); await settle(f.t, f.db);
   render(<MemoryPane model={f.model} />, host);
-  const card = host.querySelector("[data-memory-cache-cards] .meter")!;
+  const card = [...host.querySelectorAll("[role=status]")].find(node => node.textContent?.includes(f.model.t.value("res.memory.ownerBusy")))!;
   expect(card.textContent).toContain(lang === "en" ? "Core is busy." : "Core が処理中です。");
   expect(card.textContent).not.toContain("PRIVATE TRANSPORT DETAIL");
   expect(f.model.data.owner.peek()).toBe(ownerBefore);
@@ -223,10 +242,12 @@ it.each(["en", "ja"] as const)("shows owner storage composition and separates li
   }); } finally { accepted.dispose(); }
   const t = f.model.t.value;
   const fact = (label: string) => [...host.querySelectorAll("dt")].find(node => node.textContent === label)?.nextElementSibling?.textContent;
-  expect(host.textContent).toContain(`${t("res.db")} 16 KiB`);
-  expect(host.textContent).toContain(`${t("res.logicalSubtotal")} 8 KiB`);
-  expect(fact(t("res.overhead"))).toContain(`${t("res.reusable")}: 2 KiB`);
-  expect(host.textContent).toContain(`${t("res.thresholdLimit")}: 20 KiB`);
+  expect(fact(t("res.db"))).toBe("16 KiB");
+  expect(fact(t("res.logicalSubtotal"))).toBe("8 KiB");
+  expectSectionAnatomy(host, 6);
+  expect(fact(t("res.overhead"))).toBe("8 KiB");
+  expect(fact(t("res.reusable"))).toBe("2 KiB");
+  expect(fact(t("res.thresholdLimit"))).toBe("20 KiB");
   expect(fact(t("res.minimumFree"))).toBe("4 KiB");
  } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

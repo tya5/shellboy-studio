@@ -94,8 +94,8 @@ function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translat
     {ages && hasActivity && <p><time dateTime={`PT${ages.last}S`}>{t("startup.plan.fresh", { seconds: ages.last })}</time></p>}
     {work && <p><data value={work.value}>{work.label}</data></p>}
     {progressMeter && <progress aria-label={progressMeter.label} value={progressMeter.value} max={1} />}
-    {ages && <p>{t("startup.plan.elapsed", { seconds: ages.elapsed })}{prior && ` · ${prior}`}</p>}
-    {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " · " : null}{eta && <time dateTime={`PT${eta.seconds}S`}>{eta.label}</time>}</p>}
+    {ages && <p>{t("startup.plan.elapsed", { seconds: ages.elapsed })}{prior && <span> ({prior})</span>}</p>}
+    {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " " : null}{eta && <time dateTime={`PT${eta.seconds}S`}>{eta.label}</time>}</p>}
     {noEstimate && <p>{t("startup.plan.noEstimate")}</p>}
   </div>;
   return <>

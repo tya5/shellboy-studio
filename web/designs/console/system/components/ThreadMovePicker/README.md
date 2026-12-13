@@ -4,4 +4,4 @@ Set parent in the conversation header or sidebar row menu opens the shared #298 
 
 WorkSheet owns dismissal and focus return. Do not use for bulk reparenting, inline editing, or immediate commands.
 
-Use `PickerListRow` for candidate selection; do not use panel navigation targets or move the Choose action into the row.
+Use `PickerOption` for candidate selection; do not use panel navigation targets or move the Choose action into the row.

@@ -4,7 +4,6 @@ import { errorMessage, formatCount, statusLabel, type AppModel } from "../../../
 import { Button } from "../system/components/Button";
 import { EmptyState } from "../system/components/EmptyState";
 import { NamedInbox } from "../../../data/src/named-inbox";
-import { Section } from "../system/components/Section";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
 import { QuestionCard } from "../system/components/QuestionCard";
@@ -134,19 +133,21 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         {showEmpty ? <EmptyState role="empty.inbox" title={t("inbox.emptyTitle")} body={t("inbox.emptyBody")} /> : null}
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
-        {showHumanSection ? <Section title={t("inbox.recipientYou")} count={human ? formatCount(human.pending) : undefined}>
+        {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")}>
+          <h3>{t("inbox.recipientYou")}{human && <> <small>{formatCount(human.pending)}</small></>}</h3>
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
           {pending.hasMore ? <Button variant="ghost" disabled={pending.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</Button> : null}
-        </Section> : null}
+        </div> : null}
         {pending.error ? <p role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
-        {!showEmpty ? groups.map(({ row, state, items }) => <Section key={row.name} title={row.name} count={formatCount(row.pending)}>
+        {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
+          <h3>{row.name} <small>{formatCount(row.pending)}</small></h3>
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
           {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
-        </Section>) : null}
+        </div>) : null}
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
       </div>
       <div class="qdetail">

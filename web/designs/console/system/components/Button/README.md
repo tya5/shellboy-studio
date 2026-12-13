@@ -44,5 +44,5 @@ Use `variant="picker-value"` on a native action button when its visible value op
 For ordinary controls beside infrequent destructive operations, follow the [mixed-risk rule](../../patterns/row-actions.md#mixed-risk-actions-370); keep the ordinary action visible and route removal through its existing confirmation.
 
 Use a named ghost Button for the in-place layout reset (#435) in both the
-rejection banner and the full Appearance SettingRow. Neither
+rejection banner and the full Appearance typed Property editor. Neither
 control edits a layout or resets a theme.

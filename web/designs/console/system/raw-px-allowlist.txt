@@ -5,7 +5,6 @@
 
 components/EmptyState/style.css width 128px
 components/EmptyState/style.css height 128px
-components/KeyValue/style.css grid-template-columns 112px
 components/LoadingRows/style.css height 44px
 components/LoadingRows/style.css margin-left 40px
 components/LoadingRows/style.css height 64px

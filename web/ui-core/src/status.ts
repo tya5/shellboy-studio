@@ -43,3 +43,9 @@ export function statusOfShell(state: string | undefined, exitCode: number | null
       return undefined;
   }
 }
+
+/** Core's message and attachment delivery states, in Shellboy's own words; an unknown value stays as sent. */
+export function deliveryStateLabel(t: Translate, state: string): string {
+  return state === "accepted" ? t("work.accepted") : state === "held" ? t("work.held")
+    : state === "applied" ? t("work.applied") : state === "cancelled" ? t("work.cancelled") : state;
+}

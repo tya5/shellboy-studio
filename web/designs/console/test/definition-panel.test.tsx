@@ -35,10 +35,10 @@ it.each(["service", "schedule"] as const)("renders accepted %s facts without cal
     expect(status()).toBe(t("common.loading"));
     act(() => { observation.value = transitionObservation(observation.peek(), "invalidateReads"); });
     first({ ok: true, value: new Map() });
-    expect(root.textContent).toContain(t(kind === "service" ? "service.empty" : "schedule.empty"));
+    expect(root.textContent).toContain(t("panel.emptyList"));
     expect(status()).toBeUndefined();
     issue()({ ok: false, error: { kind: "cancelled", message: "retired locally" } });
-    expect(root.textContent).toContain(t(kind === "service" ? "service.empty" : "schedule.empty"));
+    expect(root.textContent).toContain(t("panel.emptyList"));
     expect(status()).toBeUndefined();
     const row: ShellDefinition = { id: "new", enabled: false, cwd: "/fixture", command: "echo test", description: "New definition" };
     issue()({ ok: true, value: new Map([[row.id, row]]) });

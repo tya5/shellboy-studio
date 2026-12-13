@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { signal } from "@preact/signals-core";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
@@ -27,6 +28,7 @@ async function mount(lang: "en" | "ja" = "en", command?: string) {
   const host = document.body.appendChild(document.createElement("div"));
   act(() => render(<App context={{ model, designs: DESIGNS, prefs: signal<Prefs>({ design: "console", theme: "console", lang, weights: { cached: 0.1, output: 5 } }), setPrefs: () => {}, submitToken: async () => true }} />, host));
   openConnection(host, "shared");
+  expectSectionAnatomy(host.querySelector(".subview-main")!, command ? 1 : 2);
   const tr = model.t.value;
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => !node.hidden && buttonAccessibleName(node) === label)!;
   const click = (node: HTMLElement) => act(() => node.click());
@@ -152,7 +154,7 @@ it("keeps an expired Clear confirmation until its own Close, even when the repla
     click(menu());
     click(button(tr("config.removeConnection")));
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(host.textContent).toContain(`${tr("config.clearKey")} · shared`);
+    expect(host.textContent).toContain(`${tr("config.clearKey")}: shared`);
     expect(host.textContent).toContain(tr("config.targetExpired"));
     expect(button(tr("common.close"))).toBeDefined();
     expect(t.calls("config.set")).toHaveLength(0);
@@ -195,7 +197,7 @@ it("does not show an old Check, allow Try, or restrict Conversation cwd after th
     act(() => { model.applyRoute({ view: "conversation", threadId: "lead" }); model.setPanelTab("thread"); });
     await visible.promise;
     expect(cwd()?.textContent).not.toContain(tr("agentConnection.cwdUnsupported"));
-    expect([...cwd()!.querySelectorAll("button")].some(node => buttonAccessibleName(node) === tr("threadSettings.change"))).toBe(true);
+    expect([...cwd()!.querySelectorAll("button")].some(node => buttonAccessibleName(node) === tr("threadSettings.changeNamed", { field: tr("threadSettings.cwd") }))).toBe(true);
   } finally { dispose(); }
 });
 
@@ -220,7 +222,7 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     const checkButton = () => button(tr("agentConnection.check"));
     const actionButton = () => action === "check" ? checkButton() : button(tr("agentConnection.tryReply"));
     const expiry = tr("config.targetExpired");
-    const expired = domPublication(host, () => actionButton()?.closest(".setting-row")?.textContent?.includes(expiry) === true);
+    const expired = domPublication(host, () => actionButton()?.closest('[role="region"]')?.textContent?.includes(expiry) === true);
     t.ownerError(actionCall.id, "operation_conflict", "Saved configuration changed", {
       reason: "expected_hash_changed", request_may_have_been_applied: false,
     });
@@ -232,7 +234,7 @@ it.each(["check", "try"] as const)("shows Changed/Reopen for the original Agent 
     const fresh = domPublication(host, () => !!button(tr("agentConnection.check")) && !button(tr("agentConnection.check")).disabled);
     t.ok(accepted.id, facts("B", "stored", "agent-b", "agent-definition-b"));
     await fresh.promise;
-    expect(checkButton().closest(".setting-row")?.textContent).not.toContain(expiry);
+    expect(checkButton().closest('[role="region"]')?.textContent).not.toContain(expiry);
     expect(button(tr("agentConnection.tryReply"))).toBeUndefined();
     expect(t.calls("connection.test")).toHaveLength(action === "try" ? 2 : 1);
   } finally { dispose(); }

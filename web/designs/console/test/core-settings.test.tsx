@@ -78,7 +78,7 @@ it("coalesces owner hints without mixing Conversation Work or resetting the acce
     expect(host.textContent).toContain("Shell Thread");
     await step(() => f.t.ownerError(first, "unavailable", "Owner work unavailable"));
     const t = f.model.t.value;
-    expect(host.querySelector("section [role=alert]")?.textContent).toContain("Owner work unavailable");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("Owner work unavailable");
     const restart = button(host, t("launcher.restart"))!;
     expect(document.getElementById(restart.getAttribute("aria-describedby")!)?.textContent).toBe(t("core.restartWorkUnavailable"));
     expect(host.textContent).toContain("Shell Thread");

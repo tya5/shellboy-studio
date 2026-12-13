@@ -95,8 +95,14 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel} panelCollapsed={collapsed}
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "work", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "thread", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
-          {tab === "thread" && !collapsed && <ThreadSettingsPanel model={model} details={accepted} destination={destination}
-            instructions={<InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected, threadContext: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} />} />}</>} />
+          {tab === "thread" && !collapsed && <>
+            <ThreadSettingsPanel model={model} details={accepted} destination={destination?.field === "instructions" ? undefined : destination} />
+            <div ref={node => {
+              if (!node || destination?.field !== "instructions" || destination.instance !== instance) return;
+              node.querySelector<HTMLElement>('[data-setting-id="thread.instructions"]')?.focus({ preventScroll: true });
+              destination.consume();
+            }}><InstructionList model={{ t: model.t, ops: { layerFilePage: unexpected, threadContext: unexpected } }} instance="selected" thread="lead" rows={[]} submit={unexpected} /></div>
+          </>}</>} />
     </>;
   }
   const headerModel: Parameters<typeof ThreadHeader>[0]["model"] = {

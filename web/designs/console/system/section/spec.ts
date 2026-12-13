@@ -1,0 +1,208 @@
+import type { AnalyticsCell } from "./analytics-table";
+import type { CompositionPart } from "../components/CompositionBar";
+import type { ExecutionFacts } from "../components/WorkElementRow";
+import type { ConfigPreviewValue } from "../../../../ui-core/src/settings-share";
+import type { OwnerView } from "../../../../data/src";
+import type { CatalogOperations } from "../components/ModelPicker/ConnectionModelBinding";
+import type { ConnectionModel } from "../components/ModelPicker/ConnectionModelList";
+import type { ReadonlySignal } from "@preact/signals";
+import type { CompactionEvent, Weights } from "../../../../ui-core/src";
+import type { ArtifactRevealError } from "../../../../data/src";
+import type { Speaker } from "../../../../ui-core/src/conversation";
+import type { SenderTitle } from "../../../../ui-core/src/sender-titles";
+import type { Ref } from "preact";
+import type { ShellStatusKey, StatusKey } from "../../../../ui-core/src/status";
+import type { IconRole } from "../components/Icon";
+
+export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
+export type SectionState = "ready" | "loading" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
+export type ContinuationSpec = { readonly hidden: number | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
+type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
+export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
+type SwitchSpec = { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
+type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
+type HeadingAction = IconActionSpec | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | ({ readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
+
+type Code = { readonly kind: "command"; readonly command: string };
+type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
+type Party = { readonly kind: "party"; readonly name: string; readonly relation?: "sender" | "recipient" | "holder" }
+  | { readonly kind: "speaker"; readonly speaker: Speaker; readonly title?: SenderTitle; readonly waitingOnOwnAsk: boolean };
+type Scope = { readonly kind: "scope"; readonly name: string };
+type Excerpt = { readonly kind: "excerpt"; readonly text: string };
+type Time = { readonly kind: "time"; readonly iso: string };
+type Duration = { readonly kind: "duration"; readonly ms: number } | { readonly kind: "elapsed"; readonly startedAt: string };
+type Size = { readonly kind: "size"; readonly bytes: number };
+type StatusKind = { readonly kind: "thread-status"; readonly state: StatusKey } | { readonly kind: "execution-status"; readonly state: ShellStatusKey };
+type KindIcon = { readonly kind: "icon"; readonly icon: IconRole };
+type ShortValue = StatusKind | { readonly kind: "guide-config-owned" } | { readonly kind: "attachment-kind"; readonly image: boolean } | { readonly kind: "definition-state"; readonly enabled: boolean } | { readonly kind: "instruction-state"; readonly state: "applied" | "next-reply" | "previously-applied" | "off" };
+type RowTarget = { readonly kind: "none" } | { readonly kind: "open"; readonly open: (opener: HTMLButtonElement) => void; readonly triggerRef?: (button: HTMLButtonElement | null) => void } | { readonly kind: "link"; readonly href: string; readonly navigate?: () => void };
+
+export type ListRowSpec = {
+  readonly family: "list";
+  readonly id: string;
+  readonly title: string;
+  readonly control?: SwitchSpec | IconActionSpec;
+  readonly menu?: { readonly label: string; readonly items: readonly MenuEntrySpec[] };
+  readonly target: RowTarget;
+  readonly settingId?: string;
+  readonly selected?: boolean;
+  readonly waiting?: boolean;
+  readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
+  readonly feedback?: Feedback;
+} & (
+  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly line2?: never }
+  | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue;
+  readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "storage-total"; readonly count: number; readonly bytes: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
+  }
+);
+
+type NumberValue = Count | Time | Duration | Size
+  | { readonly kind: "bounded-bytes"; readonly used?: number; readonly limit?: number; readonly entries?: number; readonly atLimit?: boolean }
+  | { readonly kind: "ratio"; readonly fraction?: number; readonly excluded?: number }
+  | { readonly kind: "tokens"; readonly known?: number; readonly lowerBound: boolean; readonly inconsistent?: boolean }
+  | { readonly kind: "memory"; readonly bytes: number; readonly limitBytes?: number }
+  | { readonly kind: "missing" };
+export const INDEX_CONTENT = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
+
+export type PropertyValue = NumberValue | Path | Code | Scope | ShortValue
+  | { readonly kind: "expiry"; readonly ms: number }
+  | { readonly kind: "unreported-resource"; readonly reason?: string }
+  | { readonly kind: "agent-reply"; readonly outcome: "received" | "failed" | "uncertain" }
+  | { readonly kind: "config-transition"; readonly before: ConfigPreviewValue; readonly after: ConfigPreviewValue }
+  | { readonly kind: "delivery"; readonly state: string }
+  | { readonly kind: "index-content"; readonly selected: readonly string[] }
+  | { readonly kind: "days"; readonly n: number }
+  | { readonly kind: "milliseconds"; readonly ms: number }
+  | { readonly kind: "cron"; readonly expression: string }
+  | { readonly kind: "execution-result"; readonly state?: ShellStatusKey; readonly at?: string; readonly exit?: number }
+  | { readonly kind: "boolean"; readonly on: boolean };
+type PropertyUpdate = {
+  readonly kind: "update";
+  readonly label: string;
+  readonly trigger?: Ref<HTMLButtonElement>;
+  readonly disabled: boolean;
+  readonly reason?: string;
+  readonly open: () => void;
+  readonly draft?: {
+    readonly value: string;
+    readonly choices?: readonly { readonly value: string; readonly label: string }[];
+    readonly change: (value: string) => void;
+    readonly cancel: () => void;
+    readonly save: () => void;
+    readonly reset?: () => void;
+    readonly browse?: { readonly trigger: Ref<HTMLButtonElement>; readonly open: () => void };
+    readonly browseUnavailable?: string;
+    readonly pickerOpen?: boolean;
+  };
+};
+type RejectedField = { readonly field: string; readonly reason: string };
+
+type PropertyEditorSpec = SwitchSpec | PropertyUpdate | { readonly kind: "copy"; readonly text: string; readonly label: string } | {
+  readonly kind: "connection-input";
+  readonly saved: string;
+  readonly numeric: boolean;
+  readonly describedBy?: string;
+  readonly disabled: boolean;
+  readonly rejection?: RejectedField;
+  readonly begin: () => ((raw: string) => "expired" | void) | undefined;
+} | {
+  readonly kind: "config-model";
+  readonly readConnections: () => readonly string[];
+  readonly owner: ReadonlySignal<OwnerView>;
+  readonly ops: CatalogOperations;
+  readonly readChoice: () => ConnectionModel;
+  readonly disabled: boolean;
+  readonly change: (value: ConnectionModel) => void;
+  readonly chooserLabel: string;
+} | {
+  readonly kind: "config-effort";
+  readonly current: string;
+  readonly disabled: boolean;
+  readonly rejection?: RejectedField;
+  readonly change: (value: string) => void;
+} | {
+  readonly kind: "config-choice";
+  readonly current?: string;
+  readonly choices: readonly string[];
+  readonly disabled: boolean;
+  readonly reason?: string;
+  readonly change: (value: string) => void;
+} | {
+  readonly kind: "config-boolean";
+  readonly current?: boolean;
+  readonly disabled: boolean;
+  readonly reason?: string;
+  readonly inherit?: () => void;
+  readonly change: (on: boolean) => void;
+} | {
+  readonly kind: "config-index-content";
+  readonly selected: readonly string[];
+  readonly disabled: boolean;
+  readonly change: (selected: readonly string[]) => void;
+} | {
+  readonly kind: "config-integer";
+  readonly current?: number;
+  readonly disabled: boolean;
+  readonly rejection?: RejectedField;
+  readonly commit: (raw: string) => void;
+} | {
+  readonly kind: "location";
+  readonly path: string;
+  readonly current: () => boolean;
+  readonly reveal?: () => void;
+} | {
+  readonly kind: "integer-entry";
+  readonly draft: string;
+  readonly input: (draft: string) => void;
+  readonly commit: (draft: string) => void;
+  readonly discard: () => void;
+} | { readonly kind: "decimal"; readonly draft: string; readonly min: number; readonly step: number; readonly input: (draft: string) => void } | { readonly kind: "choose"; readonly choices: readonly { readonly id: string; readonly label: string }[]; readonly select: (id: string) => void } | { readonly kind: "text-entry"; readonly initial: string; readonly apply: (value: string) => void };
+type Feedback = { readonly id?: string; readonly kind: "error" | "status"; readonly message: string; readonly undo?: { readonly run: () => void; readonly disabled: boolean; readonly reason?: string } };
+export type PropertyRowSpec = { readonly family: "property"; readonly id: string; readonly label: string; readonly compositionKey?: CompositionPart | "overhead"; readonly value: PropertyValue; readonly settingId?: string; readonly highlighted?: boolean; readonly help?: { readonly id: string; readonly text: string; readonly link?: { readonly href: string; readonly label: string } }; readonly editor?: PropertyEditorSpec; readonly feedback?: Feedback };
+export type MetricRowSpec = { readonly family: "metric"; readonly id: string; readonly label: string; readonly value: NumberValue };
+
+type IndexCell = PropertyValue
+  | { readonly kind: "index-model"; readonly connection?: string; readonly model?: string }
+  | { readonly kind: "index-state"; readonly state?: string; readonly selected: boolean };
+
+export type TableShape<Cell> = { readonly columns: readonly (string | { readonly label: string; readonly numeric?: boolean })[]; readonly rows: readonly { readonly id: string; readonly cells: readonly Cell[] }[]; readonly caption?: string; readonly flat?: boolean; readonly compact?: boolean; readonly centerRows?: boolean };
+
+export type ViewSpec =
+  | { readonly kind: "composition-bar"; readonly total: number; readonly subtotal: number; readonly parts: readonly { readonly key: CompositionPart; readonly value: number }[] }
+  | { readonly kind: "qr-code"; readonly url: string; readonly label: string }
+  | { readonly kind: "chart"; readonly plot: "columns" | "line"; readonly series: readonly { readonly id: string; readonly label: string; readonly tone: "1" | "2" | "3" | "neutral" }[]; readonly points: readonly { readonly id: string; readonly label: string; readonly values: Readonly<Record<string, number | undefined>> }[]; readonly categoryLabel: string }
+  | { readonly kind: "compaction-table"; readonly events: readonly CompactionEvent[]; readonly weights: Weights; readonly dateKey: ReadonlySignal<string> }
+  | ({ readonly kind: "data-table" } & TableShape<IndexCell>)
+  | ({ readonly kind: "analytics-table" } & TableShape<AnalyticsCell>)
+  | { readonly kind: "log"; readonly text: string }
+  | { readonly kind: "editor"; readonly value: string; readonly change: (value: string) => void }
+  | { readonly kind: "app-frame"; readonly title: string; readonly admittedUrl: string; readonly hidden: boolean };
+
+export type SectionSpec = {
+  // Explicit negatives reject legacy props even when a publication is spread into Section.
+  readonly children?: never;
+  readonly group?: never;
+  readonly sub?: never;
+  readonly source?: never;
+  readonly headingStatus?: never;
+  readonly compactActions?: never;
+  readonly disclosure?: never;
+  readonly title: string;
+  readonly count?: Count;
+  readonly headingAction?: HeadingAction;
+  readonly state: SectionState;
+  readonly more?: ContinuationSpec;
+  readonly settingId?: string;
+  readonly headingRef?: Ref<HTMLHeadingElement>;
+} & (
+  | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never }
+  | { readonly view: ViewSpec; readonly rows?: never }
+);
+
+/** A drill-in is justified by hidden rows, not by incomplete owner coverage alone. */
+export function hiddenRows(shown: number, known: number, count?: Count): number | undefined {
+  const hidden = Math.max(known, count?.kind === "exact" ? count.n : 0) - shown;
+  return hidden > 0 ? hidden : undefined;
+}
+
+export type { AnalyticsCell } from "./analytics-table";

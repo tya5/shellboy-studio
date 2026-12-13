@@ -1,0 +1,19 @@
+# Typed Section
+
+Use `Section` for one named subject. Supply exactly one homogeneous family of List, Property, or Metric descriptors, or one closed embedded view. Compose related subjects as peers; never put one Section inside another. Use an ordinary page layout or a dialog for content outside this contract.
+
+List rows carry a leading mark, a title, typed secondary facts, one optional switch or icon action, and one optional menu. The renderer formats paths, time, elapsed duration and counts. Use `work.backgroundPlacement` for an accepted placement fact, not for the action that moves a shell to the background. Property labels wrap only at phrase boundaries; metric values align to the end. Preserve raw facts until rendering rather than joining display strings in screens.
+
+Publish counts from accepted owner evidence and share that projection with the tab badge. An absent count is unknown, not zero. An exact zero needs a complete empty cut. The cap action opens known hidden rows; a cursor authorizes paging, not an invented count. The data pager retains request admission, pending state and retry. Section renders the caption action and owns focus across list drill-in and Back.
+
+- Use List for repeated named entities that may open a destination. Do not use it for label/value facts or move text buttons into the row control lane.
+- Use Property for labeled configuration or detail facts, including a closed value editor when needed. Do not place narrative content, free-form forms, or a second Section in its value cell.
+- Use Metric for numeric observations that need consistent units, alignment, precision, or coverage formatting. Do not use it to lay out controls.
+- Use an embedded view for one chart, data table, log, editor, admitted app frame, or pairing panel. It is the whole body, not a row or a wrapper for arbitrary content.
+- Keep workflows such as Setup and Share outside Sections. A workflow can publish a peer Section for a standalone result, such as the Share preview of accepted before/after facts.
+
+The `execution` List mark uses the History execution line with typed command, elapsed/duration, and placement facts. Publish only accepted timing; omit unknown timing or placement. The row target and menu remain at the Section boundary.
+
+Section state uses one vocabulary independent of the drill-in ID. Use `sign-in-needed` or `unavailable` only for access facts, `failed` for a read that did not produce a value, and `stale` for retained facts after a failed refresh. Leave diagnostics at their read owner. Keep facts beside, not inside, a chart or QR view.
+
+Use Property rows for a named full value or editor: the label and value share a line only when both fit. Use the closed Analytics table for Analytics summaries, model actions and ranking; use the separate resource index table for index facts. Neither accepts renderer callbacks or screen-supplied markup. Execution List marks carry their own secondary content and cannot also publish ordinary value or line-two slots.

@@ -136,7 +136,7 @@ export function AppsHost({ context }: { context: DesignContext }) {
   const showLibrary = current === undefined || !open;
   const sections: SectionNavItem[] = [{ key: "all", href: formatRoute({ view: "apps" }), role: "nav.apps", label: t("apps.all"), current: showLibrary }, ...tabs.map(tab => {
     const selected = tab === open;
-    const title = tab.query ? `${tab.title}: ${Object.values(tab.params).join(" · ")}` : tab.title;
+    const title = tab.query ? `${tab.title}: ${Object.values(tab.params).join(", ")}` : tab.title;
     return {
       key: String(tab.id), role: "nav.apps" as const, label: title, current: selected,
       href: formatRoute({ view: "apps", appName: tab.name, appQuery: tab.query }),

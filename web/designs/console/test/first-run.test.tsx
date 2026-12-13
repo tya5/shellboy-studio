@@ -64,7 +64,7 @@ it('tests a masked key on the same screen and writes only after Save', async () 
     };
   } });
   await mounted(f, 'setup', async (host, step) => {
-    const card = host.querySelector<HTMLElement>('section[aria-label="Model connection"]')!;
+    const card = host.querySelector<HTMLElement>('[role="region"][aria-label="Model connection"]')!;
     expect(card).not.toBeNull();
     const provider = [...card.querySelectorAll('select')].find(select => [...select.labels].some(label => label.textContent === 'Provider'))!;
     expect([...provider.options].find(option => option.value === '')?.disabled).toBe(true);

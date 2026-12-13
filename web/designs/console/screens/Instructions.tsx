@@ -1,19 +1,16 @@
 import { subviewScrollport } from '../system/owned-scrollport';
+import type { ComponentProps } from "preact";
+import { Section } from '../system/section/Section';
+import type { ListRowSpec } from '../system/section/spec';
 import { useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Cancel, layerIdentity, type InstructionLayer, type LayerSource, type LayerWrite } from '../../../data/src';
 import { formatRoute, type AppModel } from '../../../ui-core/src';
 import { resolveInstruction, type WriteState } from '../../../ui-core/src/instruction-layers';
 import { Button } from '../system/components/Button';
 import { Field, MultilineField } from '../system/components/Field';
-import { Icon } from '../system/components/Icon';
-import type { MenuEntry } from '../system/components/Menu';
 import { Notice } from '../system/components/Notice';
 import { PageHeader } from '../system/components/PageHeader';
 import { PhoneSectionOpener } from '../system/components/SectionNav';
-import { Section } from '../system/components/Section';
-import { SettingRow } from '../system/components/SettingRow';
-import { Switch } from '../system/components/Switch';
-import { useRowMenu } from '../system/components/useRowMenu';
 import { WorkSheet } from '../system/components/WorkSheet';
 import { InstructionPreviewSheet, readInstructionPreview } from './InstructionPreview';
 import { closedInstructionPreview, transitionInstructionPreview as advance, type InstructionPreviewState } from './instruction-preview-state';
@@ -24,29 +21,35 @@ type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' |
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
-function LayerMenu({ label, entries }: { label: string; entries: MenuEntry[] }) {
-  const menu = useRowMenu({ label, entries });
-  return <div data-row-menu-owner onKeyDown={menu.rowHandlers.onKeyDown}>{menu.trigger}{menu.menu}</div>;
-}
-
-export function Instructions({ model, thread, turn, focus }: { model: Model; thread?: string; turn?: unknown; focus?: string }) {
+function useInstructionRead({ model, thread, turn, focus, enabled = true }: { model: Model; thread?: string; turn?: unknown; focus?: string; enabled?: boolean }) {
   const owner = model.data.owner.value;
   const instance = owner.state === 'connected' && model.data.capabilities.value.includes('config.edit') ? owner.info.instance_id ?? undefined : undefined;
   const hint = model.data.configChanged.value;
   const port = model.instructionLayers;
-  useLayoutEffect(() => { port.observe(instance ? { instance, thread, turn, hint } : undefined); }, [port, instance, thread, turn, hint]);
-  useLayoutEffect(() => () => port.observe(), [port]);
+  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, turn, hint } : undefined); }, [port, instance, thread, turn, hint, enabled]);
+  useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
   const publication = port.publication.value;
-  return <InstructionList key={JSON.stringify([instance, thread])} {...{ model, instance, thread, focus }}
-    rows={port.rows(instance, thread)} loading={port.loading.value} write={port.write.value}
-    error={!!publication && 'error' in publication} submit={change => !!instance && port.submit(change, instance)} />;
+  const props: InstructionListProps = { model, instance, thread, focus,
+    rows: enabled ? port.rows(instance, thread) : undefined, loading: enabled && port.loading.value, write: enabled ? port.write.value : undefined,
+    error: enabled && !!publication && 'error' in publication, submit: change => enabled && !!instance && port.submit(change, instance) };
+  return props;
+}
+
+export function Instructions(input: Parameters<typeof useInstructionRead>[0]) {
+  const props = useInstructionRead(input);
+  return <InstructionList key={JSON.stringify([props.instance, props.thread])} {...props} />;
+}
+
+export function useThreadInstructions(input: Parameters<typeof useInstructionRead>[0]) {
+  return useInstructionList(useInstructionRead(input));
 }
 
 type ViewModel = Pick<Model, 't' | 'ops'>;
-export function InstructionList({ model, instance, thread, focus, rows, loading = false, error = false, write = { kind: 'done' }, submit: admit }: {
+type InstructionListProps = {
   model: ViewModel; instance?: string; thread?: string; focus?: string; rows?: readonly InstructionLayer[]; loading?: boolean; error?: boolean;
   write?: WriteState; submit(change: LayerWrite): boolean;
-}) {
+};
+function useInstructionList({ model, instance, thread, focus, rows, loading = false, error = false, write = { kind: 'done' }, submit: admit }: InstructionListProps) {
   const t = model.t.value;
   const pending = write.kind === 'writing' || write.kind === 'awaiting';
   const failure = write.kind === 'failed' || write.kind === 'unavailable' ? write : undefined;
@@ -54,16 +57,16 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
   const [intent, setIntent] = useState<Intent>();
   const intentChanged = intent?.kind !== undefined && intent.kind !== 'add' && intent.kind !== 'preview' && !resolveInstruction(rows, intent.row);
   const add = useRef<HTMLButtonElement>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef<string>();
   const close = () => setIntent(undefined);
   const returnFocus = () => intent?.opener.isConnected ? intent.opener : add.current;
   useLayoutEffect(() => {
     if (!focus || focus === focused.current) return;
-    const row = [...(root.current?.querySelectorAll<HTMLElement>('[data-setting-id]') ?? [])].find(node => node.dataset.settingId === focus);
+    const row = [...(heading.current?.closest('section')?.querySelectorAll<HTMLElement>('[data-setting-id]') ?? [])].find(node => node.dataset.settingId === focus);
     if (!row) return;
     focused.current = focus;
-    subviewScrollport(root.current?.closest<HTMLElement>('.subview-main'))?.reveal(row);
+    subviewScrollport(heading.current?.closest<HTMLElement>('.subview-main'))?.reveal(row);
     row.querySelector('button')?.focus({ preventScroll: true });
   }, [focus, rows]);
   const phoneOpener = useContext(PhoneSectionOpener);
@@ -72,43 +75,35 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
   const submit = (change: LayerWrite) => {
     if (!reason && !intentChanged && admit(change)) close();
   };
-  return <div class="stack" ref={root} data-setting-id="thread.instructions" tabIndex={-1}>
-    {usePaneHeading && <PageHeader title={t('instructions.title')} />}
-    <Section inspectorHeading={!!thread} hideHeading={usePaneHeading} title={t('instructions.title')}>
-      {!thread && <Button variant="primary" buttonRef={add} disabled={!!reason || !instance} disabledReason={reason ?? t('instructions.unavailable')}
-        onClick={event => setIntent({ kind: 'add', opener: event.currentTarget })}>{t('instructions.add')}</Button>}
-      {!instance || error ? <Notice>{t('instructions.unavailable')}</Notice> : null}
-      {instance && loading && !rows ? <p role="status">{t('common.loading')}</p> : null}
-      {instance && rows?.length === 0 ? <Notice>{t('instructions.empty')}</Notice> : null}
-      {failure && !rows?.some(row => layerIdentity(row) === failure.target) ? <Notice tone="bad">{failureText}</Notice> : null}
-      {instance && rows?.map(row => {
-        const key = layerIdentity(row);
-        const name = nameOf(row);
-        const scope = !row.thread ? t('instructions.global') : row.readOnly ? t('instructions.project') : t('instructions.thread');
-        const source = row.source.kind === 'file' ? row.source.path : row.source.text;
-        const open = (kind: 'preview' | 'edit' | 'remove', opener: HTMLElement | null) => {
-          if (!opener) return false;
-          setIntent({ kind, row, opener });
-          return true;
-        };
-        const menu: MenuEntry[] = [
-          { key: 'view', label: t('instructions.view'), icon: 'list.openDetail', modalHandoff: true, onSelect: opener => open('preview', opener) },
-          ...(!row.readOnly ? [
-            { key: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, modalHandoff: true as const, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => open('edit', opener) },
-            { key: 'separator', separator: true as const },
-            { key: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, modalHandoff: true as const, disabled: !!reason, disabledReason: reason, onSelect: (opener: HTMLElement | null) => open('remove', opener) },
-          ] : []),
-        ];
-        const toggle = <Switch label={name} stateLabel={t(row.enabled ? 'instructions.on' : 'instructions.off')} checked={row.enabled}
-          disabled={!!reason} disabledReason={reason} onChange={enabled => { if (!reason) admit({ kind: 'toggle', row, enabled }); }} />;
-        return <SettingRow key={key} settingId={key} layout="actions" label={<Button panelLink onClick={event => open('preview', event.currentTarget)}>{name}<Icon role="list.openDetail" size="small" /></Button>}
-          description={<>{source}{thread && <div>{scope} · {t(!row.enabled ? 'instructions.off' : row.applied ? 'instructions.applied' : 'instructions.next')}
-            {!row.enabled && row.applied ? <div>{t('instructions.previous')}</div> : null}</div>}</>}
-          feedback={failure?.target === key ? <Notice tone="bad">{failureText}</Notice> : null}
-          control={thread && !row.thread ? <Button variant="ghost" href={formatRoute({ view: 'settings', section: 'instructions', instruction: key })}>{t('instructions.settings')}</Button>
-            : <>{toggle}{!thread && <LayerMenu label={t('instructions.actions', { name })} entries={menu} />}</>} />;
-      })}
-    </Section>
+  const list = instance ? rows?.map((row): ListRowSpec => {
+    const id = layerIdentity(row), name = nameOf(row);
+    const scope = !row.thread ? t('instructions.global') : row.readOnly ? t('instructions.project') : t('instructions.thread');
+    const open = (kind: 'preview' | 'edit' | 'remove', opener: HTMLElement | null) => { if (opener) setIntent({ kind, row, opener }); };
+    const external = !!thread && !row.thread;
+    const items: NonNullable<ListRowSpec['menu']>['items'] = external ? [{ id: 'settings', label: t('instructions.settings'), icon: 'list.openDetail',
+      href: formatRoute({ view: 'settings', section: 'instructions', instruction: id }) }] : thread ? [] : [
+      { id: 'view', label: t('instructions.view'), icon: 'list.openDetail', modalHandoff: true, run: opener => open('preview', opener) },
+      ...(!row.readOnly ? [
+        { id: 'edit', label: t('instructions.edit'), icon: 'thread.rename' as const, modalHandoff: true, disabled: !!reason, disabledReason: reason, run: (opener: HTMLElement | null) => open('edit', opener) },
+        { id: 'remove', label: t('instructions.remove'), icon: 'action.delete' as const, destructive: true, modalHandoff: true, disabled: !!reason, disabledReason: reason, run: (opener: HTMLElement | null) => open('remove', opener) },
+      ] : []),
+    ];
+    return { family: 'list', id, settingId: id, title: name, mark: { kind: 'icon', icon: 'work.command' },
+      value: thread ? { kind: 'instruction-state', state: row.enabled ? row.applied ? 'applied' : 'next-reply' : row.applied ? 'previously-applied' : 'off' } : undefined,
+      line2: { left: row.source.kind === 'file' ? { kind: 'path', path: row.source.path } : { kind: 'scope', name: scope } },
+      target: { kind: 'open', open: opener => open('preview', opener) },
+      control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: !!reason, disabledReason: reason,
+        change: enabled => { if (!reason) admit({ kind: 'toggle', row, enabled }); } },
+      menu: items.length ? { label: t('instructions.actions', { name }), items } : undefined,
+      feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
+  }) ?? [] : [];
+  const section: ComponentProps<typeof Section> = { t, subject: 'instructions', spec: { title: t('instructions.title'), headingRef: heading, rows: list,
+    state: !instance || error ? list.length ? 'stale' : 'failed' : !rows ? 'loading' : list.length ? 'ready' : 'empty',
+    headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: !!reason || !instance,
+      disabledReason: reason ?? (!instance ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
+  } };
+  const overlay = <>
+    {failure && !rows?.some(row => layerIdentity(row) === failure.target) ? <Notice tone="bad">{failureText}</Notice> : null}
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
         close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
@@ -116,6 +111,16 @@ export function InstructionList({ model, instance, thread, focus, rows, loading 
         <p>{t('instructions.removeNote')}</p>
         {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
       </WorkSheet> : <EditLayer {...{ model, intent, close, returnFocus, reason, submit, intentChanged }} />)}
+  </>;
+  return { section, overlay, heading, paneTitle: usePaneHeading ? t('instructions.title') : undefined };
+}
+
+export function InstructionList(props: InstructionListProps) {
+  const { section, overlay, paneTitle } = useInstructionList(props);
+  return <div class="stack" data-setting-id="thread.instructions" tabIndex={-1}>
+    {paneTitle && <PageHeader title={paneTitle} />}
+    <Section {...section} />
+    {overlay}
   </div>;
 }
 

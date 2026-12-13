@@ -8,7 +8,6 @@ import { Check } from "../system/components/Check";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { SettingRow } from "../system/components/SettingRow";
 import { ThreadDeleteDialog } from "../system/components/ThreadDeleteDialog";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { StorageConsultForm } from "./StorageActions";
@@ -143,20 +142,22 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
   const exportText = exportState && exportState !== "cancelled" ? t(`thread.trimExport.${exportState}`) : undefined;
   if (target) {
     const size = sizes.get(target.thread_id);
-    const actionRow = (kind: "trim" | NonNullable<typeof action>, label: string, description: string) => <SettingRow first={kind === "trim"} label={label} description={description}
-      control={<Button variant="ghost" onClick={event => {
+    const reviewAction = (kind: "trim" | NonNullable<typeof action>, label: string, description: string) => <div class="band" role="group" aria-label={label}>
+      <div><strong>{label}</strong><p class="muted caption">{description}</p></div>
+      <Button variant="ghost" onClick={event => {
         opener.current = event.currentTarget;
         if (kind === "trim") commands.trim(target.thread_id);
         else if (kind === "delete") deleteReview(); else setAction(kind);
-      }}>{t("largeThreads.review")}</Button>} />;
+      }}>{t("largeThreads.review")}</Button>
+    </div>;
     return <CommittedFocusScope.Provider value={focusReturn}><div ref={detail}>
       <PageHeader title={target.title || target.thread_id} count={badge(target)} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
-      {actionRow("trim", t("thread.trim"), t("largeThreads.trimNote"))}
-      {!target.archived && actionRow("archive", t("action.archive"), t("largeThreads.archiveNote"))}
-      {actionRow("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
-      {actionRow("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
+      {reviewAction("trim", t("thread.trim"), t("largeThreads.trimNote"))}
+      {!target.archived && reviewAction("archive", t("action.archive"), t("largeThreads.archiveNote"))}
+      {reviewAction("delete", t("largeThreads.delete"), t("largeThreads.deleteNote"))}
+      {reviewAction("export", t("largeThreads.exportDelete"), t("largeThreads.exportNote"))}
       {action === "delete" && renderDelete(target, dismiss, returnFocus)}
       {(action === "export" || action === "archive") && <WorkSheet open committedReturn title={t(action === "export" ? "largeThreads.exportDelete" : "action.archive")}
           onClose={dismiss} getReturnFocusTarget={returnFocus} close={{ label: t("thread.deleteCancel"), focus: "initial" }}>
@@ -195,9 +196,11 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
       {snapshot.listError && <Notice tone="bad">{t("largeThreads.listFailed", { reason: snapshot.listError })}</Notice>}
       {(snapshot.stale || snapshot.listError) && !pending && !loading && back(commands.refresh, t("common.refresh"))}
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
-      <div>{ranked.map(row => <SettingRow key={row.thread_id} layout="actions" label={<Check checked={selected.has(row.thread_id)} onChange={checked => commands.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>}
-        description={pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : unreadable.has(row.thread_id) ? t("largeThreads.unreadable") : t("largeThreads.unmeasured")}
-        control={back(() => setTarget(row.thread_id),t("largeThreads.review"))} />)}</div>
+      <div class="stack" role="list">{ranked.map(row => <div class="band" role="listitem" key={row.thread_id}>
+        <div><Check checked={selected.has(row.thread_id)} onChange={checked => commands.select(row.thread_id, checked)}>{row.title || row.thread_id} {badge(row)}</Check>
+          <p class="muted caption">{pending?.threadId === row.thread_id ? t("largeThreads.rowMeasuring") : sizes.has(row.thread_id) ? formatBytes(sizes.get(row.thread_id)!.total) : unreadable.has(row.thread_id) ? t("largeThreads.unreadable") : t("largeThreads.unmeasured")}</p></div>
+        {back(() => setTarget(row.thread_id), t("largeThreads.review"))}
+      </div>)}</div>
       {loading ? <p role="status">{t("common.loading")}</p> : !pending && snapshot.cursor ? back(commands.more,t("threads.more")) : null}
       <p class="muted caption">{t("largeThreads.note")}</p>
       <StorageConsultForm t={t} scope={consultScope} enabled={canConsult} submit={commands.consult} />

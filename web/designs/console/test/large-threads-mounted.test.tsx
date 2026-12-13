@@ -39,8 +39,8 @@ function fixture(host: HTMLElement, options: { commands?: Partial<LargeThreadsVi
   const view = () => <LargeThreadsView t={t} snapshot={snapshot.value} focusReturn={focusReturn} onBack={noop} blocked={false} canConsult consultScope={scope}
     commands={actions} exportState={exportState.value} renderDelete={options.renderDelete ?? (() => null)} />;
   const paint = () => act(() => render(<OverlayHost>{view()}</OverlayHost>, host));
-  const archivedRow = () => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
-  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>(".setting-row")].find(el => el.textContent?.startsWith(t(key)))!.querySelector("button")!;
+  const archivedRow = () => [...host.querySelectorAll<HTMLElement>('[role="listitem"]')].find(el => el.textContent?.includes("Duplicate") && el.textContent.includes(t("largeThreads.archived")));
+  const rowAction = (key: Parameters<typeof t>[0]) => [...host.querySelectorAll<HTMLElement>('[role="group"]')].find(el => el.getAttribute("aria-label") === t(key))!.querySelector("button")!;
   return { update, exportState, paint, archivedRow, rowAction, focusReturn };
 }
 
@@ -56,7 +56,7 @@ it.each(["return", "disappears", "elsewhere"] as const)("hands focus back approp
     const stop = button(host, "largeThreads.stop");
     expect(document.activeElement).toBe(stop);
     expect(view.archivedRow()?.textContent).toContain(t("largeThreads.rowMeasuring"));
-    expect([...host.querySelectorAll(".setting-row")].filter(el => el.textContent?.includes(t("largeThreads.rowMeasuring")))).toEqual([view.archivedRow()]);
+    expect([...host.querySelectorAll('[role="listitem"]')].filter(el => el.textContent?.includes(t("largeThreads.rowMeasuring")))).toEqual([view.archivedRow()]);
     click(stop);
     act(() => view.update({ pending: { threadId: "two", name: "Duplicate", stopping: true } }));
     view.paint();
@@ -200,7 +200,7 @@ it("renders Archive refusal and exact-row retirement from typed snapshot values"
   const view = fixture(host, { commands: { archive } });
   try {
     view.paint();
-    click([...host.querySelectorAll<HTMLElement>(".setting-row")].find(row => row !== view.archivedRow())!.querySelector("button")!);
+    click([...host.querySelectorAll<HTMLElement>('[role="listitem"]')].find(row => row !== view.archivedRow())!.querySelector("button")!);
     expect(archive).not.toHaveBeenCalled();
     click(view.rowAction("action.archive"));
     expect(dialog()).not.toBeNull();
@@ -214,7 +214,7 @@ it("renders Archive refusal and exact-row retirement from typed snapshot values"
     view.update({ rows: new Map([["two", two]]), error: "Fixture target gone" });
     view.paint();
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Fixture target gone");
-    expect([...host.querySelectorAll(".setting-row")]).toEqual([view.archivedRow()]);
+    expect([...host.querySelectorAll('[role="listitem"]')]).toEqual([view.archivedRow()]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 

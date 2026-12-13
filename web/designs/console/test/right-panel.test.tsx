@@ -1,22 +1,22 @@
+import { Section } from "../system/section/Section";
 import { domPublication } from "../../../test-support/dom-publication";
 import { buttonAccessibleName } from "./fixtures/accessible-name";
-import { activityTab, ConversationUsageSection, UsageSummarySection, RecentCompactions, PanelActivity, PendingDetail } from "../screens/Conversation";
+import { ConversationUsageSection, UsageSummarySection, PendingDetail } from "../screens/Conversation";
 import { useRef } from "preact/hooks";
-import { SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
+import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "../screens/SidePanelBinding";
 import { ShellboyData } from "../../../data/src/store";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { WebSocketTransport } from "../../../data/src/transport";
 import { admitPanelIntent, AppModel } from "../../../ui-core/src/model";
 import { noPending } from "../../../ui-core/src/pending";
-import { PanelTabs } from "../system/components/PanelTabs";
 import { translator } from "../../../ui-core/src/i18n";
 import { usageFacts, type UsageFacts } from "../../../ui-core/src/usage";
-import { settleCompactions, type CompactionRead } from "../../../ui-core/src/thread-compactions";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
+import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { render } from '../../../test/mounted-render';
@@ -117,20 +117,6 @@ async function setupExposedPanelWithCapabilities(capabilities?: string[], config
 const setupExposedPanel = (configure?: Parameters<typeof fixtureModel>[0]) => setupExposedPanelWithCapabilities(undefined, configure);
 
 
-it.each([false, true])('omits zero-count text from badges and tab names (rail: %s)', rail => {
- const t = translator('en');
- const host = document.createElement('div');
- const draw = (partial: boolean) => act(() => render(<PanelTabs label={t('panel.title')} rail={rail} selected="work"
-  items={[activityTab(t, { running: [], pending: [], partial })]} onSelect={() => {}} />, host));
- try {
-  for (const partial of [true, false]) {
-   draw(partial);
-   expect([...host.querySelectorAll('[role="tab"]')].map(tab => tab.getAttribute('aria-label'))).toEqual([t('panel.tab.work')]);
-   expect(host.querySelector('.panel-tab-count')).toBeNull();
-  }
- } finally { act(() => render(null, host)); }
-});
-
 it('renders compact and exact Conversation and Summary token rows from accepted usage', () => {
  const t = translator('en');
  const host = document.createElement('div');
@@ -171,38 +157,6 @@ it('shows the Summary refresh notice with retained accepted facts', () => {
   act(() => render(<UsageSummarySection t={t} summary={summary} language="en" usageUnavailable={t('common.notReadable')} refreshFailed />, host));
   expect(host.textContent).toContain('42');
   expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
- } finally { act(() => render(null, host)); }
-});
-
-it('shows bounded empty, retains the admitted compaction on malformed refresh, and shows proven empty', () => {
- const host = document.createElement('div');
- const t = translator('en');
- let read: CompactionRead = { failed: false };
- const draw = (items: unknown[], coverage: unknown = { candidate_limit_reached: false }) => {
-  read = settleCompactions(read, { ok: true, value: { items, limit: 3, filters: { thread_id: 'lead' }, more: false, period: null,
-   coverage } });
-  act(() => render(<RecentCompactions t={t} read={read} loading={false} dateKey={signal('')} language="en" />, host));
- };
- try {
-  draw([], { candidate_limit_reached: false, latest_complete: false });
-  expect(host.textContent).toContain(t('common.notReadable'));
-  expect(host.textContent).not.toContain(t('panel.empty.compactions'));
-  draw([{ event_id: 'fixture-compaction', kind: 'automatic', trigger: { input_tokens: 321 } }]);
-  expect(host.querySelector('tbody')?.textContent).toContain('321');
-  draw([{ kind: 'automatic', trigger: { input_tokens: 999 } }]);
-  expect(host.querySelector('tbody')?.textContent).toContain('321');
-  expect(host.querySelector('tbody')?.textContent).not.toContain('999');
-  expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
-  for (const coverage of [{}, { candidate_limit_reached: 'false' },
-   { candidate_limit_reached: false, latest_complete: 'false' }]) {
-   draw([], coverage);
-   expect(host.querySelector('tbody')?.textContent).toContain('321');
-   expect(host.querySelector('[role="status"]')?.textContent).toBe(t('activity.refreshFailed'));
-  }
-  draw([]);
-  expect(host.querySelector('section')).toBeNull();
-  expect(host.querySelector('tbody')).toBeNull();
-  expect(host.querySelector('[role="status"]')).toBeNull();
  } finally { act(() => render(null, host)); }
 });
 
@@ -384,7 +338,7 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=svc]'));
    const services = activityGroup(f.host, t('service.heading'));
    expect(services.textContent).toContain('tracker');
-   expect(services.textContent).not.toContain('echo service');
+   expect(services.textContent).toContain('echo service');
    expect(services.textContent).toContain('echo unnamed');
    await open('svc');
    expect([...detail().querySelectorAll('h3')].map(node => node.textContent)).toContain('tracker');
@@ -509,7 +463,7 @@ describe('right panel purpose',()=>{
    schedules=[]; await interact(hint);
    await observePublication(f.host, () => !list.querySelector(schedule));
    expect(list.querySelector(schedule)).toBeNull();
-   expect(f.host.querySelector('[data-panel-detail] .muted.caption')?.textContent).toBe('このスケジュールまたはサービスは現在利用できません。');
+   expect(f.host.querySelector('[data-panel-detail] [data-section-slot=empty]')?.textContent).toBe(f.model.t.value('panel.emptyList'));
    await interact(()=>click('[data-panel-back]'));
    expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
@@ -544,10 +498,9 @@ describe('right panel purpose',()=>{
    }
    await interact(() => f.model.setPanelTab('thread'));
    await observePublication(f.host, () => !!namedRegion(panel(), t('contextCommands.heading'))?.textContent?.includes('Workspace summary'));
-   act(() => group().querySelector('summary')!.click());
-   expect(group().querySelector('details[open]')?.textContent).toContain('Workspace summary');
-   await interact(() => [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('panel.showList'))!.click());
-   const more=[...group().querySelectorAll('button')].find(button=>buttonAccessibleName(button) === t('contextCommands.more'))!;
+   expect(group().textContent).toContain('Workspace summary');
+   expect(group().querySelector('[data-section-slot=show-all]')).toBeNull();
+   const more=[...group().querySelectorAll('button')].find(button=>buttonAccessibleName(button) === t('section.showMore'))!;
    await interact(()=>more.click());
    await observePublication(f.host, () => group().textContent!.includes('Project notes'));
    const opener=[...group().querySelectorAll('button')].find(button=>button.textContent?.trim()==='Project notes')!;
@@ -572,7 +525,7 @@ describe('right panel purpose',()=>{
    expect(group().textContent).toContain(t('activity.refreshFailed'));
    expect(group().textContent).not.toContain('different Thread');
    expect(group().textContent).not.toContain('Wrong Thread command');
-   expect(group().textContent).not.toContain(t('contextCommands.empty'));
+   expect(group().textContent).not.toContain(t('panel.emptyList'));
    await interact(()=>opener.click());
    definitions=[definitions[0]!,{name:'Project notes',command:'./scripts/updated-notes',timeout_ms:750}];
    await interact(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
@@ -588,7 +541,7 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!detail()?.textContent?.includes(t('contextCommands.unavailable')));
    expect(detail()?.textContent).toContain(t('contextCommands.unavailable'));
    await interact(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   expect(namedRegion(panel(), t("contextCommands.heading"))?.textContent).toContain(t("contextCommands.empty"));
+   expect(namedRegion(panel(), t("contextCommands.heading"))?.textContent).toContain(t("panel.emptyList"));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
 
@@ -629,7 +582,7 @@ describe('right panel purpose',()=>{
      }
      return;
     }
-    for (const [key, fact, empty] of [['service.heading', 'Fixture service', 'service.empty'], ['schedule.heading', 'Fixture schedule', 'schedule.empty'], ['contextCommands.heading', 'Notes', 'contextCommands.empty']] as const) {
+    for (const [key, fact, empty] of [['service.heading', 'Fixture service', 'panel.emptyList'], ['schedule.heading', 'Fixture schedule', 'panel.emptyList'], ['contextCommands.heading', 'Notes', 'panel.emptyList']] as const) {
      const card = namedRegion(work, f.model.t.value(key));
      if (populated) expect(card?.textContent).toContain(fact);
      else if (settled || key !== "contextCommands.heading") expect(card?.textContent).toContain(f.model.t.value(empty));
@@ -639,7 +592,7 @@ describe('right panel purpose',()=>{
    };
    const acceptedFacts = () => surface === 'apps'
     ? !!f.host.textContent?.includes(populated ? 'Fixture board' : f.model.t.value('apps.empty'))
-    : ([['service.heading', 'Fixture service', 'service.empty'], ['schedule.heading', 'Fixture schedule', 'schedule.empty'], ['contextCommands.heading', 'Notes', 'contextCommands.empty']] as const).every(([heading, title, empty]) =>
+    : ([['service.heading', 'Fixture service', 'panel.emptyList'], ['schedule.heading', 'Fixture schedule', 'panel.emptyList'], ['contextCommands.heading', 'Notes', 'panel.emptyList']] as const).every(([heading, title, empty]) =>
      namedRegion(work, f.model.t.value(heading))?.textContent?.includes(populated ? title : f.model.t.value(empty)));
    await observePublication(f.host, acceptedFacts);
    namedFacts();
@@ -671,9 +624,8 @@ describe('right panel purpose',()=>{
     expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionRefused'));
     await interact(() => start.click());
     const context = activityGroup(f.host, f.model.t.value('contextCommands.heading'));
-    act(() => context.querySelector('summary')!.click());
-    await interact(() => [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('panel.showList'))!.click());
-    const more = [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('contextCommands.more'))!;
+    expect(context.querySelector('[data-section-slot=show-all]')).toBeNull();
+    const more = [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('section.showMore'))!;
     expect(more.disabled).toBe(false);
     await interact(() => more.click());
     const nextPage = threadRead(f, 'context.list', 'settled-next');
@@ -695,7 +647,7 @@ describe('right panel purpose',()=>{
   const f = await setup();
   const t = f.model.t.value;
   const group = () => namedRegion(f.host, t('contextCommands.heading'))!;
-  const opened = () => group()?.querySelector('details[open]');
+  const opened = group;
   const status = () => opened()?.querySelector('[role="status"]')?.textContent;
   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const button = (name: string) => [...opened()!.querySelectorAll('button')].find(node => buttonAccessibleName(node) === name)!;
@@ -703,16 +655,15 @@ describe('right panel purpose',()=>{
    const first = threadRead(f, 'context.list');
    act(() => f.model.setPanelTab('thread'));
    const initial = await first;
-   await observePublication(f.host, () => !!group()?.querySelector('summary'));
-   act(() => group().querySelector('summary')!.click());
+   await observePublication(f.host, () => !!group());
    act(() => f.t.ok(initial.id, {thread_id:'lead', items:mode === 'refresh' ? [{name:'Saved notes',command:'echo notes',timeout_ms:500}] : [],next_cursor:mode === 'refresh' ? null : 'next'}));
    if (mode === 'refresh') await observePublication(f.host, () => !!opened()?.textContent?.includes('Saved notes'));
    else {
-    await observePublication(f.host, () => !!button(t('panel.showList')));
-    act(() => button(t('panel.showList')).click());
+    await observePublication(f.host, () => !!button(t('section.showMore')));
+    expect(group().querySelector('[data-section-slot=show-all]')).toBeNull();
    }
    const cursor = mode === 'continuation' ? 'next' : undefined;
-   const action = mode === 'continuation' ? () => button(t('contextCommands.more')).click() : hint;
+   const action = mode === 'continuation' ? () => button(t('section.showMore')).click() : hint;
    const failed = threadRead(f, 'context.list', cursor);
    act(action);
    const failure = await failed;
@@ -722,20 +673,20 @@ describe('right panel purpose',()=>{
    const next = threadRead(f, 'context.list', cursor);
    act(action);
    const accepted = await next;
-   expect(opened()?.textContent).not.toContain(t('contextCommands.empty'));
+   expect(opened()?.textContent).not.toContain(t('panel.emptyList'));
    if (mode === 'refresh') {
     expect(status()).toBe(t('activity.refreshFailed'));
     expect(opened()?.textContent).toContain('Saved notes');
    }
    act(() => f.t.ok(accepted.id, {thread_id:'lead',items:[],next_cursor:null}));
-   await observePublication(f.host, () => !!opened()?.textContent?.includes(t('contextCommands.empty')));
+   await observePublication(f.host, () => !!opened()?.textContent?.includes(t('panel.emptyList')));
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
  it.each([
-  ['service.list', 'service.heading', 'service.empty'],
-  ['schedule.list', 'schedule.heading', 'schedule.empty'],
- ] as const)('shows the accepted empty %s only after opening its named disclosure', async (command, heading, empty) => {
+  ['service.list', 'service.heading', 'panel.emptyList'],
+  ['schedule.list', 'schedule.heading', 'panel.emptyList'],
+ ] as const)('shows the accepted empty %s in its named section', async (command, heading, empty) => {
   const f = await setupExposedPanel();
   const t = f.model.t.value;
   const group = () => namedRegion(f.host, t(heading));
@@ -743,10 +694,8 @@ describe('right panel purpose',()=>{
   try {
    act(() => f.model.setPanelTab('thread'));
    const call = await first;
-   await observePublication(f.host, () => !!group()?.querySelector('summary'));
-   act(() => group()!.querySelector('summary')!.click());
-   const opened = () => group()?.querySelector('details[open]');
-   expect(opened()).not.toBeNull();
+   await observePublication(f.host, () => !!group());
+   const opened = group;
    expect(opened()?.textContent).not.toContain(t(empty));
    act(() => f.t.ok(call.id, {thread_id:'lead',items:[],next_cursor:null}));
    await observePublication(f.host, () => !!opened()?.textContent?.includes(t(empty)));
@@ -758,17 +707,14 @@ describe('right panel purpose',()=>{
   const owner = f.data.owner.peek();
   expect(owner.state).toBe('connected');
   const t = f.model.t.value;
-  const publication = () => namedRegion(f.host, t('panel.automation'))!;
   const subject = () => namedRegion(f.host, t('contextCommands.heading'));
-  const card = () => subject()?.querySelector('details[open]');
+  const card = subject;
   const first = f.t.request('context.list', call => (call.args as { thread_id: string }).thread_id === 'lead');
   try {
    act(() => f.model.setPanelTab('thread'));
    const call = await first;
-   await observePublication(f.host, () => !!subject()?.querySelector('summary'));
-   act(() => subject()!.querySelector('summary')!.click());
    await observePublication(f.host, () => card()?.querySelector('[role="status"]')?.textContent === t('common.loading'));
-   expect(card()?.textContent).not.toContain(t('contextCommands.empty'));
+   expect(card()?.textContent).not.toContain(t('panel.emptyList'));
    act(() => f.t.ok(call.id, {thread_id:'lead', items:[{name:'Accepted command',command:'echo notes',timeout_ms:500}]}));
    await observePublication(f.host, () => !!card()?.textContent?.includes('Accepted command'));
    const removal = f.t.request('context.list', next => (next.args as {thread_id:string}).thread_id === 'lead');
@@ -776,8 +722,10 @@ describe('right panel purpose',()=>{
    const empty = await removal;
    expect(card()?.textContent).toContain('Accepted command');
    act(() => f.t.ok(empty.id, {thread_id:'lead',items:[],next_cursor:null}));
-   await observePublication(f.host, () => !!card()?.textContent?.includes(t('contextCommands.empty')));
-   expect(publication()).toBeDefined();
+   await observePublication(f.host, () => !!card()?.textContent?.includes(t('panel.emptyList')));
+   const peer = namedRegion(f.host, t('service.heading'));
+   expect(peer?.parentElement).toBe(subject()?.parentElement);
+   expect(subject()?.parentElement?.closest('.sect, .sect-group')).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
@@ -814,11 +762,30 @@ describe('right panel purpose',()=>{
  });
 
 
+ it.each(['thread', 'work'] as const)('publishes Decisions count before the tab is opened from %s', async first => {
+  const items = signal<import('../../../ui-core/src/pending').PendingItem[]>([]);
+  const f = await setupExposedPanel({ pending: { ...noPending, items, complete: signal(true) } });
+  const tab = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
+  const panel = () => f.host.querySelector('#panel-page-decisions:not([hidden])');
+  try {
+   act(() => f.model.setPanelTab(first));
+   expect(panel()).toBeNull();
+   act(() => { items.value = [{ id: 'accepted-duty', threadId: 'lead', question: 'An accepted duty', askedAt: undefined }]; });
+   await observePublication(f.host, () => tab() === '1');
+   const before = tab();
+   act(() => f.model.setPanelTab('decisions'));
+   await observePublication(f.host, () => panel()?.textContent?.includes('An accepted duty') === true);
+   expect(panel()?.querySelector('.sect-count')?.textContent).toBe(before);
+   expect(tab()).toBe(before);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const row=()=>f.host.querySelector('#panel-page-work:not([hidden]) [data-panel-row-id="pending"]');
   const count=()=>f.host.querySelector('[data-panel-tab="work"] .panel-tab-count')?.textContent;
+  const sectionCount=()=>row()?.closest('section')?.querySelector('.sect-count')?.textContent;
   const activity=()=>f.host.querySelector('#panel-page-work:not([hidden])')?.textContent;
   const text=f.model.t.value;
   try {
@@ -831,13 +798,15 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!row()?.textContent?.includes('Pending fixture message'));
    const retained=row();
    expect(retained?.textContent).toContain('Pending fixture message');
-   expect(count()).toBeUndefined();
+   expect(count()).toMatch(/^1\+?$/);
+   expect(count()).toBe(sectionCount());
    f.db.work.lead=[];
    const workRead = threadRead(f, 'status');
    act(hint);
    const refresh = await workRead;
    expect(row()).toBe(retained);
-   expect(count()).toBeUndefined();
+   expect(count()).toMatch(/^1\+?$/);
+   expect(count()).toBe(sectionCount());
    expect(row()!.closest('section')!.querySelector('p.muted')).toBeNull();
    expect(activity()).not.toContain(text('work.stale'));
    await act(async()=>row()!.querySelector<HTMLButtonElement>('[data-panel-row-trigger]')!.click());
@@ -853,7 +822,8 @@ describe('right panel purpose',()=>{
    expect(reopened.open).toBe(true);
    await act(async()=>reopened.querySelector<HTMLButtonElement>('[data-panel-tab="work"]')!.click());
    expect(row()?.textContent).toContain('Pending fixture message');
-   expect(count()).toBeUndefined();
+   expect(count()).toMatch(/^1\+?$/);
+   expect(count()).toBe(sectionCount());
    expect(activity()).not.toContain(text('work.stale'));
    expect(row()!.closest('section')!.querySelector('p.muted')).toBeNull();
    await act(async () => replyFromFixture(f, refresh));
@@ -885,9 +855,9 @@ describe('right panel purpose',()=>{
   const retained = () => {
    expect(tab().getAttribute('aria-label')).toBe(heading);
    expect(panel().textContent).toContain('Original request');
-   expect(panel().querySelector('[role=status]')?.textContent).toContain(f.model.t.value('panel.partial'));
-   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.showList'))).toBe(true);
-   expect([...panel().querySelectorAll('button')].some(button => buttonAccessibleName(button) === f.model.t.value('panel.attachmentsMore'))).toBe(false);
+   expect(panel().querySelector('.sect-count')?.textContent).toBe('1+');
+   expect(panel().querySelector('[data-section-slot=show-all]')).toBeNull();
+   expect(panel().querySelector('[data-section-slot=continuation]')?.textContent).toBe(f.model.t.value('section.showMore'));
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
@@ -1017,9 +987,9 @@ describe('right panel purpose',()=>{
     })!;
     await act(async()=>tab.click());
     const panel=document.getElementById(tab.getAttribute('aria-controls')!)!;
-    const region=[...panel.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===regionName);
-   await observePublication(f.host, () => !!region?.textContent?.includes(name));
-    const row=[...(region?.querySelectorAll('button') ?? [])].find(button=>button.textContent?.includes(name));
+    const region=()=>namedRegion(panel, regionName);
+    await observePublication(f.host, () => !!region()?.textContent?.includes(name));
+    const row=[...(region()?.querySelectorAll('button') ?? [])].find(button=>button.textContent?.includes(name));
     expect(row, name).toBeDefined();
     await act(async()=>row!.click());
     return {panel,row:row!};
@@ -1040,7 +1010,7 @@ describe('right panel purpose',()=>{
    };
    const {panel:owed}=await open(t('panel.tab.decisions'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    expect(owed.textContent).toContain('Waiting for the child Thread');
-   expect(owed.querySelector('[role=img][aria-label="あなた待ち"]')).toBeNull();
+   expect(owed.querySelector('[data-panel-detail] [role=img][aria-label="あなた待ち"]')).toBeNull();
    expect(owed.textContent).not.toContain('返信待ち');
 
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
@@ -1050,7 +1020,7 @@ describe('right panel purpose',()=>{
    await returnFromRequest(owed,t('panel.tab.decisions'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
    const {panel:asked}=await open(t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    expect(asked.textContent).toContain('Need an answer from this conversation');
-   expect(asked.querySelector('[role=img][aria-label="あなた待ち"]')).not.toBeNull();
+   expect(asked.querySelector('[data-panel-detail] [role=img][aria-label="あなた待ち"]')).not.toBeNull();
    expect(asked.textContent).toContain(t("inbox.recipientYou"));
    expect(partyLink(asked,t("inbox.recipientYou"))).toBeUndefined();
    expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
@@ -1138,6 +1108,7 @@ describe('right panel purpose',()=>{
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.getAttribute('data-panel-row-id'))).toEqual(['z','a']);
    const artifacts = [...page.querySelectorAll('section')].find(section => section.getAttribute('aria-label') === f.model.t.value('artifact.band'));
    expect(artifacts?.textContent).toContain('Diagram');
+   expectSectionAnatomy(page, 1);
    expect(page.querySelector('[data-panel-row-id="z"]')?.textContent).toContain('v2');
    expect(page.querySelector('[data-panel-row-id="a"]')?.textContent).not.toContain('v1');
    const revealRow = page.querySelector<HTMLButtonElement>('[data-panel-row-id="z"] button[aria-label="Finderで表示"]');
@@ -1195,7 +1166,7 @@ describe('right panel purpose',()=>{
    expect(namedRegion(page, f.model.t.value('artifact.band'))?.textContent).toContain('New report');
 
    act(() => f.t.ok(artifactRead.id, {items:[]}));
-   await observePublication(page, () => !!namedRegion(page, f.model.t.value('artifact.band'))?.textContent?.includes(f.model.t.value('artifact.empty')));
+   await observePublication(page, () => !!namedRegion(page, f.model.t.value('artifact.band'))?.textContent?.includes(f.model.t.value('panel.emptyList')));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
@@ -1221,12 +1192,11 @@ describe('right panel purpose',()=>{
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/readme.txt');
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
-   const firstOverflow=[...namedRegion(page, f.model.t.value('panel.attachments'))!.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)===f.model.t.value('panel.showList'))!;
-   act(() => firstOverflow.click());
+   expect(namedRegion(page, f.model.t.value('panel.attachments'))?.querySelector('[data-section-slot=show-all]')).toBeNull();
    const more=[...page.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示')!;
    await act(async()=>{more.click();});
    await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id=b]'));
-   expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txtファイル','notes.txtファイル']);
+   expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txt/fixture/readme.txt','notes.txtC:\\fixture\\notes.txt']);
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="b"] button')!.click());
    first={items:[row('c','/fixture/new.txt')],next_cursor:'new-cut'};
    f.db.threads.lead!.state='running';
@@ -1246,10 +1216,10 @@ describe('right panel purpose',()=>{
    expect(namedRegion(page, f.model.t.value('panel.attachments'))?.textContent).toContain('new.txt');
 
    act(() => f.t.ok(attachmentRead.id, {items:[]}));
-   await observePublication(page, () => !!namedRegion(page, f.model.t.value('panel.attachments'))?.textContent?.includes(f.model.t.value('panel.empty.attachments')));
+   await observePublication(page, () => !!namedRegion(page, f.model.t.value('panel.attachments'))?.textContent?.includes(f.model.t.value('panel.emptyList')));
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
    expect(page.querySelector('[data-panel-detail] h3')?.textContent).toBe('添付'); // the open detail heading, not a list divider
-   expect(namedRegion(page, f.model.t.value("panel.attachments"))?.textContent).toContain(f.model.t.value("panel.empty.attachments"));
+   expect(namedRegion(page, f.model.t.value("panel.attachments"))?.textContent).toContain(f.model.t.value("panel.emptyList"));
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(tabs.find(tab=>tab.dataset.panelTab==='outputs'));
    await act(async()=>tabs[0]!.click());
@@ -1270,7 +1240,7 @@ describe('right panel purpose',()=>{
    act(() => f.t.drop());
    await observePublication(page, () => !!inputs()?.textContent?.includes(t('activity.refreshFailed')));
    expect(inputs()?.textContent).toContain('after-hide.txt');
-   expect(requests()?.textContent).toContain(t('common.notReadable'));
+   expect(requests()?.textContent).toContain(t('activity.refreshFailed'));
    expect(requests()?.textContent).toContain('Waiting for the child Thread');
    expect(badge()).toBeUndefined();
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
@@ -1322,13 +1292,12 @@ describe('right panel purpose',()=>{
    mode='unavailable';
    await act(hint);
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-detail] [role="alert"]'));
-   expect(panel.querySelector('[data-panel-detail] [role="alert"]')?.textContent).toBe('添付を読み込めませんでした');
+   expect(panel.querySelector('[data-panel-detail] [role="alert"]')?.textContent).toBe(f.model.t.value('panel.attachmentsFailed'));
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
    await act(async()=>back());
    const attachments = namedRegion(panel, f.model.t.value('panel.attachments'))!;
    expect(attachments.querySelector('[role="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
-   const overflow = [...attachments.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)===f.model.t.value('panel.showList'))!;
-   act(() => overflow.click());
+   expect(attachments.querySelector('[data-section-slot=show-all]')).toBeNull();
    expect(more()?.disabled).toBe(false);
    mode='initial';
    const secondPage = threadRead(f, 'attachment.list', 'second-page');
@@ -1363,8 +1332,8 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
    const page=f.host.querySelector('#panel-page-outputs')!;
    expect(page.querySelector('section[aria-label="添付"]')).not.toBeNull();
-   await observePublication(f.host, () => !!page.textContent?.includes('添付を読み込めませんでした'));
-   expect(page.textContent).toContain('添付を読み込めませんでした');
+   await observePublication(f.host, () => !!page.textContent?.includes(f.model.t.value('section.readFailed')));
+   expect(page.textContent).toContain(f.model.t.value('section.readFailed'));
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(0);
   } finally {f.model.dispose();f.data.stop();}
  });
@@ -1406,7 +1375,7 @@ describe('right panel purpose',()=>{
    let execution = "shell-running";
    const row=()=>f.host.querySelector(`[data-panel-row-id="${execution}"]`)!;
    const title=()=>row().querySelector('[data-row-title]')?.textContent;
-   const meta=()=>row().querySelector('.panel-list-meta')?.textContent;
+   const meta=()=>row().querySelector('[data-section-slot=line2] code')?.textContent;
    const heading=()=>f.host.querySelector('[data-panel-detail] .cmd')!;
    await observePublication(f.host, () => !!row()?.textContent?.includes('Current verification'));
    expect(title()).toBe('Current verification');
@@ -1422,7 +1391,7 @@ describe('right panel purpose',()=>{
    await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});});
    await observePublication(f.host, () => !!row()?.textContent?.includes('npm test'));
    expect(title()).toBe('npm test');
-   expect(meta()).not.toContain('npm test');
+   expect(meta() ?? "").not.toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
    await observePublication(f.host, () => heading()?.textContent === 'npm test');
    expect(heading().textContent).toBe('npm test');
@@ -1433,7 +1402,7 @@ describe('right panel purpose',()=>{
  it('keeps the Activity elapsed time following the clock (#171)',async()=>{
   const f=await setupExposedPanel();
   try{
-   const subtitle=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] .panel-list-meta')?.textContent;
+   const subtitle=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] .execution-line__time')?.textContent;
    act(()=>{f.model.now.value=Date.parse('2026-11-21T00:00:05Z');});
    const first=subtitle();
    expect(first).toBeTruthy();
@@ -1455,18 +1424,20 @@ describe('right panel purpose',()=>{
   const data = new ShellboyData({ ownerContext: { endpoint: "test" }, connect: () => transport, retainedBudget: new RetainedBudget() });
   const model = new AppModel({ data, lang: 'ja', pending: noPending, scheduler: idleScheduler });
   const row = { id: 'shell-running', label: 'npm test', state: 'running' };
-  const acceptedWork = { running: [row], pending: [], partial: false };
   function Panel() {
    const root = useRef<HTMLElement>(null);
    const t = model.t.value;
-   return <SidePanelBinding root={root} t={t} tabs={[activityTab(t, acceptedWork)]} selected={model.panelTab.value} tab={model.panelTab} detailInput={model.panelDetail}
+   return <SidePanelBinding root={root} t={t} tabs={[{ id: "work", label: t("panel.tab.work"), icon: "panel.work" }]} selected={model.panelTab.value} tab={model.panelTab} detailInput={model.panelDetail}
     layout={mixed ? [{container: "vertical", children: [{container: "tabs", children: ["activity",
      {part: "app", name: "work-monitor", threadId: "lead", height: "compact", params: {}}]}]}] : undefined}
     layoutTab={model.panelLayoutTab.value} onLayoutTab={id => model.setPanelLayoutTab(id)}
     renderApp={() => <p>Work monitor</p>}
     panelCollapsed={false} onSelect={id => model.setPanelTab(id)} onCloseDetail={() => model.closePanelDetail()} onToggle={() => {}}
-    renderList={(_id, visible) => <PanelActivity model={model} visible={visible} work={acceptedWork}
-     resource={{ value: acceptedWork, loading: false }} disconnected={false} />}
+    renderList={() => <div class="panel-list" data-panel-list="work"><Section t={t} subject="work" spec={{ title: t("panel.liveWork"), state: "ready", rows: [{
+      family: "list", id: row.id, title: row.label, mark: { kind: "execution-status", state: "running" },
+      selected: model.panelOpener.value.work?.id === row.id,
+      target: { kind: "open", open: opener => model.openInPanel({ kind: "step", id: row.id }, panelFocusReturn(opener), true) },
+     }] }} /></div>}
     renderDetail={(item, target, onBack) => <section key={target.id} data-panel-detail>
      <SidePanelBack t={t} tabLabel={item.label} onBack={onBack} />
      {target.id === row.id ? row.label : null}
@@ -1560,7 +1531,7 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=owed-human]'));
    const row=panel.querySelector('[data-panel-row-id="owed-human"]')!;
    expect(row.getAttribute('data-waiting')).toBe('true');
-   expect(row.textContent).toContain('2.4s');
+   expect(row.querySelector('[data-section-slot=line2] > :last-child')?.textContent).toMatch(/^\d{2}:\d{2}$/);
    await act(async()=>row.querySelector('button')!.click());
    expect(panel.querySelector('[data-panel-detail] textarea')).not.toBeNull();
    const back=[...panel.querySelectorAll('button')].find(button=>button.getAttribute('aria-label')===f.model.t.value('panel.backToTab',{tab:f.model.t.value('panel.tab.decisions')}));

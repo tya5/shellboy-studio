@@ -8,7 +8,7 @@ export function connectionButton(root: ParentNode, label: string) {
 }
 
 export function connectionRowButton(root: ParentNode, name: string) {
-  const row = [...root.querySelectorAll<HTMLElement>("[data-panel-row-navigation][data-panel-row-id]")]
+  const row = [...root.querySelectorAll<HTMLElement>("[data-section] [data-row-family=list][data-panel-row-id]")]
     .find(row => row.dataset.panelRowId === name);
   const button = row?.querySelector<HTMLButtonElement>("[data-panel-row-trigger]");
   if (!button) throw new Error(`Missing connection row: ${name}`);

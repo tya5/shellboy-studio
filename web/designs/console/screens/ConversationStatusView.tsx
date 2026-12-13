@@ -44,7 +44,7 @@ export function ConversationStatusView({ t, lang, activity, status, interruptedB
   return <>{line}
     {settlement ? <div key="conversation-stop-settlement" class="conversation-stop-note muted" data-stop-settlement-failure={settlement.failure} data-stop-settlement-run={settlement.runId}>{t(`run.stopSettlement.${settlement.failure}`, { run: settlement.runId })}</div> : null}
     <span key="conversation-announcement" class="conversation-announcement" data-conversation-announcement role="status" aria-live="polite" aria-atomic="true">
-      {label}{interruption ? <>{label ? " · " : ""}{interruption}</> : null}
+      {label}{interruption ? <span>{label ? ": " : ""}{interruption}</span> : null}
     </span>
   </>;
 }

@@ -1,8 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { MessageKey, Translate } from "../../../ui-core/src/i18n";
-import { Section } from "../system/components/Section";
-import { SettingRow } from "../system/components/SettingRow";
-import { Switch } from "../system/components/Switch";
+import { Section } from "../system/section/Section";
 
 const details = {
   on: "studio.startup.on", off: "studio.startup.off", approval: "studio.startup.approval",
@@ -60,13 +58,14 @@ export function LoginStartup({ t }: { t: Translate }) {
   const label = t("studio.startup.open");
   const state = result?.state;
   const known = state === "on" || state === "off" || state === "approval";
-  return <Section title={t("studio.startup.title")}>
-    <SettingRow settingId="studio.startup" label={label} description={t("studio.startup.hint")}
-      feedback={<span id={statusId} role="status">{busy ? t("studio.startup.checking") : <>
-        {result?.refused ? `${t("studio.startup.refused")} ` : ""}{state === "on" ? t("studio.startup.enabled") : state === "off" ? t("studio.startup.notRegistered") : state ? t(details[state]) : null}
-      </>}</span>}
-      control={known && <Switch label={label} checked={state === "on"} describedBy={statusId}
-        stateLabel={t(state === "on" ? "studio.startup.on" : "studio.startup.off")}
-        disabled={busy || state === "approval"} onChange={enabled => void refresh(enabled)} />} />
-  </Section>;
+  const status = busy ? t("studio.startup.checking") : state === "on" ? t("studio.startup.enabled")
+    : state === "off" ? t("studio.startup.notRegistered") : state ? t(details[state]) : undefined;
+  const message = result?.refused && !busy ? `${t("studio.startup.refused")} ${status ?? ""}` : status;
+  return <Section t={t} subject="studio-startup" spec={{ title: t("studio.startup.title"), state: "ready", rows: [{
+    family: "property", id: "startup", settingId: "studio.startup", label,
+    value: known ? { kind: "boolean", on: state === "on" } : { kind: "missing" },
+    help: { id: `${statusId}-hint`, text: t("studio.startup.hint") }, feedback: { id: statusId, kind: "status", message: message ?? "" },
+    editor: known ? { kind: "switch", label, on: state === "on", describedBy: statusId,
+      disabled: busy || state === "approval", change: enabled => void refresh(enabled) } : undefined,
+  }] }} />;
 }

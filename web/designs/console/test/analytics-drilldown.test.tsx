@@ -6,6 +6,7 @@ import { signal } from '@preact/signals';
 import { describe, expect, it } from 'vitest';
 import { flush } from '../../../data/test/harness';
 import { fixtureModel, NOW, settle, usageItem, usagePage } from '../../../ui-core/test/fixture';
+import { expectSectionAnatomy } from './fixtures/section-invariant';
 import { RollingOverview } from '../screens/RollingOverview';
 
 describe('Analytics selected-bucket screen path', () => {
@@ -37,7 +38,7 @@ describe('Analytics selected-bucket screen path', () => {
       expect(selected?.key.bucket).toBe(model.insights.rolling.displayed.peek()?.selection?.key);
       expect(host.textContent).toContain('Threads in this hour');
       const discloseRanks = async () => {
-        const table = host.querySelector('select')!.closest('section')!.querySelector('tbody')!;
+        const table = host.querySelector('select')!.closest('[role=region]')!.querySelector('tbody')!;
         expect(table.querySelectorAll("tr")).toHaveLength(25);
         const more = [...host.querySelectorAll('button')].find(button => button.textContent === 'Show more usage rows');
         await act(async () => { more!.click(); });
@@ -45,10 +46,11 @@ describe('Analytics selected-bucket screen path', () => {
       };
       await discloseRanks();
       const lastLink = [...host.querySelectorAll<HTMLAnchorElement>('tbody a')].at(-1)!;
-      const section = lastLink.closest('section')!;
+      const section = lastLink.closest('[role=region]')!;
       lastLink.focus();
       expect(document.activeElement).toBe(lastLink);
-      expect(lastLink.parentElement?.textContent).toContain('1 ·');
+      expect(lastLink.previousElementSibling?.textContent).toBe('1');
+      expectSectionAnatomy(section, 1);
       const oldBounds = model.insights.bucketDrilldown.peek()!.displayed!.bounds.until;
       now += 60_000;
       await act(async () => { const key = model.insights.rolling.selectedKey.peek()!; model.insights.setPeriod(14); model.insights.setRollingPeriod(); model.insights.selectBucketThreads(key); await flush(); });
@@ -73,7 +75,7 @@ describe('Analytics selected-bucket screen path', () => {
       expect(section.textContent).not.toContain('Showing the previous ranking');
       expect(section.querySelectorAll('tbody tr')).toHaveLength(26);
       expect(model.insights.bucketDrilldown.peek()).toMatchObject({ displayed: { stale: false } });
-      expect(replacementLastLink.parentElement?.textContent).toContain('101 ·');
+      expect(replacementLastLink.previousElementSibling?.textContent).toBe('101');
       expect(Date.parse(model.insights.bucketDrilldown.peek()!.displayed!.bounds.until)).toBe(Date.parse(oldBounds) + 60_000);
       const scope = host.querySelector<HTMLSelectElement>('select');
       expect(scope).not.toBeNull();
@@ -88,7 +90,7 @@ describe('Analytics selected-bucket screen path', () => {
       })).toBe(true);
       expect(host.textContent).toContain('Models in this hour');
       expect(host.textContent).toContain('Scope: Improve history search');
-      expect(host.textContent).not.toContain('Scope: Improve history search ·');
+      expect(host.textContent).toContain('Scope: Improve history search');
       expect([...host.querySelector('select')!.options].map(option => option.value)).toEqual(['', 'lead']);
       await discloseRanks();
     } finally {

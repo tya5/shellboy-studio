@@ -6,9 +6,7 @@ import { Field } from "../system/components/Field";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
-import { Section } from "../system/components/Section";
-import { FactList } from "../system/components/FactList";
-import { SettingRow } from "../system/components/SettingRow";
+import { Section } from "../system/section/Section";
 
 export function GuideSourcesView({ view, add, browseButton, returnFocus, picker, onIntent }: {
   view: { t: Translate; state: GuideSourcesState; rows?: readonly GuideSource[]; readError?: string; canBrowse: boolean };
@@ -19,18 +17,22 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
   const { editor, path, name } = state;
   const pending = !!state.request;
   const error = state.error && ("changed" in state.error ? t("guide.sourceChanged") : state.error.message);
-  return <Section settingId="guide.sources" title={t("guide.sources")} source={t("guide.registryOwner")} actions={<Button buttonRef={add} disabled={!rows} onClick={event => {
-    onIntent({ type: "open", editor: { kind: "add" } }, event.currentTarget);
-  }}>{t("guide.addSource")}</Button>}>
-    {readError && <Notice tone="bad">{readError}</Notice>}
-    {!rows && !readError && <p role="status" class="muted caption">{t("common.loadingRows")}</p>}
-    {rows?.map(source => <SettingRow key={source.name} label={source.name} read={<>
-      <code>{source.path}</code>
-      {source.readOnly && <div class="muted caption">{t("guide.configOwned")}</div>}
-    </>} control={source.readOnly ? null : <Button variant="ghost" onClick={event => {
-      onIntent({ type: "open", editor: { kind: "remove", source } }, event.currentTarget);
-    }}>{t("guide.removeSource")}</Button>} />)}
-    {rows?.length === 0 && <p class="muted caption">{t("guide.noSources")}</p>}
+  return <>
+    <div data-setting-id="guide.sources">
+      <Section t={t} subject="guide-sources" spec={{ title: t("guide.sources"),
+        state: readError ? rows ? "stale" : "failed" : rows ? rows.length ? "ready" : "empty" : "loading",
+        headingAction: { kind: "action", label: t("guide.addSource"), buttonRef: add, disabled: !rows,
+          run: opener => { if (opener instanceof HTMLButtonElement) onIntent({ type: "open", editor: { kind: "add" } }, opener); } },
+        rows: (rows ?? []).map(source => ({ family: "list", id: source.name, title: source.name,
+          mark: { kind: "icon", icon: "thread.directory" }, target: { kind: "none" },
+          line2: { left: { kind: "path", path: source.path } },
+          value: source.readOnly ? { kind: "guide-config-owned" } : undefined,
+          control: source.readOnly ? undefined : { kind: "icon", icon: "action.delete", label: t("guide.removeSource"),
+            run: opener => onIntent({ type: "open", editor: { kind: "remove", source } }, opener) },
+        })),
+      }} />
+      {readError && <Notice tone="bad">{readError}</Notice>}
+    </div>
     {editor && <WorkSheet open title={t(editor.kind === "add" ? "guide.addSource" : "guide.removeSource")}
       close={{ placement: "footer", label: t("threadSettings.cancel") }} onClose={() => onIntent({ type: "close" })} role={editor.kind === "remove" ? "alertdialog" : "dialog"} dismissOnOutside={!pending}
       getReturnFocusTarget={returnFocus} committedReturn
@@ -41,9 +43,9 @@ export function GuideSourcesView({ view, add, browseButton, returnFocus, picker,
         {canBrowse ? <Button variant="ghost" buttonRef={browseButton} disabled={pending} onClick={() => onIntent({ type: "browse", open: true })}>{t("picker.browse")}</Button>
           : <p class="muted caption">{t("guide.manualPath")}</p>}
         <Field label={t("guide.sourceName")} value={name} disabled={pending} onInput={event => onIntent({ type: "name", value: event.currentTarget.value })} />
-      </> : <FactList missing={t("config.cardUnavailable")} facts={[{ label: editor.source.name, value: editor.source.path, mono: true }]} />}
+      </> : <p>{editor.source.name}: <code>{editor.source.path}</code></p>}
       {error && <Notice tone="bad">{error}</Notice>}
     </WorkSheet>}
     {picker}
-  </Section>;
+  </>;
 }

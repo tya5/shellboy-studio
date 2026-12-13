@@ -17,18 +17,19 @@ it('shows one ordered Thread list and previews a disabled layer without a write'
   const layerFilePage = vi.fn(() => { throw new Error('inline preview must not read a file'); });
   const model = { t: signal(t), ops: { layerFilePage, threadContext: () => { throw new Error("Unexpected Thread lookup"); } } };
   const host = document.body.appendChild(document.createElement('div'));
-  const named = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label);
+  const named = (label: string) => [...host.querySelectorAll('button')].find(node => node.querySelector('[data-row-title]')?.textContent === label);
   try {
     act(() => render(<OverlayHost><InstructionList {...{ model, submit }} instance="selected" thread="t"
       rows={[global, project, { ...local, enabled: false, source: { kind: 'text', text: 'Thread rules\nUse the project style.' } }]} /></OverlayHost>, host));
-    expect([...host.querySelectorAll('button')].filter(node => ['Global policy', 'AGENTS.md', 'Thread rules'].includes(node.textContent ?? '')).map(node => node.textContent))
+    expect([...host.querySelectorAll('[data-row-title]')].map(node => node.textContent))
       .toEqual(['Global policy', 'AGENTS.md', 'Thread rules']);
     expect(host.textContent).toContain(t('instructions.next'));
+    act(() => host.querySelector<HTMLButtonElement>(`button[aria-label="${t('instructions.actions', { name: 'Global policy' })}"]`)!.click());
     expect([...host.querySelectorAll('a')].find(node => node.textContent === t('instructions.settings'))?.getAttribute('href')).toMatch(/^#\/settings\/instructions\//);
     expect([...host.querySelectorAll('[role="switch"]')].map(node => [node.getAttribute('aria-label'), node.getAttribute('aria-checked')]))
       .toEqual([['AGENTS.md', 'false'], ['Thread rules', 'false']]);
     expect(host.textContent).toContain(t('instructions.previous'));
-    expect(host.textContent).toContain('Use the project style.');
+    expect(host.querySelector('dialog[open]')).toBeNull();
     act(() => named('Thread rules')!.click());
     const dialog = host.querySelector('dialog[open]');
     expect(dialog?.textContent).toContain(t('threadSettings.instructionPreview'));

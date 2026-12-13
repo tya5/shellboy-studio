@@ -8,10 +8,10 @@ import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/
 import { type AppModel, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
 import { CoreSettings } from "../screens/CoreSettings";
-import { ConnectionModelBinding, ModelCatalogView } from "../screens/SettingsConfig";
+import { ConnectionModelBinding, ModelCatalogView } from "../system/components/ModelPicker/ConnectionModelBinding";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
-import { modelCatalogView, transitionModelCatalog } from "../screens/settings-model-state";
+import { modelCatalogView, transitionModelCatalog } from "../system/components/ModelPicker/catalog-state";
 import { initShare, projectShare, transitionShare, type ShareFacts } from "../screens/settings-share-state";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { buttonAccessibleName } from "./fixtures/accessible-name";

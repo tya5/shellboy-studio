@@ -4,16 +4,17 @@ import { Button } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
-import { Section } from "../system/components/Section";
+import { Disclosure } from "../system/components/Disclosure";
 
 export function EnrolledInbox({ answers, lang }: { answers: EnrolledAnswers; lang: string }) {
   const endpoint = answers.owner.value;
   const [open, setOpen] = useState(false);
   if (!endpoint) return null;
   const owner = new URL(endpoint).host;
-  return <Section title={lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`} disclosure={{ open, onToggle: event => setOpen(event.currentTarget.open) }}>
+  return <Disclosure touchTarget open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`}</summary>
     {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} />}
-  </Section>;
+  </Disclosure>;
 }
 
 function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; owner: string; ja: boolean }) {

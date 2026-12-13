@@ -50,7 +50,7 @@ Use the stacked panel-row layout when people need the title to identify an item,
 
 An Activity attachment row may use the visible action slot for Remove. Keep the selection button separate from the action; use WorkSheet for confirmation and keep unselected references read-only.
 
-`PickerListRow` retains picker gestures without changing ordinary panel targets. `ThreadListRow` is the separate shell for sidebar drag/drop and Thread controls.
+`PickerOption` retains picker gestures without changing ordinary panel targets. `ThreadListRow` is the separate shell for sidebar drag/drop and Thread controls.
 
 Picker Places opt into wrapped titles; Picker results can provide a distinct Enter/double-click activation without changing ordinary selection.
 

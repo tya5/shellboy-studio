@@ -68,7 +68,7 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
       width={readRightPanelWidth(panelWidth)} min={RIGHT_PANEL_WIDTH_MIN} max={RIGHT_PANEL_WIDTH_MAX}
       disabled={panelCollapsed} onWidth={resizePanel} /> : null}
     {panelView.kind === "docked" || panelView.kind === "sheet-closed" ? panel : null}
-    {panelView.kind === "sheet-open" ? <WorkSheet open title={sheetLabel ? `${t("panel.title")} · ${sheetLabel}` : t("panel.title")}
+    {panelView.kind === "sheet-open" ? <WorkSheet open title={sheetLabel ? `${t("panel.title")}: ${sheetLabel}` : t("panel.title")}
       close={{ label: t("common.close"), focus: focusSheetClose ? "initial" : undefined }} onClose={panelView.close}
       getReturnFocusTarget={panelView.returnFocus}>{panel}</WorkSheet> : null}
     {shellStop ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("action.shellStop")}

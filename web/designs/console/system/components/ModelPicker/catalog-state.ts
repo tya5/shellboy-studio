@@ -1,5 +1,5 @@
-import type { OwnerView } from "../../../data/src";
-import type { ConnectionModel } from "../system/components/ModelPicker/ConnectionModelList";
+import type { OwnerView } from "../../../../../data/src";
+import type { ConnectionModel } from "./ConnectionModelList";
 
 type CatalogItem = { choices: ConnectionModel[]; error?: string };
 export type CatalogDemand = { owner: OwnerView; connections: readonly string[] };

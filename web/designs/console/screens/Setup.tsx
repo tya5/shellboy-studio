@@ -5,10 +5,9 @@ import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
 import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
-import { KeyValue } from "../system/components/KeyValue";
+import { Section as TypedSection } from "../system/section/Section";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Section } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { SetupEmbedding } from "./SetupEmbedding";
 import { External, FIRST_SETUP_GUIDE, RestartAfterSetup, TestResult, Unavailable } from "./SetupParts";
@@ -69,7 +68,9 @@ export function Setup({ context }: { context: DesignContext }) {
     return (
       <div class="mon">
         <div class="setup">
-          <Section title={t("setup.saved.title")} sub={<Rich text={save.madeDefault ? t("setup.saved.body", { name: save.connection, model: save.model }) : t("setup.saved.bodyKept", { name: save.connection })} />}>
+          <div class="stack" role="region" aria-label={t("setup.saved.title")}>
+            <h3>{t("setup.saved.title")}</h3>
+            <p class="muted">{<Rich text={save.madeDefault ? t("setup.saved.body", { name: save.connection, model: save.model }) : t("setup.saved.bodyKept", { name: save.connection })} />}</p>
             {save.replaced ? <p><Rich text={t("setup.saved.replaced")} /></p> : null}
             <p>
               <Rich text={save.usesStoredKey ? (save.keyPath ? t("setup.saved.keyAt", { path: save.keyPath }) : t("setup.saved.keyAtUnknown")) : service?.envName ? t("setup.saved.keyEnv", { name: service.envName }) : ""} />
@@ -87,9 +88,11 @@ export function Setup({ context }: { context: DesignContext }) {
                 {t("setup.done")}
               </a>
             </div>
-          </Section>
+          </div>
           {embed.returning.value ? null : (
-            <Section title={t("setup.embed.offerTitle")} sub={t("setup.embed.offerBody")}>
+            <div class="stack" role="region" aria-label={t("setup.embed.offerTitle")}>
+              <h3>{t("setup.embed.offerTitle")}</h3>
+              <p class="muted">{t("setup.embed.offerBody")}</p>
               <div class="setup-actions">
                 <a class="nav-link" href={formatRoute({ view: "setup", step: "embedding" })} onClick={() => embed.comeBack(save.connection)}>
                   {t("setup.embed.open")}
@@ -98,7 +101,7 @@ export function Setup({ context }: { context: DesignContext }) {
                   {t("setup.embed.skip")}
                 </a>
               </div>
-            </Section>
+            </div>
           )}
         </div>
       </div>
@@ -113,7 +116,8 @@ export function Setup({ context }: { context: DesignContext }) {
 
   return (
     <div class="mon"><div class="setup">{head}
-      <Section title={t(external ? "agentConnection.provider" : "setup.connectionDetails")} actions={saving ? undefined : <a class="nav-link" href={formatRoute({ view: "setup", step: "share" })}>{t("share.importAction")}</a>}>
+      <div class="stack" role="region" aria-label={t(external ? "agentConnection.provider" : "setup.connectionDetails")}>
+        <PageHeader title={t(external ? "agentConnection.provider" : "setup.connectionDetails")} actions={saving ? undefined : <a class="nav-link" href={formatRoute({ view: "setup", step: "share" })}>{t("share.importAction")}</a>} />
         <fieldset class="setup-fields" disabled={saving}>
         <Field as="select" label={t("setup.svc.label")} value={external ? "external" : service?.id ?? ""} onSelectChange={(id) => {
           setExternal(id === "external");
@@ -123,7 +127,7 @@ export function Setup({ context }: { context: DesignContext }) {
         }} options={[{ value: "", label: t("setup.svc.choose"), disabled: true }, ...SERVICES.map((p) => ({ value: p.id, label: p.label[lang] })), { value: "external", label: t("agentConnection.provider") }]} help={!external && service ? t(`setup.svc.${service.id}` as MessageKey) : undefined} />
         {external ? <AgentCommandEditor model={model} hash={model.config.read.value.value?.file.contentHash ?? ""} /> : <>
         {service ? <>
-          {service.askUrl || s.editing.value ? <Field label={t("setup.url.label")} class="mono" placeholder="https://" autoComplete="off" spellcheck={false} value={s.baseUrl.value} onInput={(e) => s.setBaseUrl(e.currentTarget.value)} help={t(service.id === "local" ? "setup.url.local" : service.id === "litellm" ? "setup.url.litellm" : "setup.url.other")} /> : <KeyValue rows={[{ key: t("setup.url.fixed"), value: service.baseUrl, mono: true }]} />}
+          {service.askUrl || s.editing.value ? <Field label={t("setup.url.label")} class="mono" placeholder="https://" autoComplete="off" spellcheck={false} value={s.baseUrl.value} onInput={(e) => s.setBaseUrl(e.currentTarget.value)} help={t(service.id === "local" ? "setup.url.local" : service.id === "litellm" ? "setup.url.litellm" : "setup.url.other")} /> : <TypedSection t={t} subject="setup-endpoint" spec={{ title: t("setup.url.fixed"), state: "ready", rows: [{ family: "property", id: "endpoint", label: t("setup.url.fixed"), value: service.baseUrl ? { kind: "command", command: service.baseUrl } : { kind: "missing" } }] }} />}
           {service.askDialect || s.editing.value ? <Field as="select" label={t("setup.dialect.label")} value={s.api.value} onSelectChange={(value) => {
             const dialect = DIALECTS.find((entry) => entry === value);
             if (dialect) s.setApi(dialect);
@@ -163,7 +167,7 @@ export function Setup({ context }: { context: DesignContext }) {
         </> : null}
         </>}
         </fieldset>
-      </Section>
+      </div>
     </div></div>
   );
 }

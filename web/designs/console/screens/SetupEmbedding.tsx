@@ -5,7 +5,6 @@ import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
 import { Notice } from "../system/components/Notice";
 import { PageHeader } from "../system/components/PageHeader";
-import { Section } from "../system/components/Section";
 import { Rich } from "./Rich";
 import { RestartAfterSetup, TestResult } from "./SetupParts";
 
@@ -48,15 +47,19 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
         <PageHeader title={t("setup.embed.title")} description={t("setup.embed.intro")} />
 
         {save.kind === "saved" ? (
-          <Section title={t("setup.saved.title")} sub={<Rich text={save.change === "on" ? t("setup.embed.savedOn", { connection: save.connection, model: save.model }) : t("setup.embed.savedOff")} />}>
+          <div class="stack" role="region" aria-label={t("setup.saved.title")}>
+            <h3>{t("setup.saved.title")}</h3>
+            <p class="muted">{<Rich text={save.change === "on" ? t("setup.embed.savedOn", { connection: save.connection, model: save.model }) : t("setup.embed.savedOff")} />}</p>
             {restart}
             <div class="setup-actions">
               <a class="btn primary" href={formatRoute({ view: "conversation" })}>{t("setup.embed.done")}</a>
             </div>
-          </Section>
+          </div>
         ) : (
           <>
-            <Section title={t("setup.embed.step.conn")} sub={<Rich text={current ? t("setup.embed.current", current) : t("setup.embed.currentNone")} />}>
+            <div class="stack" role="region" aria-label={t("setup.embed.step.conn")}>
+              <h3>{t("setup.embed.step.conn")}</h3>
+              <p class="muted">{<Rich text={current ? t("setup.embed.current", current) : t("setup.embed.currentNone")} />}</p>
               {e.connections.value.length === 0 ? (
                 <div class="muted">{t("setup.embed.conn.none")}</div>
               ) : (
@@ -75,9 +78,11 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
               <div class="setup-actions">
                 <a class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => e.startAdd()}>{t("setup.embed.add")}</a>
               </div>
-            </Section>
+            </div>
 
-            <Section title={t("setup.embed.step.model")} sub={t("setup.embed.model.hint")}>
+            <div class="stack" role="region" aria-label={t("setup.embed.step.model")}>
+              <h3>{t("setup.embed.step.model")}</h3>
+              <p class="muted">{t("setup.embed.model.hint")}</p>
               {chosen === undefined ? <div class="muted">{t("setup.embed.model.wait")}</div> : null}
               {chosen !== undefined && !unsupported ? (
                 <>
@@ -88,9 +93,10 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                   <Field ariaLabel={t("setup.model.type")} class="mono" placeholder={t("setup.model.type")} autoComplete="off" spellcheck={false} value={e.modelDraft.value} onInput={(ev) => e.setModel(ev.currentTarget.value)} />
                 </>
               ) : null}
-            </Section>
+            </div>
 
-            <Section title={t("setup.embed.step.on")}>
+            <div class="stack" role="region" aria-label={t("setup.embed.step.on")}>
+              <h3>{t("setup.embed.step.on")}</h3>
               <Notice tone="wait" title={t("setup.embed.warn.title")}>
                 <ul class="setup-steps">
                   {(["setup.embed.warn.1", "setup.embed.warn.2", "setup.embed.warn.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}
@@ -101,14 +107,16 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                 <Button variant="primary" disabled={!e.canSave.value} disabledReason={saveReason} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
               </div>
-            </Section>
+            </div>
 
             {current ? (
-              <Section title={t("setup.embed.off")} sub={<Rich text={t("setup.embed.offNote")} />}>
+              <div class="stack" role="region" aria-label={t("setup.embed.off")}>
+                <h3>{t("setup.embed.off")}</h3>
+                <p class="muted">{<Rich text={t("setup.embed.offNote")} />}</p>
                 <div class="setup-actions">
                   <Button variant="ghost" disabled={save.kind === "saving"} disabledReason={t("activity.actionPending")} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
                 </div>
-              </Section>
+              </div>
             ) : null}
           </>
         )}
