@@ -70,7 +70,7 @@ try {
       try {
         for (;;) {
           const revision = await evalPage("window.renderRevision");
-          const result = lookup(await tree());
+          const result = await lookup(await tree(), revision);
           if (result) return result;
           await evalPage(`new Promise(resolve => {
             const observer = new MutationObserver(test);
@@ -89,24 +89,20 @@ try {
       assert(!result.exceptionDetails, result.exceptionDetails?.exception?.description);
       return result.result.value;
     };
-    const click = async (role, name, scope = inbox) => use(await wait(name, nodes => {
+    const click = (role, name, scope = inbox) => wait(name, async (nodes, revision) => {
       const node = find(scope(nodes), role, name);
-      return node && !disabled(node) && node;
-    }), `function () {
-      // Honor the enabled-action boundary even if it changes after the AX read.
-      return new Promise(resolve => {
-        const observer = new MutationObserver(admit);
-        const target = this;
-        function admit() {
-          if (target.disabled) return;
-          observer.disconnect();
-          target.click();
-          resolve(true);
-        }
-        observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
-        admit();
-      });
-    }`);
+      if (!node || disabled(node)) return;
+      try {
+        // If the qualified action changed, reobserve the document before clicking.
+        return await use(node, `function (qualifiedRevision) {
+          if (window.renderRevision !== qualifiedRevision || !this.isConnected || this.disabled) return false;
+          this.click();
+          return true;
+        }`, [revision]);
+      } catch (error) {
+        if (await evalPage("window.renderRevision") === revision) throw error;
+      }
+    });
     const button = name => click("button", name);
     const question = name => `${endpoint} ${name}`;
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
