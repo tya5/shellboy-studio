@@ -1116,7 +1116,7 @@ export class ShellboyData {
             batch(() => {
               const end = offer.end;
               if (end && entry.liveOrdinal) entry.live.end(end.attempt_id, end.outcome, end.output_limit, end.reply_id);
-              entry.notifyHistory(f.retention_changed ? undefined : offer);
+              entry.notifyHistory(f.retention_changed ? undefined : offer.image);
             });
             entry.historyOffer = undefined;
           }

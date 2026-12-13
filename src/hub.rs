@@ -780,64 +780,6 @@ mod tests {
     }
 
     #[test]
-    fn pending_history_retains_each_watched_key_and_its_adoption() {
-        use serde_json::json;
-        let hub = Hub::new();
-        let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["a".into(), "b".into()], false)
-            .unwrap();
-        let offer = |id: &str, seq| {
-            HistoryOffer {
-            change: serde_json::from_value(json!({"thread_id":id,"seq":seq,"history":{
-                "base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
-                "row":{"node_id":id,"kind":"assistant_response","excerpt":"saved",
-                    "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
-                    "context":{"state":"completed"},"selection":{"thread_id":id,"ordinal":1,"current_cwd":"/"},
-                    "execution_count":0,"executions_truncated":false}
-            }})).unwrap(),
-            end: Some(serde_json::from_value(json!({
-                "thread_id":id,"attempt_id":id,"reply_id":id,"seq":seq - 1,"outcome":"adopted"
-            })).unwrap()),
-        }
-        };
-        let publish = |id: &str, history: Option<HistoryOffer>| {
-            let ends = history
-                .iter()
-                .filter_map(|offer| offer.end.clone())
-                .collect();
-            hub.apply_events(
-                None,
-                [id],
-                None,
-                ends,
-                EventUpdate {
-                    history,
-                    ..EventUpdate::default()
-                },
-            );
-        };
-        let a = offer("a", 2u64);
-        let b = offer("b", 4u64);
-        publish("a", Some(a.clone()));
-        publish("b", Some(b.clone()));
-        let pending = hub.take(&tab).0;
-        assert_eq!(
-            pending.history,
-            BTreeMap::from([
-                ("a".into(), Arc::new(a.clone())),
-                ("b".into(), Arc::new(b.clone()))
-            ])
-        );
-
-        publish("a", Some(a));
-        publish("b", Some(b.clone()));
-        publish("a", None);
-        let pending = hub.take(&tab).0;
-        assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
-        assert_eq!(pending.history, BTreeMap::from([("b".into(), Arc::new(b))]));
-    }
-
-    #[test]
     fn changed_id_overflow_supersedes_with_resync() {
         let hub = Hub::new();
         let (list_tab, _) = hub.register().unwrap();

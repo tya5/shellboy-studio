@@ -1083,61 +1083,51 @@ it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK su
 });
 
 
-it("promotes the exact live reply from the committed append, then shows a later uncovered row after the owner replies", async () => {
-  const replyId = "i1:covered-reply";
+it("shows the named uncovered saved reply only after its bounded owner reply", async () => {
+  const replyId = "i1:uncovered-reply";
   const attempt = canonicalAttemptId(70);
-  const before = { node_id: "prompt", kind: "user", selection: { ordinal: 0 }, excerpt: "Write a reply" };
+  const input = { node_id: "prompt", kind: "user", selection: { ordinal: 0 }, excerpt: "Write a reply" };
   const row = { node_id: replyId, kind: "assistant_response", selection: { ordinal: 1 },
     items: [{ kind: "text", item_identity: "answer", text: "Saved answer", text_complete: true }],
     provenance: { sender: { kind: "assistant" }, attempt_id: attempt } };
-  const f = await fixtureModel({ ownerResponds: () => true, route: "conversation", threadId: "lead",
+  const { model, t, db, data } = await fixtureModel({ ownerResponds: () => true, route: "conversation", threadId: "lead",
     capabilities: ["history.window", "history.window.placement", "events.history_image"], configure(db) {
-      db.history.lead = [before];
+      db.history.lead = [input];
       const answer = db.answer.bind(db);
       db.answer = call => {
         const out = answer(call);
         if (call.command !== "history.window" || !out.ok) return out;
-        const cut = out.result as object;
-        return { ok: true, result: { ...cut, change_cursor: "fixture-fence", placement: {
+        return { ok: true, result: { ...out.result as object, change_cursor: "fixture-fence", placement: {
           instance_id: "i1", read_sequence: call.id, outstanding_inputs: [],
           ...(!db.history.lead!.includes(row) && { live: { reply_id: replyId, position: { ordinal: 1, revision: 1 } } }),
         } } };
       };
     } });
-  const { model, t, db, data } = f;
   try {
-    await signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.node_id === "prompt")).promise;
+    await signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.node_id === input.node_id)).promise;
     const view = model.longReader.peek()!.acceptedView;
     const writing = signalArrival(() => view.current.replyRows?.find(row => row.nodeId === replyId && row.writing));
     t.push({ t: "live", thread_id: "lead", attempt_id: attempt, reply_id: replyId,
       position: { ordinal: 1, revision: 1 }, gap: false,
-      input_through_node_id: "prompt", deltas: [{ offset: 0, text: "Partial reply", reasoning: false }] });
+      input_through_node_id: input.node_id, deltas: [{ offset: 0, text: "Partial reply", reasoning: false }] });
     await writing.promise;
-    const saved = signalArrival(() => {
-      const cut = view.current;
-      return cut.displayPlan?.entries.some(entry => entry.item.source.nodeId === replyId)
-        && !cut.replyRows?.some(row => row.nodeId === replyId && row.writing) ? cut : undefined;
-    });
     db.history.lead!.push(row);
     db.historyRevisions.lead = 2;
-    t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false, history: [{
-      change: { thread_id: "lead", seq: 20, history: { base_revision: 1, revision: 2, total: 2, predecessor_node_id: "prompt", row } },
+    const boundedRead = t.request("history.window", call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const visible = signalArrival(() => {
+      const cut = view.current;
+      if (cut.replyRows?.some(reply => reply.nodeId === replyId && reply.writing)) return undefined;
+      return cut.displayPlan?.entries.find(entry => entry.item.source.nodeId === replyId);
+    });
+    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false, history: [{
+      change: { thread_id: "lead", seq: 20 },
       end: { thread_id: "lead", seq: 19, attempt_id: attempt, reply_id: replyId, outcome: "adopted" },
     }] });
-    const adopted = await saved.promise;
-    expect(adopted.displayPlan?.entries.filter(entry => entry.item.source.nodeId === replyId)).toHaveLength(1);
-
-    const later = { node_id: "uncovered", kind: "user", selection: { ordinal: 2 }, excerpt: "Later input" };
-    db.history.lead!.push(later);
-    db.historyRevisions.lead = 3;
-    const boundedRead = t.request("history.window", call => (call.args as { thread_id?: string }).thread_id === "lead");
-    const visible = signalArrival(() => view.current.displayPlan?.entries.find(entry => entry.item.source.nodeId === later.node_id));
-    t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false });
     const call = await boundedRead;
-    expect(view.peek().displayPlan?.entries.some(entry => entry.item.source.nodeId === later.node_id)).toBe(false);
+    expect(view.peek().rows.some(row => row.node_id === replyId)).toBe(false);
     const reply = db.answer(call);
     if (!reply.ok) throw new Error(reply.code);
     t.ok(call.id, reply.result);
-    expect((await visible.promise).item.source.nodeId).toBe(later.node_id);
+    expect((await visible.promise).item.source.nodeId).toBe(replyId);
   } finally { model.dispose(); data.stop(); }
 });

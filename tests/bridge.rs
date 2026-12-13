@@ -805,6 +805,92 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
 }
 
 #[tokio::test]
+async fn watched_tab_receives_each_append_or_its_exact_adoption_without_the_body() {
+    use shellboy_studio::{envelope::HistoryOffer, hub::EventUpdate};
+    let (owner, _tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut ws, "hello").await;
+    // Reverse key order so the frame budget must follow Core sequence, not key order.
+    let ids: Vec<_> = (0..10).rev().map(|i| format!("thread-{i}")).collect();
+    put(&mut ws, json!({"t":"watch","thread_ids":ids,"list":false})).await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+    )
+    .await;
+    next_t(&mut ws, "result").await;
+    let large = "x".repeat(1_000_000);
+    let mut expected = Vec::new();
+    // Inject owner facts synchronously on this single-threaded runtime so the
+    // socket sees one drain. Only the tab's received frames are asserted.
+    for (index, id) in ids.iter().enumerate() {
+        let seq = 2 * index + 2;
+        let node = format!("saved-{id}");
+        let image = json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
+            "row":{"node_id":node,"kind":"assistant_response","excerpt":"saved","payload_chars":1000000,
+                "items":[{"kind":"text","item_identity":"answer","text":large,"text_complete":true}],
+                "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
+                "context":{"state":"completed"},"selection":{"thread_id":id,"ordinal":1,"current_cwd":"/"},
+                "execution_count":0,"executions_truncated":false}});
+        let end = json!({"thread_id":id,"attempt_id":format!("attempt-{id}"),"reply_id":node,"seq":seq-1,"outcome":"adopted"});
+        let offer = HistoryOffer {
+            change: serde_json::from_value(json!({"thread_id":id,"seq":seq,"history":image}))
+                .unwrap(),
+            end: Some(serde_json::from_value(end.clone()).unwrap()),
+        };
+        state.hub.apply_events(
+            None,
+            [id.as_str()],
+            None,
+            offer.end.iter().cloned().collect(),
+            EventUpdate {
+                history: Some(offer),
+                ..EventUpdate::default()
+            },
+        );
+        expected.push(end);
+    }
+    let changed = next_t(&mut ws, "changed").await;
+    let mut keys = ids.clone();
+    keys.sort_unstable();
+    assert_eq!(changed["thread_ids"], json!(keys));
+    let changes = changed["history"].as_array().unwrap();
+    assert_eq!(
+        changes
+            .iter()
+            .map(|change| change["end"].clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    for (index, (change, id)) in changes.iter().zip(&ids).enumerate() {
+        assert_eq!(change["change"]["thread_id"], *id);
+        if index < 8 {
+            assert_eq!(
+                change["change"]["history"]["row"]["node_id"],
+                format!("saved-{id}")
+            );
+        } else {
+            assert!(change["change"].get("history").is_none());
+        }
+    }
+    assert!(serde_json::to_vec(&changed).unwrap().len() <= 8_388_660);
+    put(
+        &mut ws,
+        json!({"t":"call","id":2,"command":"thread.list","args":{}}),
+    )
+    .await;
+    let after = next(&mut ws).await;
+    assert_eq!(
+        (after["t"].as_str(), after["id"].as_u64()),
+        (Some("result"), Some(2))
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     let (owner, tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner, false).await;
