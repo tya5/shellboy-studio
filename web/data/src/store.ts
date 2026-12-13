@@ -1322,10 +1322,14 @@ export class ShellboyData {
     return complete;
   }
 
-  private pinRows(): void {
+  private rowSelection(active = this.activeThreadIdsSig.peek()): Set<string> {
     const held = new Set([...this.entries.keys(), ...this.inboxThreadIdsSig.peek()]);
-    if (this.listRefs > 0) for (const id of [...this.activeThreadIdsSig.peek(), ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedCut.peek().items, ...[...this.childPages.values()].flatMap(pages => pages.state.peek().items)]) held.add(id);
-    this.retainedRows.select(held);
+    if (this.listRefs > 0) for (const id of [...active, ...this.listSig.peek().items, ...this.archivePages.state.peek().items, ...this.pinnedCut.peek().items, ...[...this.childPages.values()].flatMap(pages => pages.state.peek().items)]) held.add(id);
+    return held;
+  }
+
+  private pinRows(): void {
+    this.retainedRows.select(this.rowSelection());
   }
 
   private markListsStale(): void {
@@ -1454,24 +1458,21 @@ export class ShellboyData {
     if (!next) return false;
     const { ids, rows, at } = next;
     return batch(() => {
-      const release = [...ids].map(id => this.retainedRows.pin(id));
-      try {
-        const order = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
-        const candidates = new Map<string, NonNullable<ReturnType<ShellboyData["planThreadFact"]>>>();
-        for (const { row, seq } of rows) {
-          const plan = this.planThreadFact(row.thread_id, row, { ...order, fence: { instance, seq } });
-          if (plan) candidates.set(row.thread_id, plan);
-        }
-        // Each member must have a pinned, charged row (whose charge includes its key).
-        if ([...ids].some(id => !(candidates.get(id)?.value.row ?? this.retainedRows.peek(id)?.row))) return false;
-        if (!this.retainedRows.setPinned(candidates)) return false;
-        this.publishThreadFacts(new Map([...candidates].map(([id, plan]) => [id, plan.value.row])));
-        this.activeAt = at;
-        const current = this.activeThreadIdsSig.peek();
-        if (ids.size !== current.length || current.some(id => !ids.has(id))) this.activeThreadIdsSig.value = [...ids];
-        this.pinRows();
-        return true;
-      } finally { for (const close of release) close(); }
+      const members = [...ids];
+      const order = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
+      const candidates = new Map<string, NonNullable<ReturnType<ShellboyData["planThreadFact"]>>>();
+      for (const { row, seq } of rows) {
+        const plan = this.planThreadFact(row.thread_id, row, { ...order, fence: { instance, seq } });
+        if (plan) candidates.set(row.thread_id, plan);
+      }
+      // Each member must have a pinned, charged row (whose charge includes its key).
+      if ([...ids].some(id => !(candidates.get(id)?.value.row ?? this.retainedRows.peek(id)?.row))) return false;
+      if (!this.retainedRows.setPinned(candidates, this.rowSelection(members))) return false;
+      this.publishThreadFacts(new Map([...candidates].map(([id, plan]) => [id, plan.value.row])));
+      this.activeAt = at;
+      const current = this.activeThreadIdsSig.peek();
+      if (ids.size !== current.length || current.some(id => !ids.has(id))) this.activeThreadIdsSig.value = members;
+      return true;
     });
   }
 

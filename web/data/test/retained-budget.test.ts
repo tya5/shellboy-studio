@@ -44,13 +44,13 @@ describe("shared retained budget", () => {
       expect(rows.setPinned(new Map([
         ["old", { value: "smaller", bytes: 500 }],
         ["new", { value: "too large", bytes: 500 }],
-      ]))).toBe(false);
+      ]), new Set(["old", "new"]))).toBe(false);
       expect(rows.peek("old")).toBe("large");
       expect(rows.peek("new")).toBeUndefined();
       expect(rows.setPinned(new Map([
         ["old", { value: "smaller", bytes: 500 }],
         ["new", { value: "fits", bytes: 300 }],
-      ]))).toBe(true);
+      ]), new Set(["old", "new"]))).toBe(true);
       expect(rows.peek("old")).toBe("smaller");
       expect(rows.peek("new")).toBe("fits");
     } finally { closeOld(); closeNew(); rows.clear(); }
