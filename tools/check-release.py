@@ -88,7 +88,13 @@ def main():
             binary.write_bytes(b"synthetic non-executable fixture\n")
             notices = root / 'notices'
             subprocess.run([sys.executable, str(ROOT / 'tools/test-notice-payload.py'), str(notices)], check=True)
-            env = dict(os.environ, NOTICE_DIR=str(notices), RELEASE_TAG="v" + manifest["package"]["version"],
+            picker_stage = root / "picker-stage"
+            picker_stage.mkdir()
+            picker = "shellboy-path-picker.exe" if executable.endswith(".exe") else "shellboy-path-picker"
+            picker_fixture = b"synthetic picker fixture\n"
+            (picker_stage / picker).write_bytes(picker_fixture)
+            (picker_stage / "shellboy-services-LICENSE").write_bytes(b"synthetic Services license\n")
+            env = dict(os.environ, PICKER_STAGE=str(picker_stage), NOTICE_DIR=str(notices), RELEASE_TAG="v" + manifest["package"]["version"],
                        RELEASE_TARGET=target, RELEASE_EXECUTABLE=executable, RELEASE_ARCHIVE=archive)
             subprocess.run([sys.executable, str(ROOT / "tools/package-cli-archive.py")],
                            cwd=root, env=env, check=True)
@@ -102,6 +108,8 @@ def main():
                     file.extractall(unpack, filter="data")
             stage, = unpack.iterdir()
             assert (stage / executable).read_bytes() == binary.read_bytes()
+            assert (stage / picker).read_bytes() == picker_fixture
+            assert (stage / "shellboy-services-LICENSE").is_file()
             assert (stage / "LICENSE").is_file()
             notice_payload.verify(notices, lambda name: (stage / name).read_bytes())
             print(f"Synthetic archive {target}: {local_links(stage)} local links checked")

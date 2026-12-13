@@ -131,6 +131,12 @@ jobs:
             features+=,windows-desktop
           fi
           test -x "$SHELLBOY_BIN" || test -f "$SHELLBOY_BIN"
+          target=$(rustc +1.99.1 -vV | sed -n 's/^host: //p')
+          picker_name=shellboy-path-picker
+          if [ "$RUNNER_OS" = "Windows" ]; then picker_name+=.exe; fi
+          picker_stage="$RUNNER_TEMP/exact-picker-bin"
+          python3 tools/desktop_services.py "$target" "$picker_stage" --picker-only
+          export SHELLBOY_PICKER_TEST_BIN="$picker_stage/$picker_name"
           cargo +1.99.1 test --locked --features "$features" --test real_owner -- --nocapture
       # Do not publish executable caches from review branches or fork runs.
       - name: Save the verified owner binary after integration (cache miss only)

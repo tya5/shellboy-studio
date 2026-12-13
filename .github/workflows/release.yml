@@ -198,7 +198,12 @@ jobs:
             "$RUNNER_TEMP/linux-owner/bin/shellboy" "$RELEASE_TAG" "$NOTICE_DIR" --release
       - name: Package CLI archive
         if: matrix.archive != 'AppImage'
-        run: python tools/package-cli-archive.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PICKER_STAGE: ${{ runner.temp }}/studio-picker
+        run: |
+          python tools/desktop_services.py "$RELEASE_TARGET" "$PICKER_STAGE" --picker-only --release
+          python tools/package-cli-archive.py
       - name: Smoke-test the packaged executable
         if: matrix.archive != 'AppImage'
         run: |

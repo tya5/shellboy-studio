@@ -206,6 +206,33 @@ def fetch(target, destination, *, release=False, notices=None, source_notices=No
         stage_source(source, Path(tmp) / 'target', target, destination)
 
 
+
+def picker_name(target):
+    return 'shellboy-path-picker.exe' if target.endswith('-windows-msvc') else 'shellboy-path-picker'
+
+
+def stage_picker(target, destination, *, release=False):
+    kind, value = read_pin()
+    name = picker_name(target)
+    with tempfile.TemporaryDirectory(prefix='studio-picker-') as tmp:
+        root = Path(tmp)
+        if release or kind == 'version':
+            fetch_release(released_tag((kind, value)), target, root / 'payload')
+            binary = root / 'payload' / 'bin' / name
+            license_file = root / 'payload' / 'LICENSE'
+        else:
+            source = root / 'source'
+            source.mkdir()
+            checkout_main(source, value)
+            subprocess.run([*CARGO, 'build', '--locked', '--bin', 'shellboy-path-picker',
+                            '--target', target, '--target-dir', str(root / 'target')], cwd=source, check=True)
+            binary = root / 'target' / target / 'debug' / name
+            license_file = source / 'LICENSE'
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(binary, destination / name)
+        if release:
+            shutil.copyfile(license_file, destination / 'shellboy-services-LICENSE')
+
 def verify_pin(workdir):
     kind, value = read_pin()
     if kind == 'version':
@@ -234,6 +261,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('target', choices=TARGETS, nargs='?')
     parser.add_argument('destination', type=Path, nargs='?')
+    parser.add_argument('--picker-only', action='store_true')
     parser.add_argument('--release', action='store_true')
     parser.add_argument('--notices', type=Path)
     parser.add_argument('--source-notices', type=Path)
@@ -243,7 +271,7 @@ if __name__ == '__main__':
     operations.add_argument('--print-pin-kind', action='store_true')
     args = parser.parse_args()
     if args.generate_source_notice is not None or args.verify_pin is not None or args.print_pin_kind:
-        if args.target or args.destination or args.release or args.notices or args.source_notices:
+        if args.target or args.destination or args.release or args.notices or args.source_notices or args.picker_only:
             parser.error('pin operations cannot be combined with staging options')
         if args.generate_source_notice is not None:
             generate_source_notice(args.generate_source_notice)
@@ -254,4 +282,7 @@ if __name__ == '__main__':
     else:
         if args.target is None or args.destination is None:
             parser.error('staging requires a target and destination')
-        fetch(args.target, args.destination, release=args.release, notices=args.notices, source_notices=args.source_notices)
+        if args.picker_only:
+            stage_picker(args.target, args.destination, release=args.release)
+        else:
+            fetch(args.target, args.destination, release=args.release, notices=args.notices, source_notices=args.source_notices)

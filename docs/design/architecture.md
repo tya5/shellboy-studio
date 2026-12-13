@@ -687,8 +687,14 @@ Absent Origin retains the existing non-browser-client behaviour; local processes
 and permitted tailnet clients can therefore use the bridge without signing in,
 including path browsing when Core uses local IPC and the session is not a rescue
 session. The Hello `path_browse` value reports `available`, `remote_owner`, or
-`rescue_session`; authentication mode is not a browse permission. No wildcard
-Host/Origin, proxy-header trust, new owner RPC, queue or background task is added.
+`rescue_session`; authentication mode is not a browse permission. The bridge calls the path-picker from its exact Services pin, beside
+the Studio executable or at `Contents/Resources/bin` in a macOS app. No PATH
+search or in-process walker is used; a missing/incompatible helper is an I/O
+failure, not an empty listing. It receives only the version, path and hidden
+flag (32 KiB stdin, 8 MiB stdout), has a five-second deadline, and its worker
+keeps the global call permit through reaping, including on cancellation. Studio
+classifies attachment kinds and keeps the existing browser result shape. No wildcard
+Host/Origin, proxy-header trust, new owner RPC or queue is added.
 Allowed remote browsers use the same Markdown image and Thread export routes as
 signed-in browsers, with the same Host, Origin, and Fetch Metadata checks. Local
 Reveal remains local-only. Auth exchange returns 204 without issuing a cookie in
