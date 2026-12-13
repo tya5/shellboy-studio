@@ -2,6 +2,7 @@ import type { ThreadSummary } from "./protocol";
 
 export const ACTIVE_LIMIT = 200;
 export type ActiveRow = ThreadSummary & { active: boolean };
+export type ProvedActiveRow = { row: ActiveRow; seq: number };
 export type ActiveFact = { id: string; seq: number; active?: boolean; unchanged?: boolean; row?: ActiveRow };
 export type ActivePage = { from: string; to: string; facts: readonly ActiveFact[] };
 export type ActiveBaseline = { coverage: "incomplete" } | { coverage: "complete"; items: ActiveRow[]; change_cursor: string };
@@ -19,9 +20,9 @@ export function applyActivePage(ids: ReadonlySet<string>, at: number, page: Acti
   const from = activePosition(page.from, instance);
   const to = activePosition(page.to, instance);
   if (from === undefined || to === undefined || from >= to || from > at) return;
-  if (to <= at) return { at, ids, rows: [] as ActiveRow[] };
+  if (to <= at) return { at, ids, rows: [] as ProvedActiveRow[] };
   const next = new Set(ids);
-  const rows: ActiveRow[] = [];
+  const rows: ProvedActiveRow[] = [];
   for (const fact of page.facts) {
     if (fact.seq <= from || fact.seq > to) return;
     if (fact.seq <= at) continue;
@@ -29,7 +30,7 @@ export function applyActivePage(ids: ReadonlySet<string>, at: number, page: Acti
     if (fact.active === undefined) return;
     if (fact.active) {
       next.add(fact.id);
-      if (fact.row) rows.push(fact.row);
+      if (fact.row) rows.push({ row: fact.row, seq: fact.seq });
     } else next.delete(fact.id);
   }
   if (next.size <= ACTIVE_LIMIT) return { at: to, ids: next, rows };
