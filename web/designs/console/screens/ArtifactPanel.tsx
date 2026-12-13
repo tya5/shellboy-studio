@@ -1,6 +1,6 @@
 import { SchedulerContext } from "../system/scheduler-context";
-import type { ComponentChildren } from "preact";
-import { Section } from "../system/components/Section";
+import type { ComponentProps } from "preact";
+import { Section, type SectionListRow } from "../system/components/Section";
 import { Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -101,49 +101,38 @@ function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealP
 type ArtifactRowProps = { model: AppModel; platform: ArtifactRevealPlatform | undefined; onSelect?: (id: string, opener: HTMLButtonElement) => void };
 type ArtifactListProps = ArtifactRowProps & { page?: AppModel["artifacts"]["list"]["state"]["value"]; onMore(): void };
 
-function ArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & { row: ArtifactSummary }) {
+function useArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & { row: ArtifactSummary }): ComponentProps<typeof ListRow> {
   const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
   const localPlatform = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
   const { status, reveal } = useRevealAction(model.data.artifactFiles, model.data.owner.value, target, localPlatform);
   const opener = model.panelOpener.value.outputs;
-  return <ArtifactRowView view={{ row, platform: localPlatform, status, t: model.t.value, lang: model.lang.value,
-    selected: !!onSelect && opener?.kind === "artifact" && opener.id === row.artifact_id }} onReveal={() => void reveal()}
-    onSelect={onSelect ? opener => onSelect(row.artifact_id, opener) : undefined} />;
+  const { action, feedback } = artifactRevealView(model.t.value, localPlatform, status, () => void reveal());
+  return { card: true, stacked: true, id: row.artifact_id, title: row.latest.title, icon: artifactIcon(row.latest.mime),
+    subtitle: `${row.latest.version > 1 ? `v${row.latest.version} · ` : ""}${time(row.updated_at, model.lang.value)}`,
+    selected: !!onSelect && opener?.kind === "artifact" && opener.id === row.artifact_id,
+    afterActions: action, feedback, disabled: !onSelect, onSelect: opener => onSelect?.(row.artifact_id, opener), children: <Icon role="artifact.detail" size="small" /> };
 }
 
-function ArtifactRowView({ view, onReveal, onSelect }: {
-  view: { row: ArtifactSummary; platform: ArtifactRevealPlatform | undefined; status: RevealStatus | undefined;
-    t: AppModel["t"]["value"]; lang: string; selected: boolean };
-  onReveal(): void; onSelect?(opener: HTMLButtonElement): void;
-}) {
-  const { row, platform, status, t, lang, selected } = view;
-  const { action, feedback } = artifactRevealView(t, platform, status, onReveal);
-  return <ListRow card stacked id={row.artifact_id} title={row.latest.title} icon={artifactIcon(row.latest.mime)}
-    subtitle={`${row.latest.version > 1 ? `v${row.latest.version} · ` : ""}${time(row.updated_at, lang)}`}
-    selected={selected} afterActions={action} feedback={feedback} disabled={!onSelect} onSelect={opener => onSelect?.(opener)}><Icon role="artifact.detail" size="small" /></ListRow>;
-}
-
-export function ArtifactList(props: ArtifactListProps) {
+export function artifactListSection(props: ArtifactListProps) {
   const { model, page, onMore } = props;
-  return <ArtifactListView view={{ t: model.t.value, page, disconnected: model.connection.value !== "connected" }} onMore={onMore}>
-    {page?.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />) ?? []}
-  </ArtifactListView>;
+  return artifactListViewSection({ view: { t: model.t.value, page, disconnected: model.connection.value !== "connected" }, onMore,
+    rows: page?.items.map(row => ({ key: row.artifact_id, useRow: () => useArtifactRow({ ...props, row }) })) ?? [] });
 }
 
-export function ArtifactListView({ view, onMore, children }: {
+export function ArtifactListView(props: Parameters<typeof artifactListViewSection>[0]) {
+  return <Section {...artifactListViewSection(props)} />;
+}
+
+function artifactListViewSection({ view, onMore, rows = [] }: {
   view: { t: AppModel["t"]["value"]; page?: AppModel["artifacts"]["list"]["state"]["value"]; disconnected: boolean };
-  onMore(): void; children: ComponentChildren;
+  onMore(): void; rows?: readonly SectionListRow[];
 }) {
   const { t, page, disconnected } = view;
   const count = page?.loaded ? page.complete ? page.items.length : `${page.items.length}+` : undefined;
   const continuation = page?.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : undefined;
   const status = panelStatus({ value: page?.loaded ? page.items : undefined, loading: !page || page.loading, error: page?.error }, disconnected, page?.loaded && !page.complete, t("artifact.loading"), t("artifact.failed"), t("activity.refreshFailed"));
-  return <Section inspectorHeading title={t("artifact.band")} count={count}
-    status={page?.loadingMore ? t("artifact.loading") : status}
-    empty={page?.emptyAllowed && !disconnected ? t("artifact.empty") : undefined}
-    list={panelList(t, "artifacts", Array.isArray(children) ? children : [], count, continuation)}>
-    {!Array.isArray(children) ? children : null}
-  </Section>;
+  return { title: t("artifact.band"), count, status: page?.loadingMore ? t("artifact.loading") : status,
+    empty: page?.emptyAllowed && !disconnected ? t("artifact.empty") : undefined, list: panelList(t, "artifacts", rows, count, continuation) };
 }
 
 export function artifactAction(version: ArtifactVersion, desktop: boolean) {

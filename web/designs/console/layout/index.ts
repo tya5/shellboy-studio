@@ -2,7 +2,6 @@ import { REQUIRED_SIDEBAR_PARTS, OPTIONAL_SIDEBAR_PARTS, parseLayout, validateLa
 import bundled from "./default.json";
 
 const inspector = ["decisions", "activity", "outputs", "thread"] as const;
-const requiredInspector = ["decisions", "activity", "thread"] as const;
 export type InspectorTabPart = typeof inspector[number];
 
 /** A region with exclusive parts requires one renderer admission per part, in input order. */
@@ -66,7 +65,7 @@ function admitSidebar(nodes: readonly LayoutNode[]): ConsoleLayout["leftSidebar"
 
 function bind({ regions }: StudioLayout): ConsoleLayout | undefined {
   const leftSidebar = admitSidebar(regions.leftSidebar);
-  const rightSidebar = admitTree(regions.rightSidebar, inspector, requiredInspector);
+  const rightSidebar = admitTree(regions.rightSidebar, inspector, inspector);
   const main = admitTree(regions.main, ["route-content"], ["route-content"]);
   const header = admit(regions.header, ["route-header"]);
   const footer = admitApps(regions.footer, ["connection-status"]);

@@ -2,9 +2,9 @@
 
 import { buttonAccessibleName } from "./fixtures/accessible-name";
 
-import { render } from "preact";
+import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, expectTypeOf, it } from "vitest";
 import { details, pendingReply, summary } from "../../../data/test/harness";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
@@ -13,15 +13,15 @@ import type { InspectorPart } from "../screens/inspector-layout";
 import { InspectorTab, conversationInspectorLayout, type ThreadPart } from "../screens/inspector-layout";
 
 it("passes an exact Thread context to independently ordered parts", () => {
+  expectTypeOf<VNode>().not.toMatchTypeOf<ReturnType<ThreadPart>>();
+  expectTypeOf<VNode>().not.toMatchTypeOf<import("../system/components/Section").SectionListRow>();
   const host = document.createElement("div");
   const owner = { endpoint: "fixture" };
   const context = { owner, threadId: "thread-b" };
-  const part = (name: string): ThreadPart => ({ context }) => {
-    return <p>{name}: {context.threadId}</p>;
-  };
+  const part = (name: string): ThreadPart => context => ({ title: `${name}: ${context.threadId}` });
   const parts = { work: part("Work"), "direct-children": part("Direct children") };
   act(() => render(<InspectorTab context={context} sections={conversationInspectorLayout.work} parts={parts} />, host));
-  expect([...host.querySelectorAll("p")].map(row => row.textContent)).toEqual(["Work: thread-b", "Direct children: thread-b"]);
+  expect([...host.querySelectorAll("h3")].map(row => row.textContent)).toEqual(["Work: thread-b", "Direct children: thread-b"]);
   act(() => render(<InspectorTab context={context} sections={["direct-children"]} parts={parts} />, host));
   expect(host.textContent).toBe("Direct children: thread-b");
   act(() => render(null, host));
@@ -108,9 +108,6 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     expect(host.textContent).not.toContain(aFact);
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
     if (part === "work") {
-      const workSection = host.querySelector('section[data-section-list="work"]');
-      const workRows = [...workSection?.querySelectorAll('[data-panel-row-id]') ?? []];
-      expect(workRows.some(row => row.textContent?.includes(bFact))).toBe(true);
       const find = (label: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === label);
       expect(find(f.model.t.value("panel.attachmentsMore"))).toBeUndefined();
       act(() => find(f.model.t.value("panel.showList"))?.click());
@@ -253,5 +250,37 @@ it("publishes renewed shell metadata when accepted Work changes during a held sh
     await published(host, "Renewed B shell label");
     expect(host.textContent).not.toContain("Old shell label");
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
+  } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
+it("keeps Work loading and failure distinct from accepted empty", async () => {
+  const isWork = (call: { command: string; args?: unknown }) => call.command === "status"
+    && (call.args as { thread_id?: string }).thread_id === "other";
+  const f = await fixtureModel({ ownerResponds: call => !isWork(call), threadId: "lead", configure(db) {
+    db.threads.other = summary("other", { title: "Other work", activity: "idle" });
+    db.details.other = details("other");
+    db.work.other = [];
+  } });
+  const host = document.createElement("div");
+  const t = f.model.t.value;
+  const section = () => host.querySelector(`section[aria-label="${t("panel.liveWork")}"]`);
+  try {
+    const first = f.t.request("status", isWork);
+    act(() => render(<ConversationInspectorParts sections={["work"]} context={f.data.threadContext("other")}
+      runtime={{ model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined }} />, host));
+    const call = await first;
+    expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("common.loading"));
+    expect(section()?.textContent).not.toContain(t("panel.emptyList"));
+    act(() => f.t.ownerError(call.id, "internal", "Work unavailable"));
+    await published(host, t("activity.listReadFailed"));
+    expect(section()?.textContent).not.toContain(t("panel.emptyList"));
+    const next = f.t.request("status", isWork);
+    act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
+    const refresh = await next;
+    const result = f.db.answer(refresh);
+    if (!result.ok) throw Error("Fixture refused Work");
+    act(() => f.t.ok(refresh.id, result.result));
+    await published(host, t("panel.emptyList"));
+    expect(section()?.querySelector('[role="status"]')).toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
 });

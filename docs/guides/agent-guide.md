@@ -164,7 +164,7 @@ include parts inside containers.
 | `awaiting` | `leftSidebar` | No | 0 or 1 | The Awaiting section. Omit to place it first. |
 | `decisions` | `rightSidebar` | Yes | Exactly 1 | Requests for you, received, and sent. |
 | `activity` | `rightSidebar` | Yes | Exactly 1 | Work and direct children. |
-| `outputs` | `rightSidebar` | No | At most 1 | Artifacts and attachments; included in the built-in layout. |
+| `outputs` | `rightSidebar` | Yes | Exactly 1 | Artifacts and attachments. Older files without this part fall back to the built-in layout. |
 | `thread` | `rightSidebar` | Yes | Exactly 1 | Usage, settings, and automation. |
 | `app` | `leftSidebar`, `rightSidebar`, `main`, or `footer` | No | 0 or more, within the node limit | A registered App. In `footer`, place Apps directly after `connection-status`. |
 | `owner-picker` (legacy) | `leftSidebar` | No | 0 or 1 | Accepted for compatibility but does not render. Select a Thread in its owner section instead. |

@@ -2,6 +2,7 @@ import { createContext, type ComponentChildren, type ComponentProps, type Ref } 
 
 import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "../Button";
+import { ListRow } from "../ListRow";
 import { Disclosure } from "../Disclosure";
 
 const SectionGroupContext = createContext(false);
@@ -18,10 +19,19 @@ export function SectionPages({ children }: { children: ComponentChildren }) {
   return <SectionPage.Provider value={{ active, open, retire }}>{children}</SectionPage.Provider>;
 }
 
-type SectionList = { id: string; rows: readonly ComponentChildren[]; count?: number; continuation?: ComponentChildren; showAll(n?: number): string; back: string };
+type RowProps = ComponentProps<typeof ListRow>;
+export type SectionListRow = { key: string | number; useRow(): RowProps };
+export function sectionRow(key: SectionListRow["key"], props: RowProps): SectionListRow {
+  return { key, useRow: () => props };
+}
+function BoundRow({ row }: { row: SectionListRow }) {
+  return <ListRow {...row.useRow()} />;
+}
+
+type SectionList = { id: string; rows: readonly SectionListRow[]; count?: number; continuation?: ComponentChildren; showAll(n?: number): string; back: string };
 
 /** A titled block of one subject, with where its numbers come from. */
-export function Section({ settingId, title, count, headingStatus, sub, source, actions, compactActions, headingRef, hideHeading = false, inspectorHeading, disclosure, status, empty, list, children }: { settingId?: string; title: string; count?: number | string; headingStatus?: string; sub?: ComponentChildren; source?: ComponentChildren; actions?: ComponentChildren; compactActions?: boolean; headingRef?: Ref<HTMLHeadingElement>; hideHeading?: boolean; inspectorHeading?: boolean; disclosure?: Pick<ComponentProps<typeof Disclosure>, "open" | "onToggle">; status?: string; empty?: string; list?: SectionList; children?: ComponentChildren }) {
+export function Section({ settingId, title, count, headingStatus, sub, source, actions, compactActions, headingRef, hideHeading = false, inspectorHeading, disclosure, status, empty, beforeRows, list, children }: { settingId?: string; title: string; count?: number | string; headingStatus?: string; sub?: ComponentChildren; source?: ComponentChildren; actions?: ComponentChildren; compactActions?: boolean; headingRef?: Ref<HTMLHeadingElement>; hideHeading?: boolean; inspectorHeading?: boolean; disclosure?: Pick<ComponentProps<typeof Disclosure>, "open" | "onToggle">; status?: string; empty?: string; beforeRows?: SectionListRow | null; list?: SectionList; children?: ComponentChildren }) {
   const page = useContext(SectionPage);
   const grouped = useContext(SectionGroupContext);
   const Container = grouped ? "div" : "section";
@@ -36,11 +46,11 @@ export function Section({ settingId, title, count, headingStatus, sub, source, a
     if (full) back.current?.focus();
     else if (restore.current) { restore.current = false; opener.current?.focus(); }
   }, [full]);
-  const body = <>{status && <p class="sect-status" role="status">{status}</p>}{list?.rows.slice(0, full ? undefined : 5)}{children}{(full || !page) && list?.continuation}{empty && !status && <p class="sect-status">{empty}</p>}
+  const body = <>{status && <p class="sect-status" role="status">{status}</p>}{beforeRows && <BoundRow row={beforeRows} />}{list?.rows.slice(0, !page || full ? undefined : 5).map(row => <BoundRow key={row.key} row={row} />)}{children}{(full || !page) && list?.continuation}{empty && !status && <p class="sect-status">{empty}</p>}
     {list && page && !full && overflow && <Button variant="list-action" label={list.showAll(list.count)} buttonRef={opener} onClick={() => page.open(list.id)}>{list.showAll(list.count)}</Button>}</>;
   if (page?.active && !full) return null;
   return (
-    <Container data-section-list={list?.id} class={grouped ? "sect-group" : "sect"} aria-label={title} role={grouped ? "region" : undefined} data-setting-id={settingId}>
+    <Container class={grouped ? "sect-group" : "sect"} aria-label={title} role={grouped ? "region" : undefined} data-setting-id={settingId}>
       {full && list && <Button variant="ghost" buttonRef={back} onClick={() => { restore.current = true; page?.open(); }}>{list.back}</Button>}
       {disclosure ? <Disclosure {...disclosure} touchTarget data-section-disclosure="" data-inspector-heading={inspectorHeading || undefined}>
         <summary>{title}</summary>

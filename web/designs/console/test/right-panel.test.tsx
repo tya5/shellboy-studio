@@ -577,7 +577,7 @@ describe('right panel purpose',()=>{
    await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    expect(detail()?.textContent).toContain(t('contextCommands.unavailable'));
    await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
-   expect(namedRegion(panel(), t("contextCommands.heading"))).toBeUndefined();
+   expect(namedRegion(panel(), t("contextCommands.heading"))?.textContent).toContain(t("contextCommands.empty"));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
 
@@ -620,10 +620,12 @@ describe('right panel purpose',()=>{
      }
      return;
     }
-    for (const [key, fact] of [['service.heading', 'Fixture service'], ['schedule.heading', 'Fixture schedule'], ['contextCommands.heading', 'Notes']] as const) {
+    for (const [key, fact, empty] of [['service.heading', 'Fixture service', 'service.empty'], ['schedule.heading', 'Fixture schedule', 'schedule.empty'], ['contextCommands.heading', 'Notes', 'contextCommands.empty']] as const) {
      const card = namedRegion(work, f.model.t.value(key));
      if (populated) expect(card?.textContent).toContain(fact);
-     else expect(card).toBeUndefined();
+     else if (settled || key !== "contextCommands.heading") expect(card?.textContent).toContain(f.model.t.value(empty));
+     else expect(card?.textContent).not.toContain(f.model.t.value(empty));
+
     }
    };
    namedFacts();
@@ -699,8 +701,8 @@ describe('right panel purpose',()=>{
   const t = f.model.t.value;
   const automation = () => namedRegion(f.host, t('panel.automation'))!;
   const card = () => namedRegion(automation(), t('contextCommands.heading'));
-  const group = () => card() ?? automation();
-  const status = () => [...group().querySelectorAll('[role="status"]')].find(node => card() || node.textContent === `${t('contextCommands.heading')}: ${t('activity.refreshFailed')}`)?.textContent;
+  const group = () => card()!;
+  const status = () => group().querySelector('[role="status"]')?.textContent;
   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
   const previous = f.t.onCall;
@@ -722,7 +724,7 @@ describe('right panel purpose',()=>{
     expect(status()).toContain(t('activity.refreshFailed'));
     expect(group().textContent).toContain('Saved notes');
    } else {
-    expect(card()).toBeUndefined();
+    expect(card()?.textContent).not.toContain(t("contextCommands.empty"));
     const more = [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('contextCommands.more'))!;
     await pump(() => more.click());
     expect(group().textContent).toContain(t('common.loading'));
@@ -733,7 +735,7 @@ describe('right panel purpose',()=>{
    }
    expect(group().textContent).not.toContain(t('contextCommands.empty'));
    await pump(() => f.t.okRaw(nextRead().id, {thread_id:'lead',items:[],next_cursor:null}));
-   expect(card()).toBeUndefined();
+   expect(card()?.textContent).toContain(t("contextCommands.empty"));
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
@@ -766,21 +768,19 @@ describe('right panel purpose',()=>{
    expect(!!f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"]')).toBe(state.running);
    await act(async()=>f.model.setPanelTab('thread'));
    await act(async()=>{await settle(f.t,f.db);});
-   const expected = [state.services ? t('service.heading') : undefined, state.schedules ? t('schedule.heading') : undefined].filter(Boolean);
-   for (const heading of expected) expect(namedRegion(f.host, heading!)).toBeDefined();
-   for (const [heading, populated, row] of [
-    [t('service.heading'), state.services, '[data-panel-row-id]'],
-    [t('schedule.heading'), state.schedules, '[data-panel-row-id]'],
-    [t('contextCommands.heading'), false, '[data-panel-row-id]'],
-   ] as const) {
-    const group = namedRegion(f.host, heading);
-    if (populated) expect(group?.querySelector(row)?.textContent?.trim()).toBeTruthy();
-    else expect(group).toBeUndefined();
-   }
+   const automation = namedRegion(f.host, t('panel.automation'))!;
+   expect([...automation.querySelectorAll('summary')].map(node => node.textContent)).toEqual([
+    t('service.heading'), t('schedule.heading'), t('contextCommands.heading'),
+   ]);
+   for (const [heading, fact] of [
+    [t('service.heading'), state.services ? 'Service fixture' : t('service.empty')],
+    [t('schedule.heading'), state.schedules ? 'Schedule fixture' : t('schedule.empty')],
+    [t('contextCommands.heading'), t('contextCommands.empty')],
+   ] as const) expect(namedRegion(automation, heading)?.textContent).toContain(fact);
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
 
- it('shows first Context commands loading in Automation without admitting a fact card', async () => {
+ it('publishes loading, accepted rows, and accepted empty in the named Context commands section', async () => {
   const f = await setupExposedPanelWithCapabilities();
   const owner = f.data.owner.peek();
   expect(owner.state).toBe('connected');
@@ -792,8 +792,8 @@ describe('right panel purpose',()=>{
   try {
    act(() => f.model.setPanelTab('thread'));
    const call = await first;
-   await observePublication(f.host, () => [...publication().querySelectorAll('[role="status"]')].some(node => node.textContent === `${t('contextCommands.heading')}: ${t('common.loading')}`));
-   expect(card()).toBeUndefined();
+   await observePublication(f.host, () => card()?.querySelector('[role="status"]')?.textContent === t('common.loading'));
+   expect(card()?.textContent).not.toContain(t('contextCommands.empty'));
    act(() => f.t.ok(call.id, {thread_id:'lead', items:[{name:'Accepted command',command:'echo notes',timeout_ms:500}]}));
    await observePublication(f.host, () => !!card()?.textContent?.includes('Accepted command'));
    const removal = f.t.request('context.list', next => (next.args as {thread_id:string}).thread_id === 'lead');
@@ -801,7 +801,7 @@ describe('right panel purpose',()=>{
    const empty = await removal;
    expect(card()?.textContent).toContain('Accepted command');
    act(() => f.t.ok(empty.id, {thread_id:'lead',items:[],next_cursor:null}));
-   await observePublication(f.host, () => !card());
+   await observePublication(f.host, () => !!card()?.textContent?.includes(t('contextCommands.empty')));
    expect(publication()).toBeDefined();
   } finally { f.model.dispose(); f.data.stop(); }
  });
