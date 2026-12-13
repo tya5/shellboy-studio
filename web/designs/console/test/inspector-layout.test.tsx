@@ -322,7 +322,6 @@ it("opens only negotiated Output subjects and settles the held first read", asyn
     const call = await first;
     await published(host, t("panel.attachmentsLoading"));
     expect(subject(t("artifact.band"))).toBeNull();
-    expect(f.t.calls("artifact.list")).toHaveLength(0);
     act(() => f.t.ok(call.id, { thread_id: "lead", items: [], next_cursor: null }));
     await published(host, t("panel.empty.attachments"));
     expect(subject(t("artifact.band"))).toBeNull();

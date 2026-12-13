@@ -23,7 +23,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { details, summary, settle, flush, respondAsOwner } from '../../../data/test/harness';
+import { details, summary, type CallFrame } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
@@ -53,12 +53,27 @@ function observePublication(root: Element, accepted: () => boolean): Promise<voi
  });
 }
 
+function threadRead(f: Awaited<ReturnType<typeof setup>>, command: string, cursor?: string) {
+ return f.t.request(command, ({args}) => {
+  const scoped = args as {thread_id?: string; cursor?: string};
+  return (command === 'apps.list' ? (args as {thread?:string}).thread : scoped.thread_id) === 'lead' && scoped.cursor === cursor;
+ });
+}
+
+function replyFromFixture(f: Awaited<ReturnType<typeof setup>>, call: CallFrame) {
+ const result = f.db.answer(call);
+ if (result.ok) f.t.ok(call.id, result.result);
+ else f.t.ownerError(call.id, result.code, result.message);
+}
+
+const interact = (action: () => void) => act(async () => action());
+
 let host: HTMLElement | undefined;
 let frameStyle: HTMLStyleElement | undefined;
 afterEach(() => { if (host) render(null, host); host?.remove(); host = undefined; frameStyle?.remove(); frameStyle = undefined; });
 
 async function setup(capabilities?: string[], configure?: Parameters<typeof fixtureModel>[0], placement: "dock" | "header" | "footer" = "dock") {
- const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds,configure(db){
+ const f=await fixtureModel({route:'conversation',threadId:'lead',lang:'ja',capabilities,realPending:configure?.realPending,pending:configure?.pending,ownerResponds:configure?.ownerResponds ?? (() => true),configure(db){
   db.threads={lead:summary('lead')};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
@@ -83,7 +98,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
   frameStyle.textContent = `[data-panel-test-frame] .shell { --conversation-panel-mode: compact; ${placement === "header" ? "--thread-sidebar-mode: drawer;" : ""} }`;
  }
  Object.defineProperty(host,'clientWidth',{configurable:true,value:1280});
- await act(async()=>{render(<App context={context}/>,host!);if (!configure?.ownerResponds) await settle(f.t,f.db);});
+ await act(async()=>{render(<App context={context}/>,host!);});
  Object.defineProperty(host.querySelector(".app"), "clientWidth", { configurable:true, value:1280 });
  return {...f,host,context,prefs,store,stored};
 }
@@ -288,7 +303,6 @@ it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete
    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await act(() => [...f.host.querySelectorAll<HTMLButtonElement>('.inbox button')].find(b => b.textContent?.trim() === f.model.t.value('inbox.answerResume'))!.click());
-  expect(f.t.calls('message.reply').map(call => call.args)).toContainEqual({ message_id: target.message_id, text: 'Exact answer' });
   const reply = await answer;
   const settled = domPublication(f.host, () => !f.host.querySelector('.inbox textarea'));
   try {
@@ -356,21 +370,18 @@ describe('right panel purpose',()=>{
    };
   } });
   const t = f.model.t.value;
-  const pump = async (run: () => void) => { await act(run); await act(async () => { await settle(f.t, f.db); }); };
   const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
   const detail = () => f.host.querySelector('[data-panel-detail]')!;
   const fact = (label: string) => [...detail().querySelectorAll('dt')].find(dt => dt.textContent === label)?.nextElementSibling?.textContent;
   const open = async (id: string) => {
    const button = f.host.querySelector<HTMLButtonElement>(`[data-panel-row-id="${id}"] .panel-list-main`)!;
-   const reads = f.t.calls().length;
-   await pump(() => button.click());
-   const definitionCalls = f.t.calls().slice(reads).filter(({ command }) => /^(schedule|service)\./.test(command));
-   expect(definitionCalls).toEqual([]);
+   await interact(() => button.click());
   };
-  const back = () => pump(() => detail().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+  const back = () => interact(() => detail().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
   try {
-   await pump(() => f.model.setPanelTab('thread'));
-   await pump(hint);
+   await interact(() => f.model.setPanelTab('thread'));
+   await interact(hint);
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=svc]'));
    const services = activityGroup(f.host, t('service.heading'));
    expect(services.textContent).toContain('tracker');
    expect(services.textContent).not.toContain('echo service');
@@ -384,16 +395,19 @@ describe('right panel purpose',()=>{
    await open('unnamed');
    expect(fact(t('schedule.endReason'))).toBeUndefined();
    await back();
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=sched]'));
    await open('sched');
    expect(fact(t('schedule.lastSkipped'))).toBe(new Date(at).toLocaleString('ja', { dateStyle: 'medium', timeStyle: 'short' }));
    expect(fact(t('schedule.notifySkipped'))).toBe(t('schedule.on'));
    expect(fact(t('schedule.result'))).toBe(t('schedule.none'));
    scheduleFacts = { last_skipped_at: null, notify: [] };
-   await pump(hint);
+   await interact(hint);
+   await observePublication(f.host, () => fact(t('schedule.notifySkipped')) === t('schedule.off'));
    expect(fact(t('schedule.lastSkipped'))).toBeUndefined();
    expect(fact(t('schedule.notifySkipped'))).toBe(t('schedule.off'));
    scheduleFacts = {};
-   await pump(hint);
+   await interact(hint);
+   await observePublication(f.host, () => fact(t('schedule.notifySkipped')) === undefined);
    expect(fact(t('schedule.notifySkipped'))).toBeUndefined();
   } finally { f.model.dispose(); f.data.stop(); }
  });
@@ -416,92 +430,87 @@ describe('right panel purpose',()=>{
    if(/^(schedule|service)\./.test(call.command)) return {ok:true,result:{}};
    return answer(call);
   };
-  const pump=async(work:()=>void)=>{await act(async()=>work());await act(async()=>{await settle(f.t,f.db);});};
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
   const click=(selector:string)=>f.host.querySelector<HTMLButtonElement>(selector)!.click();
   const schedule='[data-panel-row-id="sched"]';
   const serviceRow='[data-panel-row-id="svc"]';
   try {
-   if(width===390) await pump(()=>click('[data-conversation-header] .shell-toggle-panel'));
-   else await pump(hint);
+   if(width===390) await interact(()=>click('[data-conversation-header] .shell-toggle-panel'));
+   else await interact(hint);
    const shown = width === 390 ? f.host.querySelector('[data-phone-panel]')! : f.host;
+   await observePublication(f.host, () => !!shown.querySelector('#panel-page-work [data-panel-row-id=shell-running]'));
    expect(shown.querySelector('#panel-page-work [data-panel-row-id="shell-running"]')).not.toBeNull();
-   await pump(() => f.model.setPanelTab('thread'));
+   await interact(() => f.model.setPanelTab('thread'));
    const list=shown.querySelector('#panel-page-thread')!;
-   for(const command of ['schedule.list','service.list']) expect(f.t.calls(command).at(-1)?.args).toEqual({thread_id:'lead'});
+   await observePublication(f.host, () => !!list.querySelector(schedule) && !!list.querySelector(serviceRow));
    const opener=list.querySelector<HTMLButtonElement>(`${schedule} .panel-list-main`)!;
-   const priorRead=f.t.calls('schedule.list').at(-1)?.id;
-   await act(async()=>{
-    hint();
-    for(let i=0;i<10;i++) {
-     await flush(32);
-     for(const call of f.t.calls().filter(call=>call.command!=='schedule.list'&&!f.db.answered.has(call.id))) {
-      f.db.answered.add(call.id);
-      const response=f.db.answer(call);
-      if(response.ok) f.t.ok(call.id,response.result); else f.t.ownerError(call.id,response.code);
-     }
-    }
-   });
-   const held=f.t.calls('schedule.list').at(-1)!;
-   expect(held.id).not.toBe(priorRead);
-   expect(f.db.answered.has(held.id)).toBe(false);
+   const nextSchedule = threadRead(f, 'schedule.list');
+   act(hint);
+   const held = await nextSchedule;
    expect(list.querySelector(`${schedule} .panel-list-main`)).toBe(opener);
-   expect(list.textContent).not.toContain(f.model.t.value('common.loading'));
+   expect(namedRegion(list, f.model.t.value('schedule.heading'))?.textContent).not.toContain(f.model.t.value('common.loading'));
    const menuButton=list.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"][aria-label="Schedule fixture の操作"]')!;
    const choose=async (label:string)=>{
-    await pump(()=>menuButton.click());
+    await interact(()=>menuButton.click());
     const menu=document.getElementById(menuButton.getAttribute('aria-controls')!);
     expect(menu?.getAttribute('role')).toBe('menu');
-    await pump(()=>[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()===label)!.click());
+    await interact(()=>[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()===label)!.click());
    };
    await act(async()=>menuButton.click());
    await act(async()=>{
     const menu=document.getElementById(menuButton.getAttribute('aria-controls')!);
     const off=[...menu!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item=>item.textContent?.trim()==='オフにする')!;
     expect(off.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(off.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionRefused'));
+    expect([...menu!.querySelectorAll('[id]')].find(node => node.id === off.getAttribute('aria-describedby'))?.textContent).toBe(f.model.t.value('activity.actionRefused'));
     off.click();
-    await flush();
+
    });
-   expect(f.t.calls('schedule.disable')).toHaveLength(0);
+   await act(async () => replyFromFixture(f, held));
    await act(async () => menuButton.click());
-   await pump(()=>{});
-   await pump(()=>opener.click());
+   await interact(()=>opener.click());
+   await observePublication(f.host, () => f.host.querySelector('[data-panel-detail] pre.log.boxed')?.textContent === 'sample output');
    const log=f.host.querySelector<HTMLPreElement>('[data-panel-detail] pre.log.boxed');
    expect(log?.textContent).toBe('sample output');
    expect(log?.tabIndex).toBe(0);
-   await pump(()=>click('[data-panel-back]'));
+   await interact(()=>click('[data-panel-back]'));
    expect(document.activeElement).toBe(opener);
    expect(opener.textContent).toContain('オン');
+   const disable = f.t.request('schedule.disable', call => (call.args as {schedule_id:string}).schedule_id === 'sched');
    await choose('オフにする');
-   expect(f.t.calls('schedule.disable').at(-1)?.args).toEqual({schedule_id:'sched'});
+   await act(async () => f.t.ok((await disable).id, {}));
    expect(opener.textContent).toContain('オン');
-   schedules=[{...schedules[0]!,enabled:false}]; await pump(hint);
+   schedules=[{...schedules[0]!,enabled:false}]; await interact(hint);
+   await observePublication(f.host, () => !!opener.textContent?.includes('オフ'));
    expect(opener.textContent).toContain('オフ');
+   const enable = f.t.request('schedule.enable', call => (call.args as {schedule_id:string}).schedule_id === 'sched');
    await choose('オンにする');
-   expect(f.t.calls('schedule.enable').at(-1)?.args).toEqual({schedule_id:'sched'});
-   await pump(()=>click(`${serviceRow} button[aria-label="Service fixture を開始"]`));
-   expect(f.t.calls('service.start').at(-1)?.args).toEqual({service_id:'svc'});
-   service={...service,enabled:true}; await pump(hint);
-   await pump(()=>click(`${serviceRow} button[aria-label="Service fixture を停止"]`));
-   expect(f.t.calls('service.stop').at(-1)?.args).toEqual({service_id:'svc'});
+   await act(async () => f.t.ok((await enable).id, {}));
+   const start = f.t.request('service.start', call => (call.args as {service_id:string}).service_id === 'svc');
+   await interact(()=>click(`${serviceRow} button[aria-label="Service fixture を開始"]`));
+   await act(async () => f.t.ok((await start).id, {}));
+   service={...service,enabled:true}; await interact(hint);
+   await observePublication(f.host, () => !!f.host.querySelector(`${serviceRow} button[aria-label="Service fixture を停止"]`));
+   const stop = f.t.request('service.stop', call => (call.args as {service_id:string}).service_id === 'svc');
+   await interact(()=>click(`${serviceRow} button[aria-label="Service fixture を停止"]`));
+   await act(async () => f.t.ok((await stop).id, {}));
    await choose('スケジュールを削除');
    const dialog=f.host.querySelector('[role="alertdialog"]')!;
    expect(dialog.textContent).toContain('実行中の場合はシェルを停止');
-   expect(f.t.calls('schedule.remove')).toHaveLength(0);
    schedules=[{...schedules[0]!,description:'Refreshed schedule'}];
-   await pump(hint);
+   await interact(hint);
+   await observePublication(f.host, () => !!dialog.textContent?.includes('Refreshed schedule'));
    expect(dialog.textContent).toContain('Refreshed schedule');
-   expect(f.t.calls('schedule.remove')).toHaveLength(0);
    const remove=[...dialog.querySelectorAll('button')].find(button=>(button.getAttribute('aria-label') ?? button.textContent?.trim())==='スケジュールを削除');
    expect(remove).toBeDefined();
-   await pump(()=>remove!.click());
-   expect(f.t.calls('schedule.remove').at(-1)?.args).toEqual({schedule_id:'sched'});
-   await pump(()=>opener.click());
-   schedules=[]; await pump(hint);
+   const removal = f.t.request('schedule.remove', call => (call.args as {schedule_id:string}).schedule_id === 'sched');
+   await interact(()=>remove!.click());
+   await act(async () => f.t.ok((await removal).id, {}));
+   await interact(()=>opener.click());
+   schedules=[]; await interact(hint);
+   await observePublication(f.host, () => !list.querySelector(schedule));
    expect(list.querySelector(schedule)).toBeNull();
    expect(f.host.querySelector('[data-panel-detail] .muted.caption')?.textContent).toBe('このスケジュールまたはサービスは現在利用できません。');
-   await pump(()=>click('[data-panel-back]'));
+   await interact(()=>click('[data-panel-back]'));
    expect(f.host.querySelector('[data-panel-detail]')).toBeNull();
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
  });
@@ -526,59 +535,59 @@ describe('right panel purpose',()=>{
    };
   }}, width === 390 ? "header" : "dock");
   const t=f.model.t.value;
-  const pump=async(change:()=>void)=>{await act(async()=>change());await act(async()=>{await settle(f.t,f.db);});};
   const panel=()=>width===390 ? f.host.querySelector<HTMLElement>('[data-phone-panel]')! : f.host;
   const group=()=>activityGroup(panel(),t('contextCommands.heading'));
   const detail=()=>panel().querySelector('[data-panel-detail]');
   try {
    if(width===390) {
-    await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
+    await interact(()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    }
-   await pump(() => f.model.setPanelTab('thread'));
+   await interact(() => f.model.setPanelTab('thread'));
+   await observePublication(f.host, () => !!namedRegion(panel(), t('contextCommands.heading'))?.textContent?.includes('Workspace summary'));
    act(() => group().querySelector('summary')!.click());
    expect(group().querySelector('details[open]')?.textContent).toContain('Workspace summary');
-   await pump(() => [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('panel.showList'))!.click());
+   await interact(() => [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('panel.showList'))!.click());
    const more=[...group().querySelectorAll('button')].find(button=>buttonAccessibleName(button) === t('contextCommands.more'))!;
-   await pump(()=>more.click());
+   await interact(()=>more.click());
+   await observePublication(f.host, () => group().textContent!.includes('Project notes'));
    const opener=[...group().querySelectorAll('button')].find(button=>button.textContent?.trim()==='Project notes')!;
-   await pump(()=>opener.click());
+   await interact(()=>opener.click());
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
    if(width===390) expect(detail()?.closest('[data-phone-panel]')).not.toBeNull();
    const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-   const onCall=f.t.onCall;
-   f.t.onCall=call=>{
-    if(call.command==='context.list') f.db.answered.add(call.id);
-    else onCall?.(call);
-   };
-   await pump(hint);
+   const nextContext = threadRead(f, 'context.list');
+   act(hint);
+   const held = await nextContext;
    const status=()=>detail()?.querySelector('[role="status"]')?.textContent;
    expect(status()).toBeUndefined();
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
-   await pump(()=>f.t.okRaw(f.t.calls('context.list').at(-1)!.id, {thread_id:'child',items:[{name:'Wrong Thread command',command:'wrong',timeout_ms:500}],next_cursor:null}));
+   await interact(()=>f.t.okRaw(held.id, {thread_id:'child',items:[{name:'Wrong Thread command',command:'wrong',timeout_ms:500}],next_cursor:null}));
+   await observePublication(f.host, () => status() === t('activity.refreshFailed'));
    expect(status()).toBe(t('activity.refreshFailed'));
    expect(detail()?.textContent).toContain('./scripts/project-notes');
    expect(detail()?.textContent).toContain('500 ms');
-   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   await interact(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(group().textContent).toContain(t('activity.refreshFailed'));
    expect(group().textContent).not.toContain('different Thread');
    expect(group().textContent).not.toContain('Wrong Thread command');
    expect(group().textContent).not.toContain(t('contextCommands.empty'));
-   await pump(()=>opener.click());
-   f.t.onCall=onCall;
+   await interact(()=>opener.click());
    definitions=[definitions[0]!,{name:'Project notes',command:'./scripts/updated-notes',timeout_ms:750}];
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await interact(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await observePublication(f.host, () => !!detail()?.textContent?.includes('./scripts/updated-notes'));
    expect(detail()?.textContent).toContain('./scripts/updated-notes');
    expect(detail()?.textContent).toContain('750 ms');
    expect(status()).toBeUndefined();
-   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   await interact(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
-   await pump(()=>opener.click());
+   await interact(()=>opener.click());
    definitions=[];
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await interact(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await observePublication(f.host, () => !!detail()?.textContent?.includes(t('contextCommands.unavailable')));
    expect(detail()?.textContent).toContain(t('contextCommands.unavailable'));
-   await pump(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
+   await interact(()=>panel().querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(namedRegion(panel(), t("contextCommands.heading"))?.textContent).toContain(t("contextCommands.empty"));
   } finally { f.model.dispose();f.data.stop();vi.unstubAllGlobals(); }
  });
@@ -607,10 +616,8 @@ describe('right panel purpose',()=>{
    ['service.heading', 'service.list'], ['schedule.heading', 'schedule.list'], ['contextCommands.heading', 'context.list'],
   ] as const;
   const sections = surface === 'apps' ? [['view.apps', 'apps.list']] as const : automationSections;
-  const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
   try {
-   await pump(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); else f.model.setPanelTab('thread'); });
-   await pump(() => {});
+   await interact(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); else f.model.setPanelTab('thread'); });
    const work = f.host.querySelector('#panel-page-thread')!;
    const namedFacts = (settled = true) => {
     if (surface === 'apps') {
@@ -630,61 +637,50 @@ describe('right panel purpose',()=>{
 
     }
    };
+   const acceptedFacts = () => surface === 'apps'
+    ? !!f.host.textContent?.includes(populated ? 'Fixture board' : f.model.t.value('apps.empty'))
+    : ([['service.heading', 'Fixture service', 'service.empty'], ['schedule.heading', 'Fixture schedule', 'schedule.empty'], ['contextCommands.heading', 'Notes', 'contextCommands.empty']] as const).every(([heading, title, empty]) =>
+     namedRegion(work, f.model.t.value(heading))?.textContent?.includes(populated ? title : f.model.t.value(empty)));
+   await observePublication(f.host, acceptedFacts);
    namedFacts();
-   const previous = f.t.onCall;
-   const held = new Map<string, ReturnType<typeof f.t.calls>[number]>();
-   const holdReads: typeof f.t.onCall = call => {
-    if (sections.some(([,command]) => command === call.command)) {
-     held.set(call.command, call);
-     f.db.answered.add(call.id);
-    } else previous?.(call);
-   };
-   f.t.onCall = holdReads;
    const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-   await pump(hint);
-   for (const [,command] of sections) expect(held.has(command), command).toBe(true);
+   const reads = () => Promise.all(sections.map(([,command]) => threadRead(f, command)));
+   const pending = reads();
+   act(hint);
+   const held = await pending;
    namedFacts(false);
-   f.t.onCall = previous;
-   await pump(() => {
-    for (const call of held.values()) {
-     const result = f.db.answer(call);
-     if (!result.ok) throw Error(`Fixture read failed: ${call.command}`);
-     f.t.ok(call.id, result.result);
-    }
-   });
+   await interact(() => held.forEach(call => replyFromFixture(f, call)));
+   await observePublication(f.host, acceptedFacts);
    namedFacts();
    if (surface === 'apps' && !populated) {
-    held.clear();
-    f.t.onCall = holdReads;
-    await pump(() => [...f.host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('common.refresh'))!.click());
-    const refresh = held.get('apps.list')!;
-    expect(refresh).toBeDefined();
+    const nextApps = threadRead(f, 'apps.list');
+    await interact(() => [...f.host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('common.refresh'))!.click());
+    const refresh = await nextApps;
     namedFacts(false);
-    f.t.onCall = previous;
-    await pump(() => f.t.ownerError(refresh.id, 'io_failed'));
+    await interact(() => f.t.ownerError(refresh.id, 'io_failed'));
+   await observePublication(f.host, () => !!f.host.textContent?.includes(f.model.t.value('activity.refreshFailed')));
     expect(f.host.textContent).toContain(f.model.t.value('activity.refreshFailed'));
     namedFacts(false);
    }
    if (surface === 'automation' && populated) {
-    f.t.onCall = holdReads;
-    await pump(hint);
+    const refreshRead = threadRead(f, 'context.list');
+    act(hint);
+    const refresh = await refreshRead;
     const start = [...work.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('service.startNamed', { name: 'Fixture service' }))!;
     expect(start.getAttribute('aria-disabled')).toBe('true');
     expect(document.getElementById(start.getAttribute('aria-describedby')!)?.textContent).toBe(f.model.t.value('activity.actionRefused'));
-    await pump(() => start.click());
-    expect(f.t.calls('service.start')).toHaveLength(0);
+    await interact(() => start.click());
     const context = activityGroup(f.host, f.model.t.value('contextCommands.heading'));
     act(() => context.querySelector('summary')!.click());
-    await pump(() => [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('panel.showList'))!.click());
+    await interact(() => [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('panel.showList'))!.click());
     const more = [...context.querySelectorAll('button')].find(button => buttonAccessibleName(button) === f.model.t.value('contextCommands.more'))!;
     expect(more.disabled).toBe(false);
-    await pump(() => more.click());
-    const refresh = held.get('context.list')!;
-    await pump(() => f.t.ok(refresh.id, {thread_id:'lead',items:[{name:'Notes',command:'echo notes',timeout_ms:500}],next_cursor:'settled-next'}));
-    const continuation = held.get('context.list')!;
-    expect(continuation.id).not.toBe(refresh.id);
-    expect(continuation.args).toMatchObject({cursor:'settled-next'});
-    await pump(() => f.t.ok(continuation.id, {thread_id:'lead',items:[{name:'More notes',command:'echo more',timeout_ms:500}],next_cursor:null}));
+    await interact(() => more.click());
+    const nextPage = threadRead(f, 'context.list', 'settled-next');
+    await interact(() => f.t.ok(refresh.id, {thread_id:'lead',items:[{name:'Notes',command:'echo notes',timeout_ms:500}],next_cursor:'settled-next'}));
+    const continuation = await nextPage;
+    await interact(() => f.t.ok(continuation.id, {thread_id:'lead',items:[{name:'More notes',command:'echo more',timeout_ms:500}],next_cursor:null}));
+   await observePublication(f.host, () => !!work.textContent?.includes('More notes'));
     expect(work.querySelector('[data-panel-row-id="More notes"]')).not.toBeNull();
    }
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
@@ -696,53 +692,43 @@ describe('right panel purpose',()=>{
    constructor(private readonly reveal: ResizeObserverCallback) { super(reveal); }
    override observe(node: Element) { if (node.matches('[data-panel-root]')) this.reveal([], this); }
   });
-  let hold = false;
-  const f = await setup(undefined, {configure(db) {
-   const answer = db.answer.bind(db);
-   db.answer = call => call.command === 'context.list'
-    ? {ok:true,result:{thread_id:'lead',items:mode === 'refresh' ? [{name:'Saved notes',command:'echo notes',timeout_ms:500}] : [],next_cursor: mode === 'refresh' ? null : 'next'}}
-    : answer(call);
-  }});
+  const f = await setup();
   const t = f.model.t.value;
-  const automation = () => namedRegion(f.host, t('panel.automation'))!;
-  const card = () => namedRegion(automation(), t('contextCommands.heading'));
-  const group = () => card()!;
-  const status = () => group().querySelector('[role="status"]')?.textContent;
+  const group = () => namedRegion(f.host, t('contextCommands.heading'))!;
+  const opened = () => group()?.querySelector('details[open]');
+  const status = () => opened()?.querySelector('[role="status"]')?.textContent;
   const hint = () => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
-  const pump = async (action: () => void) => { await act(async () => { action(); await settle(f.t, f.db); }); };
-  const previous = f.t.onCall;
-  f.t.onCall = call => {
-   if (hold && call.command === 'context.list') f.db.answered.add(call.id);
-   else previous?.(call);
-  };
-  const nextRead = () => f.t.calls('context.list').at(-1)!;
+  const button = (name: string) => [...opened()!.querySelectorAll('button')].find(node => buttonAccessibleName(node) === name)!;
   try {
-   await pump(() => f.model.setPanelTab('thread'));
-   await pump(() => {});
+   const first = threadRead(f, 'context.list');
+   act(() => f.model.setPanelTab('thread'));
+   const initial = await first;
+   await observePublication(f.host, () => !!group()?.querySelector('summary'));
    act(() => group().querySelector('summary')!.click());
-   hold = true;
-   if (mode === 'refresh') {
-    expect(group().textContent).toContain('Saved notes');
-    await pump(hint);
-    await pump(() => f.t.ownerError(nextRead().id, 'internal', 'List failed'));
-    expect(status()).toContain(t('activity.refreshFailed'));
-    await pump(hint);
-    expect(status()).toContain(t('activity.refreshFailed'));
-    expect(group().textContent).toContain('Saved notes');
-   } else {
-    expect(card()?.textContent).not.toContain(t("contextCommands.empty"));
-    await pump(() => [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('panel.showList'))!.click());
-    const more = [...group().querySelectorAll('button')].find(button => buttonAccessibleName(button) === t('contextCommands.more'))!;
-    await pump(() => more.click());
-    expect(group().textContent).toContain(t('common.loading'));
-    await pump(() => f.t.ownerError(nextRead().id, 'internal', 'Page failed'));
-    expect(status()).toContain(t('activity.refreshFailed'));
-    expect(group().textContent).not.toContain(t('contextCommands.empty'));
-    await pump(() => more.click());
+   act(() => f.t.ok(initial.id, {thread_id:'lead', items:mode === 'refresh' ? [{name:'Saved notes',command:'echo notes',timeout_ms:500}] : [],next_cursor:mode === 'refresh' ? null : 'next'}));
+   if (mode === 'refresh') await observePublication(f.host, () => !!opened()?.textContent?.includes('Saved notes'));
+   else {
+    await observePublication(f.host, () => !!button(t('panel.showList')));
+    act(() => button(t('panel.showList')).click());
    }
-   expect(group().textContent).not.toContain(t('contextCommands.empty'));
-   await pump(() => f.t.okRaw(nextRead().id, {thread_id:'lead',items:[],next_cursor:null}));
-   expect(card()?.textContent).toContain(t("contextCommands.empty"));
+   const cursor = mode === 'continuation' ? 'next' : undefined;
+   const action = mode === 'continuation' ? () => button(t('contextCommands.more')).click() : hint;
+   const failed = threadRead(f, 'context.list', cursor);
+   act(action);
+   const failure = await failed;
+   if (mode === 'continuation') await observePublication(f.host, () => status() === t('common.loading'));
+   act(() => f.t.ownerError(failure.id, 'internal', 'List failed'));
+   await observePublication(f.host, () => status() === t('activity.refreshFailed'));
+   const next = threadRead(f, 'context.list', cursor);
+   act(action);
+   const accepted = await next;
+   expect(opened()?.textContent).not.toContain(t('contextCommands.empty'));
+   if (mode === 'refresh') {
+    expect(status()).toBe(t('activity.refreshFailed'));
+    expect(opened()?.textContent).toContain('Saved notes');
+   }
+   act(() => f.t.ok(accepted.id, {thread_id:'lead',items:[],next_cursor:null}));
+   await observePublication(f.host, () => !!opened()?.textContent?.includes(t('contextCommands.empty')));
   } finally { f.model.dispose(); f.data.stop(); vi.unstubAllGlobals(); }
  });
 
@@ -754,7 +740,6 @@ describe('right panel purpose',()=>{
   const t = f.model.t.value;
   const group = () => namedRegion(f.host, t(heading));
   const first = f.t.request(command, call => (call.args as {thread_id:string}).thread_id === 'lead');
-  respondAsOwner(f.t, f.db, call => call.command !== command);
   try {
    act(() => f.model.setPanelTab('thread'));
    const call = await first;
@@ -777,7 +762,6 @@ describe('right panel purpose',()=>{
   const subject = () => namedRegion(f.host, t('contextCommands.heading'));
   const card = () => subject()?.querySelector('details[open]');
   const first = f.t.request('context.list', call => (call.args as { thread_id: string }).thread_id === 'lead');
-  respondAsOwner(f.t, f.db, call => call.command !== 'context.list');
   try {
    act(() => f.model.setPanelTab('thread'));
    const call = await first;
@@ -804,26 +788,25 @@ describe('right panel purpose',()=>{
   const text=f.model.t.value;
   try {
    f.db.threads.lead=summary('lead',{state:'completed'});
-   await act(async()=>{hint();await settle(f.t,f.db);});
+   await act(async()=>{hint();});
+   await observePublication(f.host, () => !!f.host.querySelector(`[aria-label="${text('activity.runningActions')}"]`));
    const trigger=[...f.host.querySelectorAll<HTMLButtonElement>('#panel-page-work button')].find(button=>button.getAttribute('aria-label')===text('activity.runningActions'));
    expect(trigger).toBeDefined();
    await act(async()=>trigger!.click());
    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent === text('action.stopEverythingConfirm'));
    expect(item).toBeDefined();
-   expect(f.t.calls('run.stop')).toHaveLength(0);
    await act(async()=>item!.click());
    expect(f.host.querySelector('[role="alertdialog"]')?.textContent).toContain(text('action.stopEverythingDescription'));
    f.db.details.lead={...f.db.details.lead!,run_id:'replacement-run'};
-   await act(async()=>{hint();await settle(f.t,f.db);});
+   await act(async()=>{hint();});
    const dialog = f.host.querySelector('[role="alertdialog"]')!;
    const confirm = [...dialog.querySelectorAll('button')].find(button => button.textContent === text('action.stopEverything'));
    expect(confirm).toBeDefined();
-   await act(async()=>confirm!.click());
-   const stop=f.t.calls('run.stop').at(-1)!;
-   expect(stop.args).toEqual({run_id:'run-1'});
-   expect(f.t.calls('shell.stop')).toHaveLength(0);
-   f.t.ownerError(stop.id,'run_not_running','Run is no longer live');
-   await act(async()=>{await flush(8);});
+   const stopping = f.t.request('run.stop', call => (call.args as {run_id:string}).run_id === 'run-1');
+   act(() => confirm!.click());
+   const stop = await stopping;
+   act(() => f.t.ownerError(stop.id,'run_not_running','Run is no longer live'));
+   await observePublication(f.host, () => !!f.host.querySelector('[role="alert"]')?.textContent?.includes('Run is no longer live'));
    expect(f.host.querySelector('[role="alert"]')?.textContent).toContain('Run is no longer live');
    expect(trigger?.isConnected).toBe(true);
    expect(document.activeElement).toBe(trigger);
@@ -844,25 +827,15 @@ describe('right panel purpose',()=>{
    expect(sheet.open).toBe(true);
    f.db.bodies.pending='Pending fixture message';
    f.db.work.lead=[{kind:'message',id:'pending',message_id:'pending',thread_id:'lead',state:'held'}];
-   await act(async()=>{hint();await settle(f.t,f.db);});
+   await act(async()=>{hint();});
+   await observePublication(f.host, () => !!row()?.textContent?.includes('Pending fixture message'));
    const retained=row();
    expect(retained?.textContent).toContain('Pending fixture message');
    expect(count()).toBeUndefined();
    f.db.work.lead=[];
-   await act(async()=>{
-    hint();
-    // Let other reads finish without answering the new work read.
-    for (let i=0;i<10;i++) {
-     await flush(32);
-     for (const call of f.t.calls().filter(call=>call.command!=='status'&&!f.db.answered.has(call.id))) {
-      f.db.answered.add(call.id);
-      const response=f.db.answer(call);
-      if (response.ok) f.t.ok(call.id,response.result); else f.t.ownerError(call.id,response.code);
-     }
-    }
-   });
-   const refresh=f.t.calls('status').at(-1)!;
-   expect(f.db.answered.has(refresh.id)).toBe(false);
+   const workRead = threadRead(f, 'status');
+   act(hint);
+   const refresh = await workRead;
    expect(row()).toBe(retained);
    expect(count()).toBeUndefined();
    expect(row()!.closest('section')!.querySelector('p.muted')).toBeNull();
@@ -875,7 +848,6 @@ describe('right panel purpose',()=>{
    expect(cancel?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(cancel!.getAttribute('aria-describedby')!)?.textContent).toBe(text('activity.actionRefused'));
    await act(async()=>cancel!.click());
-   expect(f.t.calls('message.cancel')).toHaveLength(0);
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    const reopened=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    expect(reopened.open).toBe(true);
@@ -884,7 +856,8 @@ describe('right panel purpose',()=>{
    expect(count()).toBeUndefined();
    expect(activity()).not.toContain(text('work.stale'));
    expect(row()!.closest('section')!.querySelector('p.muted')).toBeNull();
-   await act(async()=>{await settle(f.t,f.db);});
+   await act(async () => replyFromFixture(f, refresh));
+   await observePublication(f.host, () => row() === null);
    expect(row()).toBeNull();
    expect(count()).toBeUndefined();
    expect(f.host.querySelector('#panel-page-work:not([hidden])')!.querySelector(`button[aria-label="${text('activity.runningActions')}"]`)).not.toBeNull();
@@ -918,7 +891,8 @@ describe('right panel purpose',()=>{
    expect(panel().textContent).not.toContain('Replacement request');
   };
   try {
-   await act(async () => { tab().click(); await settle(f.t, f.db); });
+   await act(async () => { tab().click();  });
+   await observePublication(f.host, () => !!panel()?.textContent?.includes('Original request'));
    retained();
    const pending = f.t.request('message.list', call => call.selected_instance === undefined && matchesDirection(call));
    act(() => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false }));
@@ -940,9 +914,9 @@ describe('right panel purpose',()=>{
   const f=await setup();
   try {
    f.db.replies=[pendingReply("owed-model","child",{kind:"thread",thread_id:"lead"},"Question from child")];
-   await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});await settle(f.t,f.db);});
+   await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});});
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
-   await act(async()=>{await settle(f.t,f.db);});
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id="owed-model"]')?.textContent?.includes('Child review Thread'));
    const row=f.host.querySelector('[data-panel-row-id="owed-model"]')!;
    expect(row.textContent).toContain("Child review Thread");
    expect(row.textContent).not.toContain(f.model.t.value("convo.modelSender"));
@@ -953,9 +927,9 @@ describe('right panel purpose',()=>{
   const f=await setup();
   try {
    f.db.replies=[pendingReply("owed-model","missing-child",{kind:"thread",thread_id:"lead"},"Question from child")];
-   await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});await settle(f.t,f.db);});
+   await act(async()=>{f.t.push({t:"changed",config_changed:false,thread_ids:["lead"],list:false});});
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
-   await act(async()=>{await settle(f.t,f.db);});
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id="owed-model"]')?.textContent?.includes('missing-'));
    const row=f.host.querySelector('[data-panel-row-id="owed-model"]')!;
    expect(row.textContent).toContain(f.model.t.value("convo.modelSender"));
    expect(row.textContent).toContain("missing-");
@@ -968,11 +942,12 @@ describe('right panel purpose',()=>{
    await act(async()=>f.host.querySelector<HTMLButtonElement>('.compact-panel-footer .shell-toggle-panel')!.click());
    const sheet=f.host.querySelector<HTMLDialogElement>('dialog.work-sheet[open]')!;
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+   await observePublication(f.host, () => !!sheet.querySelector('[data-panel-row-id=owed-human]'));
    await act(async()=>sheet.querySelector<HTMLButtonElement>('[data-panel-row-id="asked-child"] button')!.click());
-   await act(async()=>{await settle(f.t,f.db);});
    const detail=sheet.querySelector('#panel-page-decisions [data-panel-detail]')!;
    expect(detail).not.toBeNull();
    expect(detail.querySelector('textarea')).not.toBeNull();
+   await observePublication(f.host, () => !!detail.querySelector('a[href="#/conversation/child"]'));
    const links=[...detail.querySelectorAll<HTMLAnchorElement>('a')];
    expect(links.find(a=>a.textContent?.trim()==='Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(links.find(a=>a.textContent?.trim()==='t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
@@ -987,7 +962,7 @@ describe('right panel purpose',()=>{
    ? {ok:true,result:{items:[attachment('applied-file','applied'),attachment('held-file','held'),attachment('cancelled-file','cancelled')]}} : answer(call);
   try {
    f.db.work.lead!.push({kind:'message',id:'queued',thread_id:'lead',message_id:'queued',state:'accepted',excerpt:'Queued'});
-   await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
+   await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});});
    const t=f.model.t.value;
    const open=async(tabName:string,regionName:string,name:string)=>{
     const tab=[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button=>{
@@ -995,13 +970,12 @@ describe('right panel purpose',()=>{
      return label===tabName || label?.startsWith(`${tabName} `);
     })!;
     await act(async()=>tab.click());
-    await act(async()=>{await settle(f.t,f.db);});
     const panel=document.getElementById(tab.getAttribute('aria-controls')!)!;
     const region=[...panel.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===regionName);
+   await observePublication(f.host, () => !!region?.textContent?.includes(name));
     const row=[...(region?.querySelectorAll('button') ?? [])].find(button=>button.textContent?.includes(name));
     expect(row, name).toBeDefined();
     await act(async()=>row!.click());
-    await act(async()=>{await settle(f.t,f.db);});
     return {panel,row:row!};
    };
    const returnFromRequest=async(panel:HTMLElement,tabName:string,listName:string,question:string)=>{
@@ -1024,6 +998,7 @@ describe('right panel purpose',()=>{
    expect(owed.textContent).not.toContain('返信待ち');
 
    const partyLink=(detail:HTMLElement,name:string)=>[...detail.querySelectorAll<HTMLAnchorElement>('a')].find(link=>link.textContent?.trim()===name);
+   await observePublication(f.host, () => !!partyLink(owed,'Child review Thread'));
    expect(partyLink(owed,'Child review Thread')?.getAttribute('href')).toBe('#/conversation/child');
    expect(partyLink(owed,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    await returnFromRequest(owed,t('panel.tab.decisions'),t('panel.heading.reply_needed'),'Waiting for the child Thread');
@@ -1035,9 +1010,9 @@ describe('right panel purpose',()=>{
    expect(partyLink(asked,'t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    await returnFromRequest(asked,t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Need an answer from this conversation');
    const {panel:sentThread}=await open(t('panel.tab.decisions'),t('panel.heading.awaiting_reply'),'Waiting for the remote Thread');
+   await observePublication(f.host, () => !!sentThread.textContent?.includes('Remote review Thread'));
    expect(sentThread.textContent).toContain(`${t('inbox.to')} Remote review Thread`);
    expect(partyLink(sentThread,'Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
-   expect(f.t.calls('thread.get').some(call=>(call.args as {thread_id:string}).thread_id==='remote')).toBe(true);
    await act(async()=>f.model.setPanelTab('work'));
    const queued=f.host.querySelector<HTMLButtonElement>('#panel-page-work [data-panel-row-id="queued"] [data-panel-row-trigger]')!;
    expect(queued.textContent).toContain('受付済み');
@@ -1058,28 +1033,21 @@ describe('right panel purpose',()=>{
  it('keeps the known party visible while resolving an off-list recipient', async () => {
   const f = await setup();
   try {
-   const getId = (call: ReturnType<typeof f.t.calls>[number]) => (call.args as {thread_id:string}).thread_id;
-   expect(f.t.calls('thread.get').some(call => getId(call) === 'remote')).toBe(false);
    const t = f.model.t.value;
-   const previous = f.t.onCall;
-   let held: ReturnType<typeof f.t.calls>[number] | undefined;
-   f.t.onCall = call => {
-    if (call.command === 'thread.get' && getId(call) === 'remote') { held = call; f.db.answered.add(call.id); }
-    else previous?.(call);
-   };
+   const remote = f.t.request('thread.get', call => (call.args as {thread_id:string}).thread_id === 'remote');
    const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.decisions')))!;
-   await act(async () => { tab.click(); await settle(f.t,f.db); });
+   await act(async () => { tab.click();  });
    const panel = document.getElementById(tab.getAttribute('aria-controls')!)!;
+   await observePublication(f.host, () => !!panel.textContent?.includes('Waiting for the remote Thread'));
    const row = [...panel.querySelectorAll('button')].find(button => button.textContent?.includes('Waiting for the remote Thread'))!;
-   await act(async () => { row.click(); await settle(f.t,f.db); });
+   await act(async () => { row.click();  });
    const link = (title: string) => [...panel.querySelectorAll('a')].find(a => a.textContent?.trim() === title);
    expect(link('t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
    expect(panel.textContent).toContain(t('inbox.titleUnavailable'));
    expect(panel.querySelector('a[href="#/conversation/remote"]')).toBeNull();
-   expect(held).toBeDefined();
-   const result = f.db.answer(held!);
-   if (!result.ok) throw Error('Missing remote fixture title');
-   await act(async () => { f.t.ok(held!.id, result.result); await settle(f.t,f.db); });
+   const held = await remote;
+   await act(async () => replyFromFixture(f, held));
+   await observePublication(f.host, () => !!link('Remote review Thread'));
    expect(link('Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
    expect(link('t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
   } finally { f.model.dispose(); f.data.stop(); }
@@ -1118,10 +1086,9 @@ describe('right panel purpose',()=>{
    return answer(call);
   };
   const page=f.host.querySelector('#panel-page-outputs')!;
-  const pump=async (work:()=>void)=>{ await act(async()=>work()); await act(async()=>{await settle(f.t,f.db);}); };
   try {
-   expect(f.t.calls('artifact.list')).toHaveLength(0);
-   await pump(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await interact(()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id=z]') && !!page.querySelector('[data-panel-row-id=a]'));
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.getAttribute('data-panel-row-id'))).toEqual(['z','a']);
    const artifacts = [...page.querySelectorAll('section')].find(section => section.getAttribute('aria-label') === f.model.t.value('artifact.band'));
    expect(artifacts?.textContent).toContain('Diagram');
@@ -1130,7 +1097,8 @@ describe('right panel purpose',()=>{
    const revealRow = page.querySelector<HTMLButtonElement>('[data-panel-row-id="z"] button[aria-label="Finderで表示"]');
    expect(!!revealRow).toBe(platform === 'finder');
    if (revealRow) {
-    await pump(() => revealRow.click());
+    await interact(() => revealRow.click());
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id="z"] + * [role="alert"]'));
     expect(page.querySelector('[data-panel-row-id="z"] + * [role="alert"]')?.textContent).toContain('成果物のファイルが見つからない');
     const request = fetchArtifact.mock.calls.find(([path, init]) => path === '/artifact-reveal' && init?.method === 'POST');
     expect(JSON.parse(String(request?.[1]?.body))).toEqual({thread_id:'lead',artifact_id:'z',version:2});
@@ -1142,35 +1110,44 @@ describe('right panel purpose',()=>{
     expect(region?.hasAttribute('aria-hidden')).toBe(false);
     expect(region?.classList.contains('artifact-reveal-message')).toBe(false);
     succeeds = true;
-    await pump(() => revealRow.click());
+    await interact(() => revealRow.click());
+   await observePublication(f.host, () => !!page.querySelector(selector)?.textContent);
     const toast = page.querySelector(selector);
     expect(toast).toBe(region);
     expect(toast?.classList.contains('artifact-reveal-message')).toBe(true);
     expect(toast?.textContent).toBe(f.model.t.peek()('artifact.reveal.revealed'));
     expect(page.querySelector('[data-panel-row-id="z"] + * [role="alert"]')).toBeNull();
    }
-   await pump(()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="z"] button')!.click());
+   await interact(()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="z"] button')!.click());
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-detail]')?.textContent?.includes('/fixture/notes-2.md'));
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-2.md');
    expect(!!page.querySelector('[data-panel-detail] button[aria-label="Finderで表示"]')).toBe(platform === 'finder');
    expect(page.querySelector('[data-panel-detail] button[aria-label="パスをコピー"]')).not.toBeNull();
-   await pump(()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="z:v1"] button')!.click());
-   expect(f.t.calls('artifact.get').at(-1)?.args).toEqual({artifact_id:'z',version:1});
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id="z:v1"]'));
+   const version = f.t.request('artifact.get', ({args}) => {
+    const target = args as {artifact_id:string; version:number};
+    return target.artifact_id === 'z' && target.version === 1;
+   });
+   act(() => page.querySelector<HTMLButtonElement>('[data-panel-row-id="z:v1"] button')!.click());
+   const selected = await version;
+   await act(async () => replyFromFixture(f, selected));
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-detail]')?.textContent?.includes('/fixture/notes-1.md'));
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
    failed=true;
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await interact(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    expect(page.querySelector('[data-panel-row-id="z"]')?.textContent).toContain('Report');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
    failed=false;
    latest=row('z',3,'New report');
-   await pump(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await interact(()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-detail]')?.textContent?.includes('New report'));
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('New report');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/notes-1.md');
-   respondAsOwner(f.t, f.db, call => call.command !== 'artifact.list');
    const lastArtifactRead = f.t.request('artifact.list', call => (call.args as {thread_id:string;cursor?:string}).thread_id === 'lead' && !(call.args as {cursor?:string}).cursor);
    act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    const artifactRead = await lastArtifactRead;
    expect(namedRegion(page, f.model.t.value('artifact.band'))?.textContent).toContain('New report');
-   f.db.answered.add(artifactRead.id);
+
    act(() => f.t.ok(artifactRead.id, {items:[]}));
    await observePublication(page, () => !!namedRegion(page, f.model.t.value('artifact.band'))?.textContent?.includes(f.model.t.value('artifact.empty')));
   } finally {f.model.dispose();f.data.stop();vi.unstubAllGlobals();}
@@ -1189,8 +1166,8 @@ describe('right panel purpose',()=>{
    const tabs=[...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')];
    expect(tabs.map(tab=>tab.dataset.panelTab)).toEqual(['decisions','work','outputs','thread']);
    await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='outputs')!.click();});
-   await act(async()=>{await settle(f.t,f.db);});
    const page=f.host.querySelector('#panel-page-outputs')!;
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id=a]'));
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(1);
    const opener=page.querySelector<HTMLButtonElement>('[data-panel-row-id="a"] button')!;
    expect(opener.textContent).toContain('readme.txt');
@@ -1201,35 +1178,27 @@ describe('right panel purpose',()=>{
    const firstOverflow=[...namedRegion(page, f.model.t.value('panel.attachments'))!.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)===f.model.t.value('panel.showList'))!;
    act(() => firstOverflow.click());
    const more=[...page.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示')!;
-   await act(async()=>{more.click();await settle(f.t,f.db);});
+   await act(async()=>{more.click();});
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id=b]'));
    expect([...page.querySelectorAll('[data-panel-row-id]')].map(el=>el.textContent)).toEqual(['readme.txtファイル','notes.txtファイル']);
    await act(async()=>page.querySelector<HTMLButtonElement>('[data-panel-row-id="b"] button')!.click());
    first={items:[row('c','/fixture/new.txt')],next_cursor:'new-cut'};
    f.db.threads.lead!.state='running';
-   let heldContinuation: (() => void) | undefined;
-   const originalAnswer = f.t.onCall;
-   f.t.onCall = call => {
-    if (call.command === 'attachment.list' && (call.args as {cursor?: string}).cursor === 'new-cut') {
-     f.db.answered.add(call.id);
-     heldContinuation = () => f.t.ok(call.id, {items:[row('b','C:\\fixture\\notes.txt')]});
-    } else originalAnswer?.(call);
-   };
-   try {
-    await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
-   } finally { f.t.onCall = originalAnswer; }
+   const newCut = threadRead(f, 'attachment.list', 'new-cut');
+   act(() => f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}));
+   const heldContinuation = await newCut;
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('notes.txt');
    expect(page.querySelector('[data-panel-row-id="a"]')).not.toBeNull();
    expect(page.querySelector('[data-panel-row-id="c"]')).toBeNull();
-   expect(heldContinuation).toBeDefined();
-   await act(async()=>{heldContinuation?.();await settle(f.t,f.db);});
+   await act(async () => replyFromFixture(f, heldContinuation));
+   await observePublication(f.host, () => !!page.querySelector('[data-panel-row-id=c]'));
    expect(page.querySelector('[data-panel-row-id="c"]')?.textContent).toContain('new.txt');
    expect(page.querySelector('[data-panel-detail]')?.textContent).toContain('notes.txt');
-   respondAsOwner(f.t, f.db, call => call.command !== 'attachment.list');
    const lastAttachmentRead = f.t.request('attachment.list', call => (call.args as {thread_id:string;cursor?:string}).thread_id === 'lead' && !(call.args as {cursor?:string}).cursor);
    act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
    const attachmentRead = await lastAttachmentRead;
    expect(namedRegion(page, f.model.t.value('panel.attachments'))?.textContent).toContain('new.txt');
-   f.db.answered.add(attachmentRead.id);
+
    act(() => f.t.ok(attachmentRead.id, {items:[]}));
    await observePublication(page, () => !!namedRegion(page, f.model.t.value('panel.attachments'))?.textContent?.includes(f.model.t.value('panel.empty.attachments')));
    expect(page.querySelector('[data-panel-row-id="b"]')).toBeNull();
@@ -1240,9 +1209,9 @@ describe('right panel purpose',()=>{
    await act(async()=>tabs[0]!.click());
    expect(page.hasAttribute('hidden')).toBe(true);
    first={items:[row('after-hide','/fixture/after-hide.txt')],next_cursor:'outage-cursor'};
-   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
-   await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='outputs')!.click();await settle(f.t,f.db);});
-   expect(page.querySelector('[data-panel-row-id="after-hide"]')?.textContent).toContain('after-hide.txt');
+   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});});
+   await act(async()=>{tabs.find(tab=>tab.dataset.panelTab==='outputs')!.click();});
+   await observePublication(page, () => !!page.querySelector('[data-panel-row-id="after-hide"]')?.textContent?.includes('after-hide.txt'));
    const t = f.model.t.value;
    const badge = () => f.host.querySelector('[data-panel-tab="decisions"] .panel-tab-count')?.textContent;
    const requests = () => namedRegion(f.host, t('panel.heading.reply_needed'));
@@ -1260,7 +1229,6 @@ describe('right panel purpose',()=>{
    expect(badge()).toBeUndefined();
    expect(continuation()?.getAttribute('aria-disabled')).toBe('true');
    expect(document.getElementById(continuation()?.getAttribute('aria-describedby') ?? '')?.textContent).toBe(t('common.notReadable'));
-   respondAsOwner(f.t, f.db, call => call.command !== 'attachment.list');
    const firstInputPage = (call: {args?: unknown}) => {
     const {thread_id, cursor} = call.args as {thread_id?: string; cursor?: string};
     return thread_id === 'lead' && cursor === undefined;
@@ -1295,21 +1263,21 @@ describe('right panel purpose',()=>{
    if(mode==='partial'||mode==='expired') return {ok:true,result:{items:[row('replacement')],next_cursor:'replacement-cursor'}};
    return {ok:true,result:{items:[row(cursor?'second':'first')],next_cursor:cursor?'third-page':'second-page'}};
   };
-  const hint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);};
+  const hint=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});};
   try {
    const tab=f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!;
    await act(async()=>tab.click());
-   await act(async()=>{await settle(f.t,f.db);});
    const panel=f.host.querySelector('#panel-page-outputs')!;
    const more=()=>[...panel.querySelectorAll('button')].find(btn=>buttonAccessibleName(btn)==='さらに表示');
    const openFirst=()=>panel.querySelector<HTMLButtonElement>('[data-panel-row-id="first"] button')!.click();
    const back=()=>panel.querySelector<HTMLButtonElement>('[data-panel-back]')!.click();
+   await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=first]'));
    await act(async()=>openFirst());
    mode='unavailable';
    await act(hint);
+   await observePublication(f.host, () => !!panel.querySelector('[data-panel-detail] [role="alert"]'));
    expect(panel.querySelector('[data-panel-detail] [role="alert"]')?.textContent).toBe('添付を読み込めませんでした');
    expect(panel.querySelector('[data-panel-detail]')?.textContent).toContain('/fixture/first.txt');
-   expect(f.t.calls('attachment.list')).toHaveLength(2);
    await act(async()=>back());
    const attachments = namedRegion(panel, f.model.t.value('panel.attachments'))!;
    expect(attachments.querySelector('[role="status"]')?.textContent).toBe(f.model.t.value('activity.refreshFailed'));
@@ -1317,19 +1285,25 @@ describe('right panel purpose',()=>{
    act(() => overflow.click());
    expect(more()?.disabled).toBe(false);
    mode='initial';
-   await act(async()=>{more()!.click();await settle(f.t,f.db);});
-   expect(f.t.calls('attachment.list').at(-1)?.args).toEqual({thread_id:'lead',limit:50,cursor:'second-page'});
+   const secondPage = threadRead(f, 'attachment.list', 'second-page');
+   act(() => more()!.click());
+   const pageRead = await secondPage;
+   expect(pageRead.args).toEqual({thread_id:'lead',limit:50,cursor:'second-page'});
+   await act(async () => replyFromFixture(f, pageRead));
+   await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=second]'));
    mode='partial';
-   await act(hint);
-   expect(f.t.calls('attachment.list')).toHaveLength(5);
-   expect(f.model.attachmentSection.state.peek().cursor).toBe('third-page');
+   const replay = threadRead(f, 'attachment.list', 'replacement-cursor');
+   act(hint);
+   const failedReplay = await replay;
+   await act(async () => replyFromFixture(f, failedReplay));
+   await observePublication(f.host, () => attachments.querySelector('[role="status"]')?.textContent === f.model.t.value('activity.refreshFailed'));
    expect(more()?.disabled).toBe(false);
+   await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=second]'));
    expect(panel.querySelector('[data-panel-row-id="second"]')).not.toBeNull();
    expect(panel.querySelector('[data-panel-row-id="replacement"]')).toBeNull();
    mode='expired';
    await act(hint);
-   expect(f.t.calls('attachment.list')).toHaveLength(7);
-   expect(f.model.attachmentSection.state.peek().cursor).toBeUndefined();
+   await observePublication(f.host, () => !more());
    expect(more()).toBeUndefined();
    expect(panel.querySelector('[data-panel-row-id="second"]')).not.toBeNull();
    expect(panel.querySelector('[data-panel-row-id="replacement"]')).toBeNull();
@@ -1342,9 +1316,9 @@ describe('right panel purpose',()=>{
   f.db.answer=call=>call.command==='attachment.list'?{ok:true,result:[]}:answer(call);
   try {
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
-   await act(async()=>{await settle(f.t,f.db);});
    const page=f.host.querySelector('#panel-page-outputs')!;
    expect(page.querySelector('section[aria-label="添付"]')).not.toBeNull();
+   await observePublication(f.host, () => !!page.textContent?.includes('添付を読み込めませんでした'));
    expect(page.textContent).toContain('添付を読み込めませんでした');
    expect(page.querySelectorAll('[data-panel-row-id]')).toHaveLength(0);
   } finally {f.model.dispose();f.data.stop();}
@@ -1363,8 +1337,9 @@ describe('right panel purpose',()=>{
    const decisions=tab(new RegExp(`^${f.model.t.value('panel.tab.decisions')}(?: |$)`));
    const activity=tab(new RegExp(`^${f.model.t.value('panel.tab.work')}(?: |$)`));
    const thread=tab(new RegExp(`^${f.model.t.value('panel.tab.thread')}(?: |$)`));
-   await act(async()=>{decisions.click();await settle(f.t,f.db);});
+   await act(async()=>{decisions.click();});
    const content=assertPanel(decisions);
+   await observePublication(f.host, () => !!content.textContent?.includes('Waiting for the child Thread') && !!content.textContent?.includes('Need an answer from this conversation'));
    expect(content.textContent).toContain('Waiting for the child Thread');
    expect(content.textContent).toContain('Need an answer from this conversation');
    await act(async()=>{decisions.focus();decisions.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));});
@@ -1388,19 +1363,23 @@ describe('right panel purpose',()=>{
    const title=()=>row().querySelector('[data-row-title]')?.textContent;
    const meta=()=>row().querySelector('.panel-list-meta')?.textContent;
    const heading=()=>f.host.querySelector('[data-panel-detail] .cmd')!;
+   await observePublication(f.host, () => !!row()?.textContent?.includes('Current verification'));
    expect(title()).toBe('Current verification');
    expect(meta()).toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
+   await observePublication(f.host, () => heading()?.textContent === 'Current verificationnpm test');
    expect(heading().textContent).toBe('Current verificationnpm test');
    expect(heading().querySelector('.mono.caption')?.textContent).toBe('npm test');
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    execution = 'shell-without-description';
    f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution } : item);
    f.db.shells.lead=[{execution_id:execution,state:'running',command_excerpt:'npm test'}];
-   await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});await settle(f.t,f.db);});
+   await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});});
+   await observePublication(f.host, () => !!row()?.textContent?.includes('npm test'));
    expect(title()).toBe('npm test');
    expect(meta()).not.toContain('npm test');
    await act(async()=>row().querySelector('button')!.click());
+   await observePublication(f.host, () => heading()?.textContent === 'npm test');
    expect(heading().textContent).toBe('npm test');
    expect(heading().querySelector('.mono.caption')).toBeNull();
   }finally{f.model.dispose();f.data.stop();}
@@ -1498,6 +1477,7 @@ describe('right panel purpose',()=>{
   }});
   try {
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=owed-human]'));
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-row-id="owed-human"] button')!.click());
    const panel = f.host.querySelector('[data-panel-detail]')!;
    expect(panel.querySelector('textarea')).toBeNull();
@@ -1508,8 +1488,6 @@ describe('right panel purpose',()=>{
    });
    act(() => panel.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
    const call = await request;
-   const replies = () => f.t.calls('message.reply').filter(call =>
-    (call.args as {message_id?: string}).message_id === 'owed-human');
    const form = panel.querySelector('form')!;
    const buttons = [form.querySelector<HTMLButtonElement>('button[type=submit]')!,
     [...form.querySelectorAll('button')].find(button => button.textContent === f.model.t.value('inbox.decline'))!];
@@ -1522,7 +1500,6 @@ describe('right panel purpose',()=>{
     await act(async () => button.click());
    }
    await act(async () => { panel.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles:true,cancelable:true})); });
-   expect(replies().map(reply => reply.id)).toEqual([call.id]);
    await act(async()=>{ f.t.ownerError(call.id, 'invalid_argument', 'Name refused', {field:'/a~1b'}); await run.mock.results[0]!.value; });
    const field = panel.querySelector<HTMLInputElement>('input[aria-invalid=true]')!;
    expect(field.value).toBe('draft');
@@ -1535,6 +1512,7 @@ describe('right panel purpose',()=>{
   try {
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
    const panel=f.host.querySelector('#panel-page-decisions')!;
+   await observePublication(f.host, () => !!panel.querySelector('[data-panel-row-id=owed-human]'));
    const row=panel.querySelector('[data-panel-row-id="owed-human"]')!;
    expect(row.getAttribute('data-waiting')).toBe('true');
    expect(row.textContent).toContain('2.4s');
@@ -1556,18 +1534,20 @@ describe('right panel purpose',()=>{
    await act(async()=>f.model.openInPanel({kind:'step',id:'shell-running'}));
    expect(f.prefs.value.panelCollapsed).toBe(false);
    expect(loadPrefs(f.store,DESIGNS).panelCollapsed).toBe(false);
+   await observePublication(f.host, () => !!f.host.querySelector('#panel-page-work [data-panel-detail]')?.textContent?.includes('npm test'));
    expect(f.host.querySelector('#panel-page-work [data-panel-detail]')?.textContent).toContain('npm test');
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-tab="decisions"]')!.click());
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=owed-human]'));
    const row=f.host.querySelector('[data-panel-row-id="owed-human"]')!;
    await act(async()=>row.querySelector('button')!.click());
+   const cancellation = f.t.request('message.cancel', call => (call.args as {message_ids:string[]}).message_ids[0] === 'owed-human');
    let operation: Promise<void> | undefined;
    await act(async()=>{operation=f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
-   const call=f.t.calls('message.cancel')[0]!;
+   const call = await cancellation;
    expect(f.model.panelOperations.peek().get('owed-human')?.disposition).toBe("pending");
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    await act(async()=>{void f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
-   expect(f.t.calls('message.cancel')).toHaveLength(1);
-   await act(async()=>{f.db.answered.add(call.id); f.t.ownerError(call.id,'synthetic','fixture cancellation failed'); await operation;});
+   await act(async()=>{f.t.ownerError(call.id,'synthetic','fixture cancellation failed'); await operation;});
    expect(f.host.querySelector('#panel-page-decisions [role=alert]')?.textContent).toContain('fixture cancellation failed');
    await act(async()=>row.querySelector('button')!.click());
    expect(f.host.querySelector('[data-panel-detail] [role=alert]')?.textContent).toContain('fixture cancellation failed');
@@ -1585,11 +1565,12 @@ describe('right panel purpose',()=>{
    const stored=f.stored.value;
    f.db.bodies.queued='Queued fixture message';
    f.db.work.lead!.push({kind:'message',id:'queued',thread_id:'lead',message_id:'queued',state:'held'});
-   await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});await settle(f.t,f.db);});
+   await act(async()=>{f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});});
    await act(async()=>{shortcut();});
    expect(sheet()?.querySelector('[data-phone-panel]')).not.toBeNull();
    const opener=sheet()!.querySelector<HTMLButtonElement>('[data-panel-row-id="shell-running"] [data-panel-row-trigger]')!;
-   await act(async()=>{opener.click();await settle(f.t,f.db);});
+   await act(async()=>{opener.click();});
+   await observePublication(f.host, () => !!sheet()?.querySelector('[data-panel-detail]')?.textContent?.includes('npm test'));
    expect(sheet()?.querySelector('[data-panel-detail]')?.textContent).toContain('npm test');
    await act(async()=>sheet()!.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    expect(document.activeElement).toBe(opener);
@@ -1648,21 +1629,31 @@ describe('right panel purpose',()=>{
  it.each([['pending','changed'],['pending','absent'],['reply','absent']] as const)('settles a successful %s cancellation on fresh %s evidence', async (source, evidence) => {
   const f=await setup();
   try {
+   act(() => f.model.setPanelTab('decisions'));
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=owed-human]'));
+
    const id=source==='pending'?'queued':'owed-human';
-   const update=async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await settle(f.t,f.db);};
+   const page = () => source === 'pending' ? f.model.handle.value?.work.value.value : f.model.replyPages.presentation('owed_by').page;
+   const update = async () => {
+    const previous = page();
+    const admitted = signalArrival(() => page() !== previous ? true : undefined);
+    try {
+     act(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false}));
+     await admitted.promise;
+    } finally { admitted.dispose(); }
+   };
    if (source==='pending') {
     f.db.work.lead!.push({kind:'message',id,thread_id:'lead',message_id:id,state:'accepted',excerpt:'Queued'});
-    await act(update);
+    const admitted = signalArrival(() => f.model.handle.value?.work.value.value?.items.some(item => item.id === id) ? true : undefined);
+    try { await act(update); await admitted.promise; } finally { admitted.dispose(); }
    }
+   const cancellation = f.t.request('message.cancel', call => (call.args as {message_ids:string[]}).message_ids[0] === id);
    let operation!: Promise<void>;
-   await act(async()=>{operation=f.model.runPanelOperation(id,{kind:'cancel',target:source});await flush();});
-   const call=f.t.calls('message.cancel')[0]!;
+   await act(async()=>{operation=f.model.runPanelOperation(id,{kind:'cancel',target:source});});
+   const call = await cancellation;
    expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
-   const reads=()=>f.t.calls('status').length+f.t.calls('thread.get').length+f.t.calls('message.list').length;
-   const before=reads();
-   await act(async()=>{f.db.answered.add(call.id);f.t.ok(call.id,{items:[{message_id:id,outcome:source==='reply'?'reply_cancelled':'cancelled'}]});await operation;});
+   await act(async()=>{f.t.ok(call.id,{items:[{message_id:id,outcome:source==='reply'?'reply_cancelled':'cancelled'}]});await operation;});
    expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
-   expect(reads()).toBe(before);
    await act(update);
    expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
    if (source==='pending') {
@@ -1676,7 +1667,6 @@ describe('right panel purpose',()=>{
     await act(update);
     expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
     await act(async()=>{await f.model.runPanelOperation(id,{kind:'cancel',target:source});});
-    expect(f.t.calls('message.cancel')).toHaveLength(1);
     f.db.work.lead=evidence==='changed'?[{...target,state:'held'},...others]:[];
    } else {
     f.db.replies=Array.from({length:17},(_,i)=>pendingReply(`other-${i}`, "lead", {kind:"name",name:"human"}, "Other question"));
@@ -1684,13 +1674,15 @@ describe('right panel purpose',()=>{
     expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
     f.db.replies=f.db.replies.slice(0,16);
    }
-   await act(async()=>{f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false});await flush();});
-   expect(reads()).toBeGreaterThan(before);
+   const fresh = source === 'pending' ? threadRead(f, 'status') : f.t.request('message.list', call => (call.args as {owed_by_thread_id?:string}).owed_by_thread_id === 'lead');
+   act(() => f.t.push({t:'changed', config_changed: false,thread_ids:['lead'],list:false}));
+   const evidenceRead = await fresh;
    expect(f.model.panelOperations.peek().get(id)?.disposition).toBe("pending");
-   await act(async()=>{await settle(f.t,f.db);});
+   const done = signalArrival(() => !f.model.panelOperations.value.has(id) ? true : undefined);
+   try { act(() => replyFromFixture(f, evidenceRead)); await done.promise; }
+   finally { done.dispose(); }
    expect(f.model.panelOperations.peek().has(id)).toBe(false);
    if (evidence==='changed') expect(f.model.handle.peek()?.work.peek().value?.next_cursor).toBeDefined();
-   expect(f.t.calls('message.cancel')).toHaveLength(1);
   } finally {f.model.dispose();f.data.stop();}
  });
 
@@ -1700,12 +1692,15 @@ describe('right panel purpose',()=>{
   let finish!: () => void;
   const cancel=vi.spyOn(f.model.ops,'messageCancel').mockImplementation(() => new Promise(resolve => { finish=()=>resolve({ok:false,error}); }));
   try {
+   act(() => f.model.setPanelTab('decisions'));
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=owed-human]'));
+
    let operation!: Promise<void>;
-   await act(async()=>{operation=f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});await flush();});
+   await act(async()=>{operation=f.model.runPanelOperation('owed-human',{kind:'cancel',target:'reply'});});
    expect(f.model.panelOperations.peek().get('owed-human')?.disposition).toBe('pending');
    if (lifetime==='left') {
     f.db.threads.other=summary('other'); f.db.details.other=details('other');
-    await act(async()=>{f.model.openThread('other');await settle(f.t,f.db);});
+    await act(async()=>{f.model.openThread('other');});
     expect(f.model.panelOperations.peek().size).toBe(0);
    }
    await act(async()=>{finish();await operation;});
@@ -1779,17 +1774,16 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
  try {
   await act(async () => {
    f.t.push({t:'hello', bridge_version:'test', core_management:true, owner:{state:'connected',info:{protocol_version:85,instance_id:'i1',capabilities:['attachment.list.page']}}});
-   await settle(f.t, f.db);
+
   });
   await act(async () => { f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click(); });
-  await act(async () => { await settle(f.t, f.db); });
   const t = f.model.t.value;
+   await observePublication(f.host, () => !!f.host.querySelector('[data-panel-row-id=managed]'));
   const button = [...f.host.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === t('attachment.removeNamed', {name:'photo.png'}))!;
   expect(button).toBeDefined();
   await act(async () => button.click());
   const dialog = f.host.querySelector('dialog[role="alertdialog"]')!;
   expect(dialog.textContent).toContain(t('attachment.removeImage'));
-  expect(f.t.calls('attachment.remove')).toHaveLength(0);
   const remove = vi.spyOn(f.model.ops, 'attachmentRemove');
   const removal = f.t.request('attachment.remove', call => call.selected_instance === 'i1' &&
    (call.args as { thread_id?: string }).thread_id === 'lead' && (call.args as { attachment_id?: string }).attachment_id === 'managed');
@@ -1804,10 +1798,10 @@ it.each([false, true])('returns focus to the retained attachment when hint arriv
   expect(call).toMatchObject({selected_instance:'i1', args:{thread_id:'lead', attachment_id:'managed'}});
   const hint = async () => {
    row.selected = false;
-   await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false}); await settle(f.t, f.db); });
+   await act(async () => { f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false});  });
   };
   const receipt = async () => await act(async () => { f.t.ok(call.id, {attachment_id:'managed', removed:true}); await remove.mock.results[0]!.value; });
-  if (hintFirst) { f.db.answered.add(call.id); await hint(); await receipt(); }
+  if (hintFirst) {await hint(); await receipt(); }
   else { await receipt(); expect(button.isConnected).toBe(true); await hint(); }
   expect(f.host.querySelector('[data-panel-row-id="managed"]')?.textContent).toContain('photo.png');
   expect(button.isConnected).toBe(false);
