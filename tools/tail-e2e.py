@@ -19,7 +19,7 @@ spec.loader.exec_module(isolated_owner)
 
 
 @contextmanager
-def provider(deadline):
+def provider(deadline, tool_preview_repro=False):
     def await_gate(event):
         return monotonic() < deadline and event.wait(max(0, deadline - monotonic()))
 
@@ -109,7 +109,8 @@ def provider(deadline):
                 if not await_gate(release[name]):
                     self.send_error(504, 'Tail run watchdog expired')
                     return
-            if marker == 'shell start' and not shell_called.is_set():
+            preview_tool = tool_preview_repro and marker == 'stream send' and not shell_called.is_set()
+            if (marker == 'shell start' or preview_tool) and not shell_called.is_set():
                 shell_called.set()
                 output = dict(type='function_call', status='completed', call_id='tail-e2e-shell', name='shell',
                               arguments=json.dumps({'command': f'curl -fsS --noproxy "*" {shlex.quote(origin + "/fixture-shell")}' }))
@@ -125,7 +126,10 @@ def provider(deadline):
             def sse(event):
                 return f'data: {json.dumps(event)}\n\n'.encode()
 
-            if marker == 'stream send':
+            if preview_tool:
+                preview = sse(dict(type='response.output_text.delta', delta='e2e stream '))
+                self.send(sse(response), 'text/event-stream', preview=preview)
+            elif marker == 'stream send':
                 preview = sse(dict(type='response.output_text.delta', delta='e2e stream '))
                 final_delta = sse(dict(type='response.output_text.delta', delta='answer'))
                 self.send(final_delta + sse(response), 'text/event-stream', preview=preview)
@@ -148,12 +152,13 @@ def provider(deadline):
             thread.join()
 
 
-def run_driver(command, url, deadline):
+def run_driver(command, url, deadline, tool_preview_repro=False):
     # Node, Chrome, and the driver's other children share a private process group.
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError('Tail run watchdog expired before driver startup')
-    with subprocess.Popen([*command, str(int(remaining * 1000))], stdin=subprocess.PIPE,
+    mode = ["--tool-preview-repro"] if tool_preview_repro else []
+    with subprocess.Popen([*command, str(int(remaining * 1000)), *mode], stdin=subprocess.PIPE,
                           text=True, start_new_session=True) as process:
         try:
             process.communicate(input=url, timeout=max(0, deadline - monotonic()))
@@ -172,17 +177,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('core', 'studio', 'chrome'):
         parser.add_argument(f'--{name}', required=True, type=Path)
+    parser.add_argument('--tool-preview-repro', action='store_true', help='reproduce Studio #469 on IPC 112')
     args = parser.parse_args()
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
     deadline = monotonic() + 180
-    with provider(deadline) as (fixture, release_gates), isolated_owner.isolated_pair(
+    with provider(deadline, args.tool_preview_repro) as (fixture, release_gates), isolated_owner.isolated_pair(
         core, studio, fixture + '/v1', model='mock', deadline=deadline,
     ) as (_, _, url, root, _):
         # No live profile/API keys or proxy config: only the disposable pair and fixture URLs.
         driver = Path(__file__).with_suffix('.mjs').resolve()
 
         try:
-            status = run_driver(['node', driver, root / 'chrome', fixture, chrome, core, root], url, deadline)
+            status = run_driver(['node', driver, root / 'chrome', fixture, chrome, core, root], url, deadline, args.tool_preview_repro)
         finally:
             release_gates()
         if status:

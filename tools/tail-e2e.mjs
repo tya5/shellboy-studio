@@ -9,7 +9,7 @@ import { EventEmitter, once } from 'node:events';
 import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
-const [profile, control, chromeBin, core, scratch, budget] = process.argv.slice(2);
+const [profile, control, chromeBin, core, scratch, budget, mode] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
 const watchdog = AbortSignal.timeout(Number(budget));
 const events = new EventEmitter();
@@ -357,7 +357,8 @@ try {
     throw error;
   }
   let idleAnswer;
-  for (const scenario of ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
+  const toolPreviewRepro = mode === '--tool-preview-repro';
+  for (const scenario of toolPreviewRepro ? ['stream'] : ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     enter(`${scenario}: prepare and send`);
     const message = `e2e ${scenario} send`;
     const answer = `e2e ${scenario} answer`;
@@ -452,6 +453,17 @@ try {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
     }
+    if (toolPreviewRepro) {
+      enter('stream: observe tool-only settlement without the streamed text');
+      await fixture('/wait-entered/shell');
+      await browserValue(`(${observeDom})(() => {
+        const tools = [...document.querySelectorAll('summary')].some(row =>
+          (row.getAttribute('aria-label') ?? '').split(' · ').includes('Work: 1 tool'));
+        return tools && !(${readState})().some(row => row.text === 'e2e stream');
+      })`, true);
+      console.log('REPRODUCED: streamed Writing row vanished when the tool count reached one');
+      await fixture('/release/shell', 'POST');
+    }
     enter(`${scenario}: receive saved History`);
     const saved = await savedPath(receipt);
     if (scenario === 'idle') idleAnswer = saved.answer;
@@ -459,7 +471,7 @@ try {
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     enter(`${scenario}: render exact saved nodes live`);
     const live = await published();
-    if (scenario === 'stream') {
+    if (scenario === 'stream' && !toolPreviewRepro) {
       assert.equal(saved.source, 'image', 'the held send must adopt from the committed History image');
       assert.equal(historyReadCount, readsBeforeRelease, 'covered adoption must not send a History window request');
     }
