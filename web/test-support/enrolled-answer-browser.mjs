@@ -139,9 +139,9 @@ try {
     assert.equal(exact.reply.state, "replied");
     assert(exact.reply.node_id);
     assert.equal(a.call("message", "get", "--message", a.id.question).reply.state, "pending");
-    assert(disabled(find(inbox(await tree()), "button", "Send answer")));
-    await button("Refresh");
-    await wait("saved question leaves the pending list", nodes => !find(inbox(nodes), "button", question(first)) && find(inbox(nodes), "button", question(second)));
+    await wait("saved question and editor leave without Refresh", nodes =>
+      !find(inbox(nodes), "button", question(first)) && !editor(nodes) && find(inbox(nodes), "button", question(second)));
+    await status("Answer not confirmed", nodes => outcome(nodes, first));
     await button(question(second));
     await enter("Second answer from laptop");
     const toggleInbox = () => click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
@@ -167,7 +167,6 @@ try {
     await button("Send answer");
     await status("Answer not confirmed", nodes => outcome(nodes, second));
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
-    await button("Refresh");
     await status("Sign-in needed");
     const retired = nodes => within(nodes, find(inbox(nodes), "region", `Previous enrollment on ${endpoint}`));
     const verify = `Verify the answer on ${endpoint} from the previous enrollment.`;
