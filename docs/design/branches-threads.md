@@ -22,7 +22,7 @@ The approved mock is `web/designs/console/mocks/branches.tsx` on `wip/studio-bra
 
 - While the Active discovery walk revalidates, keep its accepted membership and completeness. A settled partial walk marks the All heading with `!`; starting or restarting a walk does not change the mark. Exact row reads continue independently.
 
-- An open Conversation header takes summary fields from the canonical row. A joined owner-fenced image updates that row without another exact lookup; an older exact reply cannot replace it. The independent Thread detail read qualifies detail-only fields. A joined image with the same saved `detail_revision` as the current detail read does not invalidate it. A moved or unqualified revision and owner configuration changes still require a detail read. Other derived projections keep their own reads.
+- An open Conversation header takes summary fields from the canonical row. A joined owner-fenced image updates that row without another exact lookup; an older exact reply cannot replace it. Thread Settings takes its title and working directory from the same canonical row when present. The saved `detail_revision` describes Thread-only settings, not Run or Turn identity, effective defaults, or the whole detail response. The independent Thread detail read remains authoritative for its derived fields; configuration changes still refresh effective details.
 
 - An abandoned automatic body read releases its attempt for the next qualified demand of that same newest History node. Body cleanup itself is not demand; it does not start another read.
 
