@@ -44,7 +44,7 @@ async function mounted(detachInitially = true, nodes: readonly HistoryItem[] = r
   });
   const close = () => { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); };
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, scheduler));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const detach = () => {

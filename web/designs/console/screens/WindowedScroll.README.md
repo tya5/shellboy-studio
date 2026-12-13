@@ -23,5 +23,5 @@ current cut in display order and chooses the first mounted row whose native
 rectangle intersects the scrollport, including overscan rows. It measures
 the signed offset from those rectangles. A keyed mount gap supplies no row
 measurements; ordinal measurements only run on the ordinal surface. The
-transaction uses one native writer for both the keyed and ordinal surfaces. The older ordinal-only path
+transaction uses one native writer and the keyed planner for all accepted History. The older ordinal-only path
 is selected explicitly, never as a fallback during a keyed mount gap.

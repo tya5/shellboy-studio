@@ -9,7 +9,6 @@ import { activityStatus, type ArtifactObservation, type AttachmentSection, type 
 import { panelDecisions } from "../../../ui-core/src/panel-decisions";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart } from "./inspector-layout";
 import { MetricRow } from "../system/components";
-import { CAPABILITY_HISTORY_WINDOW_PLACEMENT } from "../../../data/src/store";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
 import { useThreadSettingsDestination } from "./thread-settings-destination";
 import { Instructions } from "./Instructions";
@@ -1539,22 +1538,10 @@ function useInspectorAutomation(context: ThreadContext) {
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
-  const placed = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT);
-  const [boundary, setBoundary] = useState<{ attempt: string; ordinal: number } | undefined>();
-  useEffect(() => {
-    if (placed) return;
-    let attempt: string | undefined;
-    return effect(() => {
-      const next = handle.handoff.value[0]?.attemptId;
-      if (next === attempt) return;
-      attempt = next;
-      setBoundary(next === undefined ? undefined : { attempt: next, ordinal: win?.total ?? 0 });
-    });
-  }, [handle, win, placed]);
   return <ConversationHistoryView t={t} history={!model.historySupported ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} live={null} renderRow={() => <></>}
+    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={placed ? undefined : boundary?.ordinal} /></>,
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} /></>,
   }} />;
 }
 

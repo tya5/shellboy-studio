@@ -1,27 +1,3 @@
-import { initialScrollIntent, observeScroll, recordScrollPosition, scrollGesture } from "../../../ui-core/src/scroll-intent";
-
-/** Bind numeric intent to the Console scroller. */
-export class ScrollIntent {
-  private intent = initialScrollIntent;
-
-  get following(): boolean { return this.intent.following; }
-  set following(following: boolean) { this.intent = { ...this.intent, following }; }
-
-  measure(box: HTMLElement): void { this.intent = recordScrollPosition(this.intent, box); }
-
-  touchStart(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-start", y }); }
-  touchMove(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-move", y }); }
-  key(key: string): void { this.upward(["PageUp", "Home", "ArrowUp"].includes(key)); }
-  wheel(deltaY: number): void { this.upward(deltaY < 0); }
-  private upward(upward: boolean): void { this.intent = scrollGesture(this.intent, { kind: "upward", upward }); }
-
-  observe(box: HTMLElement, onUserMove: () => void): void {
-    const { state, moved } = observeScroll(this.intent, box);
-    this.intent = state;
-    if (moved) onUserMove();
-  }
-}
-
 /** Capture a tool heading before its details change, then restore its viewport position. */
 export interface HeadingCorrection {
   readonly identity: object;
@@ -42,16 +18,10 @@ export class HeadingAnchor {
   }
   consume(plan: HeadingCorrection): boolean {
     if (this.saved?.identity !== plan.identity || !this.saved.heading.isConnected) return false;
-    this.saved = undefined;
+    this.clear();
     return true;
   }
   clear(): void { this.saved = undefined; }
-  /** Compatibility for the legacy writer; generation-aware sync uses peek/consume. */
-  correction(): number | undefined {
-    const saved = this.saved;
-    this.saved = undefined;
-    return saved?.heading.isConnected ? saved.heading.getBoundingClientRect().top - saved.top : undefined;
-  }
 }
 
 /** A measured DOM anchor survives regrouping when an adjacent window extends a tool run. */
@@ -126,8 +96,7 @@ type CanonicalAnchor = { key: string; offset: number; epoch: number; capability:
 
 export class ReadingAnchor {
   private canonical: CanonicalAnchor | undefined;
-  private saved: { node: string; step?: string; members: string[]; offset: number } | undefined;
-  capture(box: HTMLElement, context?: ReadingContext, preserveReadingPoint = false): void {
+  capture(box: HTMLElement, context: ReadingContext, preserveReadingPoint = false): void {
     const anchor = this.canonical;
     // A layout clamp or a programmatic scroll echo is not a new reading position.
     if (preserveReadingPoint && anchor && context?.isCurrent() && context.epoch === anchor.epoch && context.capability === anchor.capability) {
@@ -138,7 +107,6 @@ export class ReadingAnchor {
     }
     this.canonical = undefined;
     if (box.querySelector('.conversation-items')) {
-      this.saved = undefined;
       if (!context?.isCurrent() || context.revision === undefined) return;
       const items = readingItems(box, context);
       if (!items) return;
@@ -165,17 +133,8 @@ export class ReadingAnchor {
       }
       return;
     }
-    const top = box.getBoundingClientRect().top;
-    const row = [...box.querySelectorAll<HTMLElement>(".vrow[data-node]")]
-      .find((el) => el.getBoundingClientRect().bottom > top && el.getBoundingClientRect().height > 0);
-    if (!row) { this.saved = undefined; return; }
-    const step = [...row.querySelectorAll<HTMLElement>("[data-scroll-key]")]
-      .find((el) => el.getBoundingClientRect().bottom > top);
-    this.saved = { node: row.dataset.node!, step: step?.dataset.scrollKey,
-      members: JSON.parse(row.dataset.members ?? "[]") as string[],
-      offset: (step ?? row).getBoundingClientRect().top - top };
   }
-  correction(box: HTMLElement, context?: ReadingContext): number | undefined {
+  correction(box: HTMLElement, context: ReadingContext): number | undefined {
     const canonical = this.canonical;
     if (canonical) {
       if (!context?.isCurrent() || context.revision === undefined || context.epoch !== canonical.epoch || context.capability !== canonical.capability) return;
@@ -217,15 +176,5 @@ export class ReadingAnchor {
       const delta = rect.top - box.getBoundingClientRect().top - canonical.offset;
       return context.isCurrent() ? delta : undefined;
     }
-    const saved = this.saved;
-    if (!saved) return;
-    const rows = [...box.querySelectorAll<HTMLElement>(".vrow[data-node]")];
-    const step = saved.step === undefined ? undefined : [...box.querySelectorAll<HTMLElement>("[data-scroll-key]")]
-      .find((el) => el.dataset.scrollKey === saved.step);
-    const members = new Set(saved.members);
-    const row = rows.find((el) => el.dataset.node === saved.node) ?? (members.size ? rows.find((el) =>
-      (JSON.parse(el.dataset.members ?? "[]") as string[]).some((member) => members.has(member))) : undefined);
-    const element = step ?? row;
-    if (element) return element.getBoundingClientRect().top - box.getBoundingClientRect().top - saved.offset;
   }
 }

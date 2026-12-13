@@ -20,9 +20,14 @@ and `../development/scroll-verification.md` for reproducible evidence and limits
   origin is measured relative to the scroll box; captions, notices, padding and
   edge indicators are not mistaken for conversation row heights. Row-space
   scrollTop can be negative when the first row is below a caption.
-- Native scroll anchoring stays disabled. Application corrections use
-  `ScrollIntent.program`, which records the browser's clamped result. There is
-  no second live-message scroll writer.
+- Native scroll anchoring stays disabled. The keyed planner owns position,
+  anchor and follow, including while its rows have not mounted. Its
+  `WindowedScroll` transaction is the only native History writer. It clamps the
+  target and skips writes within one device pixel, then records the browser's
+  achieved position as the native observation baseline. A repeated notification
+  of that position is not user intent. Explicit reveal owns its transaction
+  even when already visible. `check-viewport-writer.mjs` enforces the writer
+  boundary across the view source trees.
 
 ## Reading and following
 

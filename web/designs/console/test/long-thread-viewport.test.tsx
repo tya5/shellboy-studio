@@ -35,7 +35,7 @@ it.each([20, 4_000])('mounts and observes only the viewport plus overscan for %i
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const rows = () => Array.from(host.querySelectorAll('[data-viewport-key]'));
     expect(win.acceptedView.peek().rows).toHaveLength(Math.min(count, 100));
@@ -102,7 +102,7 @@ it('keeps the mounted reading row and its position when Load Earlier prepends ro
     return { top, bottom: top + h, height: h } as DOMRect;
   });
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     await act(async () => {
@@ -165,7 +165,7 @@ it('restores the mounted reading row after a passive resize temporarily makes th
   document.body.append(host);
   try {
     await act(async () => render(<SchedulerContext.Provider value={clock.scheduler}>
-      <WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+      <WindowedScroll model={f.model} win={win}
         renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>
     </SchedulerContext.Provider>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
@@ -231,7 +231,7 @@ it('mounts only a slice of a single expanded Work group', async () => {
   document.body.append(host);
   try {
     expect(win.acceptedView.peek().displayPlan?.workGroups.map(group => group.memberKeys.length)).toEqual([80]);
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const details = host.querySelector<HTMLDetailsElement>('details[data-work-group]')!;
     expect(details.open).toBe(false);
@@ -284,7 +284,7 @@ it.each(['model', 'tool', 'both'] as const)('keeps the measured conversation ste
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const stream = (offset: number, text: string) => f.t.push({t: 'live', thread_id: 'lead', attempt_id: 'fixture', gap: false,
       deltas: [{offset, reasoning: false, text}]});
@@ -373,7 +373,7 @@ it.each(['following', 'anchored'] as const)('keeps an open Work group when new r
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     const box = host.querySelector<HTMLElement>('.scroll')!;
     const extent = () => [...host.querySelectorAll<HTMLElement>('.vspace [aria-hidden="true"][style]')]
@@ -448,7 +448,7 @@ it('updates the mounted suffix after a measured compaction cut at the same scrol
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host, clock.scheduler));
     const summary = {node_id: 'summary', kind: 'summary' as const, items: [{kind: 'text' as const, item_identity: 'summary', text: 'Trimmed prefix', text_complete: true}]};
     await act(async () => f.publish({nodes: [summary, ...suffix]}));
@@ -488,7 +488,7 @@ it('settles Working from the same accepted History cut without a fresh Thread en
   const host = document.createElement('div');
   document.body.append(host);
   try {
-    await act(async () => render(<WindowedScroll model={f.model} win={win} live={null} renderRow={() => <div/>}
+    await act(async () => render(<WindowedScroll model={f.model} win={win}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/>, host));
     f.db.details.lead = {...f.db.details.lead!, last_end_message: {turn_id: 'current', node_id: 'answer'}};
     const observe = async (ids: string[]) => {
@@ -546,7 +546,7 @@ it.each([
   } });
   function DelayedWorkView() {
     const reader = f.model.longReader.value;
-    return reader ? <WindowedScroll model={f.model} win={reader} live={null} renderRow={() => <div/>}
+    return reader ? <WindowedScroll model={f.model} win={reader}
       renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot}/>}/> : null;
   }
   const host = document.createElement('div');

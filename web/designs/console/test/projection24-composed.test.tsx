@@ -180,7 +180,7 @@ it('SavedWindowContent preserves accepted beginning cohort through empty saved p
 it('WindowedScroll preserves accepted cohort across real revision publication',async()=>{
  const f=await beginningCohort(),reader=f.model.longReader.peek()!;const generations:number[]=[];
  const view=(snapshot:import('../../../ui-core/src/window').WindowAcceptedSnapshot)=>{generations.push(snapshot.generation);return <SavedWindowContent model={f.model} snapshot={snapshot}/>;};
- try{await act(async()=>render(<WindowedScroll model={f.model} win={reader} renderRow={()=><div/>} live={null} renderAcceptedView={view}/>,host));
+ try{await act(async()=>render(<WindowedScroll model={f.model} win={reader} renderAcceptedView={view}/>,host));
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);
   await act(async()=>{await f.publish({nodes:[{node_id:'note-1',kind:'event'},{node_id:'note-2',kind:'event'}]});});
   expect(host.querySelectorAll('[data-pending-own-message]')).toHaveLength(2);expect(generations.length).toBeGreaterThan(1);

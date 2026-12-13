@@ -8,7 +8,9 @@ describe("tool heading anchor", () => {
     const anchor = new HeadingAnchor();
     anchor.capture(heading);
     top = 175;
-    expect(anchor.correction()).toBe(35);
-    expect(anchor.correction()).toBeUndefined();
+    const plan = anchor.peek()!;
+    expect(plan.delta).toBe(35);
+    expect(anchor.consume(plan)).toBe(true);
+    expect(anchor.peek()).toBeUndefined();
   });
 });
