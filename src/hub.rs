@@ -498,11 +498,15 @@ impl Hub {
             })
         };
         let (from, previous) = match &pending.summaries {
-            Some(page) if !incoming.coverage_lost && !page.coverage_lost && page.to == incoming.from => {
+            Some(page)
+                if !incoming.coverage_lost && !page.coverage_lost && page.to == incoming.from =>
+            {
                 (&page.from, page.changes.as_slice())
             }
             Some(page) => return lost(&page.from),
-            None if pending.threads.is_empty() && incoming.coverage_lost => return lost(&incoming.from),
+            None if pending.threads.is_empty() && incoming.coverage_lost => {
+                return lost(&incoming.from);
+            }
             None if pending.threads.is_empty() => (&incoming.from, &[][..]),
             // A keyed hint without a fence cannot be ordered by this page.
             None => return None,
