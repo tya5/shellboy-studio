@@ -55,3 +55,5 @@ boxes for absent, one-digit, capped, and lower-bound counts. [VS Code's
 activity badge](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/parts/compositeBar/media/compositebar.css)
 is a reference for an icon overlay; the exact Studio placement and format
 are the established contract above.
+
+The compact badge formatter is shared with other capped badges; the rail keeps its full count.

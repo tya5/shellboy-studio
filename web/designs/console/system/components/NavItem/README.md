@@ -30,3 +30,5 @@ Modified or non-primary gestures retain native link behavior and do not dismiss
 the current drawer. The callback does not perform navigation.
 
 The expanded link reserves its count lane before a count exists; compact navigation retains its existing overlay.
+
+Compact count badges show `9+` for ten or more rather than clipping digits.

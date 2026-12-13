@@ -20,3 +20,5 @@ The visible count and filter icon use [Icon alignment](../Icon/README.md).
 The active-filter count uses a trailing overlay on the fixed-size trigger; its accessible name still carries the full count.
 
 Styles: style.css in this directory.
+
+Compact count badges show `9+` for ten or more rather than clipping digits.

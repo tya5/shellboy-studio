@@ -1,3 +1,4 @@
+import { CountBadge } from "../StableValue";
 import "./style.css";
 import { effect } from "@preact/signals-core";
 import type { ShellboyData } from "../../../../../data/src";
@@ -40,6 +41,6 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
     event.preventDefault();
     if (!open) { setMethod("keyboard"); setOpen(true); }
   }} onClick={e => { setMethod(e.detail === 0 ? "keyboard" : "pointer"); setOpen(!open); }}>
-    <Icon role="sidebar.filter" size="small" />{count > 0 && <span class="filter-menu-count" aria-hidden="true">{count}</span>}
+    <Icon role="sidebar.filter" size="small" /><CountBadge count={count} className="filter-menu-count" />
   </Button><Menu open={open} anchor={trigger.current} returnFocusTo={trigger.current} openMethod={method} id={`${id}-filters`} labelledBy={`${id}-trigger`} entries={items} onClose={() => setOpen(false)} /></>;
 }

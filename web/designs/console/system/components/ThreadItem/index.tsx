@@ -1,3 +1,4 @@
+import { CountBadge } from "../StableValue";
 import { useShellExtent } from "../../shell-extent";
 import { formatNumber, isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";
@@ -33,7 +34,7 @@ export function ThreadItem(props: { href: string; linkId?: string; shellLeading?
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault(); props.childrenFold.onToggle(event.key === "ArrowRight");
     }
-  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}<span class="thread-item-pending" aria-hidden="true">{pendingNumeral ? <span class="count">{pendingNumeral}</span> : null}</span></a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ThreadListRow>;
+  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}<span class="thread-item-pending" aria-hidden="true"><CountBadge count={props.pendingExact === false && props.pending > 0 ? `${props.pending}+` : props.pending} /></span></a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ThreadListRow>;
   if (!props.treePosition) return link;
   return <div class="thread-tree-item" id={`${props.linkId}-item`} role="treeitem" tabIndex={-1} aria-labelledby={props.linkId}
     aria-level={props.depth + 1} aria-expanded={props.childrenFold?.open} aria-current={props.current ? "true" : undefined}

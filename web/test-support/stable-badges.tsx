@@ -30,6 +30,15 @@ const items: readonly PanelTabItem[] = [
   { id: "thread", label: "Thread", icon: "panel.awaiting_reply" },
 ];
 const box = (node: Element) => { const { x, y, width, height } = node.getBoundingClientRect(); return [x, y, width, height]; };
+const countText = (node: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const text = range.getBoundingClientRect();
+  const bounds = node.getBoundingClientRect();
+  const style = getComputedStyle(node);
+  const fits = text.left >= bounds.left && text.right <= bounds.right && node.scrollWidth <= node.clientWidth;
+  return { text: node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
+};
 const t = translator("en");
 const noop = () => {};
 const fold = { open: false, show: "Show", hide: "Hide", showLabel: "Show Threads", hideLabel: "Hide Threads", onToggle: noop };
@@ -66,7 +75,7 @@ Object.assign(window, {
         fitWidths: Array.from(measure, node => box(node)[2]), mode: tabs.getAttribute("data-labels"),
         badges: Array.from(tabs.querySelectorAll('[role="tab"]')).slice(0, 2).map(tab => {
           const visible = [...tab.querySelectorAll(".panel-tab-count")].find(node => node.getBoundingClientRect().height > 0);
-          return { count: visible?.textContent ?? null, badge: visible && box(visible), icon: box(tab.querySelector("svg")!), tab: box(tab), labelShown: tab.querySelector('.panel-tab-label')!.getBoundingClientRect().width > 0 };
+          return { count: visible?.textContent ?? null, textLayout: visible && countText(visible), badge: visible && box(visible), icon: box(tab.querySelector("svg")!), tab: box(tab), labelShown: tab.querySelector('.panel-tab-label')!.getBoundingClientRect().width > 0 };
         }) };
     };
     const immediate = sample();
@@ -103,9 +112,15 @@ Object.assign(window, {
       band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
-    return Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
+    const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
       return [name, [box(group), ...list.map(selector => box(group.querySelector(selector)!))]];
     }), ['below', box(root.querySelector('p')!)]]);
+    const badges = Object.fromEntries(["nav", "thread", "filter"].map(name => {
+      const node = root.querySelector(`[data-case="${name}"] [data-count-badge]`);
+      return [name, node ? countText(node) : null];
+    }));
+    const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(countText);
+    return { boxes, badges, counts };
   },
 });

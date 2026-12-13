@@ -1,2 +1,2 @@
 .filter-menu-trigger{position:relative}
-.filter-menu-count{position:absolute;inset-block-start:0;inset-inline-end:0;max-inline-size:var(--size-stable-count);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:var(--type-caption);font-variant-numeric:tabular-nums;pointer-events:none}
+.filter-menu-count{position:absolute;inset-block-start:0;inset-inline-end:0;max-inline-size:var(--size-stable-count);white-space:nowrap;font:var(--type-caption);font-variant-numeric:tabular-nums;pointer-events:none}

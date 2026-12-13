@@ -25,8 +25,7 @@ function draw(model: AppModel) {
 const questions = (n: number, thread = "lead") => Array.from({ length: n }, (_, i) => pendingReply(`q${String(i).padStart(2, "0")}`, thread, { kind: "name", name: "human" }, `Question ${i}`));
 const buttons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")];
 const rows = (el: HTMLElement) => recipients(el).flatMap(group => buttons(group).filter(b => /Question \d+|Far question/.test(b.textContent ?? "")));
-const badge = (el: HTMLElement) => [...el.querySelectorAll<HTMLAnchorElement>("a[href='#/inbox']")]
-  .map(link => link.textContent?.match(/(\d+\+?)\s*$/)?.[1]).find(count => count !== undefined);
+const badge = (el: HTMLElement) => el.querySelector("a[href='#/inbox'] [data-count-badge]");
 const moreButton = (el: HTMLElement, model: AppModel) => [...el.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === model.t.value("inbox.more"));
 const humanReads = (calls: { command: string; args?: unknown }[]) => calls.filter(c => c.command === "message.list" && (c.args as { to?: string }).to === "human");
 
@@ -36,11 +35,13 @@ it("Show more keeps the earlier questions and the badge marks the loaded count a
     const el = draw(model);
     await act(async () => { await settle(t, db); });
     expect(rows(el).length).toBeLessThan(20);
-    expect(badge(el)).toBe(`${rows(el).length}+`);
+    expect(badge(el)?.textContent).toBe("9+");
+    expect(badge(el)?.getAttribute("title")).toBe(`${rows(el).length}+`);
     expect(countShown(region(el, "You")!, "20")).toBe(true);
     await act(async () => { moreButton(el, model)!.click(); await settle(t, db); });
     expect(rows(el).map(r => r.textContent?.match(/Question \d+/)?.[0])).toEqual(questions(20).map(q => q.excerpt));
-    expect(badge(el)).toBe("20");
+    expect(badge(el)?.textContent).toBe("9+");
+    expect(badge(el)?.getAttribute("title")).toBe("20");
     expect(moreButton(el, model)).toBeUndefined();
   } finally { model.dispose(); }
 });

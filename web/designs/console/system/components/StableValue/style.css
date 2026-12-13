@@ -1,4 +1,4 @@
 [data-stable-value]{box-sizing:border-box;display:block;flex:none;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
-[data-stable-value="count"]{inline-size:var(--size-stable-count);text-align:end}
+[data-stable-value="count"]{inline-size:var(--size-stable-count);text-align:end;text-overflow:clip}
 [data-stable-value="status"]{inline-size:var(--size-stable-status)}
 [data-stable-value="elapsed"]{inline-size:var(--size-stable-elapsed);text-align:end}

@@ -55,8 +55,9 @@ try {
           assert.deepEqual(state.immediate.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes at publication`);
           assert.deepEqual(state.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes`);
           assert.deepEqual(state.fitWidths, absent.fitWidths, `${name} ${mode} badge affected the observed fit inputs`);
-          for (const { count, badge, icon, tab, labelShown } of state.badges) {
+          for (const { count, textLayout, badge, icon, tab, labelShown } of state.badges) {
             assert.equal(count, expected);
+            assert(textLayout.fits && !textLayout.ellipsis, `${name} tab ${source} clips count text`);
             if (source === 1) assert.equal(badge[2], badge[3]);
             if (labelShown) {
               assert.equal(badge[0] + badge[2], tab[0] + tab[2]);
@@ -72,9 +73,16 @@ try {
         }
       }
       const baseline = await evaluate('otherSlots()');
-      for (const [value, longStatus] of [[1, false], [99, false], ['999+', false], ['999+', true]]) {
-        const boxes = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus})`);
-        for (const [component, expected] of Object.entries(baseline)) assert.deepEqual(boxes[component], expected, `${name} ${component} ${value} (${longStatus}) moved sibling boxes`);
+      assert.deepEqual(baseline.badges, { nav: null, thread: null, filter: null });
+      for (const [value, longStatus, badgeText] of [[1, false, '1'], ['2+', false, '2+'], [99, false, '9+'], ['999+', false, '9+'], ['999+', true, '9+']]) {
+        const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus})`);
+        for (const [component, expected] of Object.entries(baseline.boxes)) assert.deepEqual(state.boxes[component], expected, `${name} ${component} ${value} (${longStatus}) moved sibling boxes`);
+        for (const [component, count] of Object.entries(state.badges)) {
+          assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
+          assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
+        }
+        assert(state.counts.length > 0);
+        for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${count.text} clips count text`);
       }
     }
     if (out) {
