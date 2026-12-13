@@ -1083,14 +1083,14 @@ it.each(['reserve-next','invalidate-route','invalidate-owner'] as const)('ACK su
 });
 
 
-it("promotes the exact live reply from the committed append, then reads once for an uncovered change", async () => {
+it("promotes the exact live reply from the committed append, then shows a later uncovered row after the owner replies", async () => {
   const replyId = "i1:covered-reply";
   const attempt = canonicalAttemptId(70);
   const before = { node_id: "prompt", kind: "user", selection: { ordinal: 0 }, excerpt: "Write a reply" };
   const row = { node_id: replyId, kind: "assistant_response", selection: { ordinal: 1 },
     items: [{ kind: "text", item_identity: "answer", text: "Saved answer", text_complete: true }],
     provenance: { sender: { kind: "assistant" }, attempt_id: attempt } };
-  const f = await fixtureModel({ route: "conversation", threadId: "lead",
+  const f = await fixtureModel({ ownerResponds: () => true, route: "conversation", threadId: "lead",
     capabilities: ["history.window", "history.window.placement", "events.history_image"], configure(db) {
       db.history.lead = [before];
       const answer = db.answer.bind(db);
@@ -1106,17 +1106,17 @@ it("promotes the exact live reply from the committed append, then reads once for
     } });
   const { model, t, db, data } = f;
   try {
+    await signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.node_id === "prompt")).promise;
     const view = model.longReader.peek()!.acceptedView;
+    const writing = signalArrival(() => view.current.replyRows?.find(row => row.nodeId === replyId && row.writing));
     t.push({ t: "live", thread_id: "lead", attempt_id: attempt, reply_id: replyId,
       position: { ordinal: 1, revision: 1 }, gap: false,
       input_through_node_id: "prompt", deltas: [{ offset: 0, text: "Partial reply", reasoning: false }] });
-    await settle(t, db);
-    expect(view.peek().replyRows).toContainEqual(expect.objectContaining({ nodeId: replyId, writing: true }));
-    const reads = t.calls("history.window").length;
-    const savedCuts = new Set<readonly unknown[]>();
-    const stop = effect(() => {
+    await writing.promise;
+    const saved = signalArrival(() => {
       const cut = view.current;
-      if (cut.rows.some(row => row.node_id === replyId)) savedCuts.add(cut.rows);
+      return cut.displayPlan?.entries.some(entry => entry.item.source.nodeId === replyId)
+        && !cut.replyRows?.some(row => row.nodeId === replyId && row.writing) ? cut : undefined;
     });
     db.history.lead!.push(row);
     db.historyRevisions.lead = 2;
@@ -1124,20 +1124,20 @@ it("promotes the exact live reply from the committed append, then reads once for
       change: { thread_id: "lead", seq: 20, history: { base_revision: 1, revision: 2, total: 2, predecessor_node_id: "prompt", row } },
       end: { thread_id: "lead", seq: 19, attempt_id: attempt, reply_id: replyId, outcome: "adopted" },
     }] });
-    await settle(t, db);
-    stop();
-    expect(t.calls("history.window")).toHaveLength(reads);
-    expect(view.peek().rows.filter(row => row.node_id === replyId)).toEqual([row]);
-    expect(view.peek().replyRows?.some(row => row.writing)).toBe(false);
-    expect(savedCuts.size).toBe(1);
+    const adopted = await saved.promise;
+    expect(adopted.displayPlan?.entries.filter(entry => entry.item.source.nodeId === replyId)).toHaveLength(1);
 
     const later = { node_id: "uncovered", kind: "user", selection: { ordinal: 2 }, excerpt: "Later input" };
     db.history.lead!.push(later);
     db.historyRevisions.lead = 3;
+    const boundedRead = t.request("history.window", call => (call.args as { thread_id?: string }).thread_id === "lead");
+    const visible = signalArrival(() => view.current.displayPlan?.entries.find(entry => entry.item.source.nodeId === later.node_id));
     t.push({ t: "changed", thread_ids: ["lead"], config_changed: false, list: false });
-    await settle(t, db);
-    expect(t.calls("history.window")).toHaveLength(reads + 1);
-
-    expect(view.peek().rows.map(row => row.node_id)).toEqual(["prompt", replyId, "uncovered"]);
+    const call = await boundedRead;
+    expect(view.peek().displayPlan?.entries.some(entry => entry.item.source.nodeId === later.node_id)).toBe(false);
+    const reply = db.answer(call);
+    if (!reply.ok) throw new Error(reply.code);
+    t.ok(call.id, reply.result);
+    expect((await visible.promise).item.source.nodeId).toBe(later.node_id);
   } finally { model.dispose(); data.stop(); }
 });

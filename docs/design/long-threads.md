@@ -28,10 +28,13 @@ Thread's Conversation is open, and disposes it on leaving or switching Thread.
 
 With `events.history_image` (IPC 112), the same shared native wait asks for
 History only on exact watched Thread keys (up to Core's 64-key filter bound).
-The host forwards one pending page of offers to matching tabs, pairing a saved
-reply with its exact same-page adoption fact. An undrained change for the same
-key or a newer pending page can reduce an offer to its keyed hint; no replay is
-kept. Unwatch, resync and owner loss drop pending offers.
+The host keeps at most one pending offer per watched key in the existing
+coalescer, pairing a saved reply with its exact same-page adoption fact. An
+undrained change for the same key reduces its offer to a hint without affecting
+other keys. At delivery, offers spend the remaining space in the existing
+8,388,660-byte browser frame in Core page order. Keys whose offers do not fit
+still carry their plain hints. No replay is kept. Unwatch, resync and owner loss
+remove pending offers.
 
 An owner-qualified follow-tail window includes its snapshot cursor. The
 Conversation can extend that cut by one canonical row when the revision,

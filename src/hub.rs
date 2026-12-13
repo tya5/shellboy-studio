@@ -34,7 +34,7 @@ pub struct Pending {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
-    pub history: Option<HistoryOffer>,
+    pub history: BTreeMap<String, Arc<HistoryOffer>>,
     pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
@@ -259,14 +259,7 @@ impl Hub {
             let list_continues = session.list && list;
             session.list = list;
             let watch = &session.watch;
-            if session
-                .pending
-                .history
-                .as_ref()
-                .is_some_and(|offer| !watch.contains(&offer.change.thread_id))
-            {
-                session.pending.history = None;
-            }
+            session.pending.history.retain(|id, _| watch.contains(id));
             if !list_continues {
                 session.pending.threads.retain(|id| watch.contains(id));
                 session.pending.summaries = None;
@@ -304,7 +297,7 @@ impl Hub {
         session.pending.threads.clear();
         session.pending.output.clear();
         session.pending.summaries = None;
-        session.pending.history = None;
+        session.pending.history.clear();
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
     }
@@ -459,6 +452,7 @@ impl Hub {
         }: EventUpdate,
     ) {
         const MAX_PENDING_ENDS: usize = 256;
+        let history = history.map(Arc::new);
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
@@ -501,21 +495,15 @@ impl Hub {
                 }
                 // If an earlier change for this key is still pending, the tab
                 // can only requalify from the hint, not skip a change.
-                if session.pending.history.as_ref().is_some_and(|offer| {
-                    thread_ids
-                        .clone()
-                        .into_iter()
-                        .any(|id| id == offer.change.thread_id)
-                }) {
-                    session.pending.history = None;
-                }
-                if let Some(offer) = history.as_ref().filter(|offer| {
-                    let id = &offer.change.thread_id;
-                    session.watch.contains(id) && !session.pending.threads.contains(id)
-                }) {
-                    session.pending.history = Some(offer.clone());
-                }
                 for id in thread_ids.clone() {
+                    session.pending.history.remove(id);
+                    if let Some(offer) = history.as_ref().filter(|offer| {
+                        offer.change.thread_id == id
+                            && session.watch.contains(id)
+                            && !session.pending.threads.contains(id)
+                    }) {
+                        session.pending.history.insert(id.to_owned(), offer.clone());
+                    }
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
                     }
@@ -612,7 +600,7 @@ impl Hub {
         inner.live.clear();
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
-            session.pending.history = None;
+            session.pending.history.clear();
             session.pending.shell_placements.clear();
             session.pending.output.clear();
             session.live_seen.clear();
@@ -789,6 +777,64 @@ mod tests {
         let pending = hub.take(&tab).0;
         assert!(pending.summaries.is_none());
         assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
+    }
+
+    #[test]
+    fn pending_history_retains_each_watched_key_and_its_adoption() {
+        use serde_json::json;
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["a".into(), "b".into()], false)
+            .unwrap();
+        let offer = |id: &str, seq| {
+            HistoryOffer {
+            change: serde_json::from_value(json!({"thread_id":id,"seq":seq,"history":{
+                "base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
+                "row":{"node_id":id,"kind":"assistant_response","excerpt":"saved",
+                    "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
+                    "context":{"state":"completed"},"selection":{"thread_id":id,"ordinal":1,"current_cwd":"/"},
+                    "execution_count":0,"executions_truncated":false}
+            }})).unwrap(),
+            end: Some(serde_json::from_value(json!({
+                "thread_id":id,"attempt_id":id,"reply_id":id,"seq":seq - 1,"outcome":"adopted"
+            })).unwrap()),
+        }
+        };
+        let publish = |id: &str, history: Option<HistoryOffer>| {
+            let ends = history
+                .iter()
+                .filter_map(|offer| offer.end.clone())
+                .collect();
+            hub.apply_events(
+                None,
+                [id],
+                None,
+                ends,
+                EventUpdate {
+                    history,
+                    ..EventUpdate::default()
+                },
+            );
+        };
+        let a = offer("a", 2u64);
+        let b = offer("b", 4u64);
+        publish("a", Some(a.clone()));
+        publish("b", Some(b.clone()));
+        let pending = hub.take(&tab).0;
+        assert_eq!(
+            pending.history,
+            BTreeMap::from([
+                ("a".into(), Arc::new(a.clone())),
+                ("b".into(), Arc::new(b.clone()))
+            ])
+        );
+
+        publish("a", Some(a));
+        publish("b", Some(b.clone()));
+        publish("a", None);
+        let pending = hub.take(&tab).0;
+        assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
+        assert_eq!(pending.history, BTreeMap::from([("b".into(), Arc::new(b))]));
     }
 
     #[test]
