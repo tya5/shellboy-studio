@@ -95,6 +95,11 @@ try {
     }), "function () { this.click(); }");
     const button = name => click("button", name);
     const question = name => `${endpoint} ${name}`;
+    const pickSettled = name => click("button", question(name), nodes => {
+      const region = inbox(nodes);
+      const refresh = find(region, "button", "Refresh");
+      return refresh && !disabled(refresh) ? region : [];
+    });
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
     const status = (text, scope = inbox) => wait(text, nodes => find(scope(nodes), "StaticText", text));
     const editor = nodes => find(inbox(nodes), "textbox", `Answer to ${endpoint}`);
@@ -128,11 +133,7 @@ try {
       }`);
       await button("Refresh");
       await evalPage("window.enrolledCursorReady");
-      await click("button", question(name), nodes => {
-        const region = inbox(nodes);
-        const refresh = find(region, "button", "Refresh");
-        return refresh && !disabled(refresh) ? region : [];
-      });
+      await pickSettled(name);
     };
     const first = "Saved question B", second = "Saved question other B";
     await pickAfterEnrollment(first);
@@ -164,7 +165,7 @@ try {
     await wait("saved question and editor leave without Refresh", nodes =>
       !find(inbox(nodes), "button", question(first)) && !editor(nodes) && find(inbox(nodes), "button", question(second)));
     await status("Answer not confirmed", nodes => outcome(nodes, first));
-    await button(question(second));
+    await pickSettled(second);
     await enter("Second answer from laptop");
     const toggleInbox = () => click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
     await toggleInbox();
