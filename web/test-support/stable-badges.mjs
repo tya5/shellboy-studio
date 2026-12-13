@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { build, preview } from 'vite';
 import { launchChrome } from '../../tools/chrome-pipe.mjs';
 
 const work = await mkdtemp(join(tmpdir(), 'studio-stable-badges-'));
-const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const candidates = process.env.CHROME_BIN ? [process.env.CHROME_BIN] : process.platform === 'darwin'
+  ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium']
+  : process.platform === 'win32'
+    ? [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean).map(path => join(path, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+let chrome;
+for (const candidate of candidates) {
+  try { await access(candidate); chrome = candidate; break; } catch { /* Try the next installed browser. */ }
+}
+assert(chrome, 'Chrome is required for real badge geometry; set CHROME_BIN to its executable');
 const out = process.env.BADGE_CAPTURES ? resolve(process.env.BADGE_CAPTURES) : undefined;
 const captureOnly = process.argv.includes('--capture-only');
 assert(!captureOnly || out, '--capture-only requires BADGE_CAPTURES');
@@ -36,39 +45,46 @@ try {
       await call('Page.navigate', { url: `${server.resolvedUrls.local[0]}test-support/stable-badges.html?theme=${theme}&view=${name}` });
       await loaded.promise;
     } finally { clearTimeout(watchdog); onLoad = undefined; }
-    const variant = (value, width) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)})`);
+    const variant = (value, width, expected) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)},"work",${JSON.stringify(expected) ?? 'undefined'})`);
     if (!captureOnly) {
-      for (const width of [500, 330, 176]) {
-        const absent = await variant(undefined, width);
+      for (const [width, mode] of [[500, 'all'], [330, 'active'], [176, 'icons']]) {
+        const absent = await variant(undefined, width, mode);
         modes.add(absent.mode);
         for (const [source, expected] of [[1, '1'], ['2+', '2+'], [99, '9+'], ['999+', '9+']]) {
-          const state = await variant(source, width);
+          const state = await variant(source, width, mode);
+          assert.deepEqual(state.immediate.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes at publication`);
           assert.deepEqual(state.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes`);
-          assert.equal(state.mode, absent.mode);
-          assert.equal(state.count, expected);
-          assert.equal(state.position, 'absolute');
-          assert.equal(state.circle, String(source === 1));
-          if (source === 1) assert.equal(state.badge[2], state.badge[3]);
-          if (state.mode === 'icons' || state.mode === 'active') {
-            assert(state.badge[0] < state.icon[0] + state.icon[2] && state.badge[1] < state.icon[1]);
-          } else {
-            const [x, , width] = state.boxes[1];
-            assert.equal(state.badge[0] + state.badge[2], x + width);
+          for (const { count, textLayout, badge, icon, tab, labelShown } of state.badges) {
+            assert.equal(count, expected);
+            assert(textLayout.fits && !textLayout.ellipsis, `${name} tab ${source} clips count text`);
+            if (source === 1) assert.equal(badge[2], badge[3]);
+            if (labelShown) {
+              assert.equal(badge[0] + badge[2], tab[0] + tab[2]);
+              assert(badge[1] < icon[1]);
+            } else {
+              assert(badge[0] < icon[0] + icon[2] && badge[1] < icon[1]);
+            }
+          }
+          if (mode === 'active') {
+            assert.deepEqual(state.badges.map(badge => badge.labelShown), [false, true]);
+            assert.equal(state.badges[0].badge[1], state.badges[1].badge[1]);
           }
         }
       }
+
     }
     if (out) {
       for (const [tag, value] of [['absent', undefined], ['one', 1], ['many', 12]]) {
-        await variant(value, vw < 500 ? 330 : 500);
+        await variant(value, vw < 500 ? 330 : 500, captureOnly ? undefined : vw < 500 ? 'active' : 'all');
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
+
     }
   }
   if (!captureOnly) {
     assert.deepEqual([...modes].sort(), ['active', 'all', 'icons']);
-    console.log('Stable badge DOM invariant: dock and sheet tab/sibling boxes identical across all variants.');
+    console.log('Stable badge DOM invariant: tab and sibling boxes identical across all variants.');
   }
 } finally {
   if (browser) await browser.close();
