@@ -8,6 +8,7 @@ import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
 import { signalArrival } from "../../../test-support/signal-arrival";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
+import { buttonAccessibleName } from "./fixtures/accessible-name";
 import { EnrolledInbox } from "../screens/EnrolledInbox";
 
 it("updates only the enrolled Inbox after an uncovered change, allows picking during a reread, and stops on denial", async () => {
@@ -18,9 +19,9 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     const arrival = new Promise<{ release: Release; signal?: AbortSignal }>(resolve => { arrive = resolve; });
     return { arrival, admit: (signal?: AbortSignal) => new Promise<unknown>(release => arrive({ release, signal })) };
   };
-  const firstChanges = reserve(), change = reserve(), removal = reserve(), denial = reserve();
-  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", denial]]);
-  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve();
+  const firstChanges = reserve(), change = reserve(), removal = reserve(), failure = reserve(), denial = reserve();
+  const changes = new Map([[undefined, firstChanges], ["baseline", change], ["next", removal], ["removed", failure]]);
+  const firstQuestions = reserve(), baselineQuestions = reserve(), revisedQuestions = reserve(), removalQuestions = reserve(), recoveryQuestions = reserve();
   let questions = firstQuestions;
   const denials = new Set<(owner: string) => void>();
   const request: EnrolledRequest = async (path, body, signal) => {
@@ -53,7 +54,7 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     questions = baselineQuestions;
     await act(async () => {
       first.release(reply([]));
-      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, threads: [] }));
+      (await firstChanges.arrival).release(ready({ cursor: "baseline", reset: false, reconcile: false, threads: [] }));
     });
     const baseline = await baselineQuestions.arrival;
     await act(async () => {
@@ -61,20 +62,22 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
     });
     questions = revisedQuestions;
     await act(async () => {
-      (await change.arrival).release(ready({ cursor: "next", reset: false, threads: [{ thread_id: "new-thread" }] }));
+      (await change.arrival).release(ready({ cursor: "next", reset: false, reconcile: true, threads: [] }));
       (await revisedQuestions.arrival).release(reply([{ thread_id: "new-thread", message_id: "question", excerpt: "Question from remote", text_answer: true }]));
       await published.promise;
     });
     expect(host.textContent).toContain("Question from remote");
     questions = removalQuestions;
     await act(async () => {
-      (await removal.arrival).release(ready({ cursor: "removed", reset: false, threads: [{ thread_id: "new-thread" }] }));
+      (await removal.arrival).release(ready({ cursor: "removed", reset: false, reconcile: true, threads: [] }));
       await removalQuestions.arrival;
     });
-    const namedButton = (name: string) => [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === name);
+    const namedButton = (name: string) => [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === name);
     const editor = () => [...host.querySelectorAll("textarea")].find(field =>
       [...(field.labels ?? [])].some(label => label.textContent === "Answer to remote.example"));
-    await act(async () => { namedButton("remote.exampleQuestion from remote")!.click(); });
+    const pickQuestion = [...host.querySelectorAll("button")].find(button =>
+      /^remote\.example\s*Question from remote$/.test(buttonAccessibleName(button)));
+    await act(async () => { pickQuestion!.click(); });
     expect(editor()).toBeDefined();
     await act(async () => {
       editor()!.value = "Draft";
@@ -90,6 +93,16 @@ it("updates only the enrolled Inbox after an uncovered change, allows picking du
       });
       expect(editor()).toBeUndefined();
     } finally { removed.dispose(); }
+    await act(async () => { (await failure.arrival).release(undefined); });
+    expect(answers.state.peek()?.transportReady).toBe(false);
+    expect(owners.signInNeeded.peek()).toBe(false);
+    changes.set(undefined, denial);
+    questions = recoveryQuestions;
+    await act(async () => {
+      namedButton("Refresh")!.click();
+      (await recoveryQuestions.arrival).release(reply([]));
+    });
+    expect(answers.state.peek()?.transportReady).toBe(true);
     await act(async () => {
       (await denial.arrival).release({ owner: endpoint, state: "sign_in_needed" });
       await retired.promise;

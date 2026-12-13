@@ -75,7 +75,7 @@ export class OwnerSwitch {
     if (this.remote.peek() !== owner) return;
     const session = this.session.peek();
     if (!session) { this.enableAwaiting(owner); return; }
-    if (session.data.ownerContext !== owner) return;
+    if (session.data.ownerContext !== owner || session.data.reenterEnrolledReads()) return;
     const refreshHistory = this.selected.peek() === owner && this.thread.peek()?.owner === owner;
     await Promise.all([session.data.refreshThreadList(), refreshHistory ? session.history.refresh() : undefined]);
   }

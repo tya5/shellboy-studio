@@ -103,7 +103,7 @@ it("keeps Awaiting and owner sections when selecting or restoring a #439 layout"
   const persist = (id: string | undefined) => { saved = id; };
   const files = createLayoutFiles(undefined, persist, admitConsoleLayout);
   const endpoint = "https://enrolled.example";
-  const owners = new OwnerSwitch(fixture.data.retainedBudget, async path => path === "owner" ? {owner: endpoint}
+  const owners = new OwnerSwitch(fixture.data.retainedBudget, async path => path === "changes" ? new Promise(() => {}) : path === "owner" ? {owner: endpoint}
     : {owner: endpoint, state: "ready", page: {limit: 50, filters: {}, items: []}});
   await owners.discover();
   const context = {model: fixture.model, owners, prefs, setPrefs() {}, designs: DESIGNS, layoutFiles: files, submitToken: async () => false};
@@ -209,6 +209,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const listedId = "enrolled-thread";
   const ready = (page: object) => ({ owner: endpoint, state: "ready", page });
   const owners = new OwnerSwitch(fixture.data.retainedBudget, async (path, args) => {
+    if (path === "changes") return new Promise(() => {});
     if (path === "owner") return { owner: endpoint };
     if (path === "thread-list") return ready({ limit: 50, filters: {}, items: [{ thread_id: listedId, title: "Enrolled Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] });
     if (path === "history" && "thread_id" in args && args.thread_id === listedId) return ready({ thread_id: listedId, revision: 1, total: 1,

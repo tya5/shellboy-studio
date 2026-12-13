@@ -149,6 +149,7 @@ export class EnrolledAnswers {
     const stopHints = effect(() => {
       const data = this.store();
       if (!data) return;
+      data.reenterEnrolledReads();
       const handle = data.watchEnrolledQuestions(() => {
         if (this.access.peek()) return;
         const binding = this.binding.peek();
@@ -167,6 +168,7 @@ export class EnrolledAnswers {
 
   refresh(): void {
     if (!this.binding.peek()) this.enable();
+    else if (this.binding.peek()?.data.reenterEnrolledReads()) return;
     else if (this.access.peek()) this.readGeneration.value++;
     else void this.binding.peek()?.pages.refresh();
   }

@@ -19,6 +19,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   };
   const reads = new Map([[undefined, held()], ["next-duty", held()]] as const);
   const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+    if (path === "changes") return new Promise(() => {});
     if (path === "owner") return { owner: endpoint };
     const { awaiting_human, cursor } = body as { awaiting_human?: boolean; cursor?: string };
     if (path !== "thread-list" || awaiting_human !== true || (cursor !== undefined && cursor !== "next-duty")) return;

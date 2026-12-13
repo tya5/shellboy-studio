@@ -569,6 +569,14 @@ export class ShellboyData {
   }
   stop(): void { this.runLifecycle({ kind: "stop" }); }
 
+  /** Explicit enrolled demand may re-enter an unavailable transport, never a denial. */
+  reenterEnrolledReads(): boolean {
+    if (!this.authorizeEachRead || this.link.connection.peek() !== "connecting") return false;
+    this.link.stop();
+    this.link.start();
+    return true;
+  }
+
   /** Retire the selected store after an explicit grant denial. */
   retireReadOwner(): void {
     batch(() => {
@@ -1043,6 +1051,18 @@ export class ShellboyData {
       case "closed":
         this.runLifecycle(e);
         break;
+      case "enrolled_changes": {
+        if (!this.authorizeEachRead) break;
+        const { baseline, reset, reconcile, threads } = e.changes;
+        const scoped = baseline || reset || reconcile;
+        // A granted scan has no image-admission fence. Reconcile, never replace it.
+        for (const id of scoped ? this.hintWatchers.keys() : threads.map(row => row.thread_id)) this.invalidateThreadReads(id);
+        this.listHint.value++;
+        this.listPages.hint.value++;
+        this.requestHintedIndex("list");
+        for (const notify of this.enrolledQuestionHints) notify();
+        break;
+      }
       case "invalid_frame":
         this.sessionEvent({ kind: "invalidFrame", reason: e.reason });
         break;
@@ -1077,17 +1097,6 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
-        if (this.authorizeEachRead) {
-          // The granted scan does not establish an exact-ID fence. These facts can
-          // reconcile the existing projections, not replace their retained rows.
-          if (!f.index_changed && !f.thread_ids.length) break;
-          for (const id of f.index_changed ? this.hintWatchers.keys() : f.thread_ids) this.invalidateThreadReads(id);
-          this.listHint.value++;
-          this.listPages.hint.value++;
-          this.requestHintedIndex("list");
-          for (const notify of this.enrolledQuestionHints) notify();
-          break;
-        }
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
         const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
