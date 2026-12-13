@@ -28,7 +28,7 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.threadList.value.error);
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name }),
     hideLabel: t("sidebar.collapseGroup", { name }), onToggle: () => setOpen(!open) };
-  return <div class="sidebar-owner-section"><ThreadGroup label={name} verbatim count={null} fold={fold}>
+  return <div class="sidebar-owner-section"><ThreadGroup label={name} verbatim fold={fold}>
     {open ? unavailable ? <div class="side-note" role="status">{t(availability === "authNeeded" ? "owners.signIn" : "owners.unavailable")}</div> : children : null}
   </ThreadGroup></div>;
 }

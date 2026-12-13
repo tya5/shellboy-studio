@@ -70,9 +70,8 @@ Object.assign(window, {
     await document.fonts.ready;
     const tabs = root.querySelector('[role="tablist"]')!;
     const sample = () => {
-      const measure = root.querySelectorAll('.panel-tabs-measure .panel-tabs-row');
       return { boxes: [box(tabs), ...Array.from(tabs.children, box), box(root.querySelector("p")!)],
-        fitWidths: Array.from(measure, node => box(node)[2]), mode: tabs.getAttribute("data-labels"),
+        mode: tabs.getAttribute("data-labels"),
         badges: Array.from(tabs.querySelectorAll('[role="tab"]')).slice(0, 2).map(tab => {
           const visible = [...tab.querySelectorAll(".panel-tab-count")].find(node => node.getBoundingClientRect().height > 0);
           return { count: visible?.textContent ?? null, textLayout: visible && countText(visible), badge: visible && box(visible), icon: box(tab.querySelector("svg")!), tab: box(tab), labelShown: tab.querySelector('.panel-tab-label')!.getBoundingClientRect().width > 0 };
@@ -83,7 +82,7 @@ Object.assign(window, {
     return { ...sample(), immediate };
   },
   otherSlots: async (value?: number | `${number}+`, wideStatus = false) => {
-    const text = value === undefined ? undefined : String(value);
+    const fact = value === undefined ? undefined : { count: Number.parseInt(String(value), 10), exact: typeof value === "number" };
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
     const count = value === undefined ? undefined : { kind: typeof value === "number" ? "exact" as const : "lower-bound" as const, n };
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
@@ -93,13 +92,13 @@ Object.assign(window, {
         headingAction: { kind: "action", label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
           target: { kind: "none" }, value: wideStatus ? { kind: "thread-status", state: "running" } : undefined,
           line2: { left: { kind: "scope", name: "Owner scope" }, right: value ? { kind: "duration", ms: n * 1234567 } : undefined } }] }} /></div>
-      <div data-case="divider"><ListDivider label="Recipient" count={value} action={<button>Show all</button>} /></div>
-      <div data-case="page"><PageHeader title="Page title" count={wideStatus ? longStatus : text} toolbar={<button>Filter</button>} /></div>
-      <div data-case="band"><ThreadGroup label="Sidebar group" count={text} fold={fold} /></div>
+      <div data-case="divider"><ListDivider label="Recipient" count={fact} action={<button>Show all</button>} /></div>
+      <div data-case="page"><PageHeader title="Page title" metadata={{ value: wideStatus ? longStatus : value }} actions={<button>Back</button>} /></div>
+      <div data-case="band"><ThreadGroup label="Sidebar group" count={fact} fold={fold} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={value} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={n} pendingExact={typeof value === "number"}
-        status="running" statusLabel="Running" age="12m" childrenFold={{ label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: text, awaiting: text, running: text, open: false, onToggle: noop }} /></div>
-      <div data-case="question"><QuestionItem title="Question title" question="Question text" count={text} age="15m" current={false} onClick={noop} /></div>
+        status="running" statusLabel="Running" age="12m" childrenFold={{ label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
+      <div data-case="question"><QuestionItem title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
         status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={n} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>

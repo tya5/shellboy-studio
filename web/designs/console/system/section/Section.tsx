@@ -1,4 +1,4 @@
-import { StableValue } from "../components/StableValue";
+import { CountValue, StableValue } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
@@ -31,12 +31,8 @@ import { hiddenRows, INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
 import { useRowMenu } from "../components/useRowMenu";
 import { Switch } from "../components/Switch";
-import type { Count, ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, ViewSpec } from "./spec";
+import type { ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, ViewSpec } from "./spec";
 import "./list-section.css";
-
-function countText(count: Count | undefined) {
-  return count === undefined ? undefined : count.kind === "exact" ? String(count.n) : `${count.n}+`;
-}
 
 const stateLabel = {
   loading: "common.loading",
@@ -83,7 +79,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : right.kind === "clock-time" ? clockTime(right.iso, language)
     : right.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
     : right.kind === "duration" ? formatDuration(right.ms) : right.kind === "size" ? formatBytes(right.bytes)
-    : right.kind === "elapsed" ? undefined : countText(right);
+    : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
     card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!row.line2 || !!row.value && !topValue, trailingValue: topValue ? value : undefined,
@@ -92,7 +88,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
     subtitle: line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
-      <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} /></span>,
+      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={{ count: right.n, exact: right.kind === "exact" }} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
     children: !topValue && value && <span data-section-slot="value">{value}</span>,
     feedback: row.artifactReveal && <>
       <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>
@@ -262,11 +258,10 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner="">{menu.trigger}{menu.menu}</span> : undefined;
   if (page?.active && !full) return null;
-  const count = countText(spec.count);
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
-      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><StableValue kind="count" className={count ? "sect-count" : undefined} value={count} /></h3></div>{action}</div>
+      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className={spec.count ? "sect-count" : undefined} fact={spec.count && { count: spec.count.n, exact: spec.count.kind === "exact" }} /></h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}

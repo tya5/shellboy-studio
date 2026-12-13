@@ -63,13 +63,13 @@ export function AppSidebarTools({children}: {children: ComponentChildren}) {
   return <div class="side-search" ref={extent}>{children}</div>;
 }
 
-export function AppSidebarBand({ label, count, partial, loading, open, onFold, t, rows, continuation }: {
-  label: string; count: string; partial?: boolean; loading: boolean; open: boolean; onFold(add: boolean): void;
+export function AppSidebarBand({ label, count, countFact, lang, partial, loading, open, onFold, t, rows, continuation }: {
+  label: string; count: string; countFact?: { count: number; exact: boolean }; lang?: Lang; partial?: boolean; loading: boolean; open: boolean; onFold(add: boolean): void;
   t: Translate; rows?: ComponentChildren; continuation?: ComponentChildren;
 }) {
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
   const partialLabel = partial ? t("threads.activePartial") : undefined;
-  return <ThreadGroup label={label} count={count} countPartial={partial} countLoading={loading}
+  return <ThreadGroup label={label} count={countFact} countCaption={n => t("org.bandCount", { n })} locale={lang} countPartial={partial} countLoading={loading}
     fold={partialLabel ? { ...fold, hideLabel: `${fold.hideLabel}, ${partialLabel}`, showLabel: `${fold.showLabel}, ${partialLabel}` } : fold}>
     {open && rows ? <SidebarTree name={count ? `${label}, ${count}` : label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}
@@ -110,7 +110,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={pending} pendingExact={pendingExact}
     lang={lang}
-    childrenFold={node.childAvailable ? { count: count === undefined ? undefined : number(count), awaiting: node.awaiting ? number(node.awaiting) : undefined, running: running ? number(running) : undefined, open: node.expanded, loading: firstLoading,
+    childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : { count, exact: true }, awaiting: node.awaiting ? { count: node.awaiting, exact: true } : undefined, running: running ? { count: running, exact: true } : undefined, open: node.expanded, loading: firstLoading,
       label,
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
 }

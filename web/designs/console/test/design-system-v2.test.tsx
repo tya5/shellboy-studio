@@ -77,7 +77,7 @@ it("stands in for an unread count without a number", () => {
 });
 
 it("gives a page one title and makes a labelled toolbar one Tab stop with arrow keys", () => {
-  const root = mount(<PageHeader title="Monitor" description="Threads that run or wait for you" actions={<Button variant="ghost">Refresh</Button>} toolbarLabel="Filter Threads" count="46 of 46"
+  const root = mount(<PageHeader title="Monitor" description="Threads that run or wait for you" actions={<Button variant="ghost">Refresh</Button>} toolbarLabel="Filter Threads" metadata={{ value: "46 of 46" }}
     toolbar={<><Field ariaLabel="Search" /><Button>All</Button><Button>Pinned</Button><Button disabled>Off</Button></>} />);
   expect(root.querySelectorAll("h1")).toHaveLength(1);
   expect(root.querySelector(".page-header-copy p")?.textContent).toBe("Threads that run or wait for you");
