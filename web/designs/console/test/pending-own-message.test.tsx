@@ -12,7 +12,7 @@ import {act} from 'preact/test-utils';
 import {describe,expect,it,vi} from 'vitest';
 import {fixtureConversation,fixtureModel} from '../../../ui-core/test/fixture';
 import {summary,details,settle,flush, type FakeTransport} from '../../../data/test/harness';
-import type {HistoryItem} from '../../../data/src/protocol';
+import type {HistoryItem, HistoryWindowArgs} from '../../../data/src/protocol';
 import type {DesignContext} from '../../../ui-core/src';
 import {loadPrefs} from '../../../ui-core/src/prefs';
 import {DESIGNS} from '../../registry';
@@ -802,7 +802,17 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
 });
 
 it("retries the same newest body on the next accepted tail after abandonment", async () => {
-  const f = await fixtureModel({ route: "inbox", capabilities: ["history.window"], ownerResponds: () => true });
+  const f = await fixtureModel({ route: "inbox", capabilities: ["history.window", "history.window.placement"], ownerResponds: () => true,
+    configure(db) {
+      const answer = db.answer.bind(db);
+      let readSequence = 0;
+      db.answer = call => {
+        const out = answer(call);
+        if (call.command !== "history.window" || !out.ok || !(call.args as HistoryWindowArgs).include_placement) return out;
+        return { ok: true, result: { ...out.result as object, placement: { instance_id: "i1", read_sequence: ++readSequence } } };
+      };
+    },
+  });
   const node = { node_id: "partial", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "Partial excerpt", text_complete: false }] };
   const newer = { node_id: "newer", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "New complete answer", text_complete: true }] };
   const host = document.createElement("div"); document.body.append(host);
@@ -817,7 +827,10 @@ it("retries the same newest body on the next accepted tail after abandonment", a
       await initial;
     });
     const reader = f.model.longReader.peek()!;
-    const accepted = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === newer.node_id) ? true : undefined);
+    const accepted = signalArrival(() => {
+      const view = reader.acceptedView.current;
+      return view.ownerPlacement && view.rows.some(row => row.node_id === newer.node_id) ? true : undefined;
+    });
     try {
       await act(async () => {
         f.db.history.lead = [node, newer];
