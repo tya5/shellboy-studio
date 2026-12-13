@@ -155,6 +155,12 @@ export const activeBaseline = (items: ThreadSummary[] = [], seq = 0, instance = 
 /** Saved facts held by a fake owner; reads return the current content. */
 export class FakeOwnerDb {
   threads: Record<string, ReturnType<typeof summary>> = {};
+
+  private withChildFlags(rows: readonly ThreadSummary[]) {
+    const parents = new Set(rows.map(row => row.parent_thread_id));
+    return (row: ThreadSummary) => ({ ...row, has_children: parents.has(row.thread_id) });
+  }
+
   details: Record<string, ReturnType<typeof details>> = {};
   replies: PendingReply[] = [];
   history: Record<string, Record<string, unknown>[]> = {};
@@ -199,8 +205,10 @@ export class FakeOwnerDb {
         return this.page(rows, Number(a.limit), a.cursor);
       }
       case "thread.active": {
-        const active = Object.values(this.threads).filter(row => (row.awaiting_named_count ?? 0) > 0 || !["idle", "stopped", "completed"].includes(row.activity));
-        return { ok: true, result: active.length <= 200 ? activeBaseline(active, 0, c.selected_instance) : { coverage: "incomplete" } };
+        const rows = Object.values(this.threads);
+        const enrich = this.withChildFlags(rows.filter(row => !isArchived(row)));
+        const active = rows.filter(row => (row.awaiting_named_count ?? 0) > 0 || !["idle", "stopped", "completed"].includes(row.activity));
+        return { ok: true, result: active.length <= 200 ? activeBaseline(active.map(enrich), 0, c.selected_instance) : { coverage: "incomplete" } };
       }
       case "thread.list": {
         const f = c.args as { count_only?: boolean; thread_ids?: string[]; parent?: string; tags?: string[]; cwd?: string; limit?: number; cursor?: string; state?: string; archived?: "exclude" | "include" | "only" };
@@ -210,8 +218,7 @@ export class FakeOwnerDb {
         const scopedRows = rows.filter(row => archived === "include" || (archived === "only") === isArchived(row));
         if (f.count_only) return { ok: true, result: { items: [], total: scopedRows.filter(row =>
           row.parent_thread_id === f.parent && (f.state !== "running" || row.activity === "running")).length } };
-        const parents = new Set(scopedRows.map(row => row.parent_thread_id));
-        const withChildren = (row: (typeof rows)[number]) => ({ ...row, has_children: parents.has(row.thread_id) });
+        const withChildren = this.withChildFlags(scopedRows);
         if (f.thread_ids !== undefined) return { ok: true, result: { items: f.thread_ids.flatMap(id => this.threads[id] ? [withChildren(this.threads[id])] : []) } };
         if (f.parent !== undefined) return this.page(scopedRows.filter(row => row.parent_thread_id === f.parent).map(withChildren), f.limit, f.cursor);
         const scoped = scopedRows.map(withChildren);

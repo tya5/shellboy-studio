@@ -2069,3 +2069,21 @@ it("reconciles filtered main when an unfiltered child admits the image", async (
     } finally { independent.dispose(); opened.close(); replaced.dispose(); empty.dispose(); }
   } finally { initial.dispose(); initialChild.dispose(); children.close(); list.close(); data.stop(); }
 });
+
+it("publishes the Active parent's child flag and loads its independent child page", async () => {
+  const { t, data, db } = await setup();
+  db.threads.lead = summary("lead", { state: "running", activity: "tools" });
+  db.threads.child = summary("child", { title: "Review query path", parent_thread_id: "lead" });
+  const list = data.trackThreadList();
+  try {
+    await settle(t, db);
+    expect(data.activeThreadIds.value).toContain("lead");
+    expect(data.activeThreadIds.value).not.toContain("child");
+    expect(data.threadRows.value.get("lead")?.has_children).toBe(true);
+    const children = data.trackParentChildren(data.threadContext("lead"), "exclude");
+    try {
+      await settle(t, db);
+      expect(data.childLists.value.get(childPageKey("lead", "exclude"))?.rows.map(row => row.title)).toEqual(["Review query path"]);
+    } finally { children.close(); }
+  } finally { list.close(); data.stop(); }
+});
