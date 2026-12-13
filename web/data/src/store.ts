@@ -1,3 +1,4 @@
+import { decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { acceptSummaryImage, summaryImages, SUMMARY_IMAGE_CAPABILITY } from "./summary-image";
 import { ReadLifecycle, indexAction, readActivity, type Lifecycle as ReadState, type Accepted, type ReadResult } from "./read-lifecycle";
 import { PageRun } from "./page-run";
@@ -107,6 +108,7 @@ export interface ThreadHandle extends Handle {
   releaseAcceptedHandoff(attemptId: string): void;
   /** Counts hints for this Thread's history while the owner has `history.window`; the window reader follows it. */
   readonly historyTick: ReadonlySignal<number>;
+  takeHistoryOffer(): HistoryOffer | undefined;
   /** One positional read. Nothing is sent for a closed or paused Thread. */
   readonly readCache: ReadCache;
   readWindow(args: Omit<HistoryWindowArgs, "thread_id">, cancel: Cancel): Promise<import("./errors").ThreadReadOutcome<HistoryWindowInput>>;
@@ -160,6 +162,11 @@ class ThreadEntry {
     service: computed(() => this.observation.value.definitions.service),
   };
   readonly historyTick = computed(() => this.observation.value.historyTick);
+  historyOffer?: HistoryOffer;
+  notifyHistory(offer?: HistoryOffer): void {
+    this.historyOffer = offer;
+    this.transition("historyNotification");
+  }
   readonly displayed = new Map<string, ReadLease>();
   display(key: string, lease: ReadLease): void {
     this.displayed.get(key)?.close();
@@ -933,6 +940,11 @@ export class ShellboyData {
       commitHandoffReplacement: () => e.live.commitReplacement(),
       releaseAcceptedHandoff: attemptId => { if (!closed && !e.closed) e.live.releaseAccepted(attemptId); },
       historyTick: e.historyTick,
+      takeHistoryOffer: () => {
+        const offer = e.historyOffer;
+        e.historyOffer = undefined;
+        return offer;
+      },
       readCache: this.reads,
       readWindow: async (args, cancel) => {
         const observation = e.observation.peek();
@@ -1074,6 +1086,8 @@ export class ShellboyData {
         this.runLifecycle({ kind: "resync" });
         break;
       case "changed": {
+        const history = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY)
+          ? decodeHistoryOffers(f.history, f.thread_ids) : undefined;
         const imageOffered = f.summaries !== undefined;
         const images = imageOffered && !f.config_changed && !f.index_changed && !f.retention_changed
           ? this.applySummaryImages(f.summaries, f.thread_ids) : undefined;
@@ -1097,7 +1111,16 @@ export class ShellboyData {
             entry.transition("changed");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
-          if (this.entries.has(id)) void this.requestThread(id, true, true);
+          const offer = history?.get(id);
+          if (entry && offer) {
+            batch(() => {
+              const end = offer.end;
+              if (end && entry.liveOrdinal) entry.live.end(end.attempt_id, end.outcome, end.output_limit, end.reply_id);
+              entry.notifyHistory(f.retention_changed ? undefined : offer);
+            });
+            entry.historyOffer = undefined;
+          }
+          if (entry) void this.requestThread(id, !offer, true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const rows = f.thread_ids.filter(id => {
@@ -1138,7 +1161,7 @@ export class ShellboyData {
       case "attempt_end": {
         const entry = this.entries.get(f.thread_id);
         if (entry?.liveOrdinal) entry.live.end(f.attempt_id, f.outcome, f.output_limit, f.reply_id);
-        if (entry && f.reply_id && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) entry.transition("historyNotification");
+        if (entry && f.reply_id && this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT)) entry.notifyHistory();
         break;
       }
       case "live_end": {
@@ -1147,7 +1170,7 @@ export class ShellboyData {
         entry.live.finish();
         if (entry.live.overflow.peek()) {
           this.invalidateThreadReads(f.thread_id);
-          entry.transition("historyNotification");
+          entry.notifyHistory();
         }
         void this.requestThread(f.thread_id, false); // history ownership is reconciled separately
         break;
@@ -1401,7 +1424,7 @@ export class ShellboyData {
     }
     if (kind === "work") return this.readWork(entry, onSent);
     if (kind !== "history" || !this.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW)) return;
-    entry.transition("historyNotification"); // notification only; positional reads own history admission
+    entry.notifyHistory(); // notification only; positional reads own history admission
   }
 
   private idBytes(ids: Iterable<string>): number {

@@ -22,6 +22,8 @@ async function eventValue(read) {
   }
 }
 const historyCalls = new Set();
+let historyReadCount = 0;
+let tailCut;
 let savedReceipt;
 let documentLoader;
 let documentFrame;
@@ -89,6 +91,7 @@ const browser = launchChrome(chromeBin, profile, response => {
       ownerReady = false;
       savedReceipt = undefined;
       historyCalls.clear();
+      tailCut = undefined;
     }
     if (replacing && response.method === 'Network.webSocketClosed' && response.params.requestId === replacing.previous) {
       replacing.closed = true;
@@ -102,19 +105,34 @@ const browser = launchChrome(chromeBin, profile, response => {
       if (replacing && requestId !== replacing.previous && message.t === 'hello') replacing.hello = requestId;
     }
     const key = `${requestId}:${message.id}`;
-    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) historyCalls.add(key);
-    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
-        && historyCalls.delete(key) && message.response?.ok && savedReceipt?.loader === documentLoader) {
+    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) {
+      historyCalls.add(key);
+      historyReadCount++;
+    }
+    const record = (path, source) => {
       const receipt = savedReceipt;
-      if (receipt && !receipt.saved) {
-        const path = message.response.result.items;
-        const first = path.findIndex(node => receipt.userId ? node.node_id === receipt.userId : node.excerpt === receipt.text);
-        const answer = first < 0 ? undefined : path.slice(first + 1).find(receipt.isAnswer);
-        if (answer?.node_id && path[first].node_id) {
-          const candidate = { user: path[first].node_id, answer: answer.node_id, path };
-          if (receipt.userId) receipt.saved = candidate;
-          else receipt.beforeAck ??= candidate; // The fixture text is unique; verify its ID on acknowledgement.
-        }
+      if (!receipt || receipt.loader !== documentLoader || receipt.saved) return;
+      const first = path.findIndex(node => receipt.userId ? node.node_id === receipt.userId : node.excerpt === receipt.text);
+      const answer = first < 0 ? undefined : path.slice(first + 1).find(receipt.isAnswer);
+      if (answer?.node_id && path[first].node_id) {
+        const candidate = { user: path[first].node_id, answer: answer.node_id, path, source };
+        if (receipt.userId) receipt.saved = candidate;
+        else receipt.beforeAck ??= candidate; // Verify the observed user ID on acknowledgement.
+      }
+    };
+    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
+        && historyCalls.delete(key) && message.response?.ok) {
+      const cut = message.response.result;
+      if (cut.change_cursor) tailCut = { revision: cut.revision, items: cut.items };
+      record(cut.items, 'window');
+    }
+    if (response.method === 'Network.webSocketFrameReceived' && message.t === 'changed') {
+      for (const offer of message.history ?? []) {
+        const { thread_id, history } = offer.change;
+        if (thread_id !== thread || !tailCut || tailCut.revision !== history.base_revision
+            || tailCut.items.at(-1)?.node_id !== history.predecessor_node_id) continue;
+        tailCut = { revision: history.revision, items: [...tailCut.items, history.row] };
+        record(tailCut.items, 'image');
       }
     }
     if (!admission) return;
@@ -286,7 +304,7 @@ try {
       reload = undefined;
     }
   };
-  // Observe the product's existing selected-Thread reads. The send receipt
+  // Observe the product's selected-Thread reads or committed append. The send receipt
   // identifies the exact user node; the fixture answer is unique per scenario.
   async function savedPath(receipt) {
     assert(receipt.userId, 'send receipt must name the saved user node');
@@ -414,7 +432,8 @@ try {
       assert.deepEqual(await fixture('/entered/stream'), { entered: true, released: false });
       assert(!(await history()).items.some(item => ['e2e stream', answer].includes(item.excerpt)),
         'the visible preview must not be a saved answer');
-      console.log('stream: provisional answer visible while completion held');
+      await eventValue(() => historyCalls.size === 0 && tailCut?.items.some(row => row.node_id === receipt.userId));
+      console.log('stream: provisional answer and its saved input visible while completion held');
     }
     if (scenario === 'scroll') {
       // Keep completion held until Jump has taken effect. Releasing it earlier
@@ -429,6 +448,7 @@ try {
         return !!view && !jump && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
       });
     }
+    const readsBeforeRelease = historyReadCount;
     if (scenario !== 'idle') {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
@@ -440,6 +460,10 @@ try {
     const published = uniqueContextId => waitPublished({ node: saved.user, text: message }, { node: saved.answer, text: answer }, uniqueContextId);
     enter(`${scenario}: render exact saved nodes live`);
     const live = await published();
+    if (scenario === 'stream') {
+      assert.equal(saved.source, 'image', 'the held send must adopt from the committed History image');
+      assert.equal(historyReadCount, readsBeforeRelease, 'covered adoption must not send a History window request');
+    }
     enter(`${scenario}: reload and render the same saved nodes`);
     const reloaded = await observeReload(published);
     assert.deepEqual(rendered(live), rendered(reloaded), 'visible live conversation sequence differs from fresh reload');

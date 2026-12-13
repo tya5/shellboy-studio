@@ -75,6 +75,14 @@ pub struct SummaryPage {
     pub changes: Vec<shellboy_protocol::event_reply::EventChange>,
 }
 
+/// One in-flight Core History offer, joined only to its same-page exact reply disposition.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryOffer {
+    pub change: shellboy_protocol::event_reply::EventChange,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<shellboy_protocol::event_reply::EventAttemptEnd>,
+}
+
 /// A failure of the bridge itself (not an owner reply).
 #[derive(Debug, Serialize)]
 pub struct BridgeError {
@@ -155,6 +163,8 @@ pub enum ServerFrame {
         retention_changed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         summaries: Option<SummaryPage>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        history: Vec<HistoryOffer>,
     },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):
     /// a gap qualifies the held text, not whether the attempt was adopted.

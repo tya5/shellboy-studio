@@ -305,6 +305,8 @@ pub async fn session<O: Owner>(
                 }
                 // Replay precedes any result from this tab's ensuing history read.
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
+                let bundled_end = pending.history.as_ref().and_then(|offer| offer.end.as_ref())
+                    .map(|end| (end.thread_id.clone(), end.seq));
                 if (!pending.threads.is_empty() || pending.config_changed || pending.index_changed || pending.retention_changed)
                     && !send(&mut socket, &ServerFrame::Changed {
                         thread_ids: pending.threads.into_iter().collect(),
@@ -312,10 +314,12 @@ pub async fn session<O: Owner>(
                         config_changed: pending.config_changed,
                         index_changed: pending.index_changed,
                         retention_changed: pending.retention_changed,
+                        history: pending.history.into_iter().collect(),
                         summaries: pending.summaries.filter(|page| page.changes.iter().any(|change| change.summary.is_some())),
                     }).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {
+                    if bundled_end.as_ref().is_some_and(|(id, seq)| *id == fact.thread_id && *seq == fact.seq) { continue; }
                     open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
                     if !open { break }
                 }

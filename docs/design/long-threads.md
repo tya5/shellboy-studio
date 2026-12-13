@@ -26,6 +26,21 @@ With the capability the data store does not walk `history.list` on hints. The
 reader decides whether to read. `AppModel.longReader` owns one reader while its
 Thread's Conversation is open, and disposes it on leaving or switching Thread.
 
+With `events.history_image` (IPC 112), the same shared native wait asks for
+History only on exact watched Thread keys (up to Core's 64-key filter bound).
+The host forwards one pending page of offers to matching tabs, pairing a saved
+reply with its exact same-page adoption fact. An undrained change for the same
+key or a newer pending page can reduce an offer to its keyed hint; no replay is
+kept. Unwatch, resync and owner loss drop pending offers.
+
+An owner-qualified follow-tail window includes its snapshot cursor. The
+Conversation can extend that cut by one canonical row when the revision,
+predecessor ID, total and ordinal prove continuity. The append and exact live
+reply adoption publish together; headings use the resulting admitted rows and
+Work remains a separate live cue. No saved-window read is scheduled for that
+commit. A hint without coverage uses the existing bounded window read, and a
+detached Conversation preserves its reading anchor.
+
 A cold open reads the last 100 nodes into aligned 100-slot buckets. Visible
 buckets are pinned; the shared retained-data budget can evict cold buckets. Draw
 one contiguous loaded run only; disconnected retained islands cannot add scroll

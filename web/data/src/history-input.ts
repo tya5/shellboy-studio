@@ -25,12 +25,13 @@ function freezeHistory(value:HistoryWindowResult):HistoryWindowResult{
 export class HistoryWindowInput implements HistoryWindowResult {
  declare private readonly __ownedHistoryWindow: void;
  readonly thread_id:string;readonly revision:number;readonly total:number;readonly items:HistoryItem[];
+ readonly change_cursor?:string;
  readonly observation?:HistoryWindowResult['observation'];
  readonly placement?:HistoryWindowResult['placement'];
 
  private constructor(value:HistoryWindowResult){
   value=freezeHistory(value);
-  this.thread_id=value.thread_id;this.revision=value.revision;this.total=value.total;this.items=value.items;this.observation=value.observation;this.placement=value.placement;Object.freeze(this);
+  this.thread_id=value.thread_id;this.revision=value.revision;this.total=value.total;this.items=value.items;this.change_cursor=value.change_cursor;this.observation=value.observation;this.placement=value.placement;Object.freeze(this);
  }
  static decode(raw:unknown):Outcome<HistoryWindowInput>{
   return captureDecode(raw,(owned)=>{
@@ -43,7 +44,7 @@ export class HistoryWindowInput implements HistoryWindowResult {
   const rows=pages.flatMap(page=>page.items);
   if(rows.length>MAX_HISTORY_ROWS)throw new InputCaptureError('input-bound');
   Object.freeze(rows);
-  return new HistoryWindowInput({...first,items:rows,observation:undefined,placement:undefined});
+  return new HistoryWindowInput({...first,items:rows,change_cursor:undefined,observation:undefined,placement:undefined});
  }
 }
 

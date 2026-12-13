@@ -237,7 +237,7 @@ impl Worker {
                 thread_id: session.thread.clone(),
                 out: dir.join(format!("{}.jsonl", session.name)),
             },
-            &session.scope.data,
+            &shellboy::ipc::Client::published(session.scope.data.clone()),
             None,
         )
         .await

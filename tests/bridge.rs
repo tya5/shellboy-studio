@@ -831,8 +831,20 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
         .0
         .capabilities
         .push("events.thread_summary".into());
+    baseline
+        .as_mut()
+        .unwrap()
+        .0
+        .capabilities
+        .push("events.history_image".into());
     tx.send(baseline).unwrap();
-    next_t(&mut ws, "owner").await;
+    let owner = next_t(&mut ws, "owner").await;
+    assert!(
+        owner["owner"]["info"]["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("events.history_image"))
+    );
     next_t(&mut ws, "resync").await;
     let row = json!({
         "thread_id":"t1", "title":"Example", "state":"running", "activity":"running",
@@ -844,7 +856,20 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
     let mut reply = events("inst1", "changed", 9, &["t1"], false);
     let (welcome, response) = reply.as_mut().unwrap();
     welcome.capabilities.push("events.thread_summary".into());
-    response.result.as_mut().unwrap()["changes"][0]["summary"] = row;
+    welcome.capabilities.push("events.history_image".into());
+    let image = json!({
+        "base_revision": 4, "revision": 5, "total": 2, "predecessor_node_id": "input",
+        "row": { "node_id":"answer", "kind":"assistant_response", "excerpt":"saved", "payload_chars":null,
+            "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
+            "context":{"state":"completed"}, "selection":{"thread_id":"t1","ordinal":1,"current_cwd":"/"},
+            "execution_count":0,"executions_truncated":false }
+    });
+    let end = json!({"thread_id":"t1","attempt_id":"attempt","outcome":"adopted","reply_id":"answer","seq":8});
+    let result = response.result.as_mut().unwrap();
+    result["changes"][0]["seq"] = json!(9);
+    result["changes"][0]["summary"] = row;
+    result["changes"][0]["history"] = image.clone();
+    result["attempt_ends"] = json!([end]);
     tx.send(reply).unwrap();
     let changed = next_t(&mut ws, "changed").await;
     assert_eq!(changed["thread_ids"], json!(["t1"]));
@@ -855,6 +880,11 @@ async fn browser_change_frame_carries_owner_summary_and_opaque_cursor_edges() {
         "running"
     );
     assert_eq!(changed["list"], false);
+    assert_eq!(
+        changed["history"],
+        json!([{"change":{"thread_id":"t1","seq":9,"history":image},"end":end}])
+    );
+    assert!(changed["summaries"]["changes"][0].get("history").is_none());
     let mut output = events("inst1", "changed", 10, &[], false);
     let (welcome, response) = output.as_mut().unwrap();
     welcome.capabilities.push("events.thread_summary".into());

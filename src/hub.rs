@@ -8,7 +8,7 @@
 //! - no per-message queue: every update merges into the session's `Pending`.
 //!
 //! Owner of all state: the `Hub` (dropped with the server). No task is spawned here.
-use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState, SummaryPage};
+use crate::envelope::{HistoryOffer, OwnerEvent, OwnerInfo, OwnerState, SummaryPage};
 use crate::live::{self, Seen};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -34,6 +34,7 @@ pub struct Pending {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
+    pub history: Option<HistoryOffer>,
     pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub shell_placements:
@@ -56,6 +57,7 @@ pub struct EventUpdate {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
+    pub history: Option<HistoryOffer>,
 }
 
 struct Session {
@@ -98,6 +100,7 @@ impl Inner {
 
 pub struct Hub {
     inner: Mutex<Inner>,
+    history_demand: tokio::sync::watch::Sender<Vec<String>>,
     startup_stage: tokio::sync::watch::Sender<(
         Option<shellboy::shared::startup::StartupStage>,
         Option<serde_json::Value>,
@@ -113,7 +116,9 @@ pub struct SessionGuard {
 
 impl Drop for SessionGuard {
     fn drop(&mut self) {
-        self.hub.lock().sessions.remove(&self.id);
+        let mut inner = self.hub.lock();
+        inner.sessions.remove(&self.id);
+        self.hub.update_history_demand(&inner);
     }
 }
 
@@ -121,6 +126,7 @@ impl Hub {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             startup_stage: tokio::sync::watch::channel((None, None)).0,
+            history_demand: tokio::sync::watch::channel(Vec::new()).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
@@ -131,6 +137,28 @@ impl Hub {
                 live: live::Store::default(),
             }),
         })
+    }
+
+    pub fn history_demand(&self) -> tokio::sync::watch::Receiver<Vec<String>> {
+        self.history_demand.subscribe()
+    }
+
+    fn update_history_demand(&self, inner: &Inner) {
+        let mut ids = BTreeSet::new();
+        for id in inner.sessions.values().flat_map(|session| &session.watch) {
+            ids.insert(id.clone());
+            if ids.len() > shellboy::protocol::MAX_EVENT_THREAD_FILTER {
+                ids.pop_last();
+            }
+        }
+        let ids: Vec<_> = ids.into_iter().collect();
+        self.history_demand.send_if_modified(|current| {
+            if *current == ids {
+                return false;
+            }
+            *current = ids;
+            true
+        });
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -231,6 +259,14 @@ impl Hub {
             let list_continues = session.list && list;
             session.list = list;
             let watch = &session.watch;
+            if session
+                .pending
+                .history
+                .as_ref()
+                .is_some_and(|offer| !watch.contains(&offer.change.thread_id))
+            {
+                session.pending.history = None;
+            }
             if !list_continues {
                 session.pending.threads.retain(|id| watch.contains(id));
                 session.pending.summaries = None;
@@ -259,6 +295,7 @@ impl Hub {
                 .output
                 .retain(|(thread, _), _| watch.contains(thread));
         }
+        self.update_history_demand(&inner);
         Ok(())
     }
 
@@ -267,6 +304,7 @@ impl Hub {
         session.pending.threads.clear();
         session.pending.output.clear();
         session.pending.summaries = None;
+        session.pending.history = None;
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
     }
@@ -416,6 +454,7 @@ impl Hub {
             index_changed,
             retention_changed,
             summaries,
+            history,
             shell_placements,
         }: EventUpdate,
     ) {
@@ -459,6 +498,22 @@ impl Hub {
                     session.pending.summaries =
                         Self::coalesce_summaries(&session.pending, summaries.as_ref());
                     touched = true;
+                }
+                // If an earlier change for this key is still pending, the tab
+                // can only requalify from the hint, not skip a change.
+                if session.pending.history.as_ref().is_some_and(|offer| {
+                    thread_ids
+                        .clone()
+                        .into_iter()
+                        .any(|id| id == offer.change.thread_id)
+                }) {
+                    session.pending.history = None;
+                }
+                if let Some(offer) = history.as_ref().filter(|offer| {
+                    let id = &offer.change.thread_id;
+                    session.watch.contains(id) && !session.pending.threads.contains(id)
+                }) {
+                    session.pending.history = Some(offer.clone());
                 }
                 for id in thread_ids.clone() {
                     if session.watch.contains(id) || session.list {
@@ -557,6 +612,7 @@ impl Hub {
         inner.live.clear();
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
+            session.pending.history = None;
             session.pending.shell_placements.clear();
             session.pending.output.clear();
             session.live_seen.clear();
