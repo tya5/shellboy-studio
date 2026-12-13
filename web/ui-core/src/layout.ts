@@ -4,7 +4,7 @@ export const REQUIRED_SIDEBAR_PARTS = ["thread-tools", "thread-list"] as const;
 export const OPTIONAL_SIDEBAR_PARTS = ["owner-picker", "awaiting", "remote-thread-list"] as const;
 export type RequiredSidebarPart = typeof REQUIRED_SIDEBAR_PARTS[number];
 export type OptionalSidebarPart = typeof OPTIONAL_SIDEBAR_PARTS[number];
-export const LAYOUT_PARTS = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS, "route-content", "route-header", "connection-status", "decisions", "activity", "thread", "app"] as const;
+export const LAYOUT_PARTS = [...REQUIRED_SIDEBAR_PARTS, ...OPTIONAL_SIDEBAR_PARTS, "route-content", "route-header", "connection-status", "decisions", "activity", "outputs", "thread", "app"] as const;
 const containers = ["tabs", "horizontal", "vertical"] as const;
 export type LayoutRegion = typeof LAYOUT_REGIONS[number];
 export type LayoutPart = typeof LAYOUT_PARTS[number];
@@ -20,7 +20,7 @@ export type ConsoleNode<P extends ConsolePart = ConsolePart> = P | LayoutApp | {
 export type ConsoleLayout = Readonly<{
   design: "console";
   leftSidebar: readonly ConsoleNode<RequiredSidebarPart | Exclude<OptionalSidebarPart, "owner-picker">>[];
-  rightSidebar: readonly ConsoleNode<"decisions" | "activity" | "thread">[];
+  rightSidebar: readonly ConsoleNode<"decisions" | "activity" | "outputs" | "thread">[];
   main: readonly ConsoleNode<"route-content">[];
   header: readonly "route-header"[];
   footer: readonly ("connection-status" | LayoutApp)[];

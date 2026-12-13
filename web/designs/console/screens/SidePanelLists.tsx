@@ -6,7 +6,8 @@ import type { Translate } from "../../../ui-core/src/i18n";
 import { toolLabel, type WorkRow } from "../../../ui-core/src/work";
 import { ListRow } from "../system/components/ListRow";
 import { StatusMark } from "../system/components/StatusMark";
-import { PanelSection } from "./PanelSection";
+import { Section } from "../system/components/Section";
+import { panelStatus } from "./panel-read";
 
 export const workListSections = [
   { key: "running", label: "work.running", kind: "step", icon: "work.command" },
@@ -14,15 +15,14 @@ export const workListSections = [
 ] as const;
 
 type WorkSection = typeof workListSections[number];
-type Resource = ComponentProps<typeof PanelSection>["resource"];
+type Resource = Parameters<typeof panelStatus>[0];
 export function SidePanelWorkSection({ section, rows, resource, partial, disconnected, action, t, children }: {
   section: WorkSection; rows: readonly WorkRow[]; resource: (Omit<NonNullable<Resource>, "error"> & { error?: { message: string } }) | undefined; partial: boolean; disconnected: boolean;
   action?: ComponentChildren; t: Translate; children?: ComponentChildren;
 }) {
-  return <PanelSection label={t(section.label)} count={rows.length} resource={resource} disconnected={disconnected} partial={partial}
-    loadingLabel={t("common.loading")} empty={{ role: section.key === "running" ? "empty.panelRunning" : "empty.panelPending", title: t("schedule.none") }}
-    unavailableLabel={resource?.error ? t("common.readError", { message: resource.error.message }) : section.key === "pending" ? t("activity.listReadFailed") : undefined}
-    refreshFailedLabel={section.key === "running" ? t("activity.refreshFailed") : undefined} action={action}>{children}</PanelSection>;
+  return <Section inspectorHeading title={t(section.label)} count={partial ? `${rows.length}+` : rows.length} actions={action}
+    status={panelStatus(resource, disconnected, partial, t("common.loading"), resource?.error ? t("common.readError", { message: resource.error.message }) : t("activity.listReadFailed"), t("activity.refreshFailed"))}
+    empty={!disconnected && !rows.length && !partial && resource?.value !== undefined ? t("schedule.none") : undefined}>{children}</Section>;
 }
 
 type ActionSlots = Pick<Extract<ComponentProps<typeof ListRow>, { onSelect: unknown }>, "actions" | "error" | "onSelect" | "selected" | "subtitle">;
@@ -53,12 +53,10 @@ export function SidePanelReplySection({ side, count, resource, disconnected, rea
   readError?: string; emptyAllowed: boolean; t: Translate; children: ComponentChildren;
 }) {
   const owed = side === "owed_by";
-  return <PanelSection label={t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")} count={count?.count}
-    resource={resource} disconnected={disconnected} partial={count?.exact === false} emptyAllowed={emptyAllowed} loadingLabel={t("common.loading")}
-    unavailableLabel={readError ?? t("activity.listReadFailed")} refreshFailedLabel={t("activity.refreshFailed")}
-    empty={{ role: owed ? "empty.panelReplies" : "empty.panelAwaiting", title: t(owed ? "panel.empty.owed" : "panel.empty.asked"), body: t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody") }}>
-    {children}
-  </PanelSection>;
+  return <Section inspectorHeading title={t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply")}
+    count={count?.exact === false ? `${count.count}+` : count?.count}
+    status={panelStatus(resource, disconnected, count?.exact === false, t("common.loading"), readError ?? t("activity.listReadFailed"), t("activity.refreshFailed"))}
+    empty={emptyAllowed && !disconnected ? t(owed ? "panel.empty.owed" : "panel.empty.asked") : undefined}>{children}</Section>;
 }
 
 export function SidePanelReplyRow({ reply, side, peerTitle, speaker, senderTitle, selectedThread, t, actions, ...slots }: ActionSlots & {

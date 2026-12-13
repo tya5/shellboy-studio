@@ -75,9 +75,9 @@ export function SidePanelBinding({ root, t, tabs, selected, tab, detailInput, pa
   };
   const closeDetail = () => dispatchPanel({ type: "back" });
   const select = (id: string) => dispatchPanel({ type: "select", tab: id as RightPanelTab });
-  const partId = (part: "activity" | "decisions" | "thread") => part === "activity" ? "work" : part;
-  const nodes = layout ?? [{ container: "tabs", children: tabs.map(item => item.id === "work" ? "activity" as const : item.id as "decisions" | "thread") }];
-  const tabItem = (part: "activity" | "decisions" | "thread") => tabs.find(item => item.id === partId(part))!;
+  const partId = (part: "activity" | "decisions" | "outputs" | "thread") => part === "activity" ? "work" : part;
+  const nodes = layout ?? [{ container: "tabs", children: tabs.map(item => item.id === "work" ? "activity" as const : item.id as "decisions" | "outputs" | "thread") }];
+  const tabItem = (part: "activity" | "decisions" | "outputs" | "thread") => tabs.find(item => item.id === partId(part))!;
   const stock = nodes.length === 1 && typeof nodes[0] !== "string" && "container" in nodes[0]! && nodes[0].container === "tabs" && nodes[0].children.every(child => typeof child === "string");
   const body = <Region nodes={nodes} label={t("panel.title")} describe={tabItem} exposed={!panelCollapsed}
     appAvailable={appsAvailable} app={spec => renderApp?.(spec)}

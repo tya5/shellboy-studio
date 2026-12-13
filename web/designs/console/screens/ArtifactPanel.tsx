@@ -1,6 +1,6 @@
 import { SchedulerContext } from "../system/scheduler-context";
 import type { ComponentChildren } from "preact";
-import { SectionRow } from "../system/components/Section";
+import { Section } from "../system/components/Section";
 import { Cancel, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
 import { formatRoute, parseTime, type AppModel } from "../../../ui-core/src";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -9,7 +9,7 @@ import { CopyButton } from "../system/components/CopyButton";
 import { Disclosure } from "../system/components/Disclosure";
 import { Icon } from "../system/components/Icon";
 import { KeyValue } from "../system/components/KeyValue";
-import { PanelSection, panelContinuation } from "./PanelSection";
+import { panelContinuation, panelList, panelStatus } from "./panel-read";
 import { ListRow } from "../system/components/ListRow";
 import { IconButton } from "../system/components/Button";
 import type { IconRole } from "../system/components/Icon";
@@ -105,7 +105,7 @@ function ArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & { ro
   const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
   const localPlatform = platform && fileArtifact(row.latest.uri, platform) ? platform : undefined;
   const { status, reveal } = useRevealAction(model.data.artifactFiles, model.data.owner.value, target, localPlatform);
-  const opener = model.panelOpener.value.thread;
+  const opener = model.panelOpener.value.outputs;
   return <ArtifactRowView view={{ row, platform: localPlatform, status, t: model.t.value, lang: model.lang.value,
     selected: !!onSelect && opener?.kind === "artifact" && opener.id === row.artifact_id }} onReveal={() => void reveal()}
     onSelect={onSelect ? opener => onSelect(row.artifact_id, opener) : undefined} />;
@@ -126,7 +126,7 @@ function ArtifactRowView({ view, onReveal, onSelect }: {
 export function ArtifactList(props: ArtifactListProps) {
   const { model, page, onMore } = props;
   return <ArtifactListView view={{ t: model.t.value, page, disconnected: model.connection.value !== "connected" }} onMore={onMore}>
-    {page.items.map(row => <SectionRow key={row.artifact_id}><ArtifactRow {...props} row={row} /></SectionRow>)}
+    {page.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />)}
   </ArtifactListView>;
 }
 
@@ -135,13 +135,13 @@ export function ArtifactListView({ view, onMore, children }: {
   onMore(): void; children: ComponentChildren;
 }) {
   const { t, page, disconnected } = view;
-  return <PanelSection label={t("artifact.band")} count={page.loaded ? page.items.length : undefined}
-    resource={{ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }} disconnected={disconnected}
-    emptyAllowed={page.emptyAllowed === true} partial={page.loaded && !page.complete} loadingLabel={t("artifact.loading")} unavailableLabel={t("artifact.failed")} refreshFailedLabel={t("activity.refreshFailed")} empty={{ role: "empty.panelArtifacts", title: t("artifact.empty") }}>
-    {children}
+  return <Section inspectorHeading title={t("artifact.band")} count={page.loaded ? page.complete ? page.items.length : `${page.items.length}+` : undefined}
+    status={panelStatus({ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }, disconnected, page.loaded && !page.complete, t("artifact.loading"), t("artifact.failed"), t("activity.refreshFailed"))}
+    empty={page.emptyAllowed && !disconnected ? t("artifact.empty") : undefined} list={Array.isArray(children) ? panelList(t, "artifacts", children) : undefined}>
+    {!Array.isArray(children) ? children : null}
     {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
     {page.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
-  </PanelSection>;
+  </Section>;
 }
 
 export function artifactAction(version: ArtifactVersion, desktop: boolean) {

@@ -18,10 +18,10 @@ it("renders Running and Pending loading, absent failure, accepted empty, retaine
   const cases = [
     { name: "loading", resource: { value: undefined, loading: true }, status: { running: loading, pending: loading } },
     { name: "initial refusal", resource: { value: undefined, loading: false, error: refusal }, status: { running: readError, pending: readError } },
-    { name: "disconnected without a snapshot", disconnected: true, status: { pending: t("activity.listReadFailed") } },
+    { name: "disconnected without a snapshot", disconnected: true, status: { running: t("activity.listReadFailed"), pending: t("activity.listReadFailed") } },
     { name: "accepted empty", resource: { value: [], loading: false }, empty: true },
     { name: "refreshing accepted empty", resource: { value: [], loading: true }, empty: true },
-    { name: "retained empty after a refusal", resource: { value: [], loading: false, error: refusal }, empty: true, status: { running: refresh } },
+    { name: "retained empty after a refusal", resource: { value: [], loading: false, error: refusal }, status: { running: refresh, pending: refresh } },
     { name: "bounded empty", resource: { value: [], loading: false }, partial: true },
   ];
   try {
@@ -41,16 +41,13 @@ it("renders Running and Pending loading, absent failure, accepted empty, retaine
   } finally { act(() => render(null, host)); }
 });
 
-it.each(["owed_by", "asked_by"] as const)("shows the compact title and body for empty %s", side => {
+it.each(["owed_by", "asked_by"] as const)("shows one muted line for empty %s", side => {
   const host = document.createElement("div");
   const owed = side === "owed_by";
   try {
     act(() => render(<SidePanelReplySection emptyAllowed side={side} count={{ count: 0, exact: true }}
       resource={{ value: [], loading: false }} disconnected={false} t={t}>{null}</SidePanelReplySection>, host));
-    const empty = host.querySelector(".empty-compact");
-    expect(empty?.querySelector(".icon-small")?.getAttribute("aria-hidden")).toBe("true");
-    expect(empty?.querySelector(".empty-compact-what")?.textContent).toBe(t(owed ? "panel.empty.owed" : "panel.empty.asked"));
-    expect(empty?.querySelector(".empty-compact-how")?.textContent).toBe(t(owed ? "panel.empty.owedBody" : "panel.empty.askedBody"));
+    expect([...host.querySelectorAll("section p")].map(line => line.textContent)).toEqual([t(owed ? "panel.empty.owed" : "panel.empty.asked")]);
   } finally { act(() => render(null, host)); }
 });
 

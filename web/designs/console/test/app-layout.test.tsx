@@ -37,7 +37,7 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     return layoutFiles.select("work", revision);
   };
   const t = fixture.model.t.value;
-  const defaultTabs = [t("panel.tab.decisions"), t("panel.tab.work"), t("panel.tab.thread")];
+  const defaultTabs = [t("panel.tab.decisions"), t("panel.tab.work"), t("panel.tab.outputs"), t("panel.tab.thread")];
   const tabNames = () => [...host.querySelectorAll(`[role="tablist"][aria-label="${t("panel.title")}"] [role="tab"]`)]
     .map(tab => tab.getAttribute("aria-label") ?? tab.textContent?.trim());
   const searchPrecedesThreads = () => {
@@ -52,7 +52,7 @@ it.each(["console", "light", "terminal"])("uses one layout binding and keeps the
     await act(async () => render(<App context={settings} />, host));
     expect(tabNames()).toEqual(defaultTabs);
     await act(() => apply(custom));
-    expect(tabNames()).toEqual([t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
+    expect(tabNames()).toEqual([t("panel.tab.outputs"), t("panel.tab.thread"), t("panel.tab.decisions"), t("panel.tab.work")]);
     expect(searchPrecedesThreads()).toBe(false);
     expect(resetInStatus()).toBeUndefined();
     const unsupported = {...custom, regions: {...custom.regions, footer: [{part: "app"}]}};
@@ -197,7 +197,7 @@ it("offers the built-in and named layouts as choices and keeps reset when discov
 
 
 it("mounts nested containers in Console and navigates a mixed tab group by keyboard", async () => {
-  const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.")});
+  const fixture = await fixtureConversation({nodes: [{node_id: "one", kind: "user", excerpt: "Only one route"}], ownerResponds: call => !call.command.startsWith("apps.") && call.command !== "artifact.get"});
   const host = document.body.appendChild(document.createElement("div"));
   const prefs = signal(loadPrefs({read: () => null, write() {}}, DESIGNS));
   const setPrefs = (patch: Partial<typeof prefs.value>) => { prefs.value = {...prefs.value, ...patch}; };
@@ -219,6 +219,9 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const listed = signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === listedId) || undefined);
   const context = {model: fixture.model, owners, prefs, designs: DESIGNS, setPrefs, layoutFiles, submitToken: async () => false};
   const app = (name: string) => ({part: "app", name, threadId: "lead", params: {}, height: "compact"});
+  const exactApp = (id: string) => fixture.t.request("artifact.get", call => (call.args as {artifact_id: string}).artifact_id === id);
+  const installed = exactApp("main-monitor");
+  const missing = exactApp("missing-monitor");
   const open = fixture.t.request("apps.open", call => {
     const args = call.args as { name?: string; embedded_thread?: string };
     return args.name === "main-monitor" && args.embedded_thread === "lead";
@@ -226,7 +229,7 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
   const regions = {...defaultLayout.regions,
     leftSidebar: [{container: "tabs", children: defaultLayout.regions.leftSidebar}],
     rightSidebar: [{container: "vertical", children: defaultLayout.regions.rightSidebar}],
-    main: [{container: "tabs", children: [{container: "horizontal", children: [{part: "route-content"}]}, app("main-monitor")]}],
+    main: [{container: "tabs", children: [{container: "horizontal", children: [{part: "route-content"}]}, app("main-monitor"), app("missing-monitor")]}],
   };
   expect(admitConsoleLayout(JSON.stringify({version: 1, regions: {...regions,
     main: [...regions.main, {part: "route-content"}],
@@ -245,6 +248,21 @@ it("mounts nested containers in Console and navigates a mixed tab group by keybo
     }
     expect(route()).toHaveLength(1);
     expect(route()[0]?.closest("[hidden]")).toBeNull();
+    expect(tab("main-monitor")).toBeUndefined();
+    expect(tab("missing-monitor")).toBeUndefined();
+    const [present, absent] = await Promise.all([installed, missing]);
+    const admitted = domPublication(host, () => !!tab("main-monitor"));
+    try {
+      act(() => {
+        const at = "2026-01-01T00:00:00Z";
+        fixture.t.ok(present.id, {artifact_id: "main-monitor", thread_id: "lead", created_at: at, updated_at: at,
+          latest: {version: 1, title: "Main monitor", uri: "shellboy-app:/fixture/monitor", mime: null, created_at: at}, versions: {items: []}});
+        fixture.t.ownerError(absent.id, "target_unavailable", "No such artifact");
+      });
+      await admitted.promise;
+    } finally { admitted.dispose(); }
+    expect(tab("missing-monitor")).toBeUndefined();
+    expect(fixture.t.calls("apps.open")).toHaveLength(0);
     act(() => { viewTab.focus(); viewTab.dispatchEvent(new KeyboardEvent("keydown", {key: "End", bubbles: true, cancelable: true})); });
     const appTab = tab("main-monitor");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("main-monitor");

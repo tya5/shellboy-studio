@@ -202,9 +202,9 @@ it("offers a named Requests continuation without admitting a card until it has a
   const card = () => host.querySelector(`section[aria-label="${label}"]`);
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["thread-requests"]} runtime={runtime} />, host));
-    expect(card()).toBeNull();
+    expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
     await published(host, more);
-    expect(card()).toBeNull();
+    expect(card()?.querySelector("[data-panel-row-id]")).toBeNull();
     const continuation = [...host.querySelectorAll("button")].find(button => buttonAccessibleName(button) === `${label}: ${more}`);
     expect(continuation?.textContent).toContain(`${label}: ${more}`);
     act(() => continuation?.click());

@@ -1,5 +1,7 @@
 import type { SidebarSlots } from "../layout/sidebar-parts";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
+import { useInstalledLayoutApps } from "../layout/installed-apps";
+
 import { RemoteConversation } from "./OwnerSwitch";
 import { defaultConsoleLayout } from "../layout";
 import { MessageExternalImages } from "../system/components/Message";
@@ -128,7 +130,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const remote = context.owners?.selected.value ? context.owners : undefined;
-  const layout = context.layoutFiles?.arrangement.value ?? defaultConsoleLayout;
+  const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, !remote);
   const renameThread = useRef<() => void>(null);
   const instructionsOwner = model.data.owner.value;
   const instructionsScope = { thread: model.handle.value?.threadId,

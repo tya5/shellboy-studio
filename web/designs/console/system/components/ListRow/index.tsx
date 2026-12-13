@@ -39,7 +39,7 @@ type ThreadRow = {
   readonly afterActions?: ComponentChildren;
 };
 
-export function ListRow(props: (PanelRow | ThreadRow) & { readonly selected?: boolean; readonly children?: ComponentChildren }) {
+function ExistingListRow(props: (PanelRow | ThreadRow) & { readonly selected?: boolean; readonly children?: ComponentChildren }) {
   const panel = "onSelect" in props ? props : undefined;
   const thread = "rowProps" in props ? props : undefined;
   const entries: MenuEntry[] | undefined = panel?.actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -69,4 +69,25 @@ class ActionSlot extends Component<{ children: ComponentChildren }> {
   render() {
     return this.props.children;
   }
+}
+
+export function ListRow(props: Parameters<typeof ExistingListRow>[0] | Parameters<typeof MarkedRow>[0]) {
+  return "leading" in props ? <MarkedRow {...props} /> : <ExistingListRow {...props} />;
+}
+
+function MarkedRow({ id, title, meta, leading, secondary, href, onSelect, onNavigate }: {
+  id: string; title: string; meta?: ComponentChildren; leading: ComponentChildren; secondary?: ComponentChildren;
+  href?: string; onNavigate?: () => void; onSelect?: (opener: HTMLButtonElement) => void;
+}) {
+  const content = <><span class="marked-list-mark">{leading}</span><span class="marked-list-copy"><span class="marked-list-title">{title}</span>{meta ? <span class="marked-list-meta">{meta}</span> : null}</span>{href || onSelect ? <Icon role="list.openDetail" size="small" /> : null}</>;
+  return <div class="marked-list-row" data-panel-row-id={id}>
+    {href ? <a class="marked-list-target" href={href} onClick={e => {
+      if (!onNavigate || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      onNavigate();
+    }} data-panel-row-trigger>{content}</a>
+      : onSelect ? <button class="marked-list-target" type="button" data-panel-row-trigger onClick={e => onSelect(e.currentTarget)}>{content}</button>
+        : <div class="marked-list-target">{content}</div>}
+    {secondary ? <span class="marked-list-action">{secondary}</span> : null}
+  </div>;
 }

@@ -2,7 +2,7 @@
   "version": 1,
   "regions": {
     "leftSidebar": [{ "part": "awaiting" }, { "part": "thread-tools" }, { "part": "thread-list" }, { "part": "remote-thread-list" }],
-    "rightSidebar": [{ "container": "tabs", "children": [{ "part": "decisions" }, { "part": "activity" }, { "part": "thread" }] }],
+    "rightSidebar": [{ "container": "tabs", "children": [{ "part": "decisions" }, { "part": "activity" }, { "part": "outputs" }, { "part": "thread" }] }],
     "main": [{ "part": "route-content" }],
     "header": [{ "part": "route-header" }],
     "footer": [{ "part": "connection-status" }]

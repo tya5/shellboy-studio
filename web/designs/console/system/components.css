@@ -97,3 +97,6 @@
 @import "./components/ContextRing/style.css";
 @import "./components/ConversationHeader/style.css";
 @import "./components/CompactValue/style.css";
+
+@import "./components/MetricRow/style.css";
+@import "./components/PropertyRow/style.css";

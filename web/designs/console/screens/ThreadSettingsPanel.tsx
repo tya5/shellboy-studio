@@ -9,7 +9,7 @@ import { ButtonGroup } from "../system/components/ButtonGroup";
 import { Field } from "../system/components/Field";
 import { WorkSheet } from "../system/components/WorkSheet";
 import { Section } from "../system/components/Section";
-import { SettingRow } from "../system/components/SettingRow";
+import { PropertyRow } from "../system/components/PropertyRow";
 import { SettingFeedbackLine } from "./SettingsConfig";
 
 export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
@@ -72,16 +72,14 @@ export function ThreadSettingsPanel({ model, details, cwdSupported, destination,
   const enabled = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
   return <div class="stack" ref={root}>
     {instructions}
-    {rows(details).map(({ section, entries }) => <Section inspectorHeading key={section} title={t(section)}>
-      {entries.map(row => {
+    {rows(details).flatMap(({ entries }) => entries.map(row => {
         const field = row.field;
         return hasOtherEditor(field)
-          ? <SettingRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
+          ? <PropertyRow key={field} settingId={settingId(field)} label={t(row.label)} highlighted={highlight === field}
               read={<span class={field === "model" ? "mono" : undefined}>{(typeof row.own === "string" && row.own) || t(field === "title" ? "threadSettings.automatic" : "config.notSet")}</span>}
               control={<Button variant="ghost" aria-label={t("threadSettings.changeNamed", { field: t(row.label) })} disabled={!enabled || !onChangeOwner} onClick={() => onChangeOwner?.(field)}>{t("threadSettings.change")}</Button>} />
           : <ThreadSetting key={field} model={model} row={row} details={details} enabled={enabled} cwdSupported={field === "cwd" ? cwdSupported : undefined} highlighted={highlight === field} />;
-      })}
-    </Section>)}
+      }))}
   </div>;
 }
 
@@ -160,10 +158,10 @@ function ThreadSetting({ model, row, details, enabled, cwdSupported, highlighted
   const disabledReason = t(busy ? "activity.actionPending" : model.data.owner.value.state === "connected" ? "threadSettings.unavailable" : "activity.actionDisconnected");
   const feedback = busy || error || saved ? <SettingFeedbackLine text={busy ? t("common.loading") : error ?? t("config.applyNow")}
     undoLabel={t("config.undo")} disabledReason={disabledReason} busy={!enabled || busy} onUndo={undoValue && !error ? () => void save(wireValue(undoValue.previous)) : undefined} /> : null;
-  if (cwdReadOnly) return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted}
+  if (cwdReadOnly) return <PropertyRow settingId={settingId(row.field)} label={label} highlighted={highlighted}
     description={t("agentConnection.cwdUnsupported")} read={<code>{displayed}</code>} control={null} />;
-  return <SettingRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
-    read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "model" ? "mono" : undefined}>{row.field === "max_tokens" && typeof shown === "number" ? tokenAmount(t, shown, model.lang.value) : displayed}</span>{row.defaultable ? <div class="muted caption">{t(inherited ? "threadSettings.default" : "threadSettings.overridden")}</div> : null}</>}
+  return <PropertyRow settingId={settingId(row.field)} label={label} highlighted={highlighted} feedback={feedback}
+    read={editing ? undefined : <><span class={typeof shown === "number" || row.field === "cwd" || row.field === "model" ? "mono" : undefined}>{row.field === "max_tokens" && typeof shown === "number" ? tokenAmount(t, shown, model.lang.value) : displayed}</span></>}
     control={editing ? <div class="stack" ref={editor} onKeyDown={event => {
       if (isImeKeydown(event) || busy || picking) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
