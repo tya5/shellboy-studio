@@ -21,7 +21,7 @@ type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly hre
 export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
 type SwitchSpec = { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };
 type MenuEntrySpec = { readonly id: string; readonly label: string; readonly icon: IconRole; readonly destructive?: boolean; readonly modalHandoff?: boolean; readonly disabled?: boolean; readonly disabledReason?: string } & Invoke;
-type HeadingAction = IconActionSpec | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | ({ readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
+type HeadingAction = (IconActionSpec & { readonly compact?: boolean; readonly busy?: boolean }) | { readonly kind: "menu"; readonly label: string; readonly items: readonly MenuEntrySpec[] } | ({ readonly kind: "action"; readonly label: string; readonly busy?: boolean; readonly disabled?: boolean; readonly disabledReason?: string; readonly buttonRef?: Ref<HTMLButtonElement> } & Invoke);
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };

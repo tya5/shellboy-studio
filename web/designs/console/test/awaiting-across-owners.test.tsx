@@ -32,7 +32,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   const data = owners.session.peek()!.data;
   const t = translator("en");
   const host = document.body.appendChild(document.createElement("div"));
-  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.textContent?.endsWith(label))!;
+  const button = (label: string) => [...host.querySelectorAll("button")].find(node => node.getAttribute("aria-label") === label || node.textContent?.endsWith(label))!;
   const rowButton = (title: string) => [...host.querySelectorAll("button")].find(node => node.querySelector("[data-row-title]")?.textContent === title);
   const reply = async (cursor: "next-duty" | undefined, id: string, title: string, next_cursor?: string) => {
     const release = await reads.get(cursor)!.arrival;
@@ -44,6 +44,7 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
   try {
     act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
     expect(host.querySelector("[role=status]")?.textContent).toBe(t("common.loading"));
+    expect(button("Refresh Studio B").textContent?.trim()).toBe("");
     await act(async () => { await reply(undefined, "first", "First duty", "next-duty"); });
     await first.promise;
     act(() => button("More from Studio B").click());
@@ -68,6 +69,11 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
     } finally { unavailable.dispose(); }
     expect(host.textContent).toContain("Updated duty");
     expect(host.textContent).toContain("Later duty");
+    const heading = host.querySelector("h3");
+    const state = host.querySelector("[role=status]");
+    expect(heading?.textContent).toBe("Studio B");
+    expect(state?.textContent).toBe(t("owners.unavailable"));
+    expect(heading?.contains(state)).toBe(false);
     expect(rowButton("Updated duty")).toBeUndefined();
     expect(rowButton("Later duty")).toBeUndefined();
     expect(button("More from Studio B")).toBeUndefined();

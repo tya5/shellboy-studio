@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const primitive = /(?:^|\/)(?:Section|SectionBody|SectionRow|ListRow|PropertyRow|MetricRow|WorkElementRow|SettingRow|ScheduleLayout|FactList|KeyValue)(?:\/|$)/;
 const publicSection = /^(?:\.\.\/)+system\/section\/Section$/;
-const rawClass = /(?:^|\s)(?:sect(?:-[\w-]+)?|section-(?:heading|title|status|r0-line|value-(?:row|help|note)|property-editor)|(?:list|property|metric|work-element)-row(?:__[\w-]+)?)(?=\s|$)/;
+const rawClass = /(?:^|\s)(?:sect(?:-[\w-]+)?|section-(?:heading(?:-label)?|title|status|r0-line|value-(?:row|help|note)|property-editor)|(?:list|property|metric|work-element)-row(?:__[\w-]+)?)(?=\s|$)/;
 const dot = "\u00b7";
 const forbiddenMarkers = /^(?:data-section(?:-.+)?|data-(?:has-)?row-(?:family|control|menu|menu-owner|title|action)|data-card-row|data-panel-row-(?:id|navigation|trigger|marked|stacked)|data-reserved-(?:control|menu)|data-embedded-view)$/;
 

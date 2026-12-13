@@ -17,7 +17,7 @@ import { DataTable } from "../components/DataTable";
 import { LogBlock } from "../components/LogBlock";
 import { ButtonGroup } from "../components/ButtonGroup";
 import { Check } from "../components/Check";
-import { Button } from "../components/Button";
+import { Button, IconButton } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { ListRow, readOnlyRow, rowButton } from "../components/ListRow";
 import { Field } from "../components/Field";
@@ -251,7 +251,11 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
       disabled: item.disabled, disabledReason: item.disabledReason, onSelect: item.run, href: item.href })) } : undefined);
-  const action = headingAction?.kind === "icon" ? <Button variant="ghost" icon label={headingAction.label} onClick={event => headingAction.run(event.currentTarget)} disabled={headingAction.disabled}>
+  const compactHeading = headingAction?.kind === "icon" && headingAction.compact;
+  const action = headingAction?.kind === "icon" && headingAction.compact
+    ? <IconButton glyph={headingAction.icon} label={headingAction.label} compactIcon aria-busy={headingAction.busy || undefined}
+      disabled={headingAction.disabled} onClick={event => headingAction.run(event.currentTarget)} />
+    : headingAction?.kind === "icon" ? <Button variant="ghost" icon label={headingAction.label} onClick={event => headingAction.run(event.currentTarget)} disabled={headingAction.disabled}>
     <Icon role={headingAction.icon} size="small" /></Button> : headingAction?.kind === "action"
     ? headingAction.href === undefined
       ? <Button variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
@@ -261,8 +265,8 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   const count = countText(spec.count);
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
-    <div class="section-heading" data-section-slot="heading" data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
-      {count ? <><span>{spec.title}</span><span class="sect-count">{count}</span></> : spec.title}</h3></div>{action}</div>
+    <div class="section-heading" data-section-slot="heading" data-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
+      {compactHeading || count ? <><span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span>{count && <span class="sect-count">{count}</span>}</> : spec.title}</h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
