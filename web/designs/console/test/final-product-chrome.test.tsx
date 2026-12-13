@@ -40,14 +40,15 @@ it('omits retired retry chrome while retaining failed live text and overflow',as
   expect(host.textContent).toContain(f.model.t.value('convo.handoffLimit'));
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
-it('does not synthesize a body-unavailable error for normal tool presence, but retains actual Core reasons',async()=>{
+it('does not synthesize a body-unavailable error for normal tool presence, and shows a quiet fallback for unavailable saved text',async()=>{
  const f=await publicConversationFixture({nodes:[{node_id:'tool',kind:'assistant_response',items:[{kind:'tool_call',item_identity:'tool',execution_ids:['metadata-not-loaded']}]},
-  {node_id:'core-unavailable',kind:'assistant_response',items:[{kind:'unavailable',item_identity:'u',reason:'response_budget'}]}]}),host=document.createElement('div');document.body.append(host);
+  {node_id:'core-unavailable',kind:'assistant_response',excerpt:"Saved response preview",items:[{kind:'unavailable',item_identity:'u',reason:'response_budget'}]}]}),host=document.createElement('div');document.body.append(host);
  try{
   await act(async()=>render(<CurrentSavedView fixture={f}/>,host));const heading=host.querySelector('[data-work-heading]')!;
   expect(heading.textContent).not.toContain(f.model.t.value('work.textUnavailable'));expect(heading.textContent).not.toContain('response_budget');
   const group=host.querySelector<HTMLDetailsElement>('[data-work-group]')!;await act(async()=>{group.open=true;group.dispatchEvent(new Event('toggle'));});
   expect(host.querySelector('[data-node="tool"]')?.textContent).not.toContain(f.model.t.value('work.textUnavailable'));
-  expect(host.querySelector('[data-items-unavailable-reason="response_budget"]')?.textContent).toContain('response_budget');
+  expect(host.textContent).toContain(f.model.t.value('work.textUnavailable'));
+  expect(host.textContent).not.toContain('response_budget');
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });

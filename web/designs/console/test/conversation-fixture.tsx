@@ -17,7 +17,7 @@ export async function publicConversationFixture(input:PublicConversationInput){
  };
  return{...fixture,publish};
 }
-export function CurrentSavedView({fixture}:{fixture:Awaited<ReturnType<typeof publicConversationFixture>>}){
+export function CurrentSavedView({fixture}:{fixture:Pick<Awaited<ReturnType<typeof fixtureConversation>>, "model">}){
  const reader=fixture.model.longReader.value;
  if(!reader)return null;
  const snapshot=reader.acceptedView.current;
