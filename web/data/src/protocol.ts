@@ -384,6 +384,8 @@ export interface AttachmentDetails {
 }
 
 export interface ThreadSummary {
+  /** Saved Thread-only settings revision; absent on older owners. */
+  detail_revision?: number;
   thread_id: string;
   title: string;
   cwd: string;
