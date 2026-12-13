@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals-core";
 import "@preact/signals";
 
-import { details } from "../../../data/test/harness";
+import { summary } from "../../../data/test/harness";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { translator } from "../../../ui-core/src/i18n";
@@ -238,7 +238,7 @@ it("opens the Trim sheet when Conversation consumes the real route handoff", asy
   const Route = () => {
     const route = model.route.value;
     return route.view === "conversation" ? <ThreadHeader
-      model={{ t: model.t, data: model.data, selectedRow: signal(undefined), details: signal(details(route.threadId!, { title: "Duplicate" })) }}
+      model={{ t: model.t, data: model.data, selectedRow: signal({ summary: summary(route.threadId!, { title: "Duplicate" }), status: undefined, depth: 0, childCount: 0, parentTitle: undefined, pending: 0, pendingExact: true }) }}
       trimModel={model} actions={model.threadActions.value} fallback={() => null} settings={false} onSettings={() => {}}
       onList={() => {}} listButtonRef={null} onDelete={() => {}} onEditTags={() => {}} onMove={() => {}} /> : null;
   };

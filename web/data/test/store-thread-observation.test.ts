@@ -40,6 +40,18 @@ describe("Thread observation transitions", () => {
       state: { detail: { value: detail.value, loading: false, stale: true, error: refusal.error } } });
   });
 
+  it("retains only saved settings on equal revision and requalifies them on config or revision changes", () => {
+    const qualified = { ...scope, revision: 0, config: 0, generation: 1 };
+    const initial = settleDetail(opened(), qualified, scope, detail)!.state;
+    const changed = { ok: true, value: details("a", { model: "successor", run_id: "run-b", turn_id: "turn-b", effective_max_tokens: 200 }) } as const;
+    expect(settleDetail(initial, qualified, scope, changed)?.state.detail.value).toMatchObject({
+      model: detail.value.model, run_id: "run-b", turn_id: "turn-b", effective_max_tokens: 200,
+    });
+    for (const change of [{ revision: 1 }, { config: 1 }, { generation: 2 }, { revision: undefined }]) {
+      expect(settleDetail(initial, { ...qualified, ...change }, scope, changed)?.state.detail.value).toEqual(changed.value);
+    }
+  });
+
   it("cannot settle a successor's pending definition with the retired demand's success or refusal", () => {
     const observing = transitionObservation(opened(), "observeDefinitions");
     expect(definitionsNeeded(observing)).toEqual(["schedule", "service"]);

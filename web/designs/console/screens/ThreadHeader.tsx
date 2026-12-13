@@ -15,7 +15,7 @@ import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
-type HeaderModel = Pick<AppModel, "t" | "details" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
+type HeaderModel = Pick<AppModel, "t" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
@@ -24,10 +24,9 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const t = model.t.value;
   const selected = model.selectedRow.value;
   const row = selected?.summary;
-  const details = model.details.value;
-  const id = row?.thread_id ?? details?.thread_id;
-  const title = row?.title ?? details?.title ?? "";
-  const cwd = row?.cwd ?? details?.cwd;
+  const id = row?.thread_id;
+  const title = row?.title ?? "";
+  const cwd = row?.cwd;
   const status = selected?.status;
   const trimInstance = trimModel?.guideSources.owner();
   const [trim, setTrim] = useState<{ threadId: string; instance: string; scope: number; opener: HTMLElement | null }>();
