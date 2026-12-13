@@ -27,7 +27,7 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
     return () => demand?.close();
   }, [data]);
   const page = data?.awaitingHuman.state.value;
-  const unavailable = !!page?.error || page?.transportReady === false;
+  const unavailable = page?.unavailable ?? false;
   const busy = !!page?.loading;
   const block = page ? pageContinuationBlock(page) : undefined;
   const status = signInNeeded ? t("owners.signIn") : unavailable ? t("owners.unavailable")
@@ -35,8 +35,8 @@ export function AwaitingSection({ binding, t }: { binding: AwaitingBinding; t: T
   return <Section title={label} headingStatus={status} compactActions actions={refresh &&
     <Button variant="ghost" disabled={busy} aria-busy={page?.refreshing || undefined} onClick={refresh}>{t("owners.refreshNamed", { owner: label })}</Button>}>
     <SectionBody>
-      {!signInNeeded && !unavailable && page?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id}
-        title={row.title || row.thread_id} subtitle={label} target={rowButton(() => { if (data) binding.open(data.threadContext(row.thread_id)); })} />)}
+      {!signInNeeded && page?.items.map(row => <ListRow key={row.thread_id} navigation id={row.thread_id}
+        title={row.title || row.thread_id} subtitle={label} target={rowButton(() => { if (data) binding.open(data.threadContext(row.thread_id)); }, unavailable)} />)}
       {!signInNeeded && !unavailable && (page?.loadingMore || page?.cursor !== undefined) &&
         <Button variant="list-action" disabled={!!block} aria-busy={page?.loadingMore || undefined} onClick={() => void data?.awaitingHuman.more()}>
           {t("owners.moreNamed", { owner: label })}

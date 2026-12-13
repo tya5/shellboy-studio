@@ -202,7 +202,7 @@ export class EnrolledAnswers {
 
   private visibleQuestion(id?: string, messageId?: string): Question | undefined {
     const page = this.state.value, scope = this.liveScope();
-    if (!scope || !page?.header || !sameScope(scope, page.header) || page.error || page.transportReady === false) return;
+    if (!scope || !page?.header || !sameScope(scope, page.header) || page.unavailable) return;
     return page.items.find(row => id === undefined ? row.message_id === messageId : key(row) === id);
   }
 

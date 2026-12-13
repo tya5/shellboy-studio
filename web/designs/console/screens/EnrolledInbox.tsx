@@ -37,12 +37,12 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
     <Button variant="ghost" disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()}>{refresh}</Button>
     {permission === "read_only" && <Notice title={ja ? "読み取り専用" : "Read only"}>{ja ? "接続先で回答を許可してください" : `Allow answering on ${owner} to see its human requests here.`}</Notice>}
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
-    {!permission && (page?.error || page?.transportReady === false) && <Notice title={ja ? "利用できません" : "Unavailable"} />}
+    {!permission && page?.unavailable && <Notice title={ja ? "利用できません" : "Unavailable"} />}
     {!permission && page?.emptyAllowed && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}
-    {!permission && !page?.error && page?.transportReady !== false && page?.items.map(row =>
+    {!permission && page?.items.map(row =>
       <QuestionItem key={row.message_id} title={owner} question={reference(row.excerpt)}
-        current={row.message_id === current?.message_id} onClick={() => answers.pick(row.message_id)} />)}
-    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || !!page.error} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
+        current={row.message_id === current?.message_id} disabled={page.unavailable} onClick={() => answers.pick(row.message_id)} />)}
+    {!permission && page?.cursor && <Button variant="list-action" disabled={busy || page.loadingMore || page.refreshing || page.unavailable} onClick={() => answers.more()}>{ja ? "さらに表示" : "Show more"}</Button>}
     {answers.outcomes.value.map(action => {
       const question = reference(action.question);
       const pending = action.result === "sending" || action.result === "checking" || action.result === "unconfirmed";
