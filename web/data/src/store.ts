@@ -205,6 +205,7 @@ class ThreadEntry {
 const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary | undefined): boolean =>
   a === b || (a !== undefined && JSON.stringify(a) === JSON.stringify(b));
 
+type RetainedThreadRow = { row?: ThreadSummary; exact?: ExactReceipt; proof?: RowProof };
 const rowBytes = (row: ThreadSummary) => 192 + retainedStringBytes(row.thread_id) + retainedStringBytes(JSON.stringify(row));
 
 
@@ -405,7 +406,7 @@ export class ShellboyData {
   private readonly listPages: ListPages = this.makeListPages(this.listSig, listArgs);
   /** The Archive band: the same filter with `archived: "only"`, in pages like the list. */
   private readonly archivePages: ListPages = this.makeListPages(signal(emptyPaged()), filter => listArgs({ ...filter, archived: "only" }));
-  private readonly retainedRows: RetainedMap<string, { row?: ThreadSummary; exact?: ExactReceipt; proof?: RowProof }>;
+  private readonly retainedRows: RetainedMap<string, RetainedThreadRow>;
   private listCacheWatch?: () => void;
   private readonly threadRowsSig = signal<ReadonlyMap<string, ThreadSummary>>(new Map());
   private readonly pinnedCut = signal<ThreadListState>(emptyPaged());
@@ -1275,28 +1276,40 @@ export class ShellboyData {
     this.admitThreadFacts(rows.map(row => [row.thread_id, row] as const));
   }
 
+  private planThreadFact(id: string, row: ThreadSummary | undefined, proof?: RowProof) {
+    const prior = this.retainedRows.peek(id);
+    if (!admitsDisplayRow(this.listFactGeneration, prior?.proof, proof)) return;
+    const same = row ? sameRow(prior?.row, row) : !prior?.row;
+    if (prior && same && prior.proof === proof) return;
+    const accepted = same && prior?.row ? prior.row : row;
+    const value: RetainedThreadRow = { row: accepted, exact: prior?.exact, proof };
+    return { value, bytes: 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)) };
+  }
+
   private admitThreadFacts(facts: Iterable<readonly [string, ThreadSummary | undefined, RowFence?]>, order?: RowProof): boolean {
     let complete = true;
     const changed = new Map<string, ThreadSummary | undefined>();
     for (const [id, row, fence] of facts) {
-      const prior = this.retainedRows.peek(id);
       const proof = fence && order ? { generation: order.generation, sequence: order.sequence, fence } : order;
-      if (!admitsDisplayRow(this.listFactGeneration, prior?.proof, proof)) continue;
-      const same = row ? sameRow(prior?.row, row) : !prior?.row;
-      if (prior && same && prior.proof === proof) { this.retainedRows.touch(id); continue; }
-      const accepted = same && prior?.row ? prior.row : row;
-      if (!this.retainedRows.set(id, { row: accepted, exact: prior?.exact, proof }, 32 + (accepted ? rowBytes(accepted) : retainedStringBytes(id)))) complete = false;
-      else if (!sameRow(accepted, this.threadRowsSig.peek().get(id))) changed.set(id, accepted);
+      const plan = this.planThreadFact(id, row, proof);
+      if (!plan) { this.retainedRows.touch(id); continue; }
+      if (!this.retainedRows.set(id, plan.value, plan.bytes)) complete = false;
+      else changed.set(id, plan.value.row);
     }
-    if (changed.size) {
-      const next = new Map(this.threadRowsSig.peek());
-      for (const [id, row] of changed) {
-        if (row && this.retainedRows.peek(id)?.row === row) next.set(id, row);
-        else if (!this.retainedRows.peek(id)?.row) next.delete(id);
-      }
-      this.threadRowsSig.value = next;
-    }
+    this.publishThreadFacts(changed);
     return complete;
+  }
+
+  private publishThreadFacts(changed: ReadonlyMap<string, ThreadSummary | undefined>): void {
+    let next: Map<string, ThreadSummary> | undefined;
+    const current = this.threadRowsSig.peek();
+    for (const [id, row] of changed) {
+      if (sameRow(row, current.get(id)) || this.retainedRows.peek(id)?.row !== row) continue;
+      next ??= new Map(current);
+      if (row) next.set(id, row);
+      else next.delete(id);
+    }
+    if (next) this.threadRowsSig.value = next;
   }
 
   private advanceSummaryJoins(ids: Iterable<string>, exact: ExactReceipt): boolean {
@@ -1444,8 +1457,15 @@ export class ShellboyData {
       const release = [...ids].map(id => this.retainedRows.pin(id));
       try {
         const order = { generation: this.listFactGeneration, sequence: ++this.exactReadSequence };
-        const facts = rows.map(({ row, seq }) => [row.thread_id, row, { instance, seq }] as const);
-        if (!this.admitThreadFacts(facts, order) || [...ids].some(id => !this.threadRowsSig.peek().has(id))) return false;
+        const candidates = new Map<string, NonNullable<ReturnType<ShellboyData["planThreadFact"]>>>();
+        for (const { row, seq } of rows) {
+          const plan = this.planThreadFact(row.thread_id, row, { ...order, fence: { instance, seq } });
+          if (plan) candidates.set(row.thread_id, plan);
+        }
+        // Each member must have a pinned, charged row (whose charge includes its key).
+        if ([...ids].some(id => !(candidates.get(id)?.value.row ?? this.retainedRows.peek(id)?.row))) return false;
+        if (!this.retainedRows.setPinned(candidates)) return false;
+        this.publishThreadFacts(new Map([...candidates].map(([id, plan]) => [id, plan.value.row])));
         this.activeAt = at;
         const current = this.activeThreadIdsSig.peek();
         if (ids.size !== current.length || current.some(id => !ids.has(id))) this.activeThreadIdsSig.value = [...ids];

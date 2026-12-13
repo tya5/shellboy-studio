@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RetainedBudget, retainedStringBytes } from "../src/retained-budget";
+import { RetainedBudget, RetainedMap, retainedStringBytes } from "../src/retained-budget";
 
 const body = "a".repeat(256);
 const charge = retainedStringBytes(body);
@@ -32,6 +32,29 @@ describe("shared retained budget", () => {
     expect([...bodies.keys()]).toEqual(["history", "shell"]);
     expect(read("catalog")?.value).toBe(body);
     expect(reads).toEqual(["history", "catalog", "shell", "catalog"]);
+  });
+
+  it("charges a pinned replacement group by its net size", () => {
+    const budget = new RetainedBudget(4096);
+    const rows = new RetainedMap<string, string>(budget);
+    rows.set("old", "large", 1000);
+    const closeOld = rows.pin("old"), closeNew = rows.pin("new");
+    try {
+      budget.setLimit(budget.usage.peek().pinned);
+      expect(rows.setPinned(new Map([
+        ["old", { value: "smaller", bytes: 500 }],
+        ["new", { value: "too large", bytes: 500 }],
+      ]))).toBe(false);
+      expect(rows.peek("old")).toBe("large");
+      expect(rows.peek("new")).toBeUndefined();
+      expect(rows.setPinned(new Map([
+        ["old", { value: "smaller", bytes: 500 }],
+        ["new", { value: "fits", bytes: 300 }],
+      ]))).toBe(true);
+      expect(rows.peek("old")).toBe("smaller");
+      expect(rows.peek("new")).toBe("fits");
+    } finally { closeOld(); closeNew(); rows.clear(); }
+    expect(budget.usage.peek()).toEqual({ used: 0, pinned: 0 });
   });
 
   it("keeps pins through pressure until the last reader releases them", () => {

@@ -27,6 +27,7 @@ export interface RetainedReservation {
 /** One admission and LRU owner. Charge callers' payloads before publishing them. */
 export class RetainedBudget {
   private readonly evictable = new Set<Entry>();
+  private readonly reservations = new WeakMap<RetainedReservation, Entry>();
   private used = 0;
   private pinned = 0;
   private readonly counts = signal({ used: 0, pinned: 0 });
@@ -54,13 +55,46 @@ export class RetainedBudget {
       if (pinned) { this.pinned += entry.bytes; this.trim(0); }
       else this.evictable.add(entry);
       this.publish();
-      return {
-        touch: () => this.touch(entry),
-        resize: size => this.resize(entry, size),
-        pin: () => this.pin(entry),
-        release: () => batch(() => { this.remove(entry); this.publish(); }),
-        unpinInitial: pinned ? this.unpin(entry) : undefined,
-      };
+      return this.reservation(entry, pinned);
+    });
+  }
+
+  private reservation(entry: Entry, pinned: boolean): RetainedReservation {
+    const hold = {
+      touch: () => this.touch(entry),
+      resize: (size: number) => this.resize(entry, size),
+      pin: () => this.pin(entry),
+      release: () => batch(() => { this.remove(entry); this.publish(); }),
+      unpinInitial: pinned ? this.unpin(entry) : undefined,
+    };
+    this.reservations.set(hold, entry);
+    return hold;
+  }
+
+  /** Admit a pinned group by its net charge before changing any reservation. */
+  replacePinned(changes: readonly { hold?: RetainedReservation; bytes: number; evict: () => void }[]): RetainedReservation[] | undefined {
+    let delta = 0;
+    const prior = new Set<Entry>();
+    const plans = changes.map(({ hold, bytes, evict }) => {
+      this.check(bytes);
+      const entry = hold && this.reservations.get(hold);
+      if (hold && (!entry?.live || !entry.pins || prior.has(entry))) throw new Error("Expected a distinct pinned reservation");
+      if (entry) prior.add(entry);
+      const total = bytes + ENTRY_BYTES;
+      delta += total - (entry?.bytes ?? 0);
+      return { hold, entry, total, evict };
+    });
+    if (delta > 0 && delta > this.limit - this.pinned) return;
+    return batch(() => {
+      const holds = plans.map(({ hold, entry, total, evict }) => {
+        if (entry && hold) { entry.bytes = total; return hold; }
+        return this.reservation({ bytes: total, pins: 1, live: true, display: false, evict }, true);
+      });
+      this.used += delta;
+      this.pinned += delta;
+      this.trim(0);
+      this.publish();
+      return holds;
     });
   }
 
@@ -162,6 +196,14 @@ export class RetainedMap<K, V> {
   keys(): IterableIterator<K> { return this.entries.keys(); }
   touch(key: K): void { this.entries.get(key)?.hold.touch(); }
 
+  private evict(key: K): void {
+    const old = this.entries.get(key);
+    if (!old) return;
+    this.entries.delete(key);
+    this.version.value++;
+    this.evicted?.(key, old.value);
+  }
+
   set(key: K, value: V, bytes: number): boolean {
     return batch(() => {
       const existing = this.entries.get(key);
@@ -170,17 +212,32 @@ export class RetainedMap<K, V> {
         existing.value = value;
       } else {
         const pin = this.pins.get(key);
-        const hold = this.budget.reserve(bytes, () => {
-          const evicted = this.entries.get(key);
-          if (!evicted) return;
-          this.entries.delete(key);
-          this.version.value++;
-          this.evicted?.(key, evicted.value);
-        }, this.visibleReads && pin !== undefined, this.visibleReads);
+        const hold = this.budget.reserve(bytes, () => this.evict(key), this.visibleReads && pin !== undefined, this.visibleReads);
         if (!hold) return false;
         this.entries.set(key, { value, hold });
         if (pin) pin.release = hold.unpinInitial ?? hold.pin();
       }
+      this.version.value++;
+      return true;
+    });
+  }
+
+  /** Replace a group of already pinned keys without a partial map write. */
+  setPinned(values: ReadonlyMap<K, { value: V; bytes: number }>): boolean {
+    if (!values.size) return true;
+    return batch(() => {
+      const staged = [...values].map(([key, { value, bytes }]) => {
+        const pin = this.pins.get(key);
+        if (!pin) throw new Error("Expected a pinned key");
+        return { key, value, bytes, pin, hold: this.entries.get(key)?.hold, evict: () => this.evict(key) };
+      });
+      const holds = this.budget.replacePinned(staged);
+      if (!holds) return false;
+      staged.forEach(({ key, value, hold, pin }, i) => {
+        const charged = holds[i]!;
+        this.entries.set(key, { value, hold: charged });
+        if (!hold) pin.release = charged.unpinInitial;
+      });
       this.version.value++;
       return true;
     });
