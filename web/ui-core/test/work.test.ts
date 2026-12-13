@@ -3,35 +3,37 @@ import { toolLabel, workRegions } from "../src";
 import { fixtureModel } from "./fixture";
 import { flush, settle } from "../../data/test/harness";
 
+const turn = { kind: "turn", id: "turn", thread_id: "t", run_id: "r", state: "running" };
+
 describe("bounded conversation work", () => {
   it("uses only the selected run's active shells and current messages", () => {
-    const page = { items: [
+    const page = { items: [turn,
       { kind: "shell", id: "s", thread_id: "t", run_id: "r", execution_id: "s", state: "running", started_at: "2026-01-01T00:00:00Z" },
       { kind: "shell", id: "foreign", thread_id: "t", run_id: "old", execution_id: "foreign", state: "running" },
       { kind: "message", id: "m", thread_id: "t", message_id: "m", state: "held" },
       { kind: "message", id: "done", thread_id: "t", message_id: "done", state: "applied" },
     ], next_cursor: "more" };
-    const regions = workRegions(page, "r", new Map([["s", { execution_id: "s", state: "running", command_excerpt: "test" }]]));
+    const regions = workRegions(page, new Map([["s", { execution_id: "s", state: "running", command_excerpt: "test" }]]));
     expect(regions.running.map((r) => r.label)).toEqual(["test"]);
     expect(regions.pending.map((r) => r.id)).toEqual(["m"]);
     expect(regions.coverage).toBe("partial");
   });
 
-  it("does not qualify a cursorless cut against missing or lagging Run detail", () => {
+  it("does not qualify a cursorless cut without unambiguous Run evidence in that cut", () => {
     const page = { items: [{ kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
-    expect(workRegions(undefined, undefined, new Map()).coverage).toBe("unobserved");
-    expect(workRegions(page, undefined, new Map())).toMatchObject({ running: [], coverage: "partial" });
-    expect(workRegions(page, "r", new Map())).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
-    expect(workRegions(page, "previous-run", new Map())).toMatchObject({ running: [], coverage: "partial" });
-    expect(workRegions({ items: [], next_cursor: "more" }, "r", new Map()).coverage).toBe("partial");
+    expect(workRegions(undefined, new Map()).coverage).toBe("unobserved");
+    expect(workRegions(page, new Map())).toMatchObject({ running: [], coverage: "partial" });
+    expect(workRegions({ items: [turn, ...page.items] }, new Map())).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
+    expect(workRegions({ items: [turn, { ...turn, id: "other", run_id: "other" }, ...page.items] }, new Map())).toMatchObject({ running: [], coverage: "partial" });
+    expect(workRegions({ items: [], next_cursor: "more" }, new Map()).coverage).toBe("partial");
   });
 
   it("uses descriptions before commands and falls back to the shell start time", () => {
     expect(toolLabel("  inspect files  ", "ls")).toBe("inspect files");
     expect(toolLabel("  ", "ls")).toBe("ls");
-    const page = { items: [{ kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
+    const page = { items: [turn, { kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
     const shells = new Map([["x", { execution_id: "x", state: "running", description: "Inspect files", command_excerpt: "ls", started_at: "2026-01-01T00:00:00Z" }]]);
-    expect(workRegions(page, "r", shells).running[0]).toMatchObject({ label: "Inspect files", startedAt: "2026-01-01T00:00:00Z" });
+    expect(workRegions(page, shells).running[0]).toMatchObject({ label: "Inspect files", startedAt: "2026-01-01T00:00:00Z" });
   });
 
   it("reads a bounded page only while viewing and follows hints", async () => {

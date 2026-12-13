@@ -1304,7 +1304,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const runId = handle?.detail.value.value?.run_id;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
   const workRead = handle?.work.value;
-  const work = workRegions(workRead?.value, runId, shells, model.acceptedSavedMessageIds(context), handle?.workBodies.value);
+  const work = workRegions(workRead?.value, shells, model.acceptedSavedMessageIds(context), handle?.workBodies.value);
   const rowCount = work.running.length + work.pending.length + (modelStep ? 1 : 0);
   // The shell list enriches accepted rows; its cursor covers historical executions, not Work membership.
   const complete = ownerReady && !workRead?.error && work.coverage === "complete";

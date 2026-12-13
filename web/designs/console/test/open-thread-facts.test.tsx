@@ -99,7 +99,7 @@ describe("Open Thread facts (#103)", () => {
     const startedAt = "2026-11-07T10:19:00Z";
     const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure(db) {
       db.threads.lead = summary("lead", { ...db.threads.lead, activity: "tools" });
-      db.work.lead = [{ kind: "shell", id: "inspect", thread_id: "lead", run_id: "run-1", execution_id: "inspect", state: "running", started_at: startedAt }];
+      db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { kind: "shell", id: "inspect", thread_id: "lead", run_id: "run-1", execution_id: "inspect", state: "running", started_at: startedAt }];
     } });
     const announcements: MutationRecord[] = [];
     const observer = new MutationObserver(records => { announcements.push(...records); });

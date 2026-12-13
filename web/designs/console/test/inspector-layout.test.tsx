@@ -71,7 +71,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       db.details[id] = details(id, { cwd: `/fixture/${label}-settings`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
       db.replies.push(pendingReply(`human-${id}`, child, { kind: "name", name: "human" }, `${label} human decision`),
         pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
-      db.work[id] = [{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
+      db.work[id] = [{kind:"turn",id:`turn-${id}`,thread_id:id,run_id:`run-${id}`,state:"running"},{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
       db.shells[id] = [{ execution_id: `exec-${id}`, thread_id: id, state: "running", description: `${label} execution` }];
     }
     db.work.other!.push({ kind: "shell", id: "exec-continued", execution_id: "exec-continued", thread_id: "other", run_id: "run-other", state: "running" });
@@ -220,12 +220,12 @@ it("offers a named Requests continuation without inventing hidden rows", async (
 it("publishes renewed shell metadata when accepted Work changes during a held shell page", async () => {
   let hold = true;
   const isBPage = (call: { command: string; args?: unknown }) => call.command === "shell.list" && (call.args as { thread_id?: string }).thread_id === "other";
-  const work = (id: string) => ({ kind: "shell", id, execution_id: id, thread_id: "other", run_id: "run-b", state: "running" });
+  const work = (id: string) => [{kind:"turn",id:"turn-b",thread_id:"other",run_id:"run-b",state:"running"}, { kind: "shell", id, execution_id: id, thread_id: "other", run_id: "run-b", state: "running" }];
   const shell = (id: string, description: string) => ({ execution_id: id, thread_id: "other", state: "running", description });
   const f = await fixtureModel({ ownerResponds: call => !(hold && isBPage(call)), configure(db) {
     db.threads.other = summary("other", { title: "Thread B" });
     db.details.other = details("other", { run_id: "run-b" });
-    db.work.other = [work("exec-b-old")];
+    db.work.other = work("exec-b-old");
     db.shells.other = [shell("exec-b-old", "Old shell label")];
   } });
   const host = document.createElement("div");
@@ -235,7 +235,7 @@ it("publishes renewed shell metadata when accepted Work changes during a held sh
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["work"]} runtime={runtime} />, host));
     const old = await heldPage;
-    f.db.work.other = [work("exec-b-new")];
+    f.db.work.other = work("exec-b-new");
     f.db.shells.other = [shell("exec-b-new", "Renewed B shell label")];
     act(() => f.t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["other"] }));
     await published(host, "exec-b-new");

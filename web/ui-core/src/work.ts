@@ -20,17 +20,21 @@ export function toolLabel(description: string | undefined, command: string | und
 }
 
 /** Only classified facts on this bounded page. */
-export function workRegions(page: Page<WorkItem> | undefined, runId: string | undefined, shells: ReadonlyMap<string, ShellEntry>, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
+export function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<string, ShellEntry>, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
   const running: WorkRow[] = [];
   const pending: WorkRow[] = [];
   let coverage: WorkRegions["coverage"] = !page ? "unobserved" : page.next_cursor !== undefined ? "partial" : "complete";
+  const runIds = new Set(page?.items.flatMap(item =>
+    item.kind === "turn" && item.state === "running" && item.run_id ? [item.run_id]
+      : item.kind === "run" && item.state === "stopping" ? [item.id] : []));
+  const runId = runIds.size === 1 ? runIds.values().next().value : undefined;
   let stopSettlementFailure: WorkRegions["stopSettlementFailure"];
   for (const item of page?.items ?? []) {
     if (item.kind === "run" && item.stop_settlement_failure) {
       stopSettlementFailure = { runId: item.id, failure: item.stop_settlement_failure };
     } else if (item.kind === "shell" && item.execution_id && ["starting", "running", "stopping"].includes(item.state)) {
-      // Thread detail is a separate cut; a missing or different Run cannot prove exclusion.
-      if (!runId || item.run_id !== runId) { coverage = "partial"; continue; }
+      if (!runId || !item.run_id) { coverage = "partial"; continue; }
+      if (item.run_id !== runId) continue;
       const shell = shells.get(item.execution_id);
       running.push({ id: item.execution_id, state: item.state, command: shell?.command_excerpt, label: toolLabel(typeof shell?.description === "string" ? shell.description : undefined, shell?.command_excerpt, item.execution_id), ...((item.started_at || shell?.started_at) ? { startedAt: item.started_at || shell?.started_at } : {}) });
     } else if (item.kind === "message" && item.message_id && !savedMessageIds.has(item.message_id) && ["accepted", "held"].includes(item.state)) {
