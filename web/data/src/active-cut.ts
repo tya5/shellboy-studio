@@ -2,9 +2,9 @@ import type { ThreadSummary } from "./protocol";
 
 export const ACTIVE_LIMIT = 200;
 export type ActiveRow = ThreadSummary & { active: boolean };
-export type ProvedActiveRow = { row: ActiveRow; seq: number };
-export type ActiveFact = { id: string; seq: number; active?: boolean; unchanged?: boolean; row?: ActiveRow };
-export type ActivePage = { from: string; to: string; facts: readonly ActiveFact[] };
+export type ProvedActiveRow = { row: ThreadSummary; seq: number };
+export type ActiveFact = { id: string; seq: number; active?: boolean; unchanged?: boolean; row?: ThreadSummary };
+export type ActivePage = { from: number; to: number; facts: readonly ActiveFact[] };
 export type ActiveBaseline = { coverage: "incomplete" } | { coverage: "complete"; items: ActiveRow[]; change_cursor: string };
 
 // Interpret only the pinned Core cursor version; the browser never mints a cursor.
@@ -16,15 +16,13 @@ export function activePosition(token: string, instance: string): number | undefi
   } catch { /* An unqualified fence cannot cover a page. */ }
 }
 
-export function applyActivePage(ids: ReadonlySet<string>, at: number, page: ActivePage, instance: string) {
-  const from = activePosition(page.from, instance);
-  const to = activePosition(page.to, instance);
-  if (from === undefined || to === undefined || from >= to || from > at) return;
+export function applyActivePage(ids: ReadonlySet<string>, at: number, page: ActivePage) {
+  const { from, to } = page;
+  if (from > at) return;
   if (to <= at) return { at, ids, rows: [] as ProvedActiveRow[] };
   const next = new Set(ids);
   const rows: ProvedActiveRow[] = [];
   for (const fact of page.facts) {
-    if (fact.seq <= from || fact.seq > to) return;
     if (fact.seq <= at) continue;
     if (fact.unchanged) continue;
     if (fact.active === undefined) return;

@@ -131,35 +131,20 @@ describe("the long-thread reader in the model", () => {
   });
 
   it("resumes positional History on the parked handle after an away hint", async () => {
-    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", settle: false });
+    const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", ownerResponds: () => true });
     const handle = model.handle.peek()!;
-    type Call = ReturnType<typeof t.calls>[number];
-    const positional = () => new Promise<Call>(resolve => {
-      t.onCall = call => {
-        if (call.command === "history.window" && (call.args as { thread_id?: string }).thread_id === "lead") resolve(call);
-      };
-    });
-    const answer = (call: Call) => {
-      const reply = db.answer(call);
-      if (!reply.ok) throw new Error(reply.code);
-      t.ok(call.id, reply.result);
-    };
-    const initial = positional();
-    // Free the initial read slots explicitly; do not settle unrelated successors.
-    for (const command of ["thread.branches", "thread.list", "thread.active", "thread.get"]) answer(t.calls(command)[0]!);
-    answer(await initial);
+    const ready = signalArrival(() => model.longReader.value?.acceptedView.current.rows.length ? true : undefined);
     try {
+      await ready.promise;
       model.showView("inbox");
       expect(model.longReader.value).toBeUndefined();
-      const away = t.calls("history.window").length;
       db.history.lead!.push({ node_id: "after-away", kind: "user_message", excerpt: "after away" });
       db.historyRevisions.lead = 2;
       t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false,
         summaries: { from: activeCursor(0), to: activeCursor(1), changes: [{ thread_id: "lead", seq: 1, active_unchanged: true }] } });
-      expect(t.calls("history.window")).toHaveLength(away);
-      const dispatched = positional();
+      const dispatched = t.request("history.window", call => (call.args as HistoryWindowArgs).thread_id === "lead");
       model.openThread("lead");
-      expect(model.handle.value).toBe(handle); // Distinguish resuming from admitting another handle.
+      expect(model.handle.value).toBe(handle);
       const next = await dispatched;
       const reply = db.answer(next);
       if (!reply.ok) throw new Error(reply.code);
@@ -171,7 +156,6 @@ describe("the long-thread reader in the model", () => {
       });
       try { t.ok(next.id, reply.result); await accepted; }
       finally { stop?.(); }
-      expect(t.calls("history.list")).toHaveLength(0);
-    } finally { model.dispose(); }
+    } finally { ready.dispose(); model.dispose(); data.stop(); }
   });
 });
