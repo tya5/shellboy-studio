@@ -214,7 +214,8 @@ mod tests {
             })
         };
         let reply = serde_json::from_value(json!({
-            "status":"changed", "change_cursor":"opaque", "changes":[
+            "status":"changed", "change_cursor":"opaque", "more":false,
+            "config_changed":false, "index_changed":false, "retention_changed":false, "changes":[
                 {"thread_id":"covered", "seq":1, "summary":summary("covered", None)},
                 {"thread_id":"archived", "seq":2, "summary":summary("archived", Some("now"))},
                 {"thread_id":"mismatched", "seq":3, "summary":summary("different", None)}
