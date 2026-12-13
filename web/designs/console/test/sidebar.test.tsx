@@ -90,6 +90,54 @@ it("marks All only after Active discovery settles partial coverage", async () =>
   }
 });
 
+it("renders the covered header image while the independent detail read is held", async () => {
+  const before = summary("lead", { title: "Header before", cwd: "/work/before" });
+  const after = { ...before, title: "Header from image", cwd: "/work/after" };
+  const exact = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.list"
+    && (call.args as ThreadListArgs).thread_ids?.includes(before.thread_id) === true;
+  const detail = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.get"
+    && (call.args as { thread_id?: string }).thread_id === before.thread_id;
+  const host = document.createElement("div"); document.body.append(host);
+  const initial = details(before.thread_id, { title: before.title, cwd: before.cwd, model: "Earlier Model" });
+  const f = await fixtureModel({ route: "conversation", threadId: before.thread_id, capabilities: ["events.thread_summary", "history.window"], ownerResponds: () => true, configure(db) {
+    db.threads = { lead: before, settled: summary("settled", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" }) };
+    db.details.lead = initial;
+    const answer = db.answer.bind(db);
+    db.answer = call => exact(call) ? { ok: true, result: { items: [before], change_cursor: "before" } } : answer(call);
+  } });
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, submitToken: async () => false, setPrefs() {} };
+  const mainTitle = (title: string) => [...host.querySelectorAll("header b")].some(node => node.textContent === title);
+  const row = signalArrival(() => f.data.activeThreadIds.value.includes("settled") && f.data.threadRows.value.get(before.thread_id)?.title === before.title ? true : undefined);
+  try {
+    await act(async () => { render(<App context={context} />, host); await row.promise; });
+    expect(mainTitle(before.title)).toBe(true);
+    const changed = signalArrival(() => f.model.selectedRow.value?.summary.title === after.title ? true : undefined);
+    const nextDetail = f.t.request("thread.get", detail);
+    const snapshot = new Set(f.t.calls("thread.list").filter(exact));
+    try {
+      await act(async () => {
+        f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
+          summaries: { from: "before", to: "after", changes: [{ thread_id: before.thread_id, summary: after }] } });
+        await nextDetail;
+        await changed.promise;
+      });
+      expect(mainTitle(after.title)).toBe(true);
+      expect(f.model.details.value?.model).toBe("Earlier Model");
+      const accepted = signalArrival(() => f.model.details.value?.model === "Updated Model" ? true : undefined);
+      try {
+        const call = await nextDetail;
+        await act(async () => { f.t.ok(call.id, { ...initial, model: "Updated Model" }); await accepted.promise; });
+      } finally { accepted.dispose(); }
+      expect(f.t.calls("thread.list").filter(call => exact(call) && !snapshot.has(call)).map(call => call.args)).toEqual([]);
+      expect(mainTitle(after.title)).toBe(true);
+    } finally { changed.dispose(); }
+  } finally {
+    row.dispose();
+    await act(async () => { render(null, host); f.model.dispose(); f.data.stop(); });
+    host.remove();
+  }
+});
+
 it("keeps theme choices in Appearance, not the header or its quick settings", async () => {
   const f = await fixtureModel({ route: "settings" });
   const host = document.createElement("div");

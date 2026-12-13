@@ -1100,7 +1100,11 @@ export class ShellboyData {
           if (this.entries.has(id)) void this.requestThread(id, true, true);
         }
         const inboxIds = this.inboxThreadIdsSig.peek();
-        const rows = f.thread_ids.filter(id => (this.listRefs > 0 && !images?.joined.has(id)) || this.entries.has(id) || inboxIds.includes(id));
+        const rows = f.thread_ids.filter(id => {
+          const open = this.entries.has(id);
+          const joined = images?.joined.has(id) === true;
+          return joined ? !open && inboxIds.includes(id) : this.listRefs > 0 || open || inboxIds.includes(id);
+        });
         if (rows.length) void this.refreshThreadRows(rows, { fenceOnly: imageOffered });
         if (globalMembership || keyed) {
           const uncovered = this.indexEntries().filter(target => !admitted(target));
@@ -1686,7 +1690,11 @@ export class ShellboyData {
           });
           if (edited) accepted.add(target);
         }
-        this.admitThreadFacts([...facts.keys()].map(id => [id, this.retainedRows.peek(id)?.row] as const), receipt, false);
+        // Open headers consume the canonical exact row, independently of sidebar cuts.
+        const open = [...facts].filter(([id]) => this.entries.has(id));
+        this.admitThreadFacts(open, receipt);
+        this.admitThreadFacts([...facts.keys()].filter(id => !this.entries.has(id))
+          .map(id => [id, this.retainedRows.peek(id)?.row] as const), receipt, false);
         return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
       } finally {
         for (const release of pins) release();

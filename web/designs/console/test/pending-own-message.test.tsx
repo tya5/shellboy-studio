@@ -801,6 +801,64 @@ it("mounted stale auto body refuses an old cursor after rev2/rev3 windows", asyn
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 
+it("retries the same newest body on the next accepted tail after abandonment", async () => {
+  const f = await fixtureModel({ route: "inbox", capabilities: ["history.window"], ownerResponds: () => true });
+  const node = { node_id: "partial", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "Partial excerpt", text_complete: false }] };
+  const newer = { node_id: "newer", kind: "assistant_response", items: [{ kind: "text", item_identity: "prose", text: "New complete answer", text_complete: true }] };
+  const host = document.createElement("div"); document.body.append(host);
+  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write() {} }, DESIGNS)), designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
+  const body = () => f.t.request("history.read", call => requestedHistoryNode(call) === node.node_id && (call.args as { cursor?: string }).cursor === undefined);
+  const initial = body();
+  try {
+    await act(async () => {
+      render(<App context={context} />, host);
+      f.db.history.lead = [node];
+      f.model.openThread("lead");
+      await initial;
+    });
+    const reader = f.model.longReader.peek()!;
+    const accepted = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === newer.node_id) ? true : undefined);
+    try {
+      await act(async () => {
+        f.db.history.lead = [node, newer];
+        f.db.historyRevisions.lead = 2;
+        reader.jumpToEnd();
+        await accepted.promise;
+      });
+    } finally { accepted.dispose(); }
+    const abandoned = signalArrival(() => f.model.bodyState(node.node_id) === undefined ? true : undefined);
+    try {
+      const call = await initial;
+      await act(async () => {
+        f.t.ok(call.id, { node_id: node.node_id, kind: "assistant_response", text: "Abandoned body" });
+        await abandoned.promise;
+      });
+    } finally { abandoned.dispose(); }
+    expect(host.textContent).not.toContain("Abandoned body");
+
+    const again = body();
+    await act(async () => {
+      f.db.history.lead = [node];
+      f.db.historyRevisions.lead = 3;
+      reader.jumpToEnd();
+      await again;
+    });
+    const full = "Partial excerpt\nRecovered full answer";
+    const shown = signalArrival(() => f.model.bodyState(node.node_id)?.text === full ? true : undefined);
+    try {
+      const call = await again;
+      await act(async () => {
+        f.t.ok(call.id, { node_id: node.node_id, kind: "assistant_response", text: full });
+        await shown.promise;
+      });
+    } finally { shown.dispose(); }
+    expect(host.textContent).toContain("Recovered full answer");
+  } finally {
+    await act(async () => { render(null, host); f.model.dispose(); f.data.stop(); });
+    host.remove();
+  }
+});
+
 it("mounted click joins the held old cursor read", async () => {
  const f=await fixtureModel({capabilities:["history.window"],route:"inbox",threadId:"t",ownerResponds: () => true,configure(db){db.threads={t:summary("t")};db.details.t=details("t");db.history.t=[];db.historyRevisions.t=1;}});
  const host=document.createElement('div');document.body.append(host);const context:DesignContext={model:f.model,prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])),setPrefs:()=>{},designs:[],submitToken:async()=>false};

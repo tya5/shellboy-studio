@@ -25,9 +25,9 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const selected = model.selectedRow.value;
   const row = selected?.summary;
   const details = model.details.value;
-  const id = details?.thread_id ?? row?.thread_id;
-  const title = details?.title ?? row?.title ?? "";
-  const cwd = details?.cwd ?? row?.cwd;
+  const id = row?.thread_id ?? details?.thread_id;
+  const title = row?.title ?? details?.title ?? "";
+  const cwd = row?.cwd ?? details?.cwd;
   const status = selected?.status;
   const trimInstance = trimModel?.guideSources.owner();
   const [trim, setTrim] = useState<{ threadId: string; instance: string; scope: number; opener: HTMLElement | null }>();
