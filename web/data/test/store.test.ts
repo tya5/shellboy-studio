@@ -1917,7 +1917,7 @@ it("publishes a joined sidebar image without a list read and reconciles a lost s
     const before = reads();
     const image = (from: number, to: number, activity: string) => t.push({
       t: "changed", thread_ids: ["lead"], list: false, config_changed: false,
-      summaries: { from: activeCursor(from), to: activeCursor(to), changes: [{ thread_id: "lead", seq: to, summary: { ...idle, activity } }] },
+      summaries: { from: activeCursor(from), to: activeCursor(to), changes: [{ thread_id: "lead", seq: to, summary: { ...idle, activity, active: activity !== "idle" } }] },
     });
     const running = sidebar("running");
     const replanChild = t.request("thread.list", childRead);
@@ -1967,7 +1967,7 @@ it("reconciles human and named requests even when Main admits the Thread image",
     db.replies = [pendingReply("next-review", "lead", { kind: "name", name: "reviewer" }, "New question")];
     const mainReads = t.calls("thread.list").filter(indexBand("main"));
     t.push({ t: "changed", list: false, config_changed: false, thread_ids: ["lead"],
-      summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: "lead", summary: next }] } });
+      summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: "lead", summary: { ...next, active: true } }] } });
     await Promise.all([sidebarUpdated.promise, after.promise]);
     expect(t.calls("thread.list").filter(indexBand("main"))).toEqual(mainReads);
   } finally { before.dispose(); after.dispose(); sidebarUpdated.dispose(); closeNamed(); human.close(); sidebar.close(); data.stop(); }
@@ -1992,7 +1992,7 @@ it("reconciles filtered membership when an image has the same truncated title", 
 
     const reconcile = t.request("thread.list", filtered);
     t.push({ t: "changed", list: false, config_changed: false, thread_ids: [row.thread_id],
-      summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: row.thread_id, summary: row }] } });
+      summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: row.thread_id, summary: { ...row, active: false } }] } });
     const request = await reconcile;
     expect(data.threadList.value.items).toMatchObject([row]);
     const empty = signalArrival(() => data.threadList.value.emptyAllowed ? true : undefined);
@@ -2059,7 +2059,7 @@ it("reconciles filtered main when an unfiltered child admits the image", async (
     try {
       db.threads[row.thread_id] = renamed;
       t.push({ t: "changed", list: true, config_changed: false, thread_ids: [row.thread_id],
-        summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: row.thread_id, summary: renamed }] } });
+        summaries: { from: activeCursor(1), to: activeCursor(2), changes: [{ seq: 2, thread_id: row.thread_id, summary: { ...renamed, active: false } }] } });
       await Promise.all([replaced.promise, independent.promise]);
       const request = await reconcile;
       expect(data.threadList.value.items).toMatchObject([row]);
