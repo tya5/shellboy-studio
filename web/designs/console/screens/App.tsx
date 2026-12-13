@@ -369,7 +369,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const conn = model.connection.value;
   const desktop = model.data.desktop.value;
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
-  const title = route.view === "conversation" ? (details?.title ?? row?.summary.title) : t(`view.${route.view}`);
+  const title = route.view === "conversation" ? (row?.summary.title ?? details?.title) : t(`view.${route.view}`);
 
   const [connection, setConnection] = useState<AppConnectionState>({ wasConnected: false });
   useEffect(() => { setConnection(state => transitionAppConnection(state, { type: "connection", connection: conn }).state); }, [conn]);

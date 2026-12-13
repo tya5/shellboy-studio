@@ -330,7 +330,7 @@ export class AppModel {
   private disposers: (() => void)[] = [];
   /** Cancels reads for the open Thread (steps, bodies, marks) when another opens or the view is left. */
   private threadReads = new Cancel();
-  private autoBodyReads = new WeakMap<ThreadHandle, WeakMap<ConversationWindow, string>>();
+  private autoBodyReads = new WeakMap<ThreadHandle, WeakMap<ConversationWindow, { key: string }>>();
 
 
   readonly senderTitles: SenderTitles;
@@ -1098,20 +1098,22 @@ export class AppModel {
     if (currentSnapshot.ownerPlacement) return;
     const tailComplete = currentSnapshot.total === 0 || currentSnapshot.range?.last === currentSnapshot.total - 1;
     const candidate = tailComplete ? latestAssistant(currentSnapshot.rows) : undefined;
-    if (candidate?.node_id !== undefined && (candidate.items === null || candidate.items?.some((item) => item.kind === "text" && item.text_complete === false))) {
-      const kind = candidate.items === null ? "deferred" as const : "typed" as const;
-      if (candidate.items === null) return;
-      const allProse = candidate.items !== undefined && candidate.items.length > 0 && candidate.items.every(item => item.kind === "text");
-      if (!allProse) return;
-      const identity = undefined;
-      let readers = this.autoBodyReads.get(handle);
-      if (!readers) { readers = new WeakMap(); this.autoBodyReads.set(handle, readers); }
-      const key = `${candidate.node_id}:${kind}:${identity ?? "deferred"}`;
-      if (this.bodyState(candidate.node_id, identity) === undefined && readers.get(reader) !== key) {
-        readers.set(reader, key);
-        void this.loadBody(candidate.node_id, { handle, reader, kind, identity });
-      }
-    }
+    if (!candidate?.node_id || !candidate.items?.length || !candidate.items.every(item => item.kind === "text")
+      || !candidate.items.some(item => item.kind === "text" && item.text_complete === false)) return;
+    const node = candidate.node_id;
+    const key = HistoryBodies.key(node);
+    // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
+    const cached = reader.bodies.peek(key);
+    if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) return;
+    let readers = this.autoBodyReads.get(handle);
+    if (!readers) { readers = new WeakMap(); this.autoBodyReads.set(handle, readers); }
+    if (readers.get(reader)?.key === key) return;
+    const demand = { key };
+    readers.set(reader, demand);
+    void this.loadBody(node, { handle, reader, kind: "typed" }).finally(() => {
+      const result = reader.bodies.peek(key);
+      if (readers.get(reader) === demand && (result === undefined || result.continuation !== undefined && result.error === undefined)) readers.delete(reader);
+    });
   }
 
   /** Keep expansion choices only for saved steps still held in the reader. */
