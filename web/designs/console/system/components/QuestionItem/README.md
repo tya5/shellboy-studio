@@ -14,3 +14,5 @@ The `age` slot is noninteractive metadata. A live child owns its own clock subsc
 Styles: style.css in this directory
 
 Keep accepted questions visible but disable selection while their owner is unavailable.
+
+Keep the accepted pending count separate from the title, with a fixed lane beside the age.

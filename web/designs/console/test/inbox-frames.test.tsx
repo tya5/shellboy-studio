@@ -149,7 +149,8 @@ it("shows the legacy Thread's lower-bound count without inventing an age", () =>
     .find(row => row.querySelector(":scope > span")?.textContent === text);
   const legacyRow = questionRow(legacy.question);
   const datedRow = questionRow(dated.question);
-  expect(legacyRow?.querySelector("small b")?.textContent).toBe(`${published.title} (17+)`);
+  expect(legacyRow?.querySelector("[data-stable-value]")?.textContent).toBe("17+");
+  expect(legacyRow?.querySelector("small b")?.textContent).toBe(published.title);
   expect(legacyRow?.querySelector("small > .mono")).toBeNull();
   expect(datedRow?.querySelector("small > .mono")).toBeInstanceOf(HTMLElement);
 });

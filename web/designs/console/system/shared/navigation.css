@@ -10,3 +10,8 @@
 }
 .group-label{margin:var(--space-16) 0 var(--space-4);font:var(--type-caption);font-weight:500;color:var(--muted)}
 :lang(en) .group-label{text-transform:uppercase;letter-spacing:var(--letter-caps)}
+
+.nav-item .nav-count-slot{display:grid;place-items:center end;inline-size:var(--size-stable-count);flex:none;margin-inline-start:auto}
+.nav-count-slot > .count{box-sizing:border-box;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-collapsed .nav-item .nav-count-slot,.tabbar .nav-item .nav-count-slot{display:none}
+.tabbar .nav-item .nav-count-slot:has(.count){display:contents}

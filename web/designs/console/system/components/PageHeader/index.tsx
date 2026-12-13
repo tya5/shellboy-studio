@@ -1,3 +1,4 @@
+import { StableValue } from "../StableValue";
 import { useShellExtent } from "../../shell-extent";
 import type { ComponentChildren, JSX } from "preact";
 import { useContext, useLayoutEffect, useRef } from "preact/hooks";
@@ -11,7 +12,7 @@ const CONTROLS = "button:not(:disabled),input:not(:disabled),select:not(:disable
  * optional toolbar row below. With `toolbarLabel` the toolbar is a WAI-ARIA toolbar: one Tab stop, arrow keys move
  * between its controls (except inside a text field, which keeps its own arrow keys).
  */
-export function PageHeader({ title, description, actions, toolbar, toolbarLabel, count, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; count?: ComponentChildren; titleAction?: ComponentChildren }) {
+export function PageHeader({ title, description, actions, toolbar, toolbarLabel, count, reserveCount, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; count?: ComponentChildren; reserveCount?: boolean; titleAction?: ComponentChildren }) {
   const extent = useShellExtent<HTMLDivElement>("leading");
   const phoneOpener = useContext(PhoneSectionOpener);
   const bar = useRef<HTMLDivElement>(null);
@@ -56,10 +57,10 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
         {actions ? <div class="page-header-actions">{actions}</div> : null}
       </div>
       {description && phoneOpener ? <p class="page-header-phone-description">{description}</p> : null}
-      {toolbar || count ? (
+      {toolbar || reserveCount || count !== undefined ? (
         <div ref={bar} class="page-header-toolbar" {...roving}>
           {toolbar}
-          {count ? <span class="page-header-count">{count}</span> : null}
+          <StableValue className="page-header-count" kind="status" value={count} />
         </div>
       ) : null}
     </header>

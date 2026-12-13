@@ -16,3 +16,7 @@ Catalog paging actions keep the menu open; choices are owner catalog facts, not 
 Catalog reads and their hint subscriptions live only while this menu is open. Closing or leaving the route cancels them.
 
 The visible count and filter icon use [Icon alignment](../Icon/README.md).
+
+The active-filter count uses a trailing overlay on the fixed-size trigger; its accessible name still carries the full count.
+
+Styles: style.css in this directory.

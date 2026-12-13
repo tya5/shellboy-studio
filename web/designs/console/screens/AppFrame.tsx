@@ -1,3 +1,4 @@
+import { LoadingRows } from "../system/components/LoadingRows";
 import { OwnerThreadSelection } from "../layout/owner-thread-selection";
 import { useContext } from "preact/hooks";
 import { useShellExtent } from "../system/shell-extent";
@@ -7,7 +8,6 @@ import type { Lang, Translate } from "../../../ui-core/src/i18n";
 import { BrandLogo } from "../system/components/BrandLogo";
 import { Button } from "../system/components/Button";
 import { Icon } from "../system/components/Icon";
-import { LoadingCount, LoadingRows } from "../system/components/LoadingRows";
 import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
@@ -69,8 +69,7 @@ export function AppSidebarBand({ label, count, partial, loading, open, onFold, t
 }) {
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
   const partialLabel = partial ? t("threads.activePartial") : undefined;
-  const displayCount = count || (loading ? <LoadingCount /> : "");
-  return <ThreadGroup label={label} count={<>{displayCount}{partial ? <span aria-hidden="true"> !</span> : null}</>} countLoading={loading}
+  return <ThreadGroup label={label} count={count} countPartial={partial} countLoading={loading}
     fold={partialLabel ? { ...fold, hideLabel: `${fold.hideLabel}, ${partialLabel}`, showLabel: `${fold.showLabel}, ${partialLabel}` } : fold}>
     {open && rows ? <SidebarTree name={count ? `${label}, ${count}` : label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}

@@ -1,0 +1,29 @@
+# StableValue
+
+Use for a changing count, short status, or elapsed value beside another fact or control. Mount the slot even when its value is absent. Tokens reserve the same width in each variant and longer values ellipsize, retaining their text for assistive technology. Do not use for prose, a whole status announcement, or a badge whose established contract is an overlay (PanelTabs).
+
+Styles: style.css in this directory.
+
+## Adjacent value inventory (#474)
+
+| Owner | Changing value | Reservation |
+| --- | --- | --- |
+| PanelTabs | Inspector counts | Existing dock, sheet and rail overlays; horizontal cap is `9+` |
+| Section | Heading count, trailing row status/chevron, secondary elapsed or other right fact | Count and elapsed widths; stable trailing grid track |
+| ThreadGroup | Sidebar band count, loading placeholder, partial marker | One count lane before the fold chevron |
+| ThreadItem | Pending badge; unread title | Pending lane; unread remains bold, with no new badge |
+| ChildrenChip | Descendant, awaiting and running totals; loading mark | Fixed numeral and mark lanes within the fold |
+| NavItem, FilterMenu | Route and active-filter badges | Reserved expanded route lane; overlays on compact navigation and filter control |
+| ListDivider, QuestionItem, PageHeader | Recipient count, pending count beside age, page metadata | Fixed count or status lane |
+| ConversationHeader, ExecutionLine | Header status, History status/elapsed, Inspector elapsed | Fixed mark or caption lanes |
+
+The inventory covers changing facts adjacent to other controls or facts; a
+standalone announcement, paragraph, skeleton collection, or a changed list
+membership is not a badge. `npm run check` checks the raw count markup boundary
+and compares actual Chrome boxes; captures are opt-in with `BADGE_CAPTURES`.
+
+References: [VS Code Activity Bar](https://code.visualstudio.com/docs/editing/getting-started/userinterface#_activity-bar)
+for the overlay precedent; [Claude Desktop](https://claude.com/download),
+[ChatGPT release notes](https://help.openai.com/en/articles/6825453-chatgpt-release-notes),
+and [Codex app](https://openai.com/index/introducing-the-codex-app/) for sidebar
+context, not as sources for changing Studio's existing badge contract.

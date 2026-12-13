@@ -54,9 +54,9 @@ try {
           const state = await variant(source, width, mode);
           assert.deepEqual(state.immediate.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes at publication`);
           assert.deepEqual(state.boxes, absent.boxes, `${name} ${width} ${source} moved tab or sibling boxes`);
-          for (const { count, textLayout, badge, icon, tab, labelShown } of state.badges) {
+          assert.deepEqual(state.fitWidths, absent.fitWidths, `${name} ${mode} badge affected the observed fit inputs`);
+          for (const { count, badge, icon, tab, labelShown } of state.badges) {
             assert.equal(count, expected);
-            assert(textLayout.fits && !textLayout.ellipsis, `${name} tab ${source} clips count text`);
             if (source === 1) assert.equal(badge[2], badge[3]);
             if (labelShown) {
               assert.equal(badge[0] + badge[2], tab[0] + tab[2]);
@@ -71,7 +71,11 @@ try {
           }
         }
       }
-
+      const baseline = await evaluate('otherSlots()');
+      for (const [value, longStatus] of [[1, false], [99, false], ['999+', false], ['999+', true]]) {
+        const boxes = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus})`);
+        for (const [component, expected] of Object.entries(baseline)) assert.deepEqual(boxes[component], expected, `${name} ${component} ${value} (${longStatus}) moved sibling boxes`);
+      }
     }
     if (out) {
       for (const [tag, value] of [['absent', undefined], ['one', 1], ['many', 12]]) {
@@ -79,12 +83,16 @@ try {
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
-
+      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("999+",true)']]) {
+        await evaluate(variant);
+        const screenshot = await call('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(out, `${name}-slots-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
+      }
     }
   }
   if (!captureOnly) {
     assert.deepEqual([...modes].sort(), ['active', 'all', 'icons']);
-    console.log('Stable badge DOM invariant: tab and sibling boxes identical across all variants.');
+    console.log('Stable badge DOM invariant: tabs and shared count/status sibling boxes identical across all variants.');
   }
 } finally {
   if (browser) await browser.close();

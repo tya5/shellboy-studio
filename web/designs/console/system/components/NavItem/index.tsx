@@ -7,7 +7,7 @@ export function NavItem({ href, role, label, current, count, onSelect }: { href:
     }}>
       <Icon role={role} />
       <span class="nav-label" data-icon-label="">{label}</span>
-      {count ? <span class="count">{count}</span> : null}
+      <span class="nav-count-slot">{count ? <span class="count">{count}</span> : null}</span>
     </a>
   );
 }

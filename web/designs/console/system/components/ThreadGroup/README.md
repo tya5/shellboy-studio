@@ -31,3 +31,5 @@ Sidebar band counts use the body font family at caption size, not the code font.
 
 Owner sections reuse this disclosure for one owner at a time (#442); do not
 aggregate counts across sections. Each section controls its own disclosure.
+
+The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.

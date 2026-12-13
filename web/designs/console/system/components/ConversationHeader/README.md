@@ -10,3 +10,5 @@ Conversation title, owner status, and desktop actions. Design system v2 header: 
 Only the phone Conversation header overflow overrides the shared row-action size and hit-inset tokens. It reserves a 44 × 44 CSS px layout slot (`size-touch`) with a small hit inset for the rounded corners, rather than keeping a compact button and extending only its hit region. Desktop overflow and row actions elsewhere keep their shared geometry.
 
 Styles: style.css in this directory.
+
+Status uses a reserved caption lane on desktop and a mark-width lane on phone; it does not size the adjacent title or actions.

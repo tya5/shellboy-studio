@@ -26,3 +26,6 @@
 .thread-loading-skeleton{display:flex;align-items:center;min-block-size:var(--size-control);padding-inline-start:calc(var(--space-8) + var(--thread-item-indent, 0px));padding-inline-end:var(--space-row-inset)}
 @container app (max-width:899px){.thread-loading-skeleton{min-block-size:var(--size-touch)}}
 .thread-loading-announcement{position:absolute;inline-size:0;block-size:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.thread-item-pending{display:grid;place-items:center end;inline-size:var(--size-stable-count);flex:none;margin-inline-start:auto}
+.thread-item-pending > .count{box-sizing:border-box;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

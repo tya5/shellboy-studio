@@ -3,3 +3,6 @@
 .qitem[aria-current=true]{background:var(--raised)}
 .qitem small{display:flex;justify-content:space-between;gap:var(--space-8);color:var(--muted);font:var(--type-caption)}
 .qitem span{display:block;margin-top:var(--space-4)}
+
+.qitem small > b{flex:1;min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qitem small > [data-stable-value]{margin:0}
