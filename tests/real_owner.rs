@@ -503,9 +503,15 @@ async fn command_json(command: Command) -> Value {
 }
 
 async fn start_studio_for_docs(root: &Path) -> (tokio::process::Child, std::net::SocketAddr) {
+    start_studio_binary(root, Path::new(env!("CARGO_BIN_EXE_shellboy-studio"))).await
+}
+
+async fn start_studio_binary(
+    root: &Path,
+    bin: &Path,
+) -> (tokio::process::Child, std::net::SocketAddr) {
     use tokio::io::AsyncBufReadExt;
 
-    let bin = Path::new(env!("CARGO_BIN_EXE_shellboy-studio"));
     let mut command = tokio::process::Command::from(isolated_command(bin, &root.join("home")));
     let mut child = command
         .args(["--listen", "127.0.0.1:0", "--data-dir", "../data"])
@@ -4910,8 +4916,19 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
     std::fs::write(&file, "owned by the fixture").unwrap();
     let provider = mock_provider().await;
     let serve = start_owner_with(&bin, &root, &data, &provider).await;
-    let (addr, state, cancel) = start(Arc::new(IpcOwner::new(data)), true).await;
-    let cookie = login(addr, &state).await;
+    let picker =
+        PathBuf::from(std::env::var_os("SHELLBOY_PICKER_TEST_BIN").expect("exact Services picker"));
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let studio_bin = root
+        .join("standalone")
+        .join(format!("shellboy-studio{suffix}"));
+    let picker_bin = studio_bin.with_file_name(format!("shellboy-path-picker{suffix}"));
+    std::fs::create_dir(studio_bin.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_shellboy-studio"), &studio_bin).unwrap();
+    std::fs::copy(&picker, &picker_bin).unwrap();
+    let (mut studio, addr) = start_studio_binary(&root, &studio_bin).await;
+    let token = std::fs::read_to_string(root.join("studio-config/token")).unwrap();
+    let cookie = login_with_token(addr, &token).await;
     let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
     request
         .headers_mut()
@@ -4952,7 +4969,25 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
         .find(|row| row["name"] == "picker-witness.md")
         .unwrap();
     assert_eq!(choice["folder"], false);
-    assert_eq!(choice["path"], file.to_str().unwrap());
+    let canonical = file.canonicalize().unwrap();
+    assert_eq!(choice["path"], canonical.to_str().unwrap());
+    let kind = serde_json::to_value(shellboy::attachments::infer_kind(&canonical)).unwrap();
+    assert_eq!(choice["kind"], kind);
+    assert_eq!(listing["listing_status"], "complete");
+    let exact = client
+        .ok(
+            "bridge.path_browse",
+            json!({"instance_id":instance, "path":file, "hidden":false}),
+        )
+        .await;
+    assert_eq!(exact["file"], *choice);
+    let unavailable = client
+        .call(
+            "bridge.path_browse",
+            json!({"instance_id":instance, "path":root.join("missing"), "hidden":false}),
+        )
+        .await;
+    assert_eq!(unavailable["error"]["code"], "path_unavailable");
     let args = json!({"thread_id":thread, "paths":[choice["path"]], "kind":"file"});
     let operation = format!(
         "{}:{}",
@@ -4990,9 +5025,51 @@ async fn core_machine_picker_registers_a_real_file_without_copying() {
         std::fs::read_to_string(&file).unwrap(),
         "owned by the fixture"
     );
+    std::fs::rename(&picker_bin, picker_bin.with_extension("held")).unwrap();
+    let missing = client
+        .call(
+            "bridge.path_browse",
+            json!({"instance_id":instance, "path":root, "hidden":false}),
+        )
+        .await;
+    assert_eq!(missing["error"]["code"], "io_failed");
     drop(client);
-    cancel.cancel();
-    drop(serve);
+    studio.kill().await.unwrap();
+
+    #[cfg(target_os = "macos")]
+    {
+        let contents = root.join("Studio.app/Contents");
+        let bundled_studio = contents.join("MacOS/shellboy-studio");
+        let bundled_picker = contents.join("Resources/bin/shellboy-path-picker");
+        for (source, target) in [(&studio_bin, &bundled_studio), (&picker, &bundled_picker)] {
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::copy(source, target).unwrap();
+        }
+        let (mut studio, addr) = start_studio_binary(&root, &bundled_studio).await;
+        let cookie = login_with_token(addr, &token).await;
+        let mut request = format!("ws://{addr}/ws").into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("origin", format!("http://{addr}").parse().unwrap());
+        request
+            .headers_mut()
+            .insert("cookie", cookie.parse().unwrap());
+        let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+        let mut client = Client { ws, next: 0 };
+        let hello = next_t(&mut client.ws, "hello").await;
+        let connected = connected_owner_frame(&mut client.ws, hello).await;
+        assert_eq!(connected["info"]["instance_id"], instance);
+        let bundled = client
+            .ok(
+                "bridge.path_browse",
+                json!({"instance_id":instance, "path":file, "hidden":false}),
+            )
+            .await;
+        assert_eq!(bundled["file"], *choice);
+        drop(client);
+        studio.kill().await.unwrap();
+    }
+    stop_owner(&bin, &data, serve).await;
     let _ = std::fs::remove_dir_all(root);
 }
 

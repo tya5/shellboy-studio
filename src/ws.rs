@@ -874,9 +874,9 @@ fn handle_frame<O: Owner>(
                         BridgeError::new("busy", "Too many calls in flight"),
                     ));
                 }
-                let Ok(args) =
-                    serde_json::from_value::<crate::path_picker::Browse>(args.unwrap_or_default())
-                else {
+                let Ok(args) = serde_json::from_value::<crate::paired_picker::Browse>(
+                    args.unwrap_or_default(),
+                ) else {
                     return Some(result_error(
                         id,
                         BridgeError::new("invalid_argument", "Invalid path browse request"),
@@ -905,11 +905,11 @@ fn handle_frame<O: Owner>(
                 let tx = results_tx.clone();
                 let handle = tasks.spawn(async move {
                     let _slot = slot;
-                    let read = tokio::task::spawn_blocking(move || { let _permit = permit; crate::path_picker::browse(args) }).await;
+                    let read = crate::paired_picker::browse(args, permit).await;
                     let frame = match read {
-                        Ok(Ok(result)) => ServerFrame::Result { id, response: Some(json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": result})), error: None },
-                        Ok(Err(error)) => result_error(id, BridgeError::new("path_unavailable", error.to_string())),
-                        Err(_) => result_error(id, BridgeError::new("io_failed", "Path browse did not finish")),
+                        Ok(result) => ServerFrame::Result { id, response: Some(json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": result})), error: None },
+                        Err(crate::paired_picker::Failure::Path(message)) => result_error(id, BridgeError::new("path_unavailable", message)),
+                        Err(crate::paired_picker::Failure::Process) => result_error(id, BridgeError::new("io_failed", "Paired path picker did not complete")),
                     };
                     let _ = tx.send(frame).await;
                 });

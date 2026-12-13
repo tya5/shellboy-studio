@@ -6,6 +6,7 @@ import shutil
 import tarfile
 import zipfile
 
+import desktop_services
 import notice_payload
 
 
@@ -15,6 +16,10 @@ def main():
     stage.mkdir(parents=True)
     executable = os.environ['RELEASE_EXECUTABLE']
     shutil.copy2(Path('target') / os.environ['RELEASE_TARGET'] / 'release' / executable, stage / executable)
+    services = Path(os.environ['PICKER_STAGE'])
+    picker = desktop_services.picker_name(os.environ['RELEASE_TARGET'])
+    for file in (picker, 'shellboy-services-LICENSE'):
+        shutil.copy2(services / file, stage / file)
     for file in ('LICENSE', 'README.md', 'AGENTS.md'):
         shutil.copy2(file, stage / file)
     notice_payload.copy(os.environ['NOTICE_DIR'], stage)

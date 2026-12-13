@@ -24,7 +24,7 @@ pub mod launcher;
 mod local_browser;
 mod locations;
 mod markdown_image;
-mod path_picker;
+mod paired_picker;
 #[doc(hidden)]
 pub mod startup_attempt;
 mod thread_export;
