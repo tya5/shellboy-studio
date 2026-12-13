@@ -1538,7 +1538,7 @@ function useInspectorAutomation(context: ThreadContext) {
   </> };
 }
 
-export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings }) {
+export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
   const placed = model.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW_PLACEMENT);
   const [boundary, setBoundary] = useState<{ attempt: string; ordinal: number } | undefined>();
   useEffect(() => {
@@ -1552,7 +1552,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings }: { 
     });
   }, [handle, win, placed]);
   return <ConversationHistoryView t={t} history={!model.historySupported ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
-    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} live={null} renderRow={() => <></>}
+    kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal} live={null} renderRow={() => <></>}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} liveBoundary={placed ? undefined : boundary?.ordinal} /></>,
   }} />;
@@ -1573,6 +1573,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const details = model.details.value;
   const context = model.context.value;
   const root = useRef<HTMLDivElement>(null);
+  const revealHistory = useRef<(node: HTMLElement) => void>();
   const hasComposer = !!handle;
   const shellStopReturnFocus = useRef<HTMLElement | null>(null);
   const requestShellStop = (target: ShellStopTarget) => {
@@ -1622,15 +1623,17 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
   const jumpQueued = (id: string) => {
     if (panelView.kind === "sheet-open") flushSync(panelView.close);
     const row = root.current?.querySelector<HTMLElement>(`[data-canonical-queued="${CSS.escape(id)}"]`);
-    row?.focus();
-    row?.scrollIntoView?.({ block: "nearest" });
+    if (row?.closest(".scroll")) {
+      row.focus({ preventScroll: true });
+      revealHistory.current?.(row);
+    } else row?.focus(); // The composer outbox is outside the History scrollport.
   };
   const closeShellStop = () => dispatch({ type: "shell-stop", target: undefined });
   return <RequestShellStop.Provider value={requestShellStop}>
     <ConversationSurfaceView t={t} root={root} admitted={!!handle} diagnostic={diagnostic}
       createThread={() => void model.createThread()}
       history={handle && !historyFallback ? <OpenPhonePanelIfHidden.Provider value={openPhonePanelIfHidden}>
-        <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} /></PhoneMessageActions.Provider>
+        <PhoneMessageActions.Provider value={phoneLayout}><OrderedHistory model={model} handle={handle} win={win} t={t} openThreadSettings={openSettings} reveal={revealHistory} /></PhoneMessageActions.Provider>
       </OpenPhonePanelIfHidden.Provider> : undefined}
       historyFallback={historyFallback && <ConversationHistoryView t={t} history={{kind: historyFallback}} />}
       status={<ConversationStatus key="permanent-conversation-status" model={model} />}

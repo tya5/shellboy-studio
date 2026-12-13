@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { AppModel } from '../../../ui-core/src';
 import { rig, type Rig } from '../../../ui-core/test/window-owner';
 import { WindowedScroll } from '../screens/WindowedScroll';
-import { HeadingAnchor, ReadingAnchor, ScrollIntent } from '../screens/scrollIntent';
+import { HeadingAnchor, ReadingAnchor } from '../screens/scrollIntent';
 let host:HTMLDivElement|undefined,r:Rig|undefined;
 const callbacks:ResizeObserverCallback[]=[];
 let clock: ReturnType<typeof animationClock>;
@@ -25,7 +25,7 @@ async function setup(){
   await act(async()=>mount());
   const w=r.w;
   const rawMeasure=w.measure.bind(w);
-  const effects={measure:vi.spyOn(w,'measure'),consume:vi.spyOn(w,'consumeScroll'),heading:vi.spyOn(HeadingAnchor.prototype,'consume'),program:vi.spyOn(ScrollIntent.prototype,'program'),capture:vi.spyOn(ReadingAnchor.prototype,'capture'),gesture:vi.spyOn(ScrollIntent.prototype,'scroll')};
+  const effects={measure:vi.spyOn(w,'measure'),consume:vi.spyOn(w,'consumeScroll'),heading:vi.spyOn(HeadingAnchor.prototype,'consume'),capture:vi.spyOn(ReadingAnchor.prototype,'capture')};
   const deliver=()=>callbacks[0]!([],{} as ResizeObserver);
   const drain=()=>clock.deliver();
   return {w,model,mount,effects,deliver,drain,rawMeasure};
@@ -40,7 +40,6 @@ it('RO delivery only invalidates, coalesces one RAF, and unchanged drains neithe
   expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(1);
   await act(async()=>x.drain());
   expect(x.effects.measure).toHaveBeenCalledTimes(1);
-  expect(x.effects.gesture).not.toHaveBeenCalled();
   expect(x.w.acceptedView.peek()).toBe(ref);expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(0);expect(writes).toBe(0);
   x.deliver();await act(async()=>x.drain());
   expect(notify).not.toHaveBeenCalled();expect(clock.pending).toBe(0);
@@ -61,7 +60,15 @@ it('keeps one observer across rerenders and still classifies actual user scroll 
   const x=await setup();await act(async()=>x.mount());
   expect(callbacks).toHaveLength(1);expect(disconnect).not.toHaveBeenCalled();
   const box=host!.querySelector<HTMLElement>('.scroll')!;
-  box.dispatchEvent(new Event('scroll',{bubbles:true}));expect(x.effects.gesture).toHaveBeenCalled();
+  Object.defineProperties(box, { scrollHeight: { value: 320 }, clientHeight: { value: 120 } });
+  box.scrollTop = 200;
+  await act(async () => { box.dispatchEvent(new Event('scroll')); });
+  await act(async () => {
+    box.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    box.scrollTop = 100;
+    box.dispatchEvent(new Event('scroll'));
+  });
+  expect(host!.querySelector('.jump-newest button')).not.toBeNull();
 });
 
 it('ignores a late delivery after unmount without recreating pending work',async()=>{
@@ -81,9 +88,7 @@ it('preserves an upward gesture across layout reconciliation until actual resize
   Object.defineProperty(box,'clientHeight',{configurable:true,get:()=>200});
   box.scrollTop=800;box.dispatchEvent(new Event('scroll',{bubbles:true}));
   box.dispatchEvent(new WheelEvent('wheel',{bubbles:true,deltaY:-10}));
-  x.effects.gesture.mockClear();x.deliver();x.drain();
-  expect(x.effects.gesture).not.toHaveBeenCalled();
+  x.deliver();x.drain();
   height=1200;box.scrollTop=700;box.dispatchEvent(new Event('scroll',{bubbles:true}));
-  expect(x.effects.gesture).toHaveBeenCalledTimes(1);
   expect(x.w.following.peek()).toBe(false);
 });

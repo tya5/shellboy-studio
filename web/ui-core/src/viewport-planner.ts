@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals-core";
-import { initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, type ScrollSample } from "./scroll-intent";
+import { initialScrollIntent, observeScroll, recordScrollPosition, scrollGesture, type ScrollSample } from "./scroll-intent";
 import { ViewportGeometry } from "./viewport-geometry";
 
 /** An immutable, already accepted cut. The caller owns publication and slot order. */
@@ -154,8 +154,8 @@ export class ViewportPlanner {
     return outcome.moved;
   }
 
-  observePosition(sample: ScrollSample, wrote: boolean): void {
-    this.intent = wrote ? recordProgramScroll(this.intent, sample) : measurePosition(this.intent, sample);
+  observePosition(sample: ScrollSample): void {
+    this.intent = recordScrollPosition(this.intent, sample);
   }
 
   correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>) {
@@ -228,8 +228,7 @@ export class ViewportPlanner {
         sample = { scrollTop: next.scrollTop, scrollHeight: next.scrollHeight, clientHeight: next.clientHeight };
       }
       observed = true;
-      if (update.observation.kind === "program") intent = recordProgramScroll(intent, sample);
-      else if (update.observation.kind === "measured") intent = measurePosition(intent, sample);
+      if (update.observation.kind !== "native") intent = recordScrollPosition(intent, sample);
       else {
         const outcome = observeScroll(intent, sample);
         intent = outcome.state;
@@ -262,10 +261,6 @@ function sameAnchor(a: Frame["anchor"], b: Frame["anchor"]): boolean {
 function sameCorrection(a: Frame["correction"], b: Frame["correction"]): boolean {
   return a === b || (a !== undefined && b !== undefined && a.heading === b.heading && a.reading === b.reading
     && a.request === b.request && a.origin === b.origin);
-}
-
-function measurePosition(state: import("./scroll-intent").ScrollIntentState, sample: ScrollSample) {
-  return { ...state, top: sample.scrollTop, height: sample.scrollHeight, viewport: sample.clientHeight };
 }
 
 function correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>, following: boolean, keyed?: number): number | "end" | undefined {

@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { AppModel } from '../../../ui-core/src';
 import { rig as realWindow, type Rig } from '../../../ui-core/test/window-owner';
 import { WindowedScroll } from '../screens/WindowedScroll';
-import { HeadingAnchor, ReadingAnchor, ScrollIntent } from '../screens/scrollIntent';
+import { HeadingAnchor, ReadingAnchor } from '../screens/scrollIntent';
 let host:HTMLDivElement|undefined,r:Rig|undefined;
 afterEach(()=>{if(host)render(null,host);host?.remove();r?.w.dispose();r?.data.stop();host=undefined;r=undefined;vi.restoreAllMocks();});
 const model=()=>{if(!r)throw new Error("Scroll fixture has no current owner");return scrollModel(r.handle);};
@@ -31,8 +31,12 @@ it.each(['generation','dispose','revoke'] as const)('real Window rejects obsolet
   vi.spyOn(w,'consumeScroll').mockImplementation((ref,id)=>{if(stale)obsolete.push('request');return consume(ref,id);});
   const heading=HeadingAnchor.prototype.consume;
   vi.spyOn(HeadingAnchor.prototype,'consume').mockImplementation(function(this:HeadingAnchor,p){if(stale)obsolete.push('heading');return heading.call(this,p);});
-  const program=ScrollIntent.prototype.program;
-  vi.spyOn(ScrollIntent.prototype,'program').mockImplementation(function(this:ScrollIntent,b,t){if(stale)obsolete.push('program');program.call(this,b,t);});
+  const nativeSet = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')!.set!;
+  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(320);
+  vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (this: Element, top) {
+    if (stale && this.matches('.scroll')) obsolete.push('scroll write');
+    nativeSet.call(this, top);
+  });
   const capture=ReadingAnchor.prototype.capture;
   vi.spyOn(ReadingAnchor.prototype,'capture').mockImplementation(function(this:ReadingAnchor,b){if(stale)obsolete.push('capture');capture.call(this,b);});
   const legacy=vi.spyOn(w,'takeScroll');

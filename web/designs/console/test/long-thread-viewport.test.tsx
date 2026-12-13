@@ -145,7 +145,8 @@ it('restores the mounted reading row after a passive resize temporarily makes th
     constructor(callback: ResizeObserverCallback) { resize = callback; }
     observe() {} unobserve() {} disconnect() {}
   });
-  let viewport = 160;
+  vi.stubGlobal("devicePixelRatio", 2);
+  let viewport = 160, fractionalShift = 0;
   const extent = nodes.length * 40;
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => viewport);
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => Math.max(extent, viewport));
@@ -153,6 +154,7 @@ it('restores the mounted reading row after a passive resize temporarily makes th
     const scroll = this.closest<HTMLElement>('.scroll')?.scrollTop ?? 0;
     let top = this.matches('.vspace, [data-viewport-key]') ? -scroll : 0;
     if (this.hasAttribute('data-viewport-key')) {
+      top += fractionalShift;
       for (let sibling = this.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
         top += sibling.hasAttribute('data-viewport-key') ? 40 : parseFloat((sibling as HTMLElement).style.height) || 0;
     }
@@ -195,6 +197,15 @@ it('restores the mounted reading row after a passive resize temporarily makes th
     await act(async () => { viewport = 160; publishResize(); });
     expect(detached()).not.toBeNull();
     expect(readingOffset()).toBe(offset);
+    const write = vi.spyOn(box, 'scrollTop', 'set');
+    const restingTop = box.scrollTop;
+    fractionalShift = 0.5;
+    for (let frame = 0; frame < 8; frame++) {
+      await act(async () => publishResize());
+      expect(box.scrollTop).toBe(restingTop);
+      expect(readingOffset()).toBe(offset + 0.5);
+    }
+    expect(write).not.toHaveBeenCalled();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

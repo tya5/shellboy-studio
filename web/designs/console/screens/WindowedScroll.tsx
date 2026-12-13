@@ -16,6 +16,26 @@ import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import { CurrentScrollSync, type ScrollViewPort } from "./scrollTransaction";
 import { HeadingAnchor, ReadingAnchor, ScrollIntent, type ReadingContext } from "./scrollIntent";
 
+type ScrollReveal = { current: ((node: HTMLElement) => void) | undefined };
+
+function scrollCorrection(box: HTMLElement, target: number): number | undefined {
+  return scrollTarget(box, target, 1 / (box.ownerDocument.defaultView?.devicePixelRatio || 1));
+}
+
+function writeScrollPosition(box: HTMLElement, target: number | undefined): void {
+  const offset = target === undefined ? undefined : scrollCorrection(box, target);
+  if (offset !== undefined) box.scrollTop = offset;
+}
+
+function revealPosition(box: HTMLElement, node: HTMLElement): number {
+  const viewportTop = box.getBoundingClientRect().top + box.clientTop;
+  const rect = node.getBoundingClientRect();
+  const start = rect.top - viewportTop, end = rect.bottom - viewportTop - box.clientHeight;
+  // Match nearest-edge reveal: a row spanning both edges is already visible.
+  if (start < 0 && end > 0) return box.scrollTop;
+  return box.scrollTop + (start < 0 ? Math.max(start, end) : end > 0 ? Math.min(start, end) : 0);
+}
+
 export function heldRange(visible: { first: number; last: number }, total: number, held: (index: number) => boolean): { first: number; last: number } {
   const range = { ...visible };
   while (range.first > 0 && held(range.first - 1)) range.first--;
@@ -43,7 +63,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win, renderRow, live, liveBoundary, statusLine, scrollPort, renderAcceptedView, onVisibleNodes }: { model: WindowScrollModel; win: ConversationWindow; renderRow: (row: ConversationRow) => VNode; live: ComponentChildren; liveBoundary?: number; statusLine?: ComponentChildren; scrollPort?: ScrollViewPort<object>; renderAcceptedView?: (ref: WindowAcceptedSnapshot) => ComponentChildren; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void }) {
+export function WindowedScroll({ model, win, renderRow, live, liveBoundary, statusLine, scrollPort, renderAcceptedView, onVisibleNodes, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderRow: (row: ConversationRow) => VNode; live: ComponentChildren; liveBoundary?: number; statusLine?: ComponentChildren; scrollPort?: ScrollViewPort<object>; renderAcceptedView?: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = scrollPort ?? win;
   const t = model.t.value;
@@ -149,7 +169,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
     return rows ? rows.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - box.clientTop : 0;
   };
   // Model coordinates start at the measured rows, excluding captions and edge indicators.
-  const sync = () => {
+  const sync = (revealNode?: HTMLElement) => {
     const box = el.current;
     if (!box || win.status.peek() === "loading" || (renderAcceptedView && !win.acceptedView.isCurrent(accepted!))) return;
     let start = 0;
@@ -160,10 +180,10 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           if (renderAcceptedView && ref !== accepted) return;
           start = rowOrigin(box);
           // Read native motion before measurements and tail correction can overwrite it.
-          if (legacy?.detachBeforeLayout(box, () => { win.pathChanged.value = false; })) {
-            const context = accepted ? readingContext(accepted, () => win.acceptedView.isCurrent(accepted)) : undefined;
-            readingAnchor.current.capture(box, context);
-          }
+          legacy?.observe(box, () => {
+            win.pathChanged.value = false;
+            readingAnchor.current.capture(box);
+          });
           const current = active.current;
           if (current) {
             measurements = [];
@@ -186,6 +206,7 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           const heading = headingAnchor.current.peek();
           const current = active.current;
           const delta = heading?.delta ?? readingAnchor.current.correction(box, context);
+          let revealed = false;
           return {
             ownsScrollRequest: false,
             consume: () => { if (heading) headingAnchor.current.consume(heading); },
@@ -209,7 +230,10 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
                 }
                 if (!context?.isCurrent()) return;
                 const plan = current && planner.result.peek();
-                if (current && plan) for (const { from, to, node } of current.spacers) node.style.height = `${plan.offsets[to]! - plan.offsets[from]!}px`;
+                if (current && plan) for (const { from, to, node } of current.spacers) {
+                  const height = `${plan.offsets[to]! - plan.offsets[from]!}px`;
+                  if (node.style.height !== height) node.style.height = height;
+                }
                 // This is the only writer. Merely reading the final position must not arm an echo.
                 // Spacer writes can move the reading anchor or clamp the native offset.
                 // Resolve the DOM correction against that geometry, not the pre-write sample.
@@ -217,25 +241,28 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
                 const target = committedReading === undefined
                   ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
                   : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading });
-                const bounded = target === undefined ? undefined : scrollTarget(box, target === "end" ? box.scrollHeight : target);
-                const before = box.scrollTop;
-                if (bounded !== undefined) box.scrollTop = bounded;
-                const wrote = bounded !== undefined && box.scrollTop !== before;
-                if (current) planner.update(current.cut, { observation: { kind: wrote ? "program" : "measured", sample: box, origin: start }, anchor: null });
-                else planner.observePosition(box, wrote);
+                const revealTarget = revealNode && box.contains(revealNode) ? revealPosition(box, revealNode) : undefined;
+                revealed = revealTarget !== undefined && scrollCorrection(box, revealTarget) !== undefined;
+                if (revealed) planner.submit("detach");
+                writeScrollPosition(box, revealed ? revealTarget : target === "end" ? box.scrollHeight : target);
+                // Native events and later layout samples both start at the achieved offset.
+                if (current) planner.update(current.cut, { observation: { kind: "measured", sample: box, origin: start }, anchor: null });
+                else planner.observePosition(box);
                 tellWindow(box, start, planner.following, previousFollowing);
               } else if (legacy) {
-                if (legacy.following && win.following.peek()) legacy.program(box, box.scrollHeight);
-                else if (delta !== undefined) legacy.program(box, box.scrollTop + delta);
-                else if (request) legacy.program(box, request.target + start);
-                else if (origin.current !== undefined && start !== origin.current)
-                  legacy.program(box, box.scrollTop + start - origin.current);
+                const target = legacy.following && win.following.peek() ? box.scrollHeight
+                  : delta !== undefined ? box.scrollTop + delta
+                  : request ? request.target + start
+                  : origin.current !== undefined && start !== origin.current ? box.scrollTop + start - origin.current
+                  : undefined;
+                writeScrollPosition(box, target);
+                legacy.measure(box);
                 tellWindow(box, start, legacy.following);
               }
               origin.current = start;
             },
             capture: () => {
-              readingAnchor.current.capture(box, context, !!accepted && !planner.following && !heading && !request);
+              readingAnchor.current.capture(box, context, !!accepted && !planner.following && !heading && !request && !revealed);
             },
           };
         },
@@ -248,6 +275,11 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
   const observed = useRef(new Set<Element>());
   const frame = useRef<(() => void) | undefined>(undefined);
   const latest = useRef<{ sync: () => void; port: ScrollViewPort<object> }>();
+  useLayoutEffect(() => {
+    if (!reveal) return;
+    reveal.current = sync;
+    return () => { reveal.current = undefined; };
+  });
   const cancelFrame = () => {
     frame.current?.();
     frame.current = undefined;
@@ -395,8 +427,11 @@ export function WindowedScroll({ model, win, renderRow, live, liveBoundary, stat
           }
           tellWindow(b, start, planner.following, previous);
         } else if (legacy) {
-          tellWindow(b, start, legacy.scroll(b, () => { win.pathChanged.value = false; }));
-          readingAnchor.current.capture(b);
+          legacy.observe(b, () => {
+            win.pathChanged.value = false;
+            readingAnchor.current.capture(b);
+          });
+          tellWindow(b, start, legacy.following);
         }
       })}
     >

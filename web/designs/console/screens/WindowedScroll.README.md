@@ -4,7 +4,10 @@ Earlier-history variant: when the first rendered ordinal is greater than zero an
 
 The numeric scroll-intent policy lives in `ui-core/src/scroll-intent.ts`. This
 binding samples the scroller, applies a planned offset only when needed, and
-records the actual post-write offset. Both native scroll and pre-layout
+records the actual post-write offset as the native observation baseline. A
+correction within one device pixel is already satisfied; repeated receipts of
+the achieved position do not change follow intent or the reading anchor.
+Explicit reveal of a mounted queued History row enters the same transaction. Both native scroll and pre-layout
 observations use the same policy. Heading and reading anchors, the single
 current-view writer, and the Window demand channel retain their existing owners.
 
@@ -20,6 +23,5 @@ current cut in display order and chooses the first mounted row whose native
 rectangle intersects the scrollport, including overscan rows. It measures
 the signed offset from those rectangles. A keyed mount gap supplies no row
 measurements; ordinal measurements only run on the ordinal surface. The
-transaction distinguishes measurement from a scroll write that actually
-changes the native offset. The older ordinal-only path
+transaction uses one native writer for both the keyed and ordinal surfaces. The older ordinal-only path
 is selected explicitly, never as a fallback during a keyed mount gap.

@@ -7,7 +7,6 @@ export interface ScrollSample {
 export type ScrollIntentState = Readonly<{
   following: boolean;
   top: number;
-  programTop?: number | undefined;
   height?: number;
   viewport?: number;
   upward: boolean;
@@ -31,14 +30,14 @@ export function scrollGesture(state: ScrollIntentState, gesture: ScrollGesture):
   }
 }
 
-export function scrollTarget(sample: ScrollSample, top: number): number | undefined {
+export function scrollTarget(sample: ScrollSample, top: number, devicePixel: number): number | undefined {
   const target = Math.min(Math.max(0, top), end(sample));
-  return sample.scrollTop === target ? undefined : target;
+  return Math.abs(sample.scrollTop - target) <= devicePixel ? undefined : target;
 }
 
-export function recordProgramScroll(state: ScrollIntentState, sample: ScrollSample): ScrollIntentState {
+export function recordScrollPosition(state: ScrollIntentState, sample: ScrollSample): ScrollIntentState {
   const { scrollTop: top, scrollHeight: height, clientHeight: viewport } = sample;
-  return { ...state, top, programTop: top, height, viewport };
+  return { ...state, top, height, viewport };
 }
 
 export function observeScroll(state: ScrollIntentState, sample: ScrollSample): { state: ScrollIntentState; moved: boolean } {
@@ -48,7 +47,7 @@ export function observeScroll(state: ScrollIntentState, sample: ScrollSample): {
   let { following, upward } = state;
   let moved = false;
   // With no scroll range, neither a clamp nor its native event can move the reader.
-  if (limit > 0 && (state.programTop === undefined || !(Math.abs(top - state.programTop) < 1))) {
+  if (limit > 0) {
     // A resize clamp and a queued scroll event observe the same bounded prior offset.
     const previous = Math.min(state.top, limit);
     const clamped = state.top > limit && Math.abs(top - limit) < 1;
@@ -59,7 +58,7 @@ export function observeScroll(state: ScrollIntentState, sample: ScrollSample): {
       else if (!resized && limit - top <= 1) following = true;
     }
   }
-  return { state: { ...state, top, height, viewport, programTop: undefined, following, upward }, moved };
+  return { state: { ...state, top, height, viewport, following, upward }, moved };
 }
 
 /** Pixels cannot reattach across an unloaded edge or while a read is unresolved. */

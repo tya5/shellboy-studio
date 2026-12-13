@@ -1,4 +1,4 @@
-import { initialScrollIntent, observeScroll, recordProgramScroll, scrollGesture, scrollTarget } from "../../../ui-core/src/scroll-intent";
+import { initialScrollIntent, observeScroll, recordScrollPosition, scrollGesture } from "../../../ui-core/src/scroll-intent";
 
 /** Bind numeric intent to the Console scroller. */
 export class ScrollIntent {
@@ -7,11 +7,7 @@ export class ScrollIntent {
   get following(): boolean { return this.intent.following; }
   set following(following: boolean) { this.intent = { ...this.intent, following }; }
 
-  program(box: HTMLElement, top: number): void {
-    const target = scrollTarget(box, top);
-    if (target !== undefined) box.scrollTop = target;
-    this.intent = recordProgramScroll(this.intent, box);
-  }
+  measure(box: HTMLElement): void { this.intent = recordScrollPosition(this.intent, box); }
 
   touchStart(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-start", y }); }
   touchMove(y: number): void { this.intent = scrollGesture(this.intent, { kind: "touch-move", y }); }
@@ -19,19 +15,10 @@ export class ScrollIntent {
   wheel(deltaY: number): void { this.upward(deltaY < 0); }
   private upward(upward: boolean): void { this.intent = scrollGesture(this.intent, { kind: "upward", upward }); }
 
-  detachBeforeLayout(box: HTMLElement, onUserMove?: () => void): boolean {
-    return this.following && !this.observe(box, onUserMove);
-  }
-
-  scroll(box: HTMLElement, onUserMove?: () => void): boolean {
-    return this.observe(box, onUserMove);
-  }
-
-  private observe(box: HTMLElement, onUserMove?: () => void): boolean {
+  observe(box: HTMLElement, onUserMove: () => void): void {
     const { state, moved } = observeScroll(this.intent, box);
     this.intent = state;
-    if (moved) onUserMove?.();
-    return this.following;
+    if (moved) onUserMove();
   }
 }
 
