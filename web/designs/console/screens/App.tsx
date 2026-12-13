@@ -130,7 +130,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   const model = context.model;
   const remote = context.owners?.selected.value ? context.owners : undefined;
-  const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, !remote);
+  const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, model.apps, !remote);
   const renameThread = useRef<() => void>(null);
   const instructionsOwner = model.data.owner.value;
   const instructionsScope = { thread: model.handle.value?.threadId,

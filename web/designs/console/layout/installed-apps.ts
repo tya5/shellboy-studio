@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Cancel, type ShellboyData } from "../../../data/src";
+import type { AppModel } from "../../../ui-core/src/model";
 import type { ConsoleLayout, ConsoleNode, ConsolePart, LayoutApp } from "../../../ui-core/src/layout";
 
 function leaves<P extends ConsolePart>(nodes: readonly ConsoleNode<P>[]): LayoutApp[] {
@@ -15,7 +16,7 @@ function admit<P extends ConsolePart>(nodes: readonly ConsoleNode<P>[], installe
   });
 }
 
-export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData, enabled: boolean): ConsoleLayout {
+export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData, catalogue: AppModel["apps"], enabled: boolean): ConsoleLayout {
   const apps = useMemo(() => [...leaves(layout.leftSidebar), ...leaves(layout.rightSidebar), ...leaves(layout.main),
     ...layout.footer.filter((part): part is LayoutApp => typeof part !== "string")], [layout]);
   const owner = data.owner.value;
@@ -31,11 +32,9 @@ export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData
       reads.get(app)?.cancel();
       const cancel = new Cancel();
       reads.set(app, cancel);
-      void data.operations.artifactHistory(data.threadContext(app.threadId), app.name, undefined, { cancel, selectedInstance: instance }).then(out => {
-        if (!live || cancel.cancelled) return;
-        const installed = out.ok ? /^shellboy-app:(?:\/|[a-z]:[\\/]|\\\\)/i.test(out.value.latest.uri) : undefined;
-        const absent = !out.ok && (out.error.kind === "invalid_response" || out.error.kind === "owner" && out.error.code === "target_unavailable");
-        if (installed === undefined && !absent) return;
+      void data.operations.appsAvailability(data.threadContext(app.threadId), app.name, { cancel, selectedInstance: instance }).then(out => {
+        if (!live || cancel.cancelled || !out.ok) return;
+        const { installed } = out.value;
         setPublication(old => {
           const before = old?.scope === scope && old.instance === instance ? old.installed : undefined;
           if (!!before?.has(app) === !!installed) return old;
@@ -45,12 +44,12 @@ export function useInstalledLayoutApps(layout: ConsoleLayout, data: ShellboyData
         });
       });
     };
-    const watches = [...new Set(apps.map(app => app.threadId))].map(id => data.watchHints(id, kind => {
-      if (kind === "data") for (const app of apps) if (app.threadId === id) read(app);
+    const watches = [...new Set(apps.map(app => app.threadId))].map(id => catalogue?.watchCatalogue(id, () => {
+      for (const app of apps) if (app.threadId === id) read(app);
     }));
     for (const app of apps) read(app);
     return () => { live = false; for (const read of reads.values()) read.cancel(); for (const watch of watches) watch?.close(); };
-  }, [scope, data, apps, enabled, instance]);
+  }, [scope, data, catalogue, apps, enabled, instance]);
   return useMemo(() => {
     if (!apps.length) return layout;
     const installed = retained ?? new Set<LayoutApp>();

@@ -10,14 +10,15 @@ export function SectionGroup({ children }: { children: ComponentChildren }) {
   return <SectionGroupContext.Provider value={true}>{children}</SectionGroupContext.Provider>;
 }
 
-const SectionPage = createContext<{ active?: string; open(id?: string): void } | undefined>(undefined);
+const SectionPage = createContext<{ active?: string; open(id?: string): void; retire(id: string): void } | undefined>(undefined);
 
 export function SectionPages({ children }: { children: ComponentChildren }) {
   const [active, open] = useState<string>();
-  return <SectionPage.Provider value={{ active, open }}>{children}</SectionPage.Provider>;
+  const retire = (id: string) => open(current => current === id ? undefined : current);
+  return <SectionPage.Provider value={{ active, open, retire }}>{children}</SectionPage.Provider>;
 }
 
-type SectionList = { id: string; rows: readonly ComponentChildren[]; showAll(n: number): string; back: string };
+type SectionList = { id: string; rows: readonly ComponentChildren[]; count?: number; continuation?: ComponentChildren; showAll(n?: number): string; back: string };
 
 /** A titled block of one subject, with where its numbers come from. */
 export function Section({ settingId, title, count, headingStatus, sub, source, actions, compactActions, headingRef, hideHeading = false, inspectorHeading, disclosure, status, empty, list, children }: { settingId?: string; title: string; count?: number | string; headingStatus?: string; sub?: ComponentChildren; source?: ComponentChildren; actions?: ComponentChildren; compactActions?: boolean; headingRef?: Ref<HTMLHeadingElement>; hideHeading?: boolean; inspectorHeading?: boolean; disclosure?: Pick<ComponentProps<typeof Disclosure>, "open" | "onToggle">; status?: string; empty?: string; list?: SectionList; children?: ComponentChildren }) {
@@ -28,15 +29,18 @@ export function Section({ settingId, title, count, headingStatus, sub, source, a
   const opener = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const restore = useRef(false);
+  const id = list?.id;
+  useLayoutEffect(() => () => { if (id) page?.retire(id); }, [id]);
+  const overflow = list && (list.rows.length > 5 || !!list.continuation);
   useLayoutEffect(() => {
     if (full) back.current?.focus();
     else if (restore.current) { restore.current = false; opener.current?.focus(); }
   }, [full]);
-  const body = <>{status && <p class="sect-status" role="status">{status}</p>}{list?.rows.slice(0, full ? undefined : 5)}{children}{empty && !status && <p class="sect-status">{empty}</p>}
-    {list && page && !full && list.rows.length > 5 && <Button variant="list-action" label={list.showAll(list.rows.length)} buttonRef={opener} onClick={() => page.open(list.id)}>{list.showAll(list.rows.length)}</Button>}</>;
+  const body = <>{status && <p class="sect-status" role="status">{status}</p>}{list?.rows.slice(0, full ? undefined : 5)}{children}{(full || !page) && list?.continuation}{empty && !status && <p class="sect-status">{empty}</p>}
+    {list && page && !full && overflow && <Button variant="list-action" label={list.showAll(list.count)} buttonRef={opener} onClick={() => page.open(list.id)}>{list.showAll(list.count)}</Button>}</>;
   if (page?.active && !full) return null;
   return (
-    <Container class={grouped ? "sect-group" : "sect"} aria-label={title} role={grouped ? "region" : undefined} data-setting-id={settingId}>
+    <Container data-section-list={list?.id} class={grouped ? "sect-group" : "sect"} aria-label={title} role={grouped ? "region" : undefined} data-setting-id={settingId}>
       {full && list && <Button variant="ghost" buttonRef={back} onClick={() => { restore.current = true; page?.open(); }}>{list.back}</Button>}
       {disclosure ? <Disclosure {...disclosure} touchTarget data-section-disclosure="" data-inspector-heading={inspectorHeading || undefined}>
         <summary>{title}</summary>

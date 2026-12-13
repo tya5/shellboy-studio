@@ -235,6 +235,43 @@ impl<O: Owner> Apps<O> {
             .map_err(owner_fail)
     }
 
+    async fn installed_app(
+        &self,
+        instance: &str,
+        name: &str,
+        thread: &str,
+    ) -> Result<Option<Latest>, Fail> {
+        if name.is_empty() || thread.is_empty() {
+            return Err((
+                "invalid_args",
+                "An App name and owning Thread are required".into(),
+            ));
+        }
+        match catalog::latest(
+            &|command| self.owner_value_at(command, Some(instance)),
+            name,
+        )
+        .await
+        .map_err(owner_fail)
+        {
+            Ok(latest) => Ok((latest.thread == thread
+                && matches!(latest.kind(), Some(Kind::App(_))))
+            .then_some(latest)),
+            Err(("app_not_found", _)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(crate) async fn availability(
+        &self,
+        instance: &str,
+        name: &str,
+        thread: &str,
+    ) -> Result<Value, Fail> {
+        let installed = self.installed_app(instance, name, thread).await?.is_some();
+        Ok(json!({ "installed": installed }))
+    }
+
     /// One owner page of apps, either Thread-scoped or across all Threads.
     pub async fn list(&self, thread: Option<&str>, cursor: Option<&str>) -> Result<Value, Fail> {
         if thread == Some("") {
@@ -380,22 +417,15 @@ impl<O: Owner> Apps<O> {
             OpenIntent::Ordinary => self.latest(name).await?,
             OpenIntent::Embedded {
                 instance, thread, ..
-            } => {
-                let latest = catalog::latest(
-                    &|command| self.owner_value_at(command, Some(instance)),
-                    name,
-                )
-                .await
-                .map_err(owner_fail)?;
-                if latest.thread != *thread || !matches!(latest.kind(), Some(Kind::App(_))) {
-                    return Err((
+            } => self
+                .installed_app(instance, name, thread)
+                .await?
+                .ok_or_else(|| {
+                    LaunchFail::from((
                         "app_scope",
                         "App is not installed in the selected Thread".into(),
-                    )
-                        .into());
-                }
-                latest
-            }
+                    ))
+                })?,
             OpenIntent::PortableOpen {
                 instance,
                 folder_key,
@@ -738,6 +768,7 @@ mod tests {
         replace_on_tail: bool,
         replaced: AtomicBool,
         folder_moved: AtomicBool,
+        relative_registration: bool,
         folder: Option<std::path::PathBuf>,
     }
 
@@ -793,11 +824,15 @@ mod tests {
                         .as_deref()
                         .and_then(std::path::Path::to_str)
                         .unwrap_or("board");
-                    board(if self.folder_moved.load(Ordering::SeqCst) {
+                    let mut artifact = board(if self.folder_moved.load(Ordering::SeqCst) {
                         "moved"
                     } else {
                         folder
-                    })
+                    });
+                    if self.relative_registration {
+                        artifact["latest"]["uri"] = json!("shellboy-app:relative");
+                    }
+                    artifact
                 }
                 _ => panic!("unexpected selected owner request"),
             };
@@ -826,6 +861,37 @@ mod tests {
         assert!(apps.owner.replaced.load(Ordering::SeqCst));
         assert_eq!(code, "owner_failed");
         assert!(details.is_none());
+    }
+
+    #[tokio::test]
+    async fn exact_catalogue_availability_uses_host_registration_and_owning_thread() {
+        let host = apps(SelectedOwner {
+            folder: Some(std::env::temp_dir()),
+            ..SelectedOwner::default()
+        });
+        assert_eq!(
+            host.availability("owner-a", "board", "thread")
+                .await
+                .unwrap(),
+            json!({ "installed": true })
+        );
+        assert_eq!(
+            host.availability("owner-a", "board", "other")
+                .await
+                .unwrap(),
+            json!({ "installed": false })
+        );
+        let relative = apps(SelectedOwner {
+            relative_registration: true,
+            ..SelectedOwner::default()
+        });
+        assert_eq!(
+            relative
+                .availability("owner-a", "board", "thread")
+                .await
+                .unwrap(),
+            json!({ "installed": false })
+        );
     }
 
     #[tokio::test]

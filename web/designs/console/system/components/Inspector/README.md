@@ -1,6 +1,6 @@
 # Inspector
 
-Use for dense groups of facts in the Conversation inspector (dock and sheet), not ordinary thread or navigation lists. Follows the [round 3b comparison](https://github.com/tya5/shellboy-studio/issues/420#issuecomment-7644786947), with label hierarchy sourced from GitHub PR/Actions, Linear Inbox, and Xcode Inspector. Use a real link for navigation or a button for detail; use neither for read-only facts. Put an independently named icon action beside, never inside, a target. Keep complete-empty groups out and show partial, loading and failed facts explicitly. Do not put links in metadata or use a border per row.
+Use for dense groups of facts in the Conversation inspector (dock and sheet), not ordinary thread or navigation lists. Follows the [round 3b comparison](https://github.com/tya5/shellboy-studio/issues/420#issuecomment-7644786947), with label hierarchy sourced from GitHub PR/Actions, Linear Inbox, and Xcode Inspector. Use a real link for navigation or a button for detail; use neither for read-only facts. Put an independently named icon action beside, never inside, a target. Show accepted empty groups with a single muted line; show partial, loading, and failed reads distinctly. Do not put links in metadata or use a border per row.
 
 Each group uses the existing rounded Section card, with a muted heading and count. Do not add a separate container treatment or section dividers.
 
@@ -8,7 +8,7 @@ Styles: style.css in this directory. Header actions use Section’s existing act
 
 For a collapsible fact group, supply `disclosure` so Section uses the card title itself as the trigger. The row mark column is for an icon, not a word: place visible status qualifiers such as Foreground in the wrapping metadata.
 
-Only accepted facts admit a card. Complete-empty Outputs and Automation lists hide their fact cards without hiding Settings. An admitted card owns its coverage via `headingStatus` and its continuation. Before admission, the parent group owns coverage and any continuation; keep the subject visible in a frameless continuation action. Do not manufacture placeholder cards (#431).
+Each subject retains its Section and list identity through loading, read failure, and accepted empty. Use the shared Section list slot for preview, continuation, and Back; do not turn unconfirmed absence into an empty message.
 
 For retained paged facts, keep the continuation visible through transport loss. Use the reader’s admission state for its disabled reason; do not substitute a view-local connection check.
 

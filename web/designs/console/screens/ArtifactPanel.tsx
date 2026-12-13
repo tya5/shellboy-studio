@@ -99,7 +99,7 @@ function artifactRevealView(t: AppModel["t"]["value"], platform: ArtifactRevealP
 }
 
 type ArtifactRowProps = { model: AppModel; platform: ArtifactRevealPlatform | undefined; onSelect?: (id: string, opener: HTMLButtonElement) => void };
-type ArtifactListProps = ArtifactRowProps & { page: AppModel["artifacts"]["list"]["state"]["value"]; onMore(): void };
+type ArtifactListProps = ArtifactRowProps & { page?: AppModel["artifacts"]["list"]["state"]["value"]; onMore(): void };
 
 function ArtifactRow({ model, platform, onSelect, row }: ArtifactRowProps & { row: ArtifactSummary }) {
   const target = { thread: model.data.threadContext(row.thread_id), artifact_id: row.artifact_id, version: row.latest.version };
@@ -126,21 +126,23 @@ function ArtifactRowView({ view, onReveal, onSelect }: {
 export function ArtifactList(props: ArtifactListProps) {
   const { model, page, onMore } = props;
   return <ArtifactListView view={{ t: model.t.value, page, disconnected: model.connection.value !== "connected" }} onMore={onMore}>
-    {page.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />)}
+    {page?.items.map(row => <ArtifactRow key={row.artifact_id} {...props} row={row} />) ?? []}
   </ArtifactListView>;
 }
 
 export function ArtifactListView({ view, onMore, children }: {
-  view: { t: AppModel["t"]["value"]; page: AppModel["artifacts"]["list"]["state"]["value"]; disconnected: boolean };
+  view: { t: AppModel["t"]["value"]; page?: AppModel["artifacts"]["list"]["state"]["value"]; disconnected: boolean };
   onMore(): void; children: ComponentChildren;
 }) {
   const { t, page, disconnected } = view;
-  return <Section inspectorHeading title={t("artifact.band")} count={page.loaded ? page.complete ? page.items.length : `${page.items.length}+` : undefined}
-    status={panelStatus({ value: page.loaded ? page.items : undefined, loading: page.loading, error: page.error }, disconnected, page.loaded && !page.complete, t("artifact.loading"), t("artifact.failed"), t("activity.refreshFailed"))}
-    empty={page.emptyAllowed && !disconnected ? t("artifact.empty") : undefined} list={Array.isArray(children) ? panelList(t, "artifacts", children) : undefined}>
+  const count = page?.loaded ? page.complete ? page.items.length : `${page.items.length}+` : undefined;
+  const continuation = page?.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : undefined;
+  const status = panelStatus({ value: page?.loaded ? page.items : undefined, loading: !page || page.loading, error: page?.error }, disconnected, page?.loaded && !page.complete, t("artifact.loading"), t("artifact.failed"), t("activity.refreshFailed"));
+  return <Section inspectorHeading title={t("artifact.band")} count={count}
+    status={page?.loadingMore ? t("artifact.loading") : status}
+    empty={page?.emptyAllowed && !disconnected ? t("artifact.empty") : undefined}
+    list={panelList(t, "artifacts", Array.isArray(children) ? children : [], count, continuation)}>
     {!Array.isArray(children) ? children : null}
-    {page.loadingMore ? <p role="status">{t("artifact.loading")}</p> : null}
-    {page.cursor !== undefined ? <Button variant="list-action" {...panelContinuation(t, page)} onClick={onMore}>{t("panel.attachmentsMore")}</Button> : null}
   </Section>;
 }
 

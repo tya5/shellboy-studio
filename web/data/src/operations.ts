@@ -1079,6 +1079,13 @@ export class Operations {
     const thread = context?.threadId;
     return this.read("apps.list", { ...(thread === undefined ? {} : { thread }), ...(cursor === undefined ? {} : { cursor }) }, outcomeDecoder(raw => decodeAppPage(raw, thread)), read, context);
   }
+  appsAvailability(context: ThreadContext, name: string, read?: ReadOptions) {
+    return this.read("apps.availability", { name, thread: context.threadId }, outcomeDecoder(raw => {
+      const decoded = decodeRecord(raw);
+      const installed = decoded.ok ? decoded.value.installed : undefined;
+      return typeof installed === "boolean" ? { ok: true as const, value: { installed } } : { ok: false as const, reason: "Invalid App availability" };
+    }), read, context);
+  }
   appsLaunchSpec(name: string, read?: ReadOptions): Promise<AdmittedRead<AppLaunchSpec, OwnerReadProvenance>> {
     return this.read("apps.launch.spec", { name }, outcomeDecoder(decodeAppLaunchSpec), read, undefined);
   }
