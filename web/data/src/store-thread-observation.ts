@@ -19,7 +19,6 @@ export interface ObservationState {
   lifetime: "reading" | "paused" | "closed";
   detail: Resource<ThreadDetails>;
   detailEpoch?: number;
-  detailRevision?: number;
   definitionRefs: number;
   definitionGeneration: number;
   definitions: Record<DefinitionKind, Resource<DefinitionRows>>;
@@ -34,7 +33,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "historyNotification" | "changed" | "summaryChanged" | "configChanged" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "historyNotification" | "changed" | "configChanged" | "disconnected" | "initiallyUnavailable";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -50,9 +49,8 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       } : s.definitions };
     case "invalidateReads": return { ...s, readHint: s.readHint + 1, detailHint: s.detailHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
-    case "summaryChanged": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false) };
-    case "configChanged": return { ...s, detailHint: s.detailHint + 1, detailEpoch: undefined, detailRevision: undefined, detail: { ...s.detail, stale: true } };
-    case "changed": return { ...transitionObservation(s, "summaryChanged"), detailEpoch: undefined, detailRevision: undefined, detail: { ...s.detail, stale: true } };
+    case "configChanged": return { ...s, detailHint: s.detailHint + 1, detailEpoch: undefined, detail: { ...s.detail, stale: true } };
+    case "changed": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false), detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
       definitions: staleDefinitions(s, true) };
     case "initiallyUnavailable": return { ...s, detail: { ...s.detail, stale: true } };
@@ -60,7 +58,7 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
 }
 
 export function retireObservation(s: ObservationState): ObservationState {
-  return { ...s, detail: empty(true), detailEpoch: undefined, detailRevision: undefined, definitions: { schedule: empty(true), service: empty(true) } };
+  return { ...s, detail: empty(true), detailEpoch: undefined, definitions: { schedule: empty(true), service: empty(true) } };
 }
 
 export function beginDetail(s: ObservationState): ObservationState {
@@ -82,14 +80,14 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number; detailRevision?: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
   if (receipt.hint !== s.detailHint) {
     return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
   }
   const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
     : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
-  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch, detailRevision: out.ok ? receipt.detailRevision : undefined }, display: out.ok };
+  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch }, display: out.ok };
 }
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });
