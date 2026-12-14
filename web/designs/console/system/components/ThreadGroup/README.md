@@ -17,7 +17,7 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 
 The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The band shows only the numeral (at most three characters, with `99+` above 99) so the label has room in a sidebar at either viewport size. Non-folding groups retain the full visual caption. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
 
-An expanded band may show one owner-scoped refresh icon in the header, beside and never inside the fold control. It uses the same compact icon treatment as a Section heading; the refresh control does not toggle the band.
+An expanded, non-checkbox band may show one owner-scoped refresh icon between the count and the trailing chevron. The chevron remains in the fold control and keeps its usual column. Refresh uses the same compact icon treatment as a Section heading and is a separate button that does not toggle the band.
 
 ## Checkbox variant
 

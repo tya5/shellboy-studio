@@ -22,8 +22,13 @@
 .tgroup[data-group-heading="section"] .tgroup-count{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .tgroup-chevron{display:grid;place-items:center;flex:none;width:var(--size-row-action);min-width:var(--size-row-action);height:var(--size-control);margin-left:auto;color:var(--muted)}
 .tgroup-toggle:hover .tgroup-chevron{color:var(--fg)}
-.tgroup-refresh{display:flex;flex:none;margin-inline-end:var(--space-row-inset)}
+/* The fold keeps its trailing axis; the sibling refresh owns the slot over the reserved space. */
+.tgroup>header.tgroup-header-refresh{--tgroup-refresh-size:var(--size-row-action);display:grid;grid-template-columns:minmax(0,1fr) var(--tgroup-refresh-size) calc(var(--size-row-action) + var(--space-row-inset) + var(--space-8))}
+.tgroup-header-refresh>.tgroup-toggle{grid-area:1/1/2/-1}
+.tgroup-header-refresh .tgroup-chevron{margin-inline-start:calc(var(--tgroup-refresh-size) + var(--space-8))}
+.tgroup-refresh{position:relative;display:flex;grid-area:1/2}
 @container app (max-width:899px){
+  .tgroup>header.tgroup-header-refresh{--tgroup-refresh-size:var(--size-touch)}
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){grid-template-columns:var(--size-touch) minmax(0,1fr)}
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){min-height:var(--size-touch)}
   .tgroup-toggle{min-height:var(--size-touch)}
