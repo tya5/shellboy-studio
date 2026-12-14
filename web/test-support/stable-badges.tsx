@@ -97,7 +97,7 @@ Object.assign(window, {
           { family: "list", id: "secondary", title: "Secondary status row", mark: { kind: "icon", icon: "panel.work" }, target: { kind: "none" }, valuePlacement: "secondary", value: wideStatus ? { kind: "guide-config-owned" } : undefined }] }} /></div>
       <div data-case="divider"><ListDivider locale={locale} label="Recipient" count={fact} action={<button>Show all</button>} /></div>
       <div data-case="page"><PageHeader title="Page title" metadata={{ kind: "count", fact, locale }} actions={<button>Back</button>} /></div>
-      <div data-case="band"><AppSidebarBand label="Sidebar group" count={fact} lang={locale} t={local} loading={false} open={false} onFold={noop} /></div>
+      <div data-case="band" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><AppSidebarBand label={local("owners.local")} count={fact} lang={locale} t={local} loading={false} open={false} onFold={noop} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
         status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
@@ -139,6 +139,12 @@ Object.assign(window, {
     const bank = work.querySelector<HTMLElement>(".work-heading-counts")!;
     const lineHeight = Number.parseFloat(getComputedStyle(work).lineHeight);
     const workFacts = Array.from(bank.querySelectorAll<HTMLElement>('[data-stable-value="count"][title]')).map(node => ({ title: node.title, box: box(node), text: node.innerText }));
-    return { boxes, badges, counts, titleRoom, threadCounts, workFacts, workOneLine: bank.getBoundingClientRect().height <= lineHeight + 1, workName: work.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
+    const bandLabel = root.querySelector('[data-case="band"] .tgroup-name')!;
+    const bandCount = root.querySelector('[data-case="band"] [data-stable-value="count"]')!;
+    const band = { width: root.querySelector('[data-case="band"]')!.getBoundingClientRect().width,
+      countLane: [bandCount.getBoundingClientRect().left, bandCount.getBoundingClientRect().width],
+      label: bandLabel.textContent, labelFits: countText(bandLabel).fits,
+      count: countText(bandCount), caption: bandCount.getAttribute("title") };
+    return { boxes, badges, counts, band, titleRoom, threadCounts, workFacts, workOneLine: bank.getBoundingClientRect().height <= lineHeight + 1, workName: work.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });

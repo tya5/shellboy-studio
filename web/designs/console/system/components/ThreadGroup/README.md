@@ -7,7 +7,7 @@
 
 ## Band
 
-A full-width, sticky, opaque band: `inset` surface, a `line` above and below, height `size-control` (`size-touch` at phone width). Its text is the group-label role: `type-caption` at weight 500 in `muted`, uppercase with `letter-caps` in an English UI. The count is `type-code` at caption size. The name is one line and truncates.
+A full-width, sticky, opaque band: `inset` surface, a `line` above and below, height `size-control` (`size-touch` at phone width). Its text is the group-label role: `type-caption` at weight 500 in `muted`, uppercase with `letter-caps` in an English UI. The count uses tabular numerals at caption size. The name is one line and truncates.
 
 - No leading mark: bands carry no icon (the earlier Pinned pin mark and All list mark are gone). Rows carry the marks.
 - No hover surface: the whole band is the accessible disclosure button (`aria-expanded`), and only its small trailing chevron (`size-icon-small`, `muted`, `fg` on hover) shows that it opens. Do not add a separate text link.
@@ -15,7 +15,7 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 - Spacing: `space-8` above a band that follows another group, `space-4` between the band and its first row. The first band has no top line.
 - Pass `verbatim` when the name is owner data (a tag), and `mono` when it is machine text (a directory). Neither is uppercased.
 
-The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The count uses the same localized "Threads: {n}" wording on every surface, with `+` after `n` when the owner reports more than were read; while its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
+The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The band shows only the numeral (at most three characters, with `99+` above 99) so the label has room in a sidebar at either viewport size. Non-folding groups retain the full visual caption. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
 
 ## Checkbox variant
 
@@ -34,4 +34,4 @@ aggregate counts across sections. Each section controls its own disclosure.
 
 The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.
 
-The fold control speaks its action and the full localized count, including lower-bound wording. The shared caption lane fits the supported localized compact caption.
+The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption.

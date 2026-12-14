@@ -33,3 +33,8 @@
 .tgroup-count > [data-stable-value]{grid-area:1/1;inline-size:100%}
 .tgroup-count > .tgroup-count-loading{grid-area:1/1;justify-self:end}
 .tgroup-partial{grid-area:1/2;text-align:center}
+
+/* A sidebar band leaves the label the space not used by the compact numeral and markers. */
+.tgroup[data-group-heading="section"] .tgroup-count{grid-template-columns:calc(var(--size-icon-small) + var(--space-16)) var(--size-icon-small)}
+.tgroup[data-group-heading="section"] .tgroup-count [data-count-wide]{display:none}
+.tgroup[data-group-heading="section"] .tgroup-count [data-count-narrow]{display:inline}

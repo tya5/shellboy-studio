@@ -74,6 +74,9 @@ try {
       for (const locale of ["en", "ja"]) {
         const baseline = await evaluate(`otherSlots(undefined,false,${JSON.stringify(locale)})`);
         if (placement === 'sheet') assert(baseline.titleRoom > 0, `${name}: the Thread title must show at least its first word with no counts`);
+        if (placement === 'dock') assert.equal(baseline.band.width, 260);
+        if (locale === 'en') assert.equal(baseline.band.label, 'This Studio');
+        assert(baseline.band.labelFits, `${name} ${locale}: uncounted sidebar group label must fit`);
         assert(baseline.workOneLine, `${name}: an empty Work summary must fit one line`);
         if (locale === 'ja') {
           const live = await evaluate('otherSlots(undefined,false,"ja",true)');
@@ -96,12 +99,17 @@ try {
             assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
             assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
           }
+          assert.deepEqual(state.band.countLane, baseline.band.countLane, `${name} ${locale} ${value}: sidebar count lane must not move`);
+          assert(state.band.labelFits, `${name} ${locale} ${value}: sidebar group label must fit`);
+          assert(state.band.count.text.length <= 3 && state.band.count.fits, `${name} ${locale} ${value}: sidebar group count must fit in three characters`);
           assert(state.workOneLine, `${name}: Work counts must fit one line`);
           if (placement === 'sheet') assert(state.titleRoom > 0, `${name}: counts must leave room for the Thread title`);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
           if (value === `${Number.MAX_SAFE_INTEGER}+`) {
             const full = `${Number.MAX_SAFE_INTEGER.toLocaleString(locale)}+`;
+            assert.equal(state.band.count.text, '99+');
+            assert(state.band.caption?.includes(full));
             assert(state.foldName?.includes(full.slice(0, -1)) && state.foldName.includes(locale === 'ja' ? '以上' : 'or more'), `${name} ${locale} fold label lacks the full lower-bound fact`);
             if (placement === 'sheet') {
               assert(state.threadCounts.length > 0);
@@ -118,6 +126,12 @@ try {
         await variant(value, vw < 500 ? 330 : 500, captureOnly ? undefined : vw < 500 ? 'active' : 'all');
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
+      }
+      for (const [tag, variant] of [['absent', 'otherSlots()'], ['capped', 'otherSlots("9007199254740991+")']]) {
+        await evaluate(variant);
+        await evaluate(`document.querySelector('[data-case="band"]').scrollIntoView({block:"center"})`);
+        const screenshot = await call('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(out, `${name}-sidebar-band-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
       for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")'], ['live-ja', 'otherSlots(undefined,false,"ja",true)'], ['live-ja-capped', 'otherSlots(undefined,false,"ja","large-tool",false)']]) {
         await evaluate(variant);
