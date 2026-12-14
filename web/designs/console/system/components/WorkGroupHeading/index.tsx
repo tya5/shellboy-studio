@@ -15,11 +15,11 @@ export function WorkGroupHeading({ headingRef, counts, status, locale, t, ...sum
   const facts = counts.flatMap(({ fact, caption }) => describeCount(fact, locale, caption) ?? []);
   return <summary {...summary} ref={headingRef} data-work-heading="" aria-label={`${t("work.group")}: ${facts.join(", ") || t("work.textUnavailable")}${status ? `; ${status.label}` : ""}`}>
     <Icon role="work.group" />
-    <span class="work-heading-counts">{counts.map(({ fact, icon, caption, exception, problem }) =>
+    <span class="work-heading-counts"><span class="work-heading-bank">{counts.map(({ fact, icon, caption, exception, problem }) =>
       <span key={icon} class={`work-heading-count${problem ? " work-heading-problem" : exception ? " muted" : ""}`}>
         <span class="work-heading-count-icon">{fact && <Icon role={icon} size="small" />}</span>
-        <CountValue fact={fact} locale={locale} caption={caption} numeralOnly />
-      </span>)}</span>
+        <CountValue fact={fact} locale={locale} caption={caption} numeralOnly narrowCap={99} />
+      </span>)}</span></span>
     <span class="work-heading-state">{status && <StatusMark shell status={status.running ? "running" : "failed"} label={status.label} />}</span>
   </summary>;
 }

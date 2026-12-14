@@ -73,11 +73,18 @@ try {
       }
       for (const locale of ["en", "ja"]) {
         const baseline = await evaluate(`otherSlots(undefined,false,${JSON.stringify(locale)})`);
-        assert.equal(baseline.workLines, vw >= 500 ? 1 : 2, `${name}: Work line count must depend on width only`);
+        assert(baseline.workOneLine, `${name}: an empty Work summary must fit one line`);
         if (locale === 'ja') {
           const live = await evaluate('otherSlots(undefined,false,"ja",true)');
           assert.deepEqual(live.boxes, baseline.boxes, `${name}: the live tool + notification changed sibling boxes`);
-          assert.equal(live.workLines, baseline.workLines);
+          assert(live.workOneLine, `${name}: the live tool and notification must fit one line`);
+          const updated = await evaluate('otherSlots(undefined,false,"ja","large-tool",false)');
+          assert(updated.workOneLine);
+          assert.deepEqual(updated.boxes, live.boxes, `${name}: updating a live count and removing status moved boxes`);
+          const notification = facts => facts.find(fact => fact.title === '通知 1 件');
+          assert.deepEqual(notification(updated.workFacts), notification(live.workFacts));
+          assert(!updated.workName.includes('実行中') && updated.workName.includes('9,007,199,254,740,991'));
+          if (placement === 'sheet') assert(updated.workFacts.some(fact => fact.text === '99+'));
           assert(live.workName.includes('ツール 1 件') && live.workName.includes('通知 1 件'));
         }
         assert.deepEqual(baseline.badges, { nav: null, thread: null, filter: null });
@@ -88,7 +95,7 @@ try {
             assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
             assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
           }
-          assert.equal(state.workLines, baseline.workLines);
+          assert(state.workOneLine, `${name}: Work counts must fit one line`);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
           if (value === `${Number.MAX_SAFE_INTEGER}+`) {
@@ -106,7 +113,7 @@ try {
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
-      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")'], ['live-ja', 'otherSlots(undefined,false,"ja",true)']]) {
+      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")'], ['live-ja', 'otherSlots(undefined,false,"ja",true)'], ['live-ja-capped', 'otherSlots(undefined,false,"ja","large-tool",false)']]) {
         await evaluate(variant);
         await evaluate(`document.querySelector('[data-case="work-heading"]').scrollIntoView({block:"end"})`);
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
