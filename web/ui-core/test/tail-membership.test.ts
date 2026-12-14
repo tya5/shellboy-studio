@@ -12,8 +12,8 @@ it.each([0, 1])('orders the exact attempt without making rows for %i reserved pr
   expect(orderTailEntries(['input'], slots.map(slot => ({ entry: slot.nodeId, ordinal: slot.ordinal })), () => 0)).toEqual(['input', 'reply']);
   const rows = [...cut.rows, ...(gap ? [{ node_id: 'notice' }] : []), { node_id: 'reply', items: [{ kind: 'text' }] }];
   expect(plan({ ...cut, rows, range: { first: 0, last: rows.length - 1 } }, { live: permit, admitted }))
-    .toEqual({ rows: [], held: [], saved: "reply" });
-  expect(plan({ ...cut, revision: 5 }, { live: permit, admitted })).toEqual({ rows: [], held: [], saved: undefined });
+    .toEqual({ rows: [], held: [], saved: "reply", bodies: [] });
+  expect(plan({ ...cut, revision: 5 }, { live: permit, admitted })).toEqual({ rows: [], held: [], saved: undefined, bodies: [] });
 });
 
 it('admits a Writing slot only for published text and removes it only for its committed node', () => {
@@ -69,8 +69,8 @@ it('replaces a Writing slot by a saved prefix only after the same-ID body hydrat
   const slot = { nodeId: 'reply', ordinal: 1, writing: true };
   const prefix = { node_id: 'reply', items: [{ kind: 'text', text_complete: false }] };
   const cut = { rows: [{ node_id: 'input' }, prefix], range: { first: 0, last: 1 }, total: 2, revision: 4 };
-  expect(plan(cut, { admitted, held: [slot] })).toMatchObject({ rows: [slot], held: [slot] });
+  expect(plan(cut, { admitted, held: [slot] })).toMatchObject({ rows: [slot], held: [slot], bodies: ['reply'] });
   expect(replyCommitted(cut.rows, 'reply', () => false)).toBe(false);
-  expect(plan(cut, { admitted, held: [slot], hydrated: node => node === 'reply' })).toMatchObject({ rows: [], held: [] });
+  expect(plan(cut, { admitted, held: [slot], hydrated: node => node === 'reply' })).toMatchObject({ rows: [], held: [], bodies: [] });
   expect(replyCommitted(cut.rows, 'reply', node => node === 'reply')).toBe(true);
 });

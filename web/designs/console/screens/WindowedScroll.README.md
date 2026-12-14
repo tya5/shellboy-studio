@@ -37,9 +37,11 @@ Reply slots in the tail have one owner, `planReplyRows` in
 only. A Writing row enters when Core places a reply whose text has been
 published; it leaves only when the same node is in an accepted History cut
 with the body its row will show, and that node's row takes the same key in
-the same place. A saved prefix (`text_complete: false`) counts only once the
-same-ID body hydration holds the complete text; the replacement and the
-handoff release use that one test (`replyCommitted`). A node whose body is
+the same place. A prose-only saved prefix (`text_complete: false`) counts only
+once the same-ID body hydration holds the complete text; the replacement and
+the handoff release use that one test (`replyCommitted`). The planner names
+every held reply that waits for its body (`replyBodies`), and that demand
+starts and qualifies the existing body read, wherever the reply sits. A node whose body is
 unavailable never replaces painted text. Membership does
 not depend on the selected range; the keyed viewport decides what is mounted.
 The planner runs on every accepted cut and on every published-text change. The publish-time

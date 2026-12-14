@@ -15,6 +15,7 @@ import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../da
 import type { MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
+import { bodyHydrates } from "./viewport-planner";
 export type { BodyState } from "./history-bodies";
 import { readThreadSettings } from "./resources";
 import { localDateKey } from "./format";
@@ -1140,14 +1141,16 @@ export class AppModel {
     const currentSnapshot = reader.acceptedView.peek();
     const tailComplete = currentSnapshot.total === 0 || currentSnapshot.range?.last === currentSnapshot.total - 1;
     const candidate = tailComplete ? latestAssistant(currentSnapshot.rows) : undefined;
-    if (!candidate?.node_id || !candidate.items?.length || !candidate.items.every(item => item.kind === "text")
-      || !candidate.items.some(item => item.kind === "text" && item.text_complete === false)) return;
-    const node = candidate.node_id;
-    const key = HistoryBodies.key(node);
-    // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
-    const cached = reader.bodies.peek(key);
-    if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) return;
-    void this.loadBody(node, { handle, reader, kind: "typed" });
+    // The newest prose prefix, and every held reply the tail planner keeps until its body is complete.
+    const demand = new Set(currentSnapshot.replyBodies);
+    if (candidate?.node_id && bodyHydrates(candidate)) demand.add(candidate.node_id);
+    for (const node of demand) {
+      const key = HistoryBodies.key(node);
+      // Body cleanup is not new demand. A later accepted-view observation can resume an abandoned prefix.
+      const cached = reader.bodies.peek(key);
+      if (reader.bodies.reads.has(key) || cached?.error || cached?.text !== undefined && cached.continuation === undefined) continue;
+      void this.loadBody(node, { handle, reader, kind: "typed" });
+    }
   }
 
   /** Keep expansion choices only for saved steps still held in the reader. */
@@ -1239,7 +1242,9 @@ export class AppModel {
     const autoQualified = () => {
       if (reader === undefined) return false;
       const snapshot = reader.acceptedView.peek();
-      if (!reader.acceptedView.isCurrent(snapshot) || snapshot.range?.last !== snapshot.total - 1) return false;
+      if (!reader.acceptedView.isCurrent(snapshot)) return false;
+      if (snapshot.replyBodies?.includes(nodeId)) return true;
+      if (snapshot.range?.last !== snapshot.total - 1) return false;
       const newest = [...snapshot.rows].reverse().find(row => row.kind === "assistant_response");
       return newest?.node_id === nodeId && newest.items !== null && newest.items !== undefined && newest.items.length > 0 && newest.items.every(item => item.kind === "text");
     };
