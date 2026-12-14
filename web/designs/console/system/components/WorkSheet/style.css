@@ -4,16 +4,14 @@
 .work-sheet:has(> .work-sheet-body > [data-phone-panel]){box-sizing:border-box;max-inline-size:100%;padding-inline:var(--space-12)}
 .work-sheet-body > [data-phone-panel]{overflow:visible;min-height:0;padding-inline:0;border-inline-start:0}
 
-@media (pointer: coarse){
-  @container app (width < 900px){
-    .work-sheet:has(> .work-sheet-body > [data-phone-panel]){
-      position:fixed;
-      inset:auto 0 0;
-      margin:0 auto;
-      /* The shared 80dvh maximum fixes the height independently of the active tab. */
-      block-size:100dvh;
-      padding-block-end:calc(var(--space-16) + env(safe-area-inset-bottom,0px));
-    }
+@container app (width < 900px){
+  .work-sheet:has(> .work-sheet-body > [data-phone-panel]){
+    position:fixed;
+    inset:auto 0 0;
+    margin:0 auto;
+    /* The shared 80dvh maximum fixes the height independently of the active tab. */
+    block-size:100dvh;
+    padding-block-end:calc(var(--space-16) + env(safe-area-inset-bottom,0px));
   }
 }
 
