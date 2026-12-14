@@ -367,6 +367,36 @@ try {
     return response.result;
   };
   const history = () => owner('history', 'window', '--thread', thread, '--before', '64', '--after', '0');
+  // Sample every frame: the row stays one element, never shrinks, and shows a committed
+  // (non-Writing) state only with the whole text, which the saved prefix does not have.
+  const watchCommit = (id, end) =>
+    evaluate((id, end) => {
+      const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
+      const witness = { writingHeight: 0, minHeight: Infinity, absent: 0, replaced: 0, committedPrefixFrames: 0, committed: false, inView: false };
+      const element = document.querySelector(selector);
+      const sample = () => {
+        const row = document.querySelector(selector);
+        if (!row || !row.getClientRects().length) { witness.absent++; return; }
+        if (row !== element) witness.replaced++;
+        const box = row.getBoundingClientRect(), port = document.querySelector('.convo .scroll').getBoundingClientRect();
+        const writing = /\bWriting\b/.test(row.querySelector('.message-sender')?.innerText ?? '');
+        const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
+        if (writing) witness.writingHeight = Math.max(witness.writingHeight, box.height);
+        else {
+          witness.committed = true;
+          if (!text.endsWith(end)) witness.committedPrefixFrames++;
+          witness.inView ||= box.bottom > port.top && box.top < port.bottom;
+        }
+        witness.minHeight = Math.min(witness.minHeight, box.height);
+      };
+      const frame = () => { sample(); if (window.tailCommit) requestAnimationFrame(frame); };
+      const observer = new MutationObserver(sample);
+      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.tailCommit = { witness, stop: () => { observer.disconnect(); delete window.tailCommit; } };
+      sample();
+      requestAnimationFrame(frame);
+    }, id, end);
+  const commitWitness = () => evaluate(() => { const { witness, stop } = window.tailCommit; stop(); return witness; });
   const observeReload = async observe => {
     assert(documentFrame && documentLoader, 'reload must start from an observed main document');
     const ticket = { frame: documentFrame, leaving: documentLoader, loaded: new Set(), world: `tail-reload-${++reloadSequence}` };
@@ -712,40 +742,13 @@ try {
     const long = await browserValue(`(${observeDom})(() => (${readState})().find(row => row.node && /\\bWriting\\b/.test(row.header ?? '')
       && row.text.startsWith('e2e long ') && row.text.endsWith('LONG_END'))?.node)`, true);
     await capture('12-long-writing');
-    // Sample every frame: the row stays one element, never shrinks, and shows a committed
-    // (non-Writing) state only with the whole text, which the saved prefix does not have.
-    await evaluate(id => {
-      const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
-      const witness = { writingHeight: 0, minHeight: Infinity, absent: 0, replaced: 0, committedPrefixFrames: 0, committed: false, inView: false };
-      const element = document.querySelector(selector);
-      const sample = () => {
-        const row = document.querySelector(selector);
-        if (!row || !row.getClientRects().length) { witness.absent++; return; }
-        if (row !== element) witness.replaced++;
-        const box = row.getBoundingClientRect(), port = document.querySelector('.convo .scroll').getBoundingClientRect();
-        const writing = /\bWriting\b/.test(row.querySelector('.message-sender')?.innerText ?? '');
-        const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
-        if (writing) witness.writingHeight = Math.max(witness.writingHeight, box.height);
-        else {
-          witness.committed = true;
-          if (!text.endsWith('LONG_END')) witness.committedPrefixFrames++;
-          witness.inView ||= box.bottom > port.top && box.top < port.bottom;
-        }
-        witness.minHeight = Math.min(witness.minHeight, box.height);
-      };
-      const frame = () => { sample(); if (window.tailLong) requestAnimationFrame(frame); };
-      const observer = new MutationObserver(sample);
-      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-      window.tailLong = { witness, stop: () => { observer.disconnect(); delete window.tailLong; } };
-      sample();
-      requestAnimationFrame(frame);
-    }, long);
+    await watchCommit(long, 'LONG_END');
     enter('long: release the reply and see the committed row only after its body is hydrated');
     await fixture('/release/long', 'POST');
     await browserValue(`(${observeDom})(() => (${readState})().some(row => row.node === ${JSON.stringify(long)}
       && !/\\bWriting\\b/.test(row.header ?? '') && row.text.endsWith('LONG_END')))`, true);
     const saved = savedItems.get(long);
-    const longWitness = await evaluate(() => { const { witness, stop } = window.tailLong; stop(); return witness; });
+    const longWitness = await commitWitness();
     diagnostic(`long ${JSON.stringify({ ...longWitness, savedPrefix: saved?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })), bodyRead: bodyReads.has(long) })}`);
     assert(saved?.items?.some(item => item.kind === 'text' && item.text_complete === false), 'History must save only a prefix of the long reply');
     assert(bodyReads.has(long), 'the page must hydrate the long reply through its same-ID body read');
@@ -756,6 +759,38 @@ try {
     assert(longWitness.minHeight + 1 >= longWitness.writingHeight, `committing the long reply must not shrink its row: ${JSON.stringify(longWitness)}`);
     await capture('13-long-committed');
     console.log(`LONG_REPLY_HYDRATED_OK: the reply longer than its saved prefix stays one row with no shrink and shows committed only with the hydrated body (node ${long})`);
+
+    enter('mixed: stream commentary longer than its saved prefix beside a tool call and hold it');
+    const groupsBefore = await evaluate(() => [...document.querySelectorAll('[data-work-group]')].map(group => group.dataset.workGroup));
+    const { reply: mixedSent } = await send('e2e mixed send');
+    assert.equal(mixedSent.response?.ok, true, 'Core must acknowledge the mixed send');
+    await fixture('/wait-entered/mixed');
+    const mixed = await browserValue(`(${observeDom})(() => (${readState})().find(row => row.node && /\\bWriting\\b/.test(row.header ?? '')
+      && row.text.startsWith('e2e mixed ') && row.text.endsWith('MIXED_END'))?.node)`, true);
+    await watchCommit(mixed, 'MIXED_END');
+    await capture('14-mixed-writing');
+    enter('mixed: release the response and see the commentary committed in place beside its tool');
+    await fixture('/release/mixed', 'POST');
+    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.node === ${JSON.stringify(mixed)}
+      && !/\\bWriting\\b/.test(row.header ?? '') && row.text.endsWith('MIXED_END')))`, true);
+    await capture('15-mixed-committed');
+    // The response's tool is mounted as a new work group directly after the named commentary row.
+    const toolAfter = `(() => {
+      const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
+      const at = rows.findIndex(row => row.dataset.node === ${JSON.stringify(mixed)});
+      const group = at < 0 ? undefined : rows[at + 1]?.querySelector('[data-work-group]');
+      return group && !${JSON.stringify(groupsBefore)}.includes(group.dataset.workGroup) ? group.dataset.workGroup : undefined;
+    })()`;
+    const mixedTool = await browserValue(`(${observeDom})(() => ${toolAfter})`, true);
+    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e mixed answer'))`, true);
+    const mixedWitness = await commitWitness();
+    diagnostic(`mixed ${JSON.stringify({ ...mixedWitness, tool: mixedTool, savedItems: savedItems.get(mixed)?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })) })}`);
+    assert.equal(mixedWitness.absent, 0, `the commentary row must stay shown: ${JSON.stringify(mixedWitness)}`);
+    assert.equal(mixedWitness.replaced, 0, `the committed node must replace the commentary row in place: ${JSON.stringify(mixedWitness)}`);
+    assert.equal(mixedWitness.committedPrefixFrames, 0, `the committed row must not show the saved prefix: ${JSON.stringify(mixedWitness)}`);
+    assert(mixedWitness.committed && mixedWitness.inView, `the commentary must commit in view: ${JSON.stringify(mixedWitness)}`);
+    assert(mixedWitness.minHeight + 1 >= mixedWitness.writingHeight, `committing the commentary and mounting its tool must not shrink the row: ${JSON.stringify(mixedWitness)}`);
+    console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink, commits with its whole text, and its tool mounts directly after it (node ${mixed}, work group ${mixedTool})`);
   }
 } catch (error) {
   failed = true;

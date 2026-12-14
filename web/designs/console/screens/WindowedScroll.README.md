@@ -39,7 +39,9 @@ published; it leaves only when the same node is in an accepted History cut
 with the body its row will show, and that node's row takes the same key in
 the same place. A prose-only saved prefix (`text_complete: false`) counts only
 once the same-ID body hydration holds the complete text; the replacement and
-the handoff release use that one test (`replyCommitted`). The planner names
+the handoff release use that one test (`replyCommitted`). A Writing row's
+successor is Core's reserved node, which holds only the published prose, so
+this prose-only rule covers every Writing row. The planner names
 every held reply that waits for its body (`replyBodies`), and that demand
 starts and qualifies the existing body read, wherever the reply sits. A node whose body is
 unavailable never replaces painted text. Membership does
