@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 // @vitest-environment happy-dom
 import "@preact/signals";
 // @ts-expect-error Node reads verify the production container-query contract.
@@ -17,7 +18,7 @@ const items = [
 it.each(["dock", "sheet"] as const)("preserves full names and tab semantics in the %s", async placement => {
   const host = document.createElement("div");
   const onSelect = vi.fn();
-  await act(async () => render(<PanelTabs placement={placement} label="Panel" items={items.map(item => ({...item, count: 2}))} selected="work" onSelect={onSelect} />, host));
+  await act(async () => render(<PanelTabs placement={placement} label="Panel" items={items.map(item => ({...item, count: countFact(2)}))} selected="work" onSelect={onSelect} />, host));
   expect(host.querySelector(".panel-tabs-measure")?.getAttribute("aria-hidden")).toBe("true");
   expect(host.querySelectorAll('[role="tab"]')).toHaveLength(items.length);
   expect(host.querySelector("#panel-tab-info")?.getAttribute("aria-label")).toBe("情報 2");

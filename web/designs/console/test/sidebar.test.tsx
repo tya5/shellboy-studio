@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import { fixtureThread } from "../../../data/test/read-session";
 import { SectionLayoutContext } from "../system/components/SectionNav";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
@@ -983,7 +984,7 @@ it("keeps the bulk checkbox separate while the rest of its heading toggles", asy
   const selected: boolean[] = [], toggled: boolean[] = [];
   const fold = { open: false, show: "Open", hide: "Close", showLabel: "Open folder", hideLabel: "Close folder", onToggle: () => toggled.push(!fold.open) };
   try {
-    await act(async () => render(<ThreadGroup label="folder" count={{ count: 3, exact: true }} selectLabel="Select folder" onSelect={value => selected.push(value)} fold={fold} />, host));
+    await act(async () => render(<ThreadGroup label="folder" count={countFact(3)} selectLabel="Select folder" onSelect={value => selected.push(value)} fold={fold} />, host));
     const checkbox = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     const toggle = host.querySelector<HTMLButtonElement>(".tgroup-toggle")!;
     expect(toggle.className).toBe("btn tgroup-toggle");

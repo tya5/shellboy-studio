@@ -1,4 +1,4 @@
-import { StableValue } from "../StableValue";
+import { CountValue, StableValue, type CountFact } from "../StableValue";
 import { useShellExtent } from "../../shell-extent";
 import type { ComponentChildren, JSX } from "preact";
 import { useContext, useLayoutEffect, useRef } from "preact/hooks";
@@ -12,7 +12,7 @@ const CONTROLS = "button:not(:disabled),input:not(:disabled),select:not(:disable
  * optional toolbar row below. With `toolbarLabel` the toolbar is a WAI-ARIA toolbar: one Tab stop, arrow keys move
  * between its controls (except inside a text field, which keeps its own arrow keys).
  */
-export function PageHeader({ title, description, actions, toolbar, toolbarLabel, metadata, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; metadata?: { value?: ComponentChildren }; titleAction?: ComponentChildren }) {
+export function PageHeader({ title, description, actions, toolbar, toolbarLabel, metadata, titleAction }: { title: string; description?: ComponentChildren; actions?: ComponentChildren; toolbar?: ComponentChildren; toolbarLabel?: string; metadata?: { kind: "status"; value?: ComponentChildren } | { kind: "count"; fact?: CountFact; locale?: string }; titleAction?: ComponentChildren }) {
   const extent = useShellExtent<HTMLDivElement>("leading");
   const phoneOpener = useContext(PhoneSectionOpener);
   const bar = useRef<HTMLDivElement>(null);
@@ -60,7 +60,7 @@ export function PageHeader({ title, description, actions, toolbar, toolbarLabel,
       {toolbar || metadata ? (
         <div ref={bar} class="page-header-toolbar" {...roving}>
           {toolbar}
-          {metadata && <StableValue className="page-header-count" kind="status" value={metadata.value} />}
+          {metadata?.kind === "count" ? <CountValue className="page-header-count" fact={metadata.fact} locale={metadata.locale} /> : metadata && <StableValue className="page-header-count" kind="status" value={metadata.value} />}
         </div>
       ) : null}
     </header>

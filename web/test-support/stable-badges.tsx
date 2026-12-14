@@ -1,3 +1,4 @@
+import { countFact } from "../designs/console/system/components/StableValue";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
 import type { ShellboyData } from "../data/src";
@@ -61,7 +62,8 @@ async function fitted(tabs: Element, expected: string) {
 }
 
 Object.assign(window, {
-  badgeVariant: async (count?: PanelTabItem["count"], width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
+  badgeVariant: async (value?: number | `${number}+`, width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
+    const count = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     render(<main style={{ container: "app / inline-size", padding: "16px" }}>
       <div style={{ inlineSize: `${width}px` }}><PanelTabs label="Inspector" placement={placement}
         items={items.map((item, i) => i === 0 ? { ...item, count } : i === 1 ? { ...item, count } : item)} selected={selected} onSelect={noop} /></div>
@@ -81,33 +83,34 @@ Object.assign(window, {
     if (expected) await fitted(tabs, expected);
     return { ...sample(), immediate };
   },
-  otherSlots: async (value?: number | `${number}+`, wideStatus = false) => {
-    const fact = value === undefined ? undefined : { count: Number.parseInt(String(value), 10), exact: typeof value === "number" };
+  otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en") => {
+    const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
     const count = value === undefined ? undefined : { kind: typeof value === "number" ? "exact" as const : "lower-bound" as const, n };
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
-      status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: n * 1234567 } : undefined };
+      status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: Math.min(n, 999) * 1234567 } : undefined };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
-      <div data-case="section"><Section t={t} subject="fixture" spec={{ title: "Thread details", state: "ready", count,
-        headingAction: { kind: "action", label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
+      <div data-case="section"><Section t={t} language={locale} subject="fixture" spec={{ title: "A constrained owner heading with a deliberately long Thread name", state: "ready", count,
+        headingAction: { kind: "icon", icon: "action.refresh", compact: true, label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
           target: { kind: "none" }, value: wideStatus ? { kind: "thread-status", state: "running" } : undefined,
-          line2: { left: { kind: "scope", name: "Owner scope" }, right: value ? { kind: "duration", ms: n * 1234567 } : undefined } }] }} /></div>
+          line2: { left: { kind: "scope", name: "Owner scope" }, right: value ? { kind: "duration", ms: Math.min(n, 999) * 1234567 } : undefined } },
+          { family: "list", id: "secondary", title: "Secondary status row", mark: { kind: "icon", icon: "panel.work" }, target: { kind: "none" }, valuePlacement: "secondary", value: wideStatus ? { kind: "guide-config-owned" } : undefined }] }} /></div>
       <div data-case="divider"><ListDivider label="Recipient" count={fact} action={<button>Show all</button>} /></div>
-      <div data-case="page"><PageHeader title="Page title" metadata={{ value: wideStatus ? longStatus : value }} actions={<button>Back</button>} /></div>
-      <div data-case="band"><ThreadGroup label="Sidebar group" count={fact} fold={fold} /></div>
-      <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={value} /></div>
-      <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={n} pendingExact={typeof value === "number"}
-        status="running" statusLabel="Running" age="12m" childrenFold={{ label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
+      <div data-case="page"><PageHeader title="Page title" metadata={{ kind: "count", fact, locale }} actions={<button>Back</button>} /></div>
+      <div data-case="band"><ThreadGroup label="Sidebar group" count={fact} locale={locale} fold={fold} /></div>
+      <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
+      <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
+        status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
       <div data-case="question"><QuestionItem title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
         status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
-      <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={n} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
+      <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
       <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
       <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
-    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
+    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
       band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
@@ -119,7 +122,7 @@ Object.assign(window, {
       const node = root.querySelector(`[data-case="${name}"] [data-count-badge]`);
       return [name, node ? countText(node) : null];
     }));
-    const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(countText);
+    const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(node => ({ ...countText(node), full: node.getAttribute("title") }));
     return { boxes, badges, counts };
   },
 });

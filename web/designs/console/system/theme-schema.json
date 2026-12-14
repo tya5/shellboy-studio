@@ -122,6 +122,7 @@
     "size-brand-mark": {"kind":"number","min":18,"max":30,"unit":"px","default":24},
     "size-shell-rail": {"kind":"number","min":38.25,"max":63.75,"unit":"px","default":51},
     "size-stable-count": {"kind":"number","min":27,"max":45,"unit":"px","default":36},
+    "size-stable-numeral": {"kind":"number","min":64,"max":80,"unit":"px","default":64},
     "size-stable-status": {"kind":"number","min":84,"max":140,"unit":"px","default":112},
     "size-stable-elapsed": {"kind":"number","min":48,"max":80,"unit":"px","default":64},
     "size-chip-height": {"kind":"number","min":15,"max":25,"unit":"px","default":20},

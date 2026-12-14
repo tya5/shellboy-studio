@@ -30,3 +30,8 @@ and [Codex app](https://openai.com/index/introducing-the-codex-app/) for sidebar
 context, not as sources for changing Studio's existing badge contract.
 
 Use `CountBadge` for compact badges with the `9+` cap and one-digit lower bounds. The full count remains available in the tooltip, and callers with a titled control keep the exact or lower-bound count in their accessible name. Use `CountValue` for non-badge count facts; pass a typed count and exactness, not formatted JSX or status.
+
+For large non-badge counts, use localized compact notation rounded down. Keep
+`+` only for owner-proved lower bounds. Expose the full localized count in the
+accessible text and tooltip; reserve width for the widest supported compact
+form. Compact badge caps and rail rendering are separate contracts.

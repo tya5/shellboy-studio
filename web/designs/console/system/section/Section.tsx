@@ -1,4 +1,4 @@
-import { CountValue, StableValue } from "../components/StableValue";
+import { CountValue, countFact, StableValue } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
@@ -74,7 +74,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   </> : undefined;
   const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "storage-total" ? t("studioStorage.amount", { count: left.count, size: formatBytes(left.bytes) }) : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
-  const topValue = row.value?.kind === "thread-status";
+  const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
   const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
     : right.kind === "clock-time" ? clockTime(right.iso, language)
     : right.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
@@ -82,14 +82,14 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!row.line2 || !!row.value && !topValue, trailingValue: topValue ? value : undefined,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!row.line2 || !topValue, trailingValue: topValue ? value : undefined,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
     subtitle: line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
-      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={{ count: right.n, exact: right.kind === "exact" }} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
-    children: !topValue && value && <span data-section-slot="value">{value}</span>,
+      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
+    children: row.valuePlacement === "secondary" && <span class="section-secondary-value" data-section-slot="value" title={value}>{value}</span>,
     feedback: row.artifactReveal && <>
       <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>
         {row.artifactReveal.status === "revealed" ? t("artifact.reveal.revealed") : null}
@@ -261,7 +261,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
-      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className={spec.count ? "sect-count" : undefined} fact={spec.count && { count: spec.count.n, exact: spec.count.kind === "exact" }} /></h3></div>{action}</div>
+      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count && countFact(spec.count.n, spec.count.kind === "exact")} locale={language} /></h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}

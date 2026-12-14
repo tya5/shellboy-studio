@@ -90,7 +90,7 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
       return {
         family: "list", id: row.id, title: nameOf(row),
         mark: shell ? { kind: "execution-status", state: shell } : { kind: "icon", icon: "work.command" },
-        value: { kind: "definition-state", enabled: row.enabled },
+        valuePlacement: "secondary", value: { kind: "definition-state", enabled: row.enabled },
         line2: { left: { kind: "command", command: row.command }, right: kind === "schedule" && row.next ? { kind: "time", iso: row.next } : undefined },
         target: readOnly ? { kind: "none" } : { kind: "open", open: opener => open(row.id, opener) },
         menu: !readOnly && kind === "schedule" ? { label: t("schedule.actions", { name: nameOf(row) }), items: rowActions(row) } : undefined,

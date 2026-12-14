@@ -176,6 +176,8 @@
   --size-shell-rail: 51px;
   /* Reserved width for a compact changing count. */
   --size-stable-count: 36px;
+  /* Non-badge count lane, including the widest supported localized compact numeral and lower-bound suffix. */
+  --size-stable-numeral: 64px;
   /* Reserved width for a short status caption. */
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */
@@ -377,6 +379,8 @@
   --size-shell-rail: 51px;
   /* Reserved width for a compact changing count. */
   --size-stable-count: 36px;
+  /* Non-badge count lane, including the widest supported localized compact numeral and lower-bound suffix. */
+  --size-stable-numeral: 64px;
   /* Reserved width for a short status caption. */
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */

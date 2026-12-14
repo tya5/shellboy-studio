@@ -1,4 +1,4 @@
-import { CountBadge } from "../StableValue";
+import { CountBadge, fullCount, type CountFact } from "../StableValue";
 import "./style.css";
 import { effect } from "@preact/signals-core";
 import type { ShellboyData } from "../../../../../data/src";
@@ -9,7 +9,7 @@ import { Icon } from "../Icon";
 import { isMenuOpenKey, Menu, type MenuEntry } from "../Menu";
 
 export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
-  label: string; count: number; data: ShellboyData; canTag: boolean; canCwd: boolean;
+  label: string; count: CountFact; data: ShellboyData; canTag: boolean; canCwd: boolean;
   entries: (catalogs: { tags: readonly string[]; directories: readonly string[]; moreTags?: () => void; moreDirectories?: () => void }) => MenuEntry[];
 }) {
   const [open, setOpen] = useState(false);
@@ -36,7 +36,8 @@ export function FilterMenu({ label, count, data, canTag, canCwd, entries }: {
   const [method, setMethod] = useState<"keyboard" | "pointer">("pointer");
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
-  return <><Button variant="ghost" icon class="filter-menu-trigger" label={count ? `${label} (${count})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
+  const full = fullCount(count);
+  return <><Button variant="ghost" icon class="filter-menu-trigger" label={full ? `${label} (${full})` : label} title={label} buttonRef={trigger} id={`${id}-trigger`} aria-expanded={open} aria-haspopup="menu" aria-controls={`${id}-filters`} onKeyDown={event => {
     if (!isMenuOpenKey(event.key)) return;
     event.preventDefault();
     if (!open) { setMethod("keyboard"); setOpen(true); }

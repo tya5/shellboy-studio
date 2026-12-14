@@ -32,3 +32,5 @@ the current drawer. The callback does not perform navigation.
 The expanded link reserves its count lane before a count exists; compact navigation retains its existing overlay.
 
 Compact count badges show `9+` for ten or more rather than clipping digits.
+
+Pass the CountFact to the nav item, not a string; the item owns both the badge and the full accessible count.

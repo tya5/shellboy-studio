@@ -22,3 +22,5 @@ The active-filter count uses a trailing overlay on the fixed-size trigger; its a
 Styles: style.css in this directory.
 
 Compact count badges show `9+` for ten or more rather than clipping digits.
+
+The trigger owns compact count formatting and exposes the exact active-filter count in its accessible name.
