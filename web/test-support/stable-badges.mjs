@@ -73,6 +73,13 @@ try {
       }
       for (const locale of ["en", "ja"]) {
         const baseline = await evaluate(`otherSlots(undefined,false,${JSON.stringify(locale)})`);
+        assert.equal(baseline.workLines, vw >= 500 ? 1 : 2, `${name}: Work line count must depend on width only`);
+        if (locale === 'ja') {
+          const live = await evaluate('otherSlots(undefined,false,"ja",true)');
+          assert.deepEqual(live.boxes, baseline.boxes, `${name}: the live tool + notification changed sibling boxes`);
+          assert.equal(live.workLines, baseline.workLines);
+          assert(live.workName.includes('ツール 1 件') && live.workName.includes('通知 1 件'));
+        }
         assert.deepEqual(baseline.badges, { nav: null, thread: null, filter: null });
         for (const [value, longStatus, badgeText] of [[1, false, '1'], ['2+', false, '2+'], [99, false, '9+'], ['999+', false, '9+'], ['999+', true, '9+'], [`${Number.MAX_SAFE_INTEGER}+`, true, '9+']]) {
           const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus},${JSON.stringify(locale)})`);
@@ -81,6 +88,7 @@ try {
             assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
             assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
           }
+          assert.equal(state.workLines, baseline.workLines);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
           if (value === `${Number.MAX_SAFE_INTEGER}+`) {
@@ -98,7 +106,7 @@ try {
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
-      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")']]) {
+      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")'], ['live-ja', 'otherSlots(undefined,false,"ja",true)']]) {
         await evaluate(variant);
         await evaluate(`document.querySelector('[data-case="work-heading"]').scrollIntoView({block:"end"})`);
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
