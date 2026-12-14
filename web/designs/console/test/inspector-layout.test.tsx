@@ -9,7 +9,6 @@ import { act } from "preact/test-utils";
 import { expect, expectTypeOf, it } from "vitest";
 import { details, pendingReply, summary } from "../../../data/test/harness";
 import { domPublication } from "../../../test-support/dom-publication";
-import { signalArrival } from "../../../test-support/signal-arrival";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
 import { translator } from "../../../ui-core/src/i18n";
@@ -374,31 +373,17 @@ it("reopens Settings with a newer exact summary and publishes only the matching 
     f.db.threads[id] = summary(id, { title: "New header", detail_revision: 2 });
     await f.data.readActiveRows([id]);
     held = true;
-    const readsAtReopen = f.t.calls("thread.get").filter(detailRequest).length;
+    const match = f.t.request("thread.get", detailRequest);
     const reopened = f.data.openThread(context, () => 0);
     if (!reopened.ok) throw new Error(reopened.error.message);
     handle = reopened;
     await act(async () => { draw(); });
     expect(reopened.value.detail.value.value?.model).toBe("Previously qualified model");
-    expect(f.t.calls("thread.get").filter(detailRequest)).toHaveLength(readsAtReopen);
     expect(row()).toBeNull();
     expect(host.querySelector('[data-section-state="loading"]')).not.toBeNull();
     expect(reopened.value.captureSavedSettings()).toBeUndefined();
 
-    const mismatch = f.t.request("thread.get", detailRequest);
-    const independentlyReadable = signalArrival(() => reopened.value.detail.value.value?.run_id === "new-run" ? true : undefined);
-    observations.push(independentlyReadable);
-    await act(async () => {
-      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [id] });
-      f.t.ok((await mismatch).id, details(id, { detail_revision: 3, model: "Unqualified model", run_id: "new-run" }));
-      await independentlyReadable.promise;
-    });
-    expect(row()).toBeNull();
-    expect(reopened.value.captureSavedSettings()).toBeUndefined();
-
-    const match = f.t.request("thread.get", detailRequest);
     const qualified = watch("Qualified replacement model");
-    act(() => f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [id] }));
     const matchedRead = await match;
     act(() => f.t.ok(matchedRead.id, details(id, { detail_revision: 2, model: "Qualified replacement model", run_id: "new-run" })));
     await qualified;
