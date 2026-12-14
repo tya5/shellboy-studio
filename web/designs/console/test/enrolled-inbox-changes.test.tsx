@@ -53,8 +53,13 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     const t = translator("en");
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
     const label = `Inbox on ${new URL(endpoint).host}`;
-    const toggle = (key: "sidebar.expandGroup" | "sidebar.collapseGroup") =>
-      [...host.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === t(key, { name: label }))!;
+    const toggle = (key: "sidebar.expandGroup" | "sidebar.collapseGroup") => {
+      const action = t(key, { name: label });
+      return [...host.querySelectorAll("button")].find(button => {
+        const name = buttonAccessibleName(button);
+        return name === action || name.startsWith(`${action}, `);
+      })!;
+    };
     expect(toggle("sidebar.expandGroup").getAttribute("aria-expanded")).toBe("false");
     await act(async () => { toggle("sidebar.expandGroup").click(); });
     expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
