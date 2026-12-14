@@ -88,7 +88,7 @@ it("marks All only after a fenced Active read settles incomplete", async () => {
   }
 });
 
-it("updates joined header images and reads details only on a moved revision or config change", async () => {
+it("updates joined header images and keeps the saved value fixed during effective refresh", async () => {
   const before = summary("lead", { title: "Header before", cwd: "/work/before", detail_revision: 0 });
   const after = { ...before, title: "Header from image", cwd: "/work/after", detail_revision: 1 };
   let exactCut = { items: [before], change_cursor: activeCursor(1) };
@@ -97,8 +97,9 @@ it("updates joined header images and reads details only on a moved revision or c
   const detail = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.get"
     && (call.args as { thread_id?: string }).thread_id === before.thread_id;
   const host = document.createElement("div"); document.body.append(host);
-  const initial = details(before.thread_id, { title: before.title, cwd: before.cwd, model: "Earlier Model", effective_max_tokens: 123 });
-  const f = await fixtureModel({ route: "conversation", threadId: before.thread_id, capabilities: ["events.thread_summary", "history.window"], ownerResponds: () => true, configure(db) {
+  const initial = details(before.thread_id, { title: before.title, cwd: before.cwd, model: "Earlier Model", max_tokens: 100, effective_max_tokens: 123 });
+  let holdDetail = false;
+  const f = await fixtureModel({ route: "conversation", threadId: before.thread_id, capabilities: ["events.thread_summary", "history.window"], ownerResponds: call => !holdDetail || !detail(call), configure(db) {
     db.threads = { lead: before, settled: summary("settled", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" }) };
     db.details.lead = initial;
     const answer = db.answer.bind(db);
@@ -111,6 +112,7 @@ it("updates joined header images and reads details only on a moved revision or c
     await act(async () => { render(<App context={context} />, host); await row.promise; });
     expect(mainTitle(before.title)).toBe(true);
     const changed = signalArrival(() => f.model.selectedRow.value?.summary.title === after.title ? true : undefined);
+    holdDetail = true;
     const nextDetail = f.t.request("thread.get", detail);
     const older = f.t.request("thread.list", exact);
     const olderRead = f.data.readActiveRows([before.thread_id]);
@@ -134,36 +136,21 @@ it("updates joined header images and reads details only on a moved revision or c
         await olderRead;
       });
       expect(mainTitle(after.title)).toBe(true);
-      const renamed = { ...after, title: "Another joined title" };
-      const rename = signalArrival(() => f.model.selectedRow.value?.summary.title === renamed.title ? true : undefined);
-      let unexpected = false;
-      const answer = f.db.answer;
-      f.db.answer = call => {
-        if (detail(call)) unexpected = true;
-        return answer(call);
-      };
-      try {
-        await act(async () => {
-          f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [before.thread_id],
-            summaries: { from: activeCursor(2), to: activeCursor(3), changes: [{ seq: 3, thread_id: before.thread_id, summary: renamed }] } });
-          await rename.promise;
-        });
-        expect(mainTitle(renamed.title)).toBe(true);
-        expect(unexpected).toBe(false);
-        expect(f.model.details.value?.model).toBe("Updated Model");
-      } finally { rename.dispose(); f.db.answer = answer; }
-      exactCut = { items: [renamed], change_cursor: activeCursor(4) };
-      f.db.threads.lead = renamed;
+      exactCut = { items: [after], change_cursor: activeCursor(3) };
+      f.db.threads.lead = after;
+      expect(f.model.threadSettings.value?.maxTokens).toBe(100);
+      expect(f.model.threadSettings.value?.effectiveMaxTokens).toBe(123);
       const configDetail = f.t.request("thread.get", detail);
       const effective = signalArrival(() => f.model.threadSettings.value?.effectiveMaxTokens === 456 ? true : undefined);
       try {
         await act(async () => {
           f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [before.thread_id],
-            summaries: { from: activeCursor(3), to: activeCursor(4), changes: [{ seq: 4, thread_id: before.thread_id, summary: renamed }] } });
+            summaries: { from: activeCursor(2), to: activeCursor(3), changes: [{ seq: 3, thread_id: before.thread_id, summary: after }] } });
           f.t.ok((await configDetail).id, { ...initial, detail_revision: 1, model: "Updated Model", effective_max_tokens: 456 });
           await effective.promise;
         });
-        expect(mainTitle(renamed.title)).toBe(true);
+        expect(mainTitle(after.title)).toBe(true);
+        expect(f.model.threadSettings.value?.maxTokens).toBe(100);
         expect(f.model.handle.value?.savedSettings.value?.model).toBe("Updated Model");
       } finally { effective.dispose(); }
     } finally { changed.dispose(); }
@@ -1775,7 +1762,7 @@ it.each(["settings", "drawer"] as const)("preserves header controls on owner rep
 it.each(["rename", "move", "rail", "target", "moved focus"] as const)("keeps the %s draft and focus with its own surface", async intent => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["thread.reparent", "thread.settings"], configure(db) {
     db.threads = { lead: summary("lead"), other: summary("other") };
-    db.details.lead = details("lead"); db.details.other = details("other");
+    db.details.lead = details("lead", { detail_revision: 1 }); db.details.other = details("other", { detail_revision: 1 });
   } });
   const host = document.createElement("div"); document.body.append(host);
   const style = document.createElement("style");

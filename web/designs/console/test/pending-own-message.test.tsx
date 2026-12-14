@@ -275,7 +275,7 @@ for(const outcome of ['ack first','late ACK','late error','lost ACK'] as const)i
   expect(host.querySelectorAll('[data-node="canonical-own"] .message-markdown')).toHaveLength(1);
   expect(host.querySelectorAll('[data-node="second-canonical"] .message-markdown')).toHaveLength(1);
   await act(async()=>{composer.value='Third ready draft';composer.dispatchEvent(new Event('input',{bubbles:true}));});
-  expect(host.querySelector<HTMLButtonElement>('.composer-root button:last-child')?.disabled).toBe(false);
+  expect(host.querySelector<HTMLButtonElement>('.composer-row .right button.btn-primary')?.disabled).toBe(false);
  }finally{render(null,host);host.remove();f.model.dispose();f.data.stop();}
 });
 it.each(['accepted', 'failed', 'scope ended'] as const)('settles an off-screen send: %s', async outcome => {
