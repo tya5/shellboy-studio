@@ -669,6 +669,56 @@ async fn admission_refusal_retries_the_identical_host_request() {
 }
 
 #[tokio::test]
+async fn admission_refusal_is_retired_by_websocket_cancel() {
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let refused = Arc::new(Notify::new());
+    let witness = refused.clone();
+    let (owner, events_tx) = mock_requests(false, move |request| {
+        let Command::ThreadList(args) = &request.command else {
+            return None;
+        };
+        let operation = request.operation_id.clone();
+        if args.query.as_deref() == Some("superseded") {
+            assert_eq!(operation, "inst1.0:superseded");
+            witness.notify_one();
+            Some(Ok(Response::failure(operation, ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
+                "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 1000,
+            })))))
+        } else {
+            Some(Ok(Response::success(operation, json!({"items":[]}))))
+        }
+    });
+    let (addr, state, cancel) = start(owner.clone(), false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    events_tx
+        .send(events("inst1", "baseline", 1, &[], false))
+        .unwrap();
+    next_t(&mut ws, "owner").await;
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"query":"superseded"},"operation_id":"inst1.0:superseded"})).await;
+    refused.notified().await;
+    put(&mut ws, json!({"t":"cancel","id":1})).await;
+    // The replacement uses the same frame ID: success proves Cancel retired the
+    // superseded call at the WebSocket boundary, rather than leaving it pending.
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"query":"replacement"},"operation_id":"inst1.0:replacement"})).await;
+    let replacement = next_t(&mut ws, "result").await;
+    assert_eq!(
+        replacement["response"]["operation_id"],
+        "inst1.0:replacement"
+    );
+    assert_eq!(replacement["response"]["ok"], true);
+    let calls = owner.other_calls.lock().unwrap();
+    assert_eq!(calls.iter().filter(|call| matches!(call, Command::ThreadList(args) if args.query.as_deref() == Some("superseded"))).count(), 1);
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn per_session_bound_replies_busy_and_cancel_frees_a_call() {
     use shellboy_studio::ws_limits::{SESSION_IN_FLIGHT, SESSION_QUEUE};
     let (owner, _tx) = mock(list_handler);

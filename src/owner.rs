@@ -197,6 +197,22 @@ impl Owner for RescueOwner {
         .await
     }
 
+    async fn call_selected(
+        &self,
+        instance: &str,
+        command: Command,
+        operation_id: Option<String>,
+        announce: Option<&mut (dyn FnMut(&str) + Send)>,
+    ) -> Result<Response<Value>, ApiError> {
+        if instance != self.0.welcome.instance_id {
+            return Err(ApiError::new(
+                shellboy::protocol::ErrorCode::ProtocolMismatch,
+                "not the bound Rescue owner",
+            ));
+        }
+        ipc::call_selected(&self.0.data, instance, command, operation_id, announce).await
+    }
+
     async fn call_announcing(
         &self,
         command: Command,
