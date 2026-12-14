@@ -32,6 +32,8 @@ pub fn access(command: &Command) -> Access {
         Command::ScheduleList(..) | Command::ServiceList(..) | Command::ContextList(..) => Access::Denied,
         Command::ScheduleEnable(..) | Command::ScheduleDisable(..) | Command::ScheduleRemove(..)
         | Command::ServiceStart(..) | Command::ServiceStop(..) => Access::Mutation,
+        Command::ThreadGet(args) if args.include_execution => Access::Denied,
+        Command::MessageList(args) if args.include_change_cursor => Access::Denied,
         Command::Status(..)
         | Command::ModelList(..)
         | Command::ThreadList(..)
@@ -232,6 +234,7 @@ pub fn access(command: &Command) -> Access {
         | Command::AgentTurnAppend(..)
         | Command::AgentTurnFinish(..)
         | Command::AgentCheckFinish(..)
+        | Command::ThreadActive(..)
         | Command::AttachmentReload(..) => Access::Denied,
     }
 }

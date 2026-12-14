@@ -26,3 +26,5 @@ export { PageRun, pageContinuationBlock } from "./page-run";
 
 export { AttachmentSection } from "./attachment-section";
 export { ThreadPanelReads } from "./thread-panel-reads";
+
+export type { SavedThreadSettings } from "./store-thread-observation";

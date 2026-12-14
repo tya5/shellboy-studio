@@ -186,7 +186,7 @@ export class AppModel {
   loadPairingHosts(): Promise<void> { return this.pairingTool.hosts(); }
   createPairing(host: string): Promise<void> { return this.pairingTool.create(host); }
 
-  readonly threadSettings = computed(() => { const details = this.details.value; return details ? readThreadSettings(details) : undefined; });
+  readonly threadSettings = computed(() => { const details = this.details.value; const saved = this.handle.value?.savedSettings.value; return details && saved ? readThreadSettings(details, saved) : undefined; });
   readonly pendingTrimReview = signal<{ threadId: string; instance: string; epoch: string }>();
 
   openThreadTrim(threadId: string, instance: string, epoch: string): void {
@@ -206,7 +206,7 @@ export class AppModel {
   closeModelPicker(): void { this.picker.close(); }
   selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
   commitPickerModelId(id: string, filteredConnection?: string): Promise<void> {
-    return this.picker.write({ kind: "typed", id, connection: filteredConnection ?? this.details.peek()?.connection });
+    return this.picker.write({ kind: "typed", id, connection: filteredConnection ?? this.handle.peek()?.savedSettings.peek()?.connection });
   }
   selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();

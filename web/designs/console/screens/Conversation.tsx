@@ -1334,7 +1334,7 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
     attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.attachments.state.value),
     artifacts: subject(CAPABILITY_ARTIFACTS, readers?.artifacts.list.state.value),
   },
-    settings: { details: handle?.detail.value.value },
+    settings: { details: handle?.detail.value.value, saved: handle?.savedSettings.value },
     automation: { commands: readers?.commands.state.value,
       service: handle?.definitions.service.value, schedule: handle?.definitions.schedule.value },
   } as const;
@@ -1642,7 +1642,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
       composer={handle && <><ConversationOutbox model={model} /><QueuedConversationMessages model={model} /><ConversationComposer model={model} allowImages allowStop
         configurationRecovery={<ConnectionRecovery model={model} />}
         recovery={<RecoveryNotice key={handle.threadId} model={model} />}
-        start={details ? <ModelPicker model={model} details={details} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
+        start={handle?.savedSettings.value ? <ModelPicker model={model} details={handle.savedSettings.value} onThreadSettings={() => openThreadPanel("settings")} /> : undefined}
         context={<>{ownerLabel && <span class="caption muted" data-composer-owner="">{ownerLabel}</span>}{context ? <ContextRing facts={context} lang={model.lang.value} label={t("context.title")} stateLabel={t(`context.state.${context.state}`)} offLabel={t("context.off")} onOpen={() => openThreadPanel("info")} /> : undefined}</>}
       /></>}
       panel={handle && <RightPanel key={handle.threadId} model={model} context={handle.context} layout={inspectorLayout} layoutContext={layoutContext} phone={phonePanel || undefined} panelCollapsed={phonePanel ? false : panelCollapsed}

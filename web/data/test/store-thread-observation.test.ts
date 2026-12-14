@@ -2,7 +2,7 @@ import { fixtureSource, fixtureThread } from "./read-session";
 import { describe, expect, it } from "vitest";
 import { HistoryWindowInput } from "../src/history-input";
 import { advancesLiveEpoch, beginDefinition, beginDetail, currentDetail, definitionsNeeded, initObservation, retireObservation,
-  settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal } from "../src/store-thread-observation";
+  qualifyObservedSettings, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal } from "../src/store-thread-observation";
 import { details } from "./harness";
 
 const scope = { owner: { endpoint: "test" }, hint: 0, ownerEpoch: 2, cancellation: {}, attached: true, cancelled: false, readable: true };
@@ -40,16 +40,17 @@ describe("Thread observation transitions", () => {
       state: { detail: { value: detail.value, loading: false, stale: true, error: refusal.error } } });
   });
 
-  it("retains only saved settings on equal revision and requalifies them on config or revision changes", () => {
-    const qualified = { ...scope, revision: 0, config: 0, generation: 1 };
-    const initial = settleDetail(opened(), qualified, scope, detail)!.state;
-    const changed = { ok: true, value: details("a", { model: "successor", run_id: "run-b", turn_id: "turn-b", effective_max_tokens: 200 }) } as const;
-    expect(settleDetail(initial, qualified, scope, changed)?.state.detail.value).toMatchObject({
-      model: detail.value.model, run_id: "run-b", turn_id: "turn-b", effective_max_tokens: 200,
-    });
-    for (const change of [{ revision: 1 }, { config: 1 }, { generation: 2 }, { revision: undefined }]) {
-      expect(settleDetail(initial, { ...qualified, ...change }, scope, changed)?.state.detail.value).toEqual(changed.value);
-    }
+  it("does not label the execution reply with the summary revision or adopt its settings before that revision is authorized", () => {
+    const initial = settleDetail(opened(), scope, scope, detail, 0)!.state;
+    const moved = { ok: true, value: details("a", { detail_revision: 2, model: "successor", run_id: "run-b", effective_max_tokens: 200 }) } as const;
+    const mismatch = settleDetail(initial, scope, scope, moved, 1)!.state;
+    expect(mismatch.detail.value).toBe(moved.value);
+    expect(mismatch.savedSettings?.value).toMatchObject({ model: detail.value.model, detail_revision: 0 });
+    expect(qualifyObservedSettings(mismatch, scope.ownerEpoch, 1)).toBe(mismatch);
+    expect(qualifyObservedSettings(mismatch, scope.ownerEpoch, 2).savedSettings?.value).toMatchObject({ model: "successor", detail_revision: 2 });
+    expect(settleDetail(initial, scope, scope, moved)?.state.savedSettings).toBe(initial.savedSettings);
+    const missing = { ok: true, value: { ...moved.value, detail_revision: undefined } } as const;
+    expect(settleDetail(initial, scope, scope, missing, 2)?.state.savedSettings).toBe(initial.savedSettings);
   });
 
   it("cannot settle a successor's pending definition with the retired demand's success or refusal", () => {

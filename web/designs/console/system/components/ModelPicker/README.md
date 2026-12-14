@@ -59,3 +59,5 @@ Config invalidation keeps the open rows mounted but temporarily disables choices
 The catalogue keys receipts by the exact owner and the opaque `definition_id` from that owner's qualified `config.get` loaded connection. An unrelated publication retains both ready and in-flight entries, including redacted definitions. A missing identity leaves the connection informational; file IDs and redacted values never establish identity. IDs are not persisted. A settled config refusal shows unavailable, not Loading, and retains read-only rows until the next qualified publication.
 
 The refusal notice sits outside the model results so an informational connection row or search filter cannot hide it. The empty search result offers manual IDs only for an editable HTTP connection.
+
+The selected saved connection, model, and effort come from the Thread settings projection certified by the owner detail revision. Do not use the execution detail as a fallback.

@@ -295,6 +295,8 @@ async fn observe<O, F, Read>(
                     .map(|change| shellboy_protocol::event_reply::EventChange {
                         thread_id: change.thread_id.clone(),
                         seq: change.seq,
+                        active: None,
+                        active_unchanged: false,
                         summary: change.summary.clone(),
                         active: change.active,
                         active_unchanged: change.active_unchanged,

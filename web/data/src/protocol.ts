@@ -443,6 +443,7 @@ export type RunStopSettlementFailure = "storage" | "invariant";
 export interface EndMessageMarker { node_id: string | null; turn_id?: string }
 
 export interface ThreadDetails {
+  detail_revision?: number;
   summarizing?: boolean;
   last_end_message?: EndMessageMarker | null;
   max_tokens?: number | null;
