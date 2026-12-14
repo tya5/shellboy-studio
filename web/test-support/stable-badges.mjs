@@ -73,6 +73,7 @@ try {
       }
       for (const locale of ["en", "ja"]) {
         const baseline = await evaluate(`otherSlots(undefined,false,${JSON.stringify(locale)})`);
+        if (placement === 'sheet') assert(baseline.titleRoom > 0, `${name}: the Thread title must show at least its first word with no counts`);
         assert(baseline.workOneLine, `${name}: an empty Work summary must fit one line`);
         if (locale === 'ja') {
           const live = await evaluate('otherSlots(undefined,false,"ja",true)');
@@ -96,11 +97,16 @@ try {
             assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
           }
           assert(state.workOneLine, `${name}: Work counts must fit one line`);
+          if (placement === 'sheet') assert(state.titleRoom > 0, `${name}: counts must leave room for the Thread title`);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
           if (value === `${Number.MAX_SAFE_INTEGER}+`) {
             const full = `${Number.MAX_SAFE_INTEGER.toLocaleString(locale)}+`;
             assert(state.foldName?.includes(full.slice(0, -1)) && state.foldName.includes(locale === 'ja' ? '以上' : 'or more'), `${name} ${locale} fold label lacks the full lower-bound fact`);
+            if (placement === 'sheet') {
+              assert(state.threadCounts.length > 0);
+              for (const count of state.threadCounts) assert.deepEqual(count, { text: '99+', title: full });
+            }
             const localized = locale === 'ja' ? '9007.1兆+' : '9007.1T+';
             assert(state.counts.some(count => count.full === full && count.text === localized), `${name} ${locale} did not show the compact maximum and full fact`);
           }

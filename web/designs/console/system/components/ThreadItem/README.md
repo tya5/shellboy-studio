@@ -73,3 +73,5 @@ Unread remains bold text, not a badge. A fixed trailing lane holds the published
 Compact count badges show `9+` for ten or more rather than clipping digits.
 
 The opaque pending CountFact preserves the full localized own-question count in the row name. Its compact badge is capped at 9+ independently of the bold unread marker.
+
+At sidebar widths the child chip uses capped lanes so title space survives updates. Pending badges keep their separate existing cap.

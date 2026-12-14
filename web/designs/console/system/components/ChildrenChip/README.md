@@ -39,3 +39,5 @@ The child total and both urgency lanes stay fixed through missing counts and dig
 The count lanes use the shared non-badge numeral width so localized compact counts fit without moving their neighbors.
 
 For tree rows, pass localized captions so the chip can compose full count facts into the button and tooltip without a second screen formatter.
+
+A narrow ThreadItem container gives all three numeral lanes the same fixed width and caps visible values at `99+`. The chip name and tooltips retain full localized facts.
