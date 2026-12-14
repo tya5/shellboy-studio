@@ -19,6 +19,7 @@ supply their native link or checkbox layout; the action stays a sibling of those
 controls. For Thread rows, `afterActions` keeps trailing metadata in its existing
 position. Panel rows can use this slot for an always-visible, independently
 labelled action after the selection button, such as revealing an artifact.
+The Section storage anatomy selects `titleLane: "fill"` because it has no title value. Leave it unset for ordinary rows that reserve the value column.
 Do not use for conversation message bodies.
 
 Inspector rows expose `data-panel-row-id` on the row and `data-panel-row-trigger`
