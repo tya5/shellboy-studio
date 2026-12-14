@@ -6,7 +6,8 @@ Composer and panel content for the admitted Thread only. Without admission, the
 surface renders the no-selection action instead of mounting those slots.
 
 Use `ConversationHistoryView` for the loading, unsupported, or bound window
-placement. In the window case, render the existing `WindowedScroll` binding;
+placement. Before the owner handshake, use loading; unsupported requires a
+connected owner that did not advertise positional History. In the window case, render the existing `WindowedScroll` binding;
 do not create another reader. A handoff overflow note belongs to the qualified
 accepted cut, not to the loading or unsupported state. Rejected cross-scope
 inputs are not user-visible History rows.

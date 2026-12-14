@@ -592,6 +592,28 @@ describe("Conversation live text", () => {
     expect(el.querySelectorAll(".conversation-status")).toHaveLength(1);
   });
 
+  it("keeps the conversation loading until the owner announces whether it supports history", async () => {
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", initialOwner: { state: "unreachable" } });
+    const el = draw(model);
+    const unsupported = "Conversation history is unavailable";
+    expect(el.querySelector('[role="status"][aria-label="Loading conversation"]')).not.toBeNull();
+    expect(el.textContent).not.toContain(unsupported);
+    expect(t.sent.some(f => f.t === "call" && ["thread.list", "history.window"].includes(f.command))).toBe(false);
+
+    await act(async () => {
+      t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } } });
+      await settle(t, db);
+    });
+    expect(el.textContent).toContain(unsupported);
+
+    await act(async () => {
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
+      await settle(t, db);
+    });
+    expect(el.textContent).not.toContain(unsupported);
+    expect(t.sent.some(f => f.t === "call" && f.command === "history.window")).toBe(true);
+  });
+
   it("a Thread with no held text shows no message, and an unsupported owner is explicitly unavailable and does not render partial history", async () => {
     const plain = await fixtureModel({ capabilities: ["live.text", "history.window"] });
     const el = draw(plain.model);
