@@ -57,7 +57,7 @@ row({ ...execution, line2: { right: { kind: "duration", ms: 100 } } });
 row({ ...execution, value: { kind: "thread-status", state: "idle" } });
 
 // @ts-expect-error A storage subtitle needs a count fact, not a bare number.
-row({ ...list, line2: { left: { kind: "storage-total", count: 3, bytes: 0 } } });
+row({ ...list, line2: { left: { kind: "storage-total", amount: { count: 3, bytes: 0 } } } });
 // @ts-expect-error A known continuation needs a count fact, not a bare number.
 accepts({ ...ready, more: { hidden: 3, open() {} } });
 

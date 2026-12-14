@@ -126,16 +126,23 @@ try {
         await writeFile(join(out, `${name}-slots-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
     }
+    let storageBaseline;
     for (const [tag, large, locale] of [['absent', false, 'en'], ['long', true, 'en'], ['long-ja', true, 'ja']]) {
       const state = await evaluate(`sectionCounts(${large},${JSON.stringify(locale)})`);
       if (!captureOnly) {
+        if (placement === 'sheet') {
+          assert(state.storageRows.length && state.storageRows.every(row => row.fits), `${name} ${tag}: a Storage title or fact clipped despite sufficient space`);
+          const boxes = state.storageRows.map(row => row.boxes);
+          if (!large) storageBaseline = boxes;
+          else if (locale === 'en') assert.deepEqual(boxes, storageBaseline, `${name}: Storage slots moved when facts arrived`);
+        }
         if (!large) {
           assert.equal(state.storageFull, undefined);
           assert.equal(state.capped, undefined);
           assert(state.paged && !/\d/.test(state.paged), `${name}: unknown continuation must not invent a count`);
         } else {
           const compact = locale === 'ja' ? '1.2万' : '12.3K';
-          assert(state.storage.includes(compact) && state.storage.includes('256'));
+          assert(state.storage.includes(compact) && state.size === '256 B');
           assert.equal(state.storageFull, '12,345');
           assert(state.paged && !/\d/.test(state.paged));
           assert(state.capped.includes(compact) && !state.capped.includes('+'));
