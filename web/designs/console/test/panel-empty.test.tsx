@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 // @vitest-environment happy-dom
 import { act } from "preact/test-utils";
 import { render } from "preact";
@@ -53,7 +54,7 @@ it("replaces a five-row preview with that section alone and restores the opener 
   const rows = Array.from({ length: 6 }, (_, i): ListRowSpec => ({ family: "list", id: `artifact-${i}`, title: `Report ${i + 1}`, mark: { kind: "icon", icon: "nav.conversation" }, target: { kind: "open", open: () => {} } }));
   const button = (label: string) => [...root.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === label)!;
   const show = (current: typeof rows | undefined) => render(<SectionPages>
-    {current && <Section t={t} subject="artifacts" spec={{ title: "Artifacts", state: current.length ? "ready" : "empty", rows: current, count: { kind: "exact", n: current.length } }} />}
+    {current && <Section t={t} subject="artifacts" spec={{ title: "Artifacts", state: current.length ? "ready" : "empty", rows: current, count: countFact(current.length) }} />}
     <Section t={t} subject="attachments" spec={{ title: "Attachments", state: "empty", rows: [] }} />
   </SectionPages>, root);
   try {

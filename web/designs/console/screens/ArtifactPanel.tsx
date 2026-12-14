@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
 import { Cancel, pageContinuationBlock, type ArtifactRevealError, type ArtifactSummary, type ArtifactRevealPlatform, type ArtifactContentTarget, type ArtifactFiles, type ArtifactVersion } from "../../../data/src";
@@ -154,7 +155,7 @@ export function artifactListSection({ view, onMore, rows = [] }: {
   const { t, page, disconnected, language } = view;
   return { subject: "artifacts", t, language, spec: {
     title: t("artifact.band"), rows,
-    count: page?.loaded ? { kind: page.complete ? "exact" : "lower-bound", n: page.items.length } : undefined,
+    count: page?.loaded ? countFact(page.items.length, page.complete === true) : undefined,
     state: disconnected || page?.error ? page?.loaded ? "stale" : disconnected ? "unavailable" : "failed"
       : page?.emptyAllowed && !page.loading ? "empty" : !page?.loaded && page?.loading !== false ? "loading" : "ready",
     more: page?.cursor !== undefined ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: onMore } : undefined,

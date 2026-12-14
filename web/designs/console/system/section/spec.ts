@@ -1,3 +1,4 @@
+import type { CountFact } from "../components/StableValue";
 import type { AnalyticsCell } from "./analytics-table";
 import type { CompositionPart } from "../components/CompositionBar";
 import type { ExecutionFacts } from "../components/WorkElementRow";
@@ -188,7 +189,7 @@ export type SectionSpec = {
   readonly compactActions?: never;
   readonly disclosure?: never;
   readonly title: string;
-  readonly count?: Count;
+  readonly count?: CountFact;
   readonly headingAction?: HeadingAction;
   readonly state: SectionState;
   readonly more?: ContinuationSpec;
@@ -198,11 +199,5 @@ export type SectionSpec = {
   | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never }
   | { readonly view: ViewSpec; readonly rows?: never }
 );
-
-/** A drill-in is justified by hidden rows, not by incomplete owner coverage alone. */
-export function hiddenRows(shown: number, known: number, count?: Count): number | undefined {
-  const hidden = Math.max(known, count?.kind === "exact" ? count.n : 0) - shown;
-  return hidden > 0 ? hidden : undefined;
-}
 
 export type { AnalyticsCell } from "./analytics-table";

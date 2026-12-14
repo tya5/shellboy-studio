@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 // @vitest-environment happy-dom
 
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
@@ -278,7 +279,7 @@ it("keeps Work loading, failure and partial coverage distinct from accepted empt
     act(() => f.t.ok(refresh.id, result.result));
     await published(host, t("panel.partial"));
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("panel.partial"));
-    expect(section()?.querySelector('.sect-count, [data-section-slot=continuation]')).toBeNull();
+    expect(section()?.querySelector('.sect-count[title], [data-section-slot=continuation]')).toBeNull();
     const complete = f.t.request("status", isWork);
     f.db.work.other = [];
     act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
@@ -298,7 +299,7 @@ it("keeps a named list open when its subject labels change", () => {
     const t = translator(lang);
     const outputs: ThreadPart = () => [{ subject: "attachments", t, spec: { title, state: "ready", rows:
       Array.from({ length: 6 }, (_, i): ListRowSpec => ({ family: "list", id: String(i), title: `Report ${i + 1}`, mark: { kind: "icon", icon: "panel.attachment" }, target: { kind: "none" } })),
-      count: { kind: "exact", n: 6 } } }, { subject: "direct-children", t, spec: { title: "Direct children", state: "ready", rows: [] } }];
+      count: countFact(6) } }, { subject: "direct-children", t, spec: { title: "Direct children", state: "ready", rows: [] } }];
     act(() => render(<InspectorTab context={context} sections={["outputs"]} parts={{ outputs }} />, host));
   };
   const button = (label: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === label);
