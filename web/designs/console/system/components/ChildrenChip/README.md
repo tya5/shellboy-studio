@@ -40,7 +40,10 @@ The count lanes use the shared non-badge numeral width so localized compact coun
 
 For tree rows, pass localized captions so the chip can compose full count facts into the button and tooltip without a second screen formatter.
 
-A narrow ThreadItem container gives all three numeral lanes the same fixed width
-and caps visible values at `99+`. Compact chip gaps and insets leave room for the
-row title without moving the numeral lanes as counts arrive. The chip name and
-tooltips retain full localized facts.
+Narrow ThreadItem containers cap visible numerals at `99+`. In the shared
+sidebar at 260 CSS px or narrower and in the phone layout (#485), use the
+compact `size-sidebar-child-numeral`, `space-sidebar-child-chip-gap`, and
+symmetric `space-sidebar-child-chip-inline` tokens. Keep all three lanes fixed
+through missing or changing values; retain the usual chip height, icon and type.
+The chip name and tooltips retain full localized facts. Use the regular
+chip gap and inset outside this shared sidebar density; screens do not override them.

@@ -1,14 +1,15 @@
-.thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-8);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
-.thread-item-depth-1{--thread-item-indent:var(--space-6)}
-.thread-item-depth-2{--thread-item-indent:calc(var(--space-6) + var(--space-6))}
-.thread-item-depth-3{--thread-item-indent:calc(var(--space-6) + var(--space-6) + var(--space-6))}
-.thread-item-root.thread-item-child{padding-left:calc(var(--space-8) + var(--thread-item-indent, 0px))}
+.thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--thread-item-start,var(--space-8));border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
+.thread-item-depth-1{--thread-item-depth:1}
+.thread-item-depth-2{--thread-item-depth:2}
+.thread-item-depth-3{--thread-item-depth:3}
+:is(.thread-item-root,.thread-tree-continuation,.thread-loading-skeleton){--thread-item-indent:calc(min(var(--thread-item-depth, 0), var(--thread-item-depth-cap, 3)) * var(--thread-item-depth-step, var(--space-16)))}
+.thread-item-root.thread-item-child{padding-left:calc(var(--thread-item-start,var(--space-8)) + var(--thread-item-indent))}
 .thread-tree-continuation{margin-inline-start:var(--thread-item-indent)}
 .thread-item-root .thread-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread-item-root:hover{background:var(--hover)}
 .thread-item-root:has(> .tree-link[aria-current=true]){background:var(--accent-bg);color:var(--fg)}
 .thread-item-root.thread-item-child{color:var(--muted)}
-.thread-item-root .count{min-width:18px;padding:0 5px}
+.thread-item-root .count{min-width:18px;padding:0 var(--thread-item-pending-inset,5px)}
 @container app (max-width:899px){
   .thread-item-root{min-height:var(--size-touch)}
   .thread-item-root{contain-intrinsic-size:auto var(--size-touch)}
@@ -16,20 +17,28 @@
 }
 .thread-item-root .tree-link{display:flex;align-items:center;flex:1;min-width:0;gap:var(--space-8);color:inherit;text-decoration:none}
 /* The menu lives in a permanent trailing rail; revealing it never reflows the link. */
-.thread-item-root[data-sidebar-row]{column-gap:var(--space-4)}
-.thread-item-root[data-sidebar-row] .tree-link{gap:var(--space-4)}
-.thread-item-root[data-sidebar-row] .thread-item-name{flex:1 1 0%}
-@container thread-row (inline-size < 30em){
-  .thread-item-root[data-sidebar-row] .thread-item-pending{inline-size:var(--size-row-action)}
+.thread-item-root[data-sidebar-row] .thread-item-name{flex:1 1 0%;min-inline-size:var(--thread-item-title-min,0);text-overflow:var(--thread-item-title-overflow,ellipsis)}
+.thread-item-root[data-sidebar-row]{column-gap:var(--thread-item-row-gap,var(--space-8))}
+.thread-item-root[data-sidebar-row] .tree-link{gap:var(--thread-item-link-gap,var(--space-8))}
+.thread-item-root[data-sidebar-row] .thread-item-pending{inline-size:var(--thread-item-pending-width,var(--size-stable-count))}
+
+/* 16.25rem is the default 260px sidebar at the default font size. Phones use the same density. */
+@container sidebar-thread-list (inline-size <= 16.25rem){
+  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start)}
+  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline)}
+}
+@container app (max-width:899px){
+  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start)}
+  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline)}
 }
 
-.thread-item-age{flex:none;color:var(--muted);font:var(--type-caption);white-space:nowrap}
+.thread-item-age{flex:none;color:var(--muted);font:var(--type-caption);white-space:nowrap;inline-size:var(--thread-item-age-width,auto);overflow:hidden;text-overflow:ellipsis;text-align:end}
 
 .thread-tree-item:focus-visible{outline:none}
 .thread-tree-item:focus-visible > .thread-item-root > .tree-link{outline:2px solid var(--accent);outline-offset:2px}
 @media (hover:hover){.thread-tree-item:focus-visible > .thread-item-root > [data-row-action]{visibility:visible}}
 
-.thread-loading-skeleton{display:flex;align-items:center;min-block-size:var(--size-control);padding-inline-start:calc(var(--space-8) + var(--thread-item-indent, 0px));padding-inline-end:var(--space-row-inset)}
+.thread-loading-skeleton{display:flex;align-items:center;min-block-size:var(--size-control);padding-inline-start:calc(var(--thread-item-start,var(--space-8)) + var(--thread-item-indent, 0px));padding-inline-end:var(--space-row-inset)}
 @container app (max-width:899px){.thread-loading-skeleton{min-block-size:var(--size-touch)}}
 .thread-loading-announcement{position:absolute;inline-size:0;block-size:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 

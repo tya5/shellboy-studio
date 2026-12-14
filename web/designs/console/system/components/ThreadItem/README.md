@@ -77,8 +77,14 @@ Compact count badges show `9+` for ten or more rather than clipping digits.
 
 The opaque pending CountFact preserves the full localized own-question count in the row name. Its compact badge is capped at 9+ independently of the bold unread marker.
 
-At sidebar widths, compact row gaps, shallow depth steps, and fixed narrow count
-lanes leave room for the title even with a running mark and all count lanes
-populated. Child facts use the shared narrow child lanes; the own-pending badge
-keeps its separate `9+` cap. The continuation and loading rows use the same depth
-inset as the Thread row.
+Use the compact density only in the sidebar list at 260 CSS px or narrower and
+in the sidebar's phone layout (#485). The dedicated
+`space-sidebar-thread-depth` step aligns Thread rows, their loading rows and
+continuations. Compact nesting caps the visual inset at one step; tree semantics
+retain the actual depth. Wider desktop sidebars retain the standard step. The compact
+Child chip and fixed own-pending badge lane leave the title enough room to show
+at least the first word even when the running mark, menu and all count lanes
+are present alongside the fixed inline age lane. The compact title reserves at
+least `size-sidebar-thread-title-min` and clips overflow at the edge rather
+than replacing its first word with an ellipsis. The own-pending badge keeps its separate `9+` cap. Do not opt into
+compact density from individual screens.
