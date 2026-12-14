@@ -29,15 +29,20 @@ export function orderTailEntries<T>(saved: readonly T[], additions: readonly { r
 type ReplyFact = NonNullable<import("../../data/src/protocol").HistoryWindowPlacement["live"]>;
 export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean }>;
 
-type CutRow = { readonly node_id?: string; readonly items?: readonly { readonly kind: string }[] | null };
+type CutRow = { readonly node_id?: string; readonly items?: readonly { readonly kind: string; readonly text_complete?: boolean }[] | null };
+
+/** Whether the same-ID body hydration holds the complete saved text of a node. */
+export type BodyHydrated = (nodeId: string) => boolean;
 
 /**
- * A reply is committed once its node is in the accepted cut with its body (the text the
- * successor row shows); nothing else settles it. A row whose body is unavailable, for any
+ * A reply is committed once its node is in the accepted cut with the body its row will show;
+ * nothing else settles it. A saved prefix (`text_complete: false`) counts only after the
+ * same-ID body hydration holds the complete text. A row whose body is unavailable, for any
  * reason, never replaces painted text.
  */
-export function replyCommitted(rows: readonly CutRow[], nodeId: string): boolean {
-  return rows.some(row => row.node_id === nodeId && !!row.items?.some(item => item.kind === "text"));
+export function replyCommitted(rows: readonly CutRow[], nodeId: string, hydrated: BodyHydrated): boolean {
+  return rows.some(row => row.node_id === nodeId && !!row.items?.some(item => item.kind === "text")
+    && (row.items.every(item => item.kind !== "text" || item.text_complete !== false) || hydrated(nodeId)));
 }
 
 /**
@@ -61,9 +66,10 @@ export function planReplyRows(cut: {
   readonly held?: readonly PlannedReplyRow[];
   readonly previousNode?: string;
   readonly receiptNode?: string;
+  readonly hydrated: BodyHydrated;
 }): { rows: readonly PlannedReplyRow[]; held: readonly PlannedReplyRow[]; saved?: string } {
-  const { saved, live, admitted, held = [], previousNode, receiptNode } = facts;
-  const committed = (node: string) => replyCommitted(cut.rows, node);
+  const { saved, live, admitted, held = [], previousNode, receiptNode, hydrated } = facts;
+  const committed = (node: string) => replyCommitted(cut.rows, node, hydrated);
   // Core can reserve predecessors not yet in History. Admit only the reply,
   // not the positions between the saved tail and the reserved ordinal.
   const covered = (ordinal: number) => !!cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last;

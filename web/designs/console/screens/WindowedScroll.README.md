@@ -36,8 +36,11 @@ Reply slots in the tail have one owner, `planReplyRows` in
 `ui-core/src/viewport-planner.ts`, and the tail is append / replaceInPlace
 only. A Writing row enters when Core places a reply whose text has been
 published; it leaves only when the same node is in an accepted History cut
-with its body, and that node's row takes the same key in the same place. A
-node whose body is unavailable never replaces painted text. Membership does
+with the body its row will show, and that node's row takes the same key in
+the same place. A saved prefix (`text_complete: false`) counts only once the
+same-ID body hydration holds the complete text; the replacement and the
+handoff release use that one test (`replyCommitted`). A node whose body is
+unavailable never replaces painted text. Membership does
 not depend on the selected range; the keyed viewport decides what is mounted.
 The planner runs on every accepted cut and on every published-text change. The publish-time
 handoff release in `ui-core/src/window.ts` uses the same test

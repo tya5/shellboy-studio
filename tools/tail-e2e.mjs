@@ -22,6 +22,9 @@ async function eventValue(read) {
   }
 }
 const historyCalls = new Set();
+// Every node item seen in a History window result or image, and every node whose body the page read.
+const savedItems = new Map();
+const bodyReads = new Set();
 let historyReadCount = 0;
 let tailCut;
 let savedReceipt;
@@ -105,6 +108,9 @@ const browser = launchChrome(chromeBin, profile, response => {
       if (replacing && requestId !== replacing.previous && message.t === 'hello') replacing.hello = requestId;
     }
     const key = `${requestId}:${message.id}`;
+    if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.read' && message.args?.node_id) {
+      bodyReads.add(message.args.node_id);
+    }
     if (response.method === 'Network.webSocketFrameSent' && message.t === 'call' && message.command === 'history.window' && message.args?.thread_id === thread) {
       historyCalls.add(key);
       historyReadCount++;
@@ -123,11 +129,13 @@ const browser = launchChrome(chromeBin, profile, response => {
     if (response.method === 'Network.webSocketFrameReceived' && message.t === 'result'
         && historyCalls.delete(key) && message.response?.ok) {
       const cut = message.response.result;
+      for (const item of cut.items ?? []) if (item.node_id) savedItems.set(item.node_id, item);
       if (cut.change_cursor) tailCut = { revision: cut.revision, items: cut.items };
       record(cut.items, 'window');
     }
     if (response.method === 'Network.webSocketFrameReceived' && message.t === 'changed') {
       for (const { thread_id, history } of message.history ?? []) {
+        if (thread_id === thread && history?.row?.node_id) savedItems.set(history.row.node_id, history.row);
         if (thread_id !== thread || !history || !tailCut || tailCut.revision !== history.base_revision
             || tailCut.items.at(-1)?.node_id !== history.predecessor_node_id) continue;
         tailCut = { revision: history.revision, items: [...tailCut.items, history.row] };
@@ -696,6 +704,58 @@ try {
       'Core must commit the reply under the kept row\'s node ID');
     await capture('11-kept-committed');
     console.log(`KEPT_ACROSS_RECONNECT_OK: the new reader shows the kept text under node ${kept} until that node commits in place (outage frames before the new reader: ${keptWitness.outageFrames}, #489)`);
+
+    enter('long: stream a reply longer than its saved prefix and hold it');
+    const { reply: longSent } = await send('e2e long send');
+    assert.equal(longSent.response?.ok, true, 'Core must acknowledge the long send');
+    await fixture('/wait-entered/long');
+    const long = await browserValue(`(${observeDom})(() => (${readState})().find(row => row.node && /\\bWriting\\b/.test(row.header ?? '')
+      && row.text.startsWith('e2e long ') && row.text.endsWith('LONG_END'))?.node)`, true);
+    await capture('12-long-writing');
+    // Sample every frame: the row stays one element, never shrinks, and shows a committed
+    // (non-Writing) state only with the whole text, which the saved prefix does not have.
+    await evaluate(id => {
+      const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
+      const witness = { writingHeight: 0, minHeight: Infinity, absent: 0, replaced: 0, committedPrefixFrames: 0, committed: false, inView: false };
+      const element = document.querySelector(selector);
+      const sample = () => {
+        const row = document.querySelector(selector);
+        if (!row || !row.getClientRects().length) { witness.absent++; return; }
+        if (row !== element) witness.replaced++;
+        const box = row.getBoundingClientRect(), port = document.querySelector('.convo .scroll').getBoundingClientRect();
+        const writing = /\bWriting\b/.test(row.querySelector('.message-sender')?.innerText ?? '');
+        const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
+        if (writing) witness.writingHeight = Math.max(witness.writingHeight, box.height);
+        else {
+          witness.committed = true;
+          if (!text.endsWith('LONG_END')) witness.committedPrefixFrames++;
+          witness.inView ||= box.bottom > port.top && box.top < port.bottom;
+        }
+        witness.minHeight = Math.min(witness.minHeight, box.height);
+      };
+      const frame = () => { sample(); if (window.tailLong) requestAnimationFrame(frame); };
+      const observer = new MutationObserver(sample);
+      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.tailLong = { witness, stop: () => { observer.disconnect(); delete window.tailLong; } };
+      sample();
+      requestAnimationFrame(frame);
+    }, long);
+    enter('long: release the reply and see the committed row only after its body is hydrated');
+    await fixture('/release/long', 'POST');
+    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.node === ${JSON.stringify(long)}
+      && !/\\bWriting\\b/.test(row.header ?? '') && row.text.endsWith('LONG_END')))`, true);
+    const saved = savedItems.get(long);
+    const longWitness = await evaluate(() => { const { witness, stop } = window.tailLong; stop(); return witness; });
+    diagnostic(`long ${JSON.stringify({ ...longWitness, savedPrefix: saved?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })), bodyRead: bodyReads.has(long) })}`);
+    assert(saved?.items?.some(item => item.kind === 'text' && item.text_complete === false), 'History must save only a prefix of the long reply');
+    assert(bodyReads.has(long), 'the page must hydrate the long reply through its same-ID body read');
+    assert.equal(longWitness.absent, 0, `the long row must stay shown: ${JSON.stringify(longWitness)}`);
+    assert.equal(longWitness.replaced, 0, `the committed node must replace the long row in place: ${JSON.stringify(longWitness)}`);
+    assert.equal(longWitness.committedPrefixFrames, 0, `the committed row must not show the saved prefix: ${JSON.stringify(longWitness)}`);
+    assert(longWitness.committed && longWitness.inView, `the long reply must commit in view: ${JSON.stringify(longWitness)}`);
+    assert(longWitness.minHeight + 1 >= longWitness.writingHeight, `committing the long reply must not shrink its row: ${JSON.stringify(longWitness)}`);
+    await capture('13-long-committed');
+    console.log(`LONG_REPLY_HYDRATED_OK: the reply longer than its saved prefix stays one row with no shrink and shows committed only with the hydrated body (node ${long})`);
   }
 } catch (error) {
   failed = true;

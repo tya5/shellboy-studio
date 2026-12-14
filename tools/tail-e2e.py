@@ -18,17 +18,20 @@ isolated_owner = module_from_spec(spec)
 spec.loader.exec_module(isolated_owner)
 
 
+LONG_TEXT = 'e2e long ' + ' '.join(f'w{i:05d}' for i in range(3500)) + ' LONG_END'
+
+
 @contextmanager
 def provider(deadline, tool_preview_repro=False):
     def await_gate(event):
         return monotonic() < deadline and event.wait(max(0, deadline - monotonic()))
 
-    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream', 'grow', 'reply', 'reply-grow', 'kept')}
+    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream', 'grow', 'reply', 'reply-grow', 'kept', 'long')}
     release = {name: Event() for name in entered}
     shell_called = Event()
     markers = {f'e2e {marker}': marker for marker in (
-        'idle send', 'scroll seed', 'stream send', 'kept send',
-        *(f'{name} {stage}' for name in entered if name not in ('stream', 'grow', 'reply', 'reply-grow', 'kept') for stage in ('start', 'send'))
+        'idle send', 'scroll seed', 'stream send', 'kept send', 'long send',
+        *(f'{name} {stage}' for name in entered if name not in ('stream', 'grow', 'reply', 'reply-grow', 'kept', 'long') for stage in ('start', 'send'))
     )}
 
     class Handler(BaseHTTPRequestHandler):
@@ -118,6 +121,8 @@ def provider(deadline, tool_preview_repro=False):
                 text = 'e2e ' + marker.replace(' send', ' answer').replace(' start', ' finished')
                 if marker == 'scroll seed':
                     text += '\n\n' + '\n\n'.join(f'Scroll fixture paragraph {i}.' for i in range(45))
+                if marker == 'long send':
+                    text = LONG_TEXT
                 output = dict(id='message', type='message', role='assistant', status='completed',
                               content=[dict(type='output_text', text=text)])
             response = dict(type='response.completed', response=dict(id='response', status='completed', output=[output],
@@ -137,6 +142,9 @@ def provider(deadline, tool_preview_repro=False):
                 # The reply stays held after its first delta while the reader loses its socket.
                 self.send(delta('message', ' answer') + sse(response), 'text/event-stream',
                           stages=[('kept', delta('message', 'e2e kept'))])
+            elif marker == 'long send':
+                # Longer than the 16 KiB saved item, so History saves a prefix of the live text.
+                self.send(sse(response), 'text/event-stream', stages=[('long', delta('message', LONG_TEXT))])
             elif marker == 'stream send':
                 stages = [('reply', delta('message', 'e2e stream')),
                           ('reply-grow', delta('message', ' answer'))] if tool_preview_repro else [('stream', delta('message', 'e2e stream'))]
@@ -186,7 +194,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('core', 'studio', 'chrome'):
         parser.add_argument(f'--{name}', required=True, type=Path)
-    parser.add_argument('--tool-preview-repro', action='store_true', help='witness streamed commentary, tool and reply in place, and a shown reply kept across a reconnect')
+    parser.add_argument('--tool-preview-repro', action='store_true', help='witness streamed commentary, tool and reply in place, a shown reply kept across a reconnect, and a reply longer than its saved prefix')
     parser.add_argument('--captures', type=Path)
     args = parser.parse_args()
     if args.captures and not args.tool_preview_repro:
