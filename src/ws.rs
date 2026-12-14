@@ -1388,7 +1388,7 @@ mod tests {
     fn only_definite_pre_admission_refusals_supply_a_retry_delay() {
         let delay = |code, phase, ambiguous, hint| {
             admission_retry_delay(&Response::failure(
-                "epoch:request".into(),
+                "epoch:request",
                 shellboy::protocol::ApiError::new(code, "refused").details(json!({
                     "phase": phase,
                     "request_may_have_been_applied": ambiguous,
