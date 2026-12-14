@@ -86,22 +86,21 @@ Object.assign(window, {
   otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en") => {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
-    const count = value === undefined ? undefined : { kind: typeof value === "number" ? "exact" as const : "lower-bound" as const, n };
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
       status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: Math.min(n, 999) * 1234567 } : undefined };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
-      <div data-case="section"><Section t={t} language={locale} subject="fixture" spec={{ title: "A constrained owner heading with a deliberately long Thread name", state: "ready", count,
+      <div data-case="section"><Section t={t} language={locale} subject="fixture" spec={{ title: "A constrained owner heading with a deliberately long Thread name", state: "ready", count: fact,
         headingAction: { kind: "icon", icon: "action.refresh", compact: true, label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
           target: { kind: "none" }, value: wideStatus ? { kind: "thread-status", state: "running" } : undefined,
           line2: { left: { kind: "scope", name: "Owner scope" }, right: value ? { kind: "duration", ms: Math.min(n, 999) * 1234567 } : undefined } },
           { family: "list", id: "secondary", title: "Secondary status row", mark: { kind: "icon", icon: "panel.work" }, target: { kind: "none" }, valuePlacement: "secondary", value: wideStatus ? { kind: "guide-config-owned" } : undefined }] }} /></div>
-      <div data-case="divider"><ListDivider label="Recipient" count={fact} action={<button>Show all</button>} /></div>
+      <div data-case="divider"><ListDivider locale={locale} label="Recipient" count={fact} action={<button>Show all</button>} /></div>
       <div data-case="page"><PageHeader title="Page title" metadata={{ kind: "count", fact, locale }} actions={<button>Back</button>} /></div>
       <div data-case="band"><ThreadGroup label="Sidebar group" count={fact} locale={locale} fold={fold} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
         status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
-      <div data-case="question"><QuestionItem title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
+      <div data-case="question"><QuestionItem locale={locale} title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
         status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>

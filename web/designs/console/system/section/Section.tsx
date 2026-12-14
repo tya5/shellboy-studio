@@ -1,4 +1,4 @@
-import { CountValue, countFact, StableValue } from "../components/StableValue";
+import { CountValue, countFact, hiddenCount, StableValue } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
@@ -27,7 +27,7 @@ import { LocationPath } from "../components/LocationPath";
 import { CompactionTable } from "./compaction-table";
 import { SectionLanguage } from "./language";
 import { SectionPage } from "./navigation";
-import { hiddenRows, INDEX_CONTENT } from "./spec";
+import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
 import { useRowMenu } from "../components/useRowMenu";
 import { Switch } from "../components/Switch";
@@ -231,7 +231,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   const opener = useRef<HTMLButtonElement>(null), back = useRef<HTMLButtonElement>(null), restore = useRef(false);
   const full = page?.active?.id === subject && page?.active?.group === undefined;
   const cap = 5;
-  const hidden = list && hiddenRows(Math.min(cap, list.length), list.length, spec.count);
+  const hidden = list && hiddenCount(Math.min(cap, list.length), list.length, spec.count);
   const capped = !!page && !full && hidden !== undefined;
   const rows = active || state === "retained-unavailable" ? list?.slice(0, capped ? cap : undefined) : undefined;
   useLayoutEffect(() => () => page?.retire({ id: subject }), [subject]);
@@ -261,7 +261,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
-      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count && countFact(spec.count.n, spec.count.kind === "exact")} locale={language} /></h3></div>{action}</div>
+      <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}

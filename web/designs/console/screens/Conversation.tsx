@@ -25,7 +25,7 @@ import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationCompo
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
-import type { ContinuationSpec, Count, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
+import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
 import { panelReadStatus } from "./panel-read";
 import { SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
@@ -845,7 +845,7 @@ function contextCommandsViewSection({ t, state, disconnected, rows = [], more }:
   const sectionState: SectionState = read === "loading" ? "loading" : read === "refreshFailed" ? "stale" : read === "unavailable" ? disconnected ? "unavailable" : "failed"
     : state.emptyAllowed ? "empty" : "ready";
   return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, rows, more,
-    count: state.loaded ? { kind: state.complete ? "exact" : "lower-bound", n: state.items.length } : undefined } };
+    count: state.loaded ? countFact(state.items.length, state.complete === true) : undefined } };
 }
 
 function QueuedConversationMessages({ model }: { model: AppModel }) {
@@ -1096,12 +1096,8 @@ function PanelDetail({ model, tabLabel, onBack, artifactPlatform, visible }: { v
   </div>;
 }
 
-function acceptedCount(n: number, complete: boolean): Count | undefined {
-  return complete ? { kind: "exact", n } : n ? { kind: "lower-bound", n } : undefined;
-}
-
-function tabCount(count?: Count) {
-  return count && countFact(count.n, count.kind === "exact");
+function acceptedCount(n: number, complete: boolean) {
+  return complete || n ? countFact(n, complete) : undefined;
 }
 
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): void; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
@@ -1111,8 +1107,8 @@ function RightPanel({ model, context, layout, layoutContext, panelCollapsed = fa
   const panelHandle = useInspectorThread(model, context);
   const publication = useInspectorPublication(model, context, panelHandle);
   const tabParts = {
-    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: tabCount(publication?.decisions.cards.forYou?.count) },
-    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: tabCount(publication?.activity.work.count) },
+    decisions: { id: "decisions", label: t("panel.tab.decisions"), icon: "panel.reply_needed" as const, count: publication?.decisions.cards.forYou?.count },
+    activity: { id: "work", label: t("panel.tab.work"), icon: "panel.work" as const, count: publication?.activity.work.count },
     outputs: { id: "outputs", label: t("panel.tab.outputs"), icon: "panel.outputs" as const },
     thread: { id: "thread", label: t("panel.tab.thread"), icon: "panel.information" as const },
   } as const;

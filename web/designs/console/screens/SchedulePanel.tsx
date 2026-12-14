@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import type { ThreadHandle } from "../../../data/src";
 import { Section } from "../system/section/Section";
@@ -157,5 +158,5 @@ function definitionListSection({ t, kind, resource, disconnected, rows = [] }: {
   const count = resource?.value?.size;
   const state: SectionState = read === "loading" ? "loading" : read === "refreshFailed" ? "stale" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : count === 0 ? "empty" : "ready";
   return { t, subject: kind, spec: { title: t(kind === "schedule" ? "schedule.heading" : "service.heading"),
-    rows, state, count: count === undefined ? undefined : { kind: "exact", n: count } } };
+    rows, state, count: count === undefined ? undefined : countFact(count) } };
 }

@@ -1,3 +1,5 @@
+import { countFact } from "../system/components/StableValue";
+
 // @vitest-environment happy-dom
 import { signal } from "@preact/signals";
 import { act } from "preact/test-utils";
@@ -18,7 +20,7 @@ it("keeps typed slots and their controls within a single named Section", () => {
   const row: ListRowSpec = { family: "list", id: "one", title: "Command", mark: { kind: "icon", icon: "work.command" },
     target: { kind: "open", open }, control: { kind: "switch", label: "Enable command", on: true, change },
     line2: { left: { kind: "path", path: "/home/owner/project", home: "/home/owner" }, right: { kind: "duration", ms: 2000 } } };
-  const count = { kind: "lower-bound", n: 1 } as const;
+  const count = countFact(1, false);
   try {
     render(<Section t={t} subject="context-commands"
       spec={{ title: "Commands", rows: [row], state: "ready", count, more: { hidden: "unknown", open: more } }} />, host);

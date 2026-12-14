@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -22,11 +23,11 @@ it.each([
   try {
     act(() => render(<Section t={t} subject="work"
       spec={{ title: t("panel.tab.work"), state: scenario.state, rows: [],
-        count: "partial" in scenario ? { kind: "lower-bound", n: 0 } : undefined }} />, host));
+        count: "partial" in scenario ? countFact(0, false) : undefined }} />, host));
     expectSectionAnatomy(host, 1);
     expect(host.querySelector('[role="status"]')?.textContent).toBe(scenario.status ? t(scenario.status) : undefined);
     expect(host.querySelector('[data-section-slot="empty"]')?.textContent).toBe("empty" in scenario ? t("panel.emptyList") : undefined);
-    expect(host.querySelector('.sect-count')?.textContent).toBe("partial" in scenario ? "0+" : undefined);
+    expect(host.querySelector('.sect-count')?.getAttribute('title')).toBe("partial" in scenario ? "0+" : null);
   } finally { act(() => render(null, host)); }
 });
 
@@ -35,7 +36,7 @@ it.each(["owed_by", "asked_by"] as const)("shows one muted line for empty %s", s
   const owed = side === "owed_by";
   try {
     act(() => render(<Section t={t} subject={side} spec={{ title: t(owed ? "panel.heading.reply_needed" : "panel.heading.awaiting_reply"),
-      state: "empty", count: { kind: "exact", n: 0 }, rows: [] }} />, host));
+      state: "empty", count: countFact(0), rows: [] }} />, host));
     expectSectionAnatomy(host, 1);
     expect([...host.querySelectorAll("section p")].map(line => line.textContent)).toEqual([t("panel.emptyList")]);
   } finally { act(() => render(null, host)); }
