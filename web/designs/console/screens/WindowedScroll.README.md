@@ -25,3 +25,9 @@ the signed offset from those rectangles. A keyed mount gap supplies no row
 measurements. All accepted History uses one keyed planner and one native writer.
 A qualified reveal supersedes competing corrections for that commit. It only
 changes follow when an actual scroll correction is needed.
+
+The selected Thread, not the live owner session, owns the mounted window.
+Owner loss cancels read admission without replacing the displayed cut. On
+return, the existing bounded selection read replaces the cut atomically;
+matching node keys and the existing viewport anchor remain in use. Do not
+warm-start the replacement from the disconnected owner's receipts.

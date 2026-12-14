@@ -64,6 +64,7 @@ export interface IndexValue {
   pages?: readonly IndexPage[];
   items: string[];
   boundary?: CutReceipt;
+  ownerEpoch?: number;
   shape?: readonly RowShape[];
   leasedRows?: ReadonlyMap<string, ThreadSummary>;
   exactRows?: ReadonlyMap<string, CutExact>;
@@ -127,7 +128,7 @@ export function settleCut(previous: IndexValue, receipt: CutReceipt, incoming: r
   for (const [id, fact] of exact) exactRows.set(id, fact);
   const shape = rows.shape.map(row => exactRows.get(row.thread_id)?.shape ?? row);
   const boundary = cursor === undefined ? undefined : receipt;
-  const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, shape, exactRows };
+  const state: IndexValue = { ...rows, filter: receipt.filter, pages, boundary, ownerEpoch: receipt.epoch, shape, exactRows };
   return { state, release: mode === "append" ? "none" : "all" } as const;
 }
 
