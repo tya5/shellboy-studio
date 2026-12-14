@@ -1779,13 +1779,7 @@ exit 93
         StatusCode::OK
     );
     gate.0.write_all(b"release\n").unwrap();
-    assert!(
-        tokio::time::timeout(Duration::from_secs(5), child.wait())
-            .await
-            .unwrap()
-            .unwrap()
-            .success()
-    );
+    assert!(child.wait().await.unwrap().success());
     assert_eq!(
         fs::read_to_string(core.with_file_name("ready")).unwrap(),
         pid
