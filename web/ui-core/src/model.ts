@@ -563,10 +563,11 @@ export class AppModel {
     this.recovery = computed<RecoveryProjection | undefined>(() => {
       const row = this.selectedRow.value?.summary;
       const selection = this.selectedExecution.value;
-      const retryReady = selection ? selection.execution?.recovering : isThreadRecovery(row?.activity);
-      if (selection ? !retryReady : row?.state !== "recovery_wait" && !retryReady) return undefined;
+      const execution = selection?.execution;
+      const retryReady = execution ? execution.recovering : isThreadRecovery(row?.activity);
+      if (execution ? !retryReady : row?.state !== "recovery_wait" && !retryReady) return undefined;
       const details = this.details.value;
-      const current = selection ? selection.execution : details && details.thread_id === row?.thread_id ? details : undefined;
+      const current = selection ? execution : details && details.thread_id === row?.thread_id ? details : undefined;
       const owner = this.data.owner.value;
       const ownerId = this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       const runId = current?.run_id;
@@ -1729,7 +1730,6 @@ export class AppModel {
   }
 
   async stopModel(turnId: string): Promise<void> {
-    if (this.selectedExecution.peek() && this.selectedTurn.peek() !== turnId) return;
     this.report("action.interrupt", await this.ops.turnInterrupt(turnId));
   }
 

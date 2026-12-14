@@ -1114,9 +1114,9 @@ export class ShellboyData {
     this.link.selectExecution(number, threadId ?? null);
   }
 
-  private invalidateExecution(release = false): void {
+  private invalidateExecution(): void {
     const current = this.selectedExecution.peek();
-    if (current) this.selectedExecution.value = { ...current, owned: current.owned && !release, execution: undefined };
+    if (current) this.selectedExecution.value = { ...current, execution: undefined };
   }
 
   // ---- frames ----
@@ -1325,7 +1325,7 @@ export class ShellboyData {
         break;
       case "closed":
         batch(() => {
-          this.invalidateExecution(true);
+          this.selectedExecution.value = undefined;
           this.session.value = next.state;
           this.reads.clear();
           this.markSessionStale();
