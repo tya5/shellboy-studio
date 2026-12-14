@@ -4,6 +4,7 @@ import "@preact/signals";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { EnrolledAnswers } from "../../../data/src/enrolled-answers";
+import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED } from "../../../data/src/human-inbox";
 import type { EnrolledRequest } from "../../../data/src/enrolled-transport";
 import { RetainedBudget } from "../../../data/src/retained-budget";
 import { render } from "../../../test/mounted-render";
@@ -163,9 +164,9 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
 
 it("shows a lower-bound question count after the owner reply exhausts local retention", async () => {
   const endpoint = "https://remote.example";
-  const pages = new Map(Array.from({ length: 8 }, (_, page) => {
+  const pages = new Map(Array.from({ length: Math.ceil(HUMAN_RETAINED / HUMAN_PAGE_LIMIT) }, (_, page) => {
     const cursor = page === 0 ? undefined : `page-${page}`;
-    const items = Array.from({ length: 16 }, (_, offset) => ({
+    const items = Array.from({ length: Math.min(HUMAN_PAGE_LIMIT, HUMAN_RETAINED - page * HUMAN_PAGE_LIMIT) }, (_, offset) => ({
       thread_id: "remote-thread", message_id: `question-${page}-${offset}`,
       excerpt: `Remote question ${page}-${offset}`, text_answer: true,
     }));
@@ -176,7 +177,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     const admitted = new Promise<void>(resolve => { admit = resolve; });
     let release!: (value: typeof reply) => void;
     const response = new Promise<typeof reply>(resolve => { release = resolve; });
-    return [cursor, { admitted, admit, response, release: () => release(reply) }] as const;
+    return [cursor, { admitted, admit, response, release: () => release(reply), witness: items[items.length - 1]!.excerpt }] as const;
   }));
   const request: EnrolledRequest = async (path, body, signal) => {
     if (path === "owner") return { owner: endpoint };
@@ -198,7 +199,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
   const lowerBoundName = (n: number) => {
     const action = t("sidebar.collapseGroup", { name: label });
-    const questions = t("sidebar.ownQuestions", { n: String(n) });
+    const questions = t("sidebar.ownQuestions", { n: n.toLocaleString("en") });
     return `${action}, ${t("org.bandCountMinimum", { value: questions })}`;
   };
   try {
@@ -206,8 +207,8 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     for (const [cursor, page] of pages) {
       const trigger = button(cursor === undefined ? t("sidebar.expandGroup", { name: label }) : "Show more");
       expect(trigger).toBeDefined();
-      const count = cursor === undefined ? 16 : (Number(cursor.slice(5)) + 1) * 16;
-      const publication = domPublication(host, () => button(lowerBoundName(count)) !== undefined);
+      const publication = domPublication(host, () => [...host.querySelectorAll("button")]
+        .some(row => buttonAccessibleName(row).endsWith(` ${page.witness}`)));
       try {
         await act(async () => { trigger!.click(); });
         await page.admitted;
@@ -215,7 +216,11 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
         await publication.promise;
       } finally { publication.dispose(); }
     }
-    expect(button(lowerBoundName(128))).toBeDefined();
+    const fold = button(lowerBoundName(HUMAN_RETAINED));
+    expect(fold).toBeDefined();
+    expect(fold?.textContent).toContain(`${HUMAN_RETAINED.toLocaleString("en", {
+      notation: HUMAN_RETAINED >= 1_000 ? "compact" : "standard", maximumFractionDigits: 1, roundingMode: "floor",
+    })}+`);
     expect(button("Show more")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
