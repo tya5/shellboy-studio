@@ -137,10 +137,10 @@ try {
           const compact = locale === 'ja' ? '1.2万' : '12.3K';
           assert(state.storage.includes(compact) && state.storage.includes('256'));
           assert.equal(state.storageFull, '12,345');
-          assert(state.paged.includes(`${compact}+`) && state.capped.includes(compact) && !state.capped.includes('+'));
+          assert(state.paged && !/\d/.test(state.paged));
+          assert(state.capped.includes(compact) && !state.capped.includes('+'));
           const { nodes } = await call('Accessibility.getFullAXTree', {});
           const names = nodes.filter(node => node.role?.value === 'button').map(node => node.name?.value?.replace(/\s/g, ''));
-          assert(names.includes(locale === 'ja' ? '残り12,345+件を表示' : 'Show12,345+more'), `${name} ${locale}: paged button must speak the full lower bound`);
           assert(names.includes(locale === 'ja' ? '残り12,345件を表示' : 'Show12,345more'), `${name} ${locale}: drill-in button must speak the full count`);
         }
       }

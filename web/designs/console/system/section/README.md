@@ -23,4 +23,4 @@ Heading counts always use a reserved `CountValue` lane. In typed list rows, the 
 
 Use valuePlacement: "secondary" when a list row always owns a secondary status lane. Declare it even before the status has arrived; the lane stays one line and preserves the full caption as a tooltip.
 
-Storage line-two totals and both continuation labels use the shared count renderer inside the existing translated phrase. Supply a `CountFact` for a known amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.
+Storage line-two totals and both continuation labels use the shared count renderer inside the existing translated phrase. Supply an `ExactCountFact` for a known continuation amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.

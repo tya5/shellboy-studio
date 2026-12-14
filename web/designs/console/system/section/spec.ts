@@ -1,4 +1,4 @@
-import type { CountFact } from "../components/StableValue";
+import type { CountFact, ExactCountFact } from "../components/StableValue";
 import type { AnalyticsCell } from "./analytics-table";
 import type { CompositionPart } from "../components/CompositionBar";
 import type { ExecutionFacts } from "../components/WorkElementRow";
@@ -17,7 +17,7 @@ import type { IconRole } from "../components/Icon";
 
 export type Count = { readonly kind: "exact" | "lower-bound"; readonly n: number };
 export type SectionState = "ready" | "loading" | "partial" | "empty" | "failed" | "stale" | "sign-in-needed" | "unavailable" | "retained-unavailable";
-export type ContinuationSpec = { readonly hidden: CountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
+export type ContinuationSpec = { readonly hidden: ExactCountFact | "unknown"; readonly owner?: string; readonly open: () => void; readonly pending?: boolean; readonly retry?: boolean; readonly blocked?: "busy" | "unavailable" };
 type Invoke = { readonly run: (opener: HTMLElement | null) => void; readonly href?: never } | { readonly run?: never; readonly href: string };
 export type IconActionSpec = { readonly kind: "icon"; readonly icon: IconRole; readonly label: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly run: (opener?: HTMLButtonElement) => void };
 type SwitchSpec = { readonly kind: "switch"; readonly on: boolean; readonly label: string; readonly describedBy?: string; readonly disabled?: boolean; readonly disabledReason?: string; readonly change: (on: boolean) => void };

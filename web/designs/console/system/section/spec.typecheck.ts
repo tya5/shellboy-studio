@@ -1,3 +1,4 @@
+import { countFact } from "../components/StableValue";
 import type { VNode } from "preact";
 import type { ThreadPart } from "../../screens/inspector-layout";
 import type { ListRowSpec, MetricRowSpec, SectionSpec } from "./spec";
@@ -59,3 +60,6 @@ row({ ...execution, value: { kind: "thread-status", state: "idle" } });
 row({ ...list, line2: { left: { kind: "storage-total", count: 3, bytes: 0 } } });
 // @ts-expect-error A known continuation needs a count fact, not a bare number.
 accepts({ ...ready, more: { hidden: 3, open() {} } });
+
+// @ts-expect-error A lower bound cannot authorize a numbered continuation.
+accepts({ ...ready, more: { hidden: countFact(3, false), open() {} } });

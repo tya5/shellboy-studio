@@ -97,7 +97,7 @@ Object.assign(window, {
         <StudioStorageView view={{ state: initStudioStorage(), t: local, totals: large ? { reports: total, rescue: total, logs: total, guides: total } : null }}
           onIntent={noop} returnFocus={() => null} />
         <Section t={local} subject="paged" spec={{ title: "Paged outputs", state: "ready", rows: [row],
-          more: { hidden: large ? countFact(12_345, false) : "unknown", open: noop } }} />
+          more: { hidden: "unknown", open: noop } }} />
         <SectionPages><Section t={local} subject="preview" spec={{ title: "Output preview", state: "ready", rows: [row],
           count: large ? countFact(12_346) : undefined }} /></SectionPages>
       </SectionLanguage.Provider>

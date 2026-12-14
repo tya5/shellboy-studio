@@ -1,12 +1,16 @@
 const countPayload = Symbol("count payload");
 export type CountFact = { readonly [countPayload]: { readonly count: number; readonly exact: boolean } };
 
+export type ExactCountFact = CountFact & { readonly [countPayload]: { readonly exact: true } };
+
+export function countFact(count: number, exact?: true): ExactCountFact;
+export function countFact(count: number, exact: boolean): CountFact;
 export function countFact(count: number, exact = true): CountFact {
   return { [countPayload]: { count, exact } };
 }
 
 /** Continuation needs the exact total, never the lower bound or formatted text. */
-export function hiddenCount(shown: number, known: number, fact?: CountFact): CountFact | undefined {
+export function hiddenCount(shown: number, known: number, fact?: CountFact): ExactCountFact | undefined {
   const value = fact?.[countPayload];
   const hidden = Math.max(known, value?.exact ? value.count : 0) - shown;
   return hidden > 0 ? countFact(hidden) : undefined;
