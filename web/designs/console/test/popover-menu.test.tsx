@@ -34,6 +34,45 @@ it("outside modal dismissal consumes the click and leaves focus alone", async ()
   render(null, host); host.remove(); anchor.remove(); outside.remove();
 });
 
+it("tabs out of a portaled disclosure in trigger order", () => {
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  const next = document.createElement("button");
+  document.body.append(anchor, next, host);
+  const draw = (open: boolean) => render(<Popover open={open} anchor={anchor} onClose={() => draw(false)} focusOnOpen>
+    <a href="#/setup">Setup</a>
+  </Popover>, host);
+  for (const [shiftKey, destination] of [[false, next], [true, anchor]] as const) {
+    act(() => draw(true));
+    const link = host.querySelector("a")!;
+    expect(document.activeElement).toBe(link);
+    act(() => { link.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true })); });
+    expect(host.querySelector("a")).toBeNull();
+    expect(document.activeElement).toBe(destination);
+  }
+  act(() => render(null, host));
+  anchor.remove(); next.remove(); host.remove();
+});
+
+it("hands focus to the surviving action after the focused popup action is removed", () => {
+  const host = document.createElement("div");
+  const anchor = document.createElement("button");
+  document.body.append(anchor, host);
+  const draw = (refused: boolean) => render(<Popover open anchor={anchor} onClose={() => {}} focusOnOpen>
+    <a href="#/setup">Setup</a>{refused && <a href="#/releases">Release notes</a>}
+  </Popover>, host);
+  act(() => draw(true));
+  const setup = host.querySelector('a[href="#/setup"]')!;
+  const notes = host.querySelector('a[href="#/releases"]')!;
+  notes.focus();
+  expect(document.activeElement).toBe(notes);
+  act(() => draw(false));
+  expect(notes.isConnected).toBe(false);
+  expect(document.activeElement).toBe(setup);
+  act(() => render(null, host));
+  anchor.remove(); host.remove();
+});
+
 it("pointer-opened menu focuses its panel; keyboard navigation clamps, jumps, typeaheads, returns focus", async () => {
   const host = document.createElement("div");
   const anchor = document.createElement("button");
