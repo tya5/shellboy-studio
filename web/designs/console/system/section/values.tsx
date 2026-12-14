@@ -66,6 +66,7 @@ export function formatProperty(value: PropertyValue, t: Translate, language: str
     case "path": return <code>{displayPath(value.path, value.home)}</code>;
     case "command": return <code>{value.command}</code>;
     case "cron": return <code>{value.expression} ({t("schedule.zone")})</code>;
+    case "count-phrase": return <CountPhrase locale={language} pattern={value.pattern} facts={value.facts} />;
     case "scope": return value.name;
     case "guide-config-owned": return t("guide.configOwned");
     case "boolean": case "definition-state": return t((value.kind === "boolean" ? value.on : value.enabled) ? "schedule.on" : "schedule.off");

@@ -54,17 +54,18 @@ function LineCard({ t, language, lane, name, parentName, now, picked, onPick }: 
   </LaneTinted>;
 }
 
-function RewindFactsView({ t, facts, lane, ordinal, at }: { t: Translate; facts: RewindFacts; lane: string; ordinal: number | undefined; at: NodeExcerpt | undefined }) {
+function RewindFactsView({ t, language, facts, lane, ordinal, at }: { t: Translate; language: string; facts: RewindFacts; lane: string; ordinal: number | undefined; at: NodeExcerpt | undefined }) {
   const property = (id: string, label: string, name: string): PropertyRowSpec => ({ family: "property", id, label, value: { kind: "scope", name } });
+  const countRow = (id: string, label: string, pattern: string, facts: Extract<PropertyRowSpec["value"], {kind: "count-phrase"}>["facts"]): PropertyRowSpec => ({ family: "property", id, label, value: { kind: "count-phrase", pattern, facts } });
   const rows = [
-    ...(facts.removedNodes !== undefined ? [property("leaves", t("branches.leaves"), t("branches.leavesValue", { nodes: facts.removedNodes, turns: facts.removedTurns ?? 0, lane }))] : []),
+    ...(facts.removedNodes !== undefined ? [countRow("leaves", t("branches.leaves"), t("branches.leavesValue", { lane }), { nodes: countFact(facts.removedNodes), turns: countFact(facts.removedTurns ?? 0) })] : []),
     ...(ordinal !== undefined ? [property("ends", t("branches.endsAt"), `#${ordinal + 1}${at?.excerpt ? ` “${plainExcerpt(at.excerpt)}”` : ""}`)] : []),
     property("kept", t("branches.keptAs"), t("branches.keptAsValue")),
-    property("shells", t("branches.notUndoneKey"), t("branches.notUndoneValue", { n: facts.shells.count })),
-    property("other", t("branches.alsoKey"), t("branches.alsoValue", { children: facts.children.count, replies: facts.pendingReplies.count, attachments: facts.attachmentsRemoved })),
+    countRow("shells", t("branches.notUndoneKey"), t("branches.notUndoneValue"), { n: countFact(facts.shells.count) }),
+    countRow("other", t("branches.alsoKey"), t("branches.alsoValue"), { children: countFact(facts.children.count), replies: countFact(facts.pendingReplies.count), attachments: countFact(facts.attachmentsRemoved) }),
   ];
   return <>
-    <Section t={t} subject="rewind-facts" spec={{ title: t("branches.rewindConfirm", { lane }), state: "ready", rows }} />
+    <Section t={t} language={language} subject="rewind-facts" spec={{ title: t("branches.rewindConfirm", { lane }), state: "ready", rows }} />
     {facts.shells.items.length > 0 && <ul>{facts.shells.items.map((command, index) => <li key={index}><code>{command}</code></li>)}</ul>}
     {facts.shells.truncated || facts.children.truncated || facts.pendingReplies.truncated ? <p class="muted caption">{t("branches.truncated")}</p> : null}
     {facts.intoSummary ? <p class="muted caption">{t("branches.intoSummary")}</p> : null}
@@ -85,7 +86,7 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
   if (previewShown) {
     return <>
       <h3>{t("branches.rewindAsk", { lane, n: ordinal !== undefined ? ordinal + 1 : "?" })}</h3>
-      <RewindFactsView t={t} facts={rewind.facts} lane={lane} ordinal={ordinal} at={at} />
+      <RewindFactsView t={t} language={model.lang.value} facts={rewind.facts} lane={lane} ordinal={ordinal} at={at} />
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
