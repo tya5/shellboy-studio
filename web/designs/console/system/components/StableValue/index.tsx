@@ -55,9 +55,9 @@ function countSpelling(fact: CountFact | undefined, locale: string) {
   return { full, text };
 }
 
-export function CountValue({ fact, className, locale = "en", caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
+export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean }) {
   const { text: numeral } = countSpelling(fact, locale);
-  const text = numeral === undefined ? undefined : caption?.(numeral) ?? numeral;
+  const text = numeral === undefined || numeralOnly ? numeral : caption?.(numeral) ?? numeral;
   const description = describeCount(fact, locale, caption);
   return <span class={className} data-stable-value="count" title={description}
     role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{text}</span>;

@@ -37,3 +37,5 @@ accessible text and tooltip; reserve width for the widest supported compact
 form. Compact badge caps and rail rendering are separate contracts.
 
 CountPhrase uses the same count spelling in translated prose. Leave the count placeholders in the pattern and pass facts separately. Use CountValue, not prose, for fixed geometry.
+
+Use `numeralOnly` for a slot that already labels its count with a semantic icon. The translated caption still names the fact and appears in the tooltip.

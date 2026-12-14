@@ -83,13 +83,13 @@ Object.assign(window, {
     if (expected) await fitted(tabs, expected);
     return { ...sample(), immediate };
   },
-  otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en") => {
+  otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en", live = false) => {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
     const local = translator(locale);
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
       status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: Math.min(n, 999) * 1234567 } : undefined };
-    render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
+    render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "570px" }}>
       <div data-case="section"><Section t={t} language={locale} subject="fixture" spec={{ title: "A constrained owner heading with a deliberately long Thread name", state: "ready", count: fact,
         headingAction: { kind: "icon", icon: "action.refresh", compact: true, label: "Refresh", run: noop }, rows: [{ family: "list", id: "fact", title: "Row title", mark: { kind: "icon", icon: "panel.work" },
           target: { kind: "none" }, value: wideStatus ? { kind: "thread-status", state: "running" } : undefined,
@@ -107,14 +107,18 @@ Object.assign(window, {
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
       <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
       <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
-      <div data-case="work-heading"><details class="step step-group"><WorkGroupHeading t={local} locale={locale} status={{ running: true, label: local("status.running") }} counts={(["tools.count", "work.summary.reasoning", "work.summary.notification", "work.summary.interrupted", "work.summary.notShown"] as const).map(key => ({ fact, caption: n => local(key, { n }) }))} /></details></div>
+      <div data-case="work-heading"><details class="step step-group"><WorkGroupHeading t={local} locale={locale} status={{ running: true, label: local("status.running") }} counts={([
+        ["work.tool", live ? "tools.countOne" : "tools.count"], ["work.reasoning", "work.summary.reasoning"],
+        ["work.notification", live ? "work.summary.notificationOne" : "work.summary.notification"],
+        ["work.interruption", "work.summary.interrupted"], ["work.unsupported", "work.summary.notShown"],
+      ] as const).map(([icon, key], i) => ({ icon, fact: live ? i === 0 || i === 2 ? countFact(1) : undefined : fact, caption: n => local(key, { n }) }))} /></details></div>
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
       band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
-      'work-heading': ['summary', 'summary > .i', '.work-heading-counts > :nth-child(2)', '.work-heading-state', '.work-heading-state > *'],
+      'work-heading': ['summary', 'summary > .i', ...Array.from({ length: 5 }, (_, i) => `.work-heading-count:nth-child(${i + 1})`), '.work-heading-state', '.work-heading-state > *'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
@@ -125,6 +129,7 @@ Object.assign(window, {
       return [name, node ? countText(node) : null];
     }));
     const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(node => ({ ...countText(node), full: node.getAttribute("title") }));
-    return { boxes, badges, counts, foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
+    const workLines = new Set(Array.from(root.querySelectorAll(".work-heading-count"), node => node.getBoundingClientRect().top)).size;
+    return { boxes, badges, counts, workLines, workName: root.querySelector("[data-work-heading]")?.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });

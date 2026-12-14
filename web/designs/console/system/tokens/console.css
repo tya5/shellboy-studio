@@ -178,6 +178,7 @@
   --size-stable-count: 36px;
   /* Non-badge count lane, including the widest supported localized compact numeral and lower-bound suffix. */
   --size-stable-numeral: 64px;
+  --size-work-heading-count: calc(var(--size-stable-numeral) + var(--size-icon-small) + var(--space-2));
   /* Reserved width for a short status caption. */
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */
