@@ -31,6 +31,12 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     const frame = event.frame;
     if (frame.t === "resync" || (frame.t === "changed" && frame.thread_ids.includes(thread.threadId))) changed.value++;
   });
+  const publish = (scope: string, marks: ReadonlyMap<string, number>) => {
+    const prior = published.peek();
+    if ((!prior && marks.size === 0) || (prior?.scope === scope && prior.marks.size === marks.size
+      && [...marks].every(([id, count]) => prior.marks.get(id) === count))) return;
+    published.value = { scope, marks };
+  };
   const stop = effect(() => {
     const request = demand.value;
     const thread = handle.peek(), key = scope.peek();
@@ -43,7 +49,7 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
       const count = prior.marks.get(id);
       if (count !== undefined) keep.set(id, count);
     }
-    published.value = { scope: key, marks: keep };
+    publish(key, keep);
     const cancel = new Cancel();
     untracked(async () => {
       const marks = new Map(keep);
@@ -55,7 +61,7 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
         for (const node of nodes) marks.delete(node);
         for (const [node, count] of out.value) marks.set(node, count);
       }
-      published.value = { scope: key, marks };
+      publish(key, marks);
     });
     return () => cancel.cancel();
   });
