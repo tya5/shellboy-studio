@@ -48,10 +48,10 @@ The planner runs on every accepted cut and on every published-text change. The p
 handoff release in `ui-core/src/window.ts` uses the same test
 (`replyCommitted`); it is the only release. Newer placements, attempt-end
 receipts and the reader's scroll position never remove or hide a Writing row.
-The one other exit is owner loss: the reader ends with its owner lifetime, the
-handoff ledger keeps the published text of every keyed reply
-(`Handoff.discard`), and the new owner's reader admits that reply again when
-the new owner places it, until the same node is committed in its cut. Only
-the last view releasing the ledger (`Handoff.close`) drops that text. Turn
+Owner loss is not an exit either: the paused reader keeps its displayed cut
+and held Writing rows, the handoff ledger keeps the published text of every
+keyed reply (`Handoff.discard`), and the new owner's cut carries each held
+slot until the same node is committed in it. Only the last view releasing the
+ledger (`Handoff.close`) drops that text. Turn
 progress belongs to `ConversationStatusView` and the tool-group summary, never
 to a row in the scroll content.
