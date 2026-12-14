@@ -220,11 +220,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
         await publication.promise;
       } finally { publication.dispose(); }
     }
-    const fold = button(lowerBoundName(HUMAN_RETAINED));
-    expect(fold).toBeDefined();
-    const compact = { notation: "compact", maximumFractionDigits: 1, roundingMode: "floor" } as const;
-    const numeral = HUMAN_RETAINED.toLocaleString("en", HUMAN_RETAINED >= 1_000 ? compact : undefined);
-    expect(fold?.textContent).toContain(`${numeral}+`);
+    expect(button(lowerBoundName(HUMAN_RETAINED))).toBeDefined();
     expect(button("Show more")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });

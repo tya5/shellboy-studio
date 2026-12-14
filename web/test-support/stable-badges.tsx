@@ -1,6 +1,7 @@
 import { countFact } from "../designs/console/system/components/StableValue";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
+import { HUMAN_RETAINED } from "../data/src/human-inbox";
 import type { ShellboyData } from "../data/src";
 import { ConversationHeader } from "../designs/console/system/components/ConversationHeader";
 import { FilterMenu } from "../designs/console/system/components/FilterMenu";
@@ -67,6 +68,7 @@ async function fitted(tabs: Element, expected: string) {
 }
 
 Object.assign(window, {
+  enrolledRetention: HUMAN_RETAINED,
   badgeVariant: async (value?: number | `${number}+`, width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
     const count = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     render(<main style={{ container: "app / inline-size", padding: "16px" }}>

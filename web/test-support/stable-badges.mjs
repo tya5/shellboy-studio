@@ -47,6 +47,9 @@ try {
     } finally { clearTimeout(watchdog); onLoad = undefined; }
     const variant = (value, width, expected) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)},"work",${JSON.stringify(expected) ?? 'undefined'})`);
     if (!captureOnly) {
+      const retained = await evaluate('otherSlots(`${enrolledRetention}+`)');
+      assert(retained.band.count.fits && retained.band.count.text.trimEnd().endsWith('+'),
+        `${name}: the rendered band count at enrolled retention must show its lower-bound marker`);
       for (const [width, mode] of [[500, 'all'], [330, 'active'], [176, 'icons']]) {
         const absent = await variant(undefined, width, mode);
         modes.add(absent.mode);
