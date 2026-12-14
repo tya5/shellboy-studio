@@ -1733,3 +1733,65 @@ it('shows the first delta after an accepted placement with no further History re
    expect(host.querySelectorAll(`.conversation-row[data-node="${reply}"]`)).toHaveLength(1);
  } finally { placed.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
+
+it('keeps a painted reply longer than its saved prefix until the same-ID body hydration completes', async () => {
+ const thread = 't', reply = 'reply';
+ type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window' && call.command !== 'history.read', configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
+ const prefix = 'P'.repeat(64), full = `${prefix} LIVE_TAIL`;
+ // Answer every History read from the current owner state; the read sequence is the reader's choice.
+ let state: { revision: number; items: HistoryItem[]; live: boolean } = { revision: 1, items: [input], live: true };
+ let serving = true;
+ const serve = (ranged: boolean) => void f.t.request('history.window', call => {
+   const args = call.args as WindowArgs;
+   return args.thread_id === thread && args.items === true && (args.expect_node_id !== undefined) === ranged;
+ }).then(call => {
+   if (!serving) return;
+   const args = call.args as WindowArgs;
+   f.t.ok(call.id, { thread_id: thread, total: state.items.length, revision: state.revision,
+     items: ranged ? state.items.slice(args.ordinal!) : state.items,
+     placement: { instance_id: 'i1', read_sequence: state.revision, ...(state.live && !ranged ? { live: { reply_id: reply, position: { ordinal: 1, revision: state.revision } } } : {}) } });
+   serve(ranged);
+ });
+ serve(false); serve(true);
+ const row = () => host.querySelector(`.conversation-row[data-node="${reply}"]`);
+ const writing = () => [...(row()?.querySelectorAll('.message-sender small') ?? [])].some(node => node.textContent?.trim() === 'Writing');
+ const text = () => row()?.querySelector('.message-markdown')?.textContent ?? '';
+ const held = () => f.model.handle.peek()!.handoff.peek().some(record => record.replyId === reply);
+ try {
+   const placed = domPublication(host, () => writing() && text().includes('LIVE_TAIL'));
+   try {
+     await act(async () => {
+       f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+       f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(1), reply_id: reply, gap: false, deltas: [{ offset: 0, reasoning: false, text: full }] });
+     });
+     await placed.promise;
+   } finally { placed.dispose(); }
+   const painted = row();
+   // The saved node arrives as a prefix; its body read is held.
+   const body = f.t.request('history.read', call => requestedHistoryNode(call) === reply);
+   await act(async () => {
+     state = { revision: 2, live: false, items: [input, { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 },
+       items: [{ kind: 'text', item_identity: 'answer', text: prefix, text_complete: false }] }] };
+     f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+   });
+   const call = await body;
+   expect(row()).toBe(painted);
+   expect(writing()).toBe(true);
+   expect(text()).toContain('LIVE_TAIL');
+   expect(held()).toBe(true);
+   const replaced = domPublication(host, () => !writing() && text().includes('LIVE_TAIL'));
+   try {
+     await act(async () => { f.t.ok(call.id, { node_id: reply, kind: 'assistant_response', text: full }); });
+     await replaced.promise;
+   } finally { replaced.dispose(); }
+   expect(row()).toBe(painted);
+   expect(held()).toBe(false);
+ } finally { serving = false; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});

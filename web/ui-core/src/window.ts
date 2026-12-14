@@ -40,6 +40,12 @@ export interface WindowOptions {
   setTimer: (fn: () => void, ms: number) => () => void;
 }
 
+function sameReplyRows(a: readonly PlannedReplyRow[] | undefined, b: readonly PlannedReplyRow[] | undefined): boolean {
+  if (a === b) return true;
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false;
+  return (a ?? []).every((row, index) => row.nodeId === b![index]!.nodeId && row.ordinal === b![index]!.ordinal && row.writing === b![index]!.writing);
+}
+
 export interface WindowAcceptedSnapshot {
   readonly displayPlan?: ConversationDisplayPlan;
   readonly ownerPlacement?: boolean;
@@ -595,14 +601,16 @@ export class ConversationWindow {
     const capability=this.acceptedView.currentCapability;
     if(this.disposed||this.ownerNeedsCut||!this.acceptedView.isCurrent(ref))return false;
     const prior=this.acceptedInput;
-    if (prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
-    // Published text can admit a reply the accepted placement already names; plan before composing.
+    // Published text or a completed body hydration can change membership; plan before composing.
     const planned = this.planReplies(ref, ref.rows, ref.heldReplies, ref.replyRows?.find(row => row.writing)?.nodeId, ref.promotedReply);
+    const sameMembership = sameReplyRows(planned.replyRows, ref.replyRows) && sameReplyRows(planned.heldReplies, ref.heldReplies)
+      && planned.promotedReply === ref.promotedReply;
+    if (sameMembership && prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
     const input=this.captureConversationInput(planned);
-    if(prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
+    if(sameMembership&&prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
     const generation=this.nextAcceptedGeneration();
     const old = prior?.ref === ref ? prior.identity : undefined;
-    const retained = old && old.rows === input.identity.rows && old.revision === input.identity.revision
+    const retained = sameMembership && old && old.rows === input.identity.rows && old.revision === input.identity.revision
       && old.scope === input.identity.scope && old.current === input.identity.current
       && (!ref.ownerPlacement || old.records === input.identity.records)
       ? ref.displayPlan : undefined;
@@ -655,7 +663,7 @@ export class ConversationWindow {
         if (replacement) binding.handle.commitHandoffReplacement();
         if (snapshot.ownerPlacement) {
           for (const record of binding.handle.handoff.peek()) {
-            if (record.replyId && replyCommitted(snapshot.rows, record.replyId)) {
+            if (record.replyId && replyCommitted(snapshot.rows, record.replyId, this.hydrated)) {
               binding.handle.releaseAcceptedHandoff(record.attemptId);
             }
           }
@@ -723,8 +731,15 @@ export class ConversationWindow {
       selection.rows, prior.heldReplies, presented, promoted);
   }
 
+  /** Tracked read: a completed same-ID body hydration re-runs the composition that planned the tail. */
+  private readonly hydrated = (nodeId: string): boolean => {
+    const body = this.bodies.get(nodeId);
+    return body?.text !== undefined && !body.loading && body.error === undefined && body.continuation === undefined;
+  };
+
   /**
-   * The one reply-membership step for both an accepted cut and a published-text change: the
+   * The one reply-membership step for an accepted cut, a published-text change and a completed
+   * same-ID body hydration: the
    * accepted placement facts on `snapshot` meet the handoff text held now.
    */
   private planReplies(snapshot: WindowAcceptedSnapshot, rows: readonly HistoryItem[], held: WindowAcceptedSnapshot['heldReplies'],
@@ -732,7 +747,7 @@ export class ConversationWindow {
     const receipt = snapshot.placement?.terminal;
     const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
     const membership = planReplyRows({ ...snapshot, rows }, { saved: snapshot.savedReply, live: snapshot.observedReply, admitted,
-      held, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined });
+      held, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined, hydrated: this.hydrated });
     return { ...snapshot, replyRows: membership.rows, heldReplies: membership.held, promotedReply: membership.saved ?? promoted };
   }
 
