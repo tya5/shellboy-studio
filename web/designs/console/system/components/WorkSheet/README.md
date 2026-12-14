@@ -34,7 +34,7 @@ Styles: style.css in this directory
 
 Long-content variant: keep the title and Close control in the fixed header and constrain scrolling to the single body. Do not put a second independently scrolling list inside the dialog body.
 
-Conversation panel placement: when the sheet body directly contains the Conversation right panel (`data-phone-panel`), the sheet can use the full viewport width and owns the `space-12` inline perimeter. The embedded panel drops its dock inset and divider so the six touch tabs fit in one row without shrinking their targets. Do not use this placement for unrelated modal flows or change their default perimeter.
+Conversation panel placement: when the sheet body directly contains the Conversation right panel (`data-phone-panel`), the sheet can use the full viewport width and owns the `space-12` inline perimeter. The embedded panel drops its dock inset and divider so the six touch tabs fit in one row without shrinking their targets. Do not use this placement for unrelated modal flows or change their default perimeter. On narrow touch viewports (under 900px with a coarse primary pointer), anchor this sheet to the viewport bottom at the shared `80dvh` maximum regardless of which tab is active. Include the bottom safe area inside that height; the existing body remains the only scrollport. Compact desktop and other sheets retain their existing placement.
 
 Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
