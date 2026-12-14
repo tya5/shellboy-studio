@@ -610,6 +610,29 @@ describe("AppModel over the fake transport", () => {
     expect(model.recovery.value?.retry).toMatchObject({ target: { runId: "run-2" } });
   });
 
+  it("the owning tab keeps recovery while the execution image is unknown and renews the demand on a new session", async () => {
+    const capabilities = ["history.window", "events.thread_execution"];
+    const { model, t, db } = await fixtureModel({ capabilities });
+    try {
+      model.openThread("broken");
+      await settle(t, db);
+      const selects = () => t.sent.filter(frame => frame.t === "execution_select");
+      const select = selects().at(-1);
+      if (select?.t !== "execution_select" || select.thread_id !== "broken") throw new Error("missing selected demand");
+      t.push({ t: "execution", selection: select.selection, execution: { thread_id: "broken", run_id: "run-2", turn_id: "turn-2", recovering: true } });
+      expect(model.recovery.value?.retry).toEqual({ target: { ownerId: "i1", runId: "run-2" } });
+      t.push({ t: "resync" });
+      expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryChecking" });
+      await settle(t, db);
+      t.drop();
+      expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryDisconnected" });
+      t.open();
+      t.push({ t: "hello", bridge_version: "0.0.1", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
+      expect(selects().at(-1)).toEqual({ t: "execution_select", selection: select.selection + 1, thread_id: "broken" });
+      expect(model.recovery.value?.retry).toEqual({ reason: "recovery.retryChecking" });
+    } finally { model.dispose(); model.data.stop(); }
+  });
+
   it("switching Threads keeps only passive hints for the cold work snapshot", async () => {
     const { model, t, db } = await fixtureModel();
     const workReads = (thread: string) => t.calls("status").filter(call => (call.args as { thread_id?: string }).thread_id === thread).length;
