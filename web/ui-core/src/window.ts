@@ -596,7 +596,9 @@ export class ConversationWindow {
     if(this.disposed||this.ownerNeedsCut||!this.acceptedView.isCurrent(ref))return false;
     const prior=this.acceptedInput;
     if (prior?.ref === ref && identify && conversationIdentityEqual(prior.identity, identify())) return true;
-    const input=this.captureConversationInput(ref);
+    // Published text can admit a reply the accepted placement already names; plan before composing.
+    const planned = this.planReplies(ref, ref.rows, ref.heldReplies, ref.replyRows?.find(row => row.writing)?.nodeId, ref.promotedReply);
+    const input=this.captureConversationInput(planned);
     if(prior?.ref===ref&&conversationIdentityEqual(prior.identity,input.identity))return true;
     const generation=this.nextAcceptedGeneration();
     const old = prior?.ref === ref ? prior.identity : undefined;
@@ -604,7 +606,7 @@ export class ConversationWindow {
       && old.scope === input.identity.scope && old.current === input.identity.current
       && (!ref.ownerPlacement || old.records === input.identity.records)
       ? ref.displayPlan : undefined;
-    const staged=this.prepareCaptured({...ref,generation},capability,input,'bump',false,retained);
+    const staged=this.prepareCaptured({...planned,generation},capability,input,'bump',false,retained);
     if(!staged||!this.acceptedView.isCurrent(ref)||capability!==this.acceptedView.currentCapability)return false;
     return staged ? this.commitAccepted(staged) : false;
   }
@@ -713,16 +715,25 @@ export class ConversationWindow {
     const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
       ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
     const selectedTail = coversSelectedTail(selection);
-    const receipt = placement?.terminal;
     // The terminal query can still name an older reply than the one presented.
     const presented = sameOwner ? prior.replyRows?.find(row => row.writing)?.nodeId : undefined;
-    const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
-    const membership = planReplyRows({ ...selection, selectedTail }, { saved: savedReply, live: observedReply, admitted,
-      held: prior.heldReplies, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined });
     const changeCursor = page?.change_cursor ?? (sameSelection ? prior.changeCursor : undefined);
-    const promotedReply = membership.saved ?? (sameSelection && selection.rows.some(row => row.node_id === prior.promotedReply)
-      ? prior.promotedReply : undefined);
-    return { ...selection, changeCursor, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows: membership.rows, heldReplies: membership.held, selectedTail, promotedReply, disposed: false };
+    const promoted = sameSelection && selection.rows.some(row => row.node_id === prior.promotedReply) ? prior.promotedReply : undefined;
+    return this.planReplies({ ...selection, changeCursor, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, selectedTail, disposed: false },
+      selection.rows, prior.heldReplies, presented, promoted);
+  }
+
+  /**
+   * The one reply-membership step for both an accepted cut and a published-text change: the
+   * accepted placement facts on `snapshot` meet the handoff text held now.
+   */
+  private planReplies(snapshot: WindowAcceptedSnapshot, rows: readonly HistoryItem[], held: WindowAcceptedSnapshot['heldReplies'],
+    presented: string | undefined, promoted: string | undefined): WindowAcceptedSnapshot {
+    const receipt = snapshot.placement?.terminal;
+    const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
+    const membership = planReplyRows({ ...snapshot, rows }, { saved: snapshot.savedReply, live: snapshot.observedReply, admitted,
+      held, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined });
+    return { ...snapshot, replyRows: membership.rows, heldReplies: membership.held, promotedReply: membership.saved ?? promoted };
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {

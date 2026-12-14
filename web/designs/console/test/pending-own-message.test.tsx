@@ -1697,3 +1697,39 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
  } finally { serving = false; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
+
+it('shows the first delta after an accepted placement with no further History read', async () => {
+ const thread = 't', reply = 'reply';
+ type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
+ const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
+   ownerResponds: call => call.command !== 'history.window', configure(db) {
+     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+   } });
+ const host = document.createElement('div'); document.body.append(host);
+ const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
+ const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
+ const read = f.t.request('history.window', call => {
+   const args = call.args as WindowArgs;
+   return args.thread_id === thread && args.items === true && args.include_placement === true && args.expect_node_id === undefined;
+ });
+ const placed = signalArrival(() => f.model.longReader.value?.acceptedView.current.observedReply?.reply_id === reply ? true : undefined);
+ const writingRow = () => host.querySelector(`.conversation-row[data-node="${reply}"]`);
+ try {
+   await act(async () => {
+     f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
+     f.t.ok((await read).id, { thread_id: thread, total: 1, revision: 1, items: [input],
+       placement: { instance_id: 'i1', read_sequence: 1, live: { reply_id: reply, position: { ordinal: 1, revision: 1 } } } });
+     await placed.promise;
+   });
+   expect(writingRow()).toBeNull();
+   // No later History read is answered: the delta alone must admit the placed reply.
+   const shown = domPublication(host, () => !!writingRow()?.textContent?.includes('first words'));
+   try {
+     await act(async () => {
+       f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(1), reply_id: reply, gap: false, deltas: [{ offset: 0, reasoning: false, text: 'first words' }] });
+     });
+     await shown.promise;
+   } finally { shown.dispose(); }
+   expect(host.querySelectorAll(`.conversation-row[data-node="${reply}"]`)).toHaveLength(1);
+ } finally { placed.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+});

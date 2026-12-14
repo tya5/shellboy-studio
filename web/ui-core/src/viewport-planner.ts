@@ -29,14 +29,15 @@ export function orderTailEntries<T>(saved: readonly T[], additions: readonly { r
 type ReplyFact = NonNullable<import("../../data/src/protocol").HistoryWindowPlacement["live"]>;
 export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean }>;
 
-type CutRow = { readonly node_id?: string; readonly items?: readonly unknown[] | null; readonly items_unavailable_reason?: string };
+type CutRow = { readonly node_id?: string; readonly items?: readonly { readonly kind: string }[] | null };
 
 /**
- * A reply is committed once its node is in the accepted cut with its content; nothing else
- * settles it. A response-budget omission is a transport downgrade that the retry read fills.
+ * A reply is committed once its node is in the accepted cut with its body (the text the
+ * successor row shows); nothing else settles it. A row whose body is unavailable, for any
+ * reason, never replaces painted text.
  */
 export function replyCommitted(rows: readonly CutRow[], nodeId: string): boolean {
-  return rows.some(row => row.node_id === nodeId && !(row.items == null && row.items_unavailable_reason === "response_budget"));
+  return rows.some(row => row.node_id === nodeId && !!row.items?.some(item => item.kind === "text"));
 }
 
 /**
@@ -44,14 +45,12 @@ export function replyCommitted(rows: readonly CutRow[], nodeId: string): boolean
  * The tail is append / replaceInPlace only: a Writing slot enters when Core places a reply whose
  * text has been published, and it leaves only when the same node is committed in the cut, whose
  * row then takes the same key. Newer placements, receipts and the reader's scroll position
- * neither remove nor hide it. `held` carries every uncommitted Writing slot, shown or not, into
- * the next cut; `rows` are the slots this cut covers.
+ * neither remove nor hide it. `held` carries every uncommitted Writing slot into the next cut;
+ * `rows` are those slots plus the unread placement shell this range covers.
  */
 export function planReplyRows(cut: {
   readonly rows: readonly CutRow[];
   readonly range: Readonly<{ first: number; last: number }> | undefined;
-  readonly total: number;
-  readonly selectedTail: boolean;
   readonly revision: number | undefined;
 }, facts: {
   readonly saved?: ReplyFact;
@@ -67,24 +66,25 @@ export function planReplyRows(cut: {
   const committed = (node: string) => replyCommitted(cut.rows, node);
   // Core can reserve predecessors not yet in History. Admit only the reply,
   // not the positions between the saved tail and the reserved ordinal.
-  const covered = (ordinal: number, writing: boolean) => !!cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last
-    || writing && cut.selectedTail && ordinal >= cut.total;
+  const covered = (ordinal: number) => !!cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last;
   const writing = new Map<string, number>();
   for (const row of held) writing.set(row.nodeId, row.ordinal);
   if (live?.reply_id && live.position.revision === cut.revision && (writing.has(live.reply_id) || admitted.has(live.reply_id))) {
     writing.set(live.reply_id, live.position.ordinal);
   }
   const result: PlannedReplyRow[] = [];
+  // The unread placement shell: a saved reply inside this range whose node the cut has not read.
   if (saved?.reply_id && saved.position.revision === cut.revision && !writing.has(saved.reply_id)
-    && !committed(saved.reply_id) && covered(saved.position.ordinal, false)) {
+    && !cut.rows.some(row => row.node_id === saved.reply_id) && covered(saved.position.ordinal)) {
     result.push({ nodeId: saved.reply_id, ordinal: saved.position.ordinal, writing: false });
   }
+  // Writing membership does not depend on the range; the keyed viewport decides what to mount.
   const next: PlannedReplyRow[] = [];
   for (const [nodeId, ordinal] of writing) {
     if (committed(nodeId)) continue;
     const slot = { nodeId, ordinal, writing: true };
     next.push(slot);
-    if (covered(ordinal, true)) result.push(slot);
+    result.push(slot);
   }
   const promoted = [previousNode, live?.position.revision === cut.revision ? live?.reply_id : undefined].find(node => node !== undefined && committed(node));
   return { rows: result, held: next, saved: promoted ?? receiptNode };
