@@ -17,6 +17,11 @@ export function StableValue({ kind, value, className }: { kind: "status" | "elap
   return <span data-stable-value={kind} class={className} title={typeof value === "string" ? value : undefined}>{value}</span>;
 }
 
+/** A localized wall-clock time is a complete value, not an elapsed caption. */
+export function ClockTimeValue({ iso, value }: { iso: string; value: string }) {
+  return <time data-stable-value="clock-time" dateTime={iso}>{value}</time>;
+}
+
 export function CountBadge({ count, className = "count" }: { count?: CountFact; className?: string }) {
   const text = cappedBadgeCount(count);
   return text ? <span class={className} data-count-badge="" title={fullCount(count)}>{text}</span> : null;

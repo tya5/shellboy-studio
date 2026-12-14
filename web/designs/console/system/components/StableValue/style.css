@@ -2,3 +2,4 @@
 [data-stable-value="count"]{inline-size:var(--size-stable-numeral);text-align:end;text-overflow:clip}
 [data-stable-value="status"]{inline-size:var(--size-stable-status)}
 [data-stable-value="elapsed"]{inline-size:var(--size-stable-elapsed);text-align:end}
+[data-stable-value="clock-time"]{inline-size:var(--size-stable-elapsed);min-inline-size:max-content;overflow:visible;text-align:end}
