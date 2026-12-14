@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { CleanupResult } from "../../../data/src";
@@ -107,10 +108,10 @@ function useReviewPort<T>(model: AppModel, read: { value: ReadState<T>; peek(): 
 }
 
 export function StorageCollectionReview({ model, category }: { model: AppModel; category: "raw" | "managed" }) {
-  return <StorageCollectionReviewView category={category} port={useReviewPort(model, model.insights.storage)} publication={model.insights.storage.value} />;
+  return <StorageCollectionReviewView category={category} locale={model.lang.value} port={useReviewPort(model, model.insights.storage)} publication={model.insights.storage.value} />;
 }
 
-export function StorageCollectionReviewView({ port, publication, category }: { port: ReviewPort; publication: ReadState<StorageFacts>; category: "raw" | "managed" }) {
+export function StorageCollectionReviewView({ port, publication, category, locale }: { locale?: string; port: ReviewPort; publication: ReadState<StorageFacts>; category: "raw" | "managed" }) {
   const { session, t, owner, available } = port;
   const { review, attempt, result } = session.state.value;
   const current = { owner, publication };
@@ -131,18 +132,18 @@ export function StorageCollectionReviewView({ port, publication, category }: { p
     {receipt && (!receipt.ok && managed ? <Notice tone="bad"><OwnerDiagnostic t={t} message={receipt.error.message}
       code={"code" in receipt.error ? receipt.error.code : undefined} hint={receipt.error.kind === "owner" ? receipt.error.hint : undefined} /></Notice>
       : !receipt.ok ? <Notice tone="bad">{receipt.error.message}</Notice>
-      : receipt.value.kind === "managed" ? <ManagedCollectionResult t={t} result={receipt.value} />
+      : receipt.value.kind === "managed" ? <ManagedCollectionResult t={t} locale={locale} result={receipt.value} />
       : receipt.value.kind === "raw" ? <p role="status">{t("storage.cleanupCollected", { amount: amount(t, receipt.value.bytes) })}{" "}
-        {t("storage.cleanupRawCount", { count: receipt.value.nodes })}{receipt.value.deferred ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : null)}
+        {<CountPhrase locale={locale} pattern={t("storage.cleanupRawCount")} facts={{ count: countFact(receipt.value.nodes) }} />}{receipt.value.deferred ? ` ${t("storage.reclaimDeferred")}` : ""}</p> : null)}
   </>}</ReviewDisclosure>;
 }
 
-function ManagedCollectionResult({ t, result }: { t: Translate; result: Extract<CleanupResult, { kind: "managed" }> }) {
+function ManagedCollectionResult({ t, result, locale }: { locale?: string; t: Translate; result: Extract<CleanupResult, { kind: "managed" }> }) {
   return <>
-    {result.failures > 0 && <Notice tone="bad" title={t("storage.reclaimFailures", { count: result.failures })}>
+    {result.failures > 0 && <Notice tone="bad" title={<CountPhrase locale={locale} pattern={t("storage.reclaimFailures")} facts={{ count: countFact(result.failures) }} />}>
       {result.refusals.map((reason, index) => <p key={index}>{reason}</p>)}
     </Notice>}
-    <p role="status">{t("storage.cleanupManagedResult", { count: result.deleted })}</p>
+    <p role="status">{<CountPhrase locale={locale} pattern={t("storage.cleanupManagedResult")} facts={{ count: countFact(result.deleted) }} />}</p>
     {result.deferred && <Notice tone="wait">{t("storage.reclaimDeferred")}</Notice>}
     {result.truncated && <Notice tone="wait">{t("storage.reclaimTruncated")}</Notice>}
   </>;

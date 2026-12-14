@@ -33,3 +33,5 @@ Owner sections reuse this disclosure for one owner at a time (#442); do not
 aggregate counts across sections. Each section controls its own disclosure.
 
 The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.
+
+The fold control speaks its action and the full localized count, including lower-bound wording. The shared caption lane fits the supported localized compact caption.

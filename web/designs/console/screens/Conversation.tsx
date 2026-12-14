@@ -1,3 +1,4 @@
+import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
 import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
@@ -58,7 +59,7 @@ import { memo } from "preact/compat";
 import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
-import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, formatCount, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
+import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
 import { useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
@@ -203,17 +204,16 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const active = steps.some(step => step.status === "running");
     const failures = steps.filter(step => step.status === "failed").length;
     const exact = !group.openOlderEdge;
-    const count = (n: number) => formatCount({ count: n, exact })!;
+    const count = (n: number) => n ? countFact(n, exact) : undefined;
     const { tools, reasoning, notifications, interrupted, notShown } = group.heading;
-    const facts = [
-      {n:tools,icon:"work.tool",label:t(exact && tools === 1 ? "tools.countOne" : "tools.count",{n:count(tools)})},
-      {n:reasoning,icon:"work.reasoning",label:t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning",{n:count(reasoning)})},
-      {n:notifications,icon:"work.notification",label:t(exact && notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification",{n:count(notifications)})},
-      {n:interrupted,icon:"work.interruption",label:t("work.summary.interrupted",{n:count(interrupted)}),exception:true,problem:true},
-      {n:notShown,icon:"work.unsupported",label:t("work.summary.notShown",{n:count(notShown)}),exception:true},
-    ] as const;
-    const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t,"failed") : undefined;
-    const label = facts.filter(f=>f.n).map(f=>f.label).join(", ") || t("work.textUnavailable");
+    const counts: readonly WorkHeadingFact[] = [
+      { fact: count(tools), caption: n => t(exact && tools === 1 ? "tools.countOne" : "tools.count", { n }) },
+      { fact: count(reasoning), caption: n => t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning", { n }) },
+      { fact: count(notifications), caption: n => t(exact && notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification", { n }) },
+      { fact: count(interrupted), caption: n => t("work.summary.interrupted", { n }), exception: true, problem: true },
+      { fact: count(notShown), caption: n => t("work.summary.notShown", { n }), exception: true },
+    ];
+    const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t, "failed") : undefined;
     const first = planByKey.get(group.firstMemberKey)?.entry.item;
     const open = groupOpen.get(group.key);
     const headingAnchor = window && !open ? first : undefined;
@@ -224,7 +224,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         next.set(group.key, open);
         return next;
       });
-    }}><summary ref={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} data-work-heading="" aria-label={`${t("work.group")}: ${label}${stateLabel ? `; ${stateLabel}` : ""}`}><Icon role="work.group" /><span class="tool-group-label b4-facts">{facts.filter(f=>f.n && !("exception" in f)).map(f=><span key={f.icon}>{f.label}</span>)}</span><span class="b4-facts b4-exceptions">{facts.filter(f=>f.n && "exception" in f).map(f=><span key={f.icon} class={"problem" in f ? "b4-problem" : "muted"}>{f.label}</span>)}</span>{active ? <StatusMark shell status="running" label={t("status.running")} /> : stateLabel ? <span class="b4-problem">{stateLabel}</span> : null}</summary><div class="step-group-list">{children}</div></Disclosure>;
+    }}><WorkGroupHeading headingRef={window?.headingRef} data-viewport-key={window?.headingRef ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} counts={counts} t={t} locale={model.lang.value} status={stateLabel ? { running: active, label: stateLabel } : undefined} /><div class="step-group-list">{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);
@@ -925,7 +925,7 @@ function conversationUsageRows(t: AppModel["t"]["value"], usage: UsageFacts | un
       return { family: "metric", id, label: t(`usage.${id}`), value: { kind: "tokens", known: sum.known, inconsistent: sum.overflow, lowerBound: usage.scopeIncomplete || sum.unknown > 0 } };
     }),
     { family: "metric", id: "cache", label: t("series.cacheRate"), value: { kind: "ratio", fraction: usage.cachedPercent === undefined ? undefined : usage.cachedPercent / 100, excluded: usage.cacheExcluded } },
-    { family: "metric", id: "attempts", label: t("usage.attempts"), value: { kind: "exact", n: usage.attempts } },
+    { family: "metric", id: "attempts", label: t("usage.attempts"), value: { kind: "count-fact", fact: countFact(usage.attempts) } },
   ];
 }
 

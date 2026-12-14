@@ -179,7 +179,7 @@ it("resets legacy band preferences once and keeps visible folds on reload", asyn
   };
   const links = (name: string, id: string) => host.querySelector(`section[aria-label="${name}"] a[href="#/conversation/${id}"]`);
   const toggle = (label: string) => {
-    const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    const button = host.querySelector<HTMLButtonElement>(`button:is([aria-label="${label}"], [aria-label^="${label},"])`);
     expect(button, label).not.toBeNull();
     button!.click();
   };
@@ -573,9 +573,9 @@ it("keeps status updates in place, persists child folds, and moves a pinned row 
     expect(link("child")).toBeNull();
     expect(treeItem(link("lead"))).toBe(parent);
     expect(document.activeElement).toBe(parent);
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label="Collapse All"]')!.click(); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label^="Collapse All,"]')!.click(); });
     expect(link("lead")).toBeNull();
-    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label="Expand All"]')!.click(); await flush(); });
+    await act(async () => { host.querySelector<HTMLButtonElement>('.side-list button[aria-label^="Expand All,"]')!.click(); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); });
     await act(async () => { open("ArrowRight"); await flush(); });
     await act(async () => { await flush(); await settle(f.t, f.db); });
@@ -990,7 +990,7 @@ it("keeps the bulk checkbox separate while the rest of its heading toggles", asy
     expect(toggle.className).toBe("btn tgroup-toggle");
     expect(host.querySelector<HTMLElement>(".tgroup")?.dataset.groupHeading).toBe("section");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.getAttribute("aria-label")).toBe("Open folder");
+    expect(toggle.getAttribute("aria-label")).toBe("Open folder, 3");
     expect(toggle.querySelector(".tgroup-chevron .i")).not.toBeNull();
     expect(toggle.contains(checkbox)).toBe(false);
     expect(host.querySelectorAll("button")).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import { ManagedMaintenance } from "./ManagedMaintenance";
 import { scratchGroups } from "../../../ui-core/src/resources";
 import { ReadDiagnostic } from "./OwnerDiagnostic";
@@ -171,7 +172,7 @@ export function IndexPane({ model }: { model: AppModel }) {
           { kind: "index-model", connection: sp.connection, model: sp.model },
           { kind: "index-state", state: sp.state, selected: sp.selected },
           sp.dimension === undefined ? resourceBytes() : { kind: "exact", n: sp.dimension },
-          sp.segments === undefined ? resourceBytes() : { kind: "exact", n: sp.segments },
+          sp.segments === undefined ? resourceBytes() : { kind: "count-fact", fact: countFact(sp.segments) },
           resourceBytes(sp.vectorBytes),
         ] })),
       },

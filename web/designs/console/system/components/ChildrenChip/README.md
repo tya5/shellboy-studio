@@ -37,3 +37,5 @@ On the first child-page read, replace the chevron with the small spinner in the 
 The child total and both urgency lanes stay fixed through missing counts and digit changes; loading swaps only the leading mark.
 
 The count lanes use the shared non-badge numeral width so localized compact counts fit without moving their neighbors.
+
+For tree rows, pass localized captions so the chip can compose full count facts into the button and tooltip without a second screen formatter.

@@ -1,16 +1,17 @@
 import { LoadingCount } from "../LoadingRows";
-import { CountValue, type CountFact } from "../StableValue";
+import { CountValue, describeCount, type CountFact } from "../StableValue";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 
 /** A heading over rows that belong together, with one checkbox for all of them. */
-export function ThreadGroup({ label, mono, verbatim, count, countCaption, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; locale?: string; countLoading?: boolean; countPartial?: boolean; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; showLabel: string; hideLabel: string; onToggle: () => void } | undefined; children?: ComponentChildren }) {
+export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: boolean; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; showLabel: string; hideLabel: string; onToggle: () => void } | undefined; children?: ComponentChildren }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = !!some && !all;
   }, [all, some]);
+  const foldName = fold && [fold.open ? fold.hideLabel : fold.showLabel, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
   const content = (
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}
@@ -28,7 +29,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, locale
           </label>
         ) : null}
         {fold ? (
-          <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={fold.open ? fold.hideLabel : fold.showLabel} onClick={fold.onToggle}>{content}</Button>
+          <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} onClick={fold.onToggle}>{content}</Button>
         ) : content}
       </header>
       {children}

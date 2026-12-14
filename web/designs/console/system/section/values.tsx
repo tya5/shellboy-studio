@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useComputed, type ReadonlySignal } from "@preact/signals";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -30,11 +31,12 @@ export function formatProperty(value: PropertyValue, t: Translate, language: str
     case "bounded-bytes": {
       const used = value.used === undefined ? t("common.notReported") : formatBytes(value.used);
       const limit = value.limit === undefined ? t("common.notReported") : formatBytes(value.limit);
-      return <span data-tone={value.atLimit ? "bad" : undefined}>{value.entries === undefined ? t("res.cacheText", { used, limit }) : t("res.cacheEntries", { used, limit, entries: value.entries })}</span>;
+      return <span data-tone={value.atLimit ? "bad" : undefined}>{value.entries === undefined ? t("res.cacheText", { used, limit }) : <CountPhrase locale={language} pattern={t("res.cacheEntries", { used, limit })} facts={{ entries: countFact(value.entries) }} />}</span>;
     }
     case "unreported-resource": return value.reason ? <>{t("common.notReported")} <span class="section-value-note">{value.reason}</span></> : t("common.notReported");
     case "agent-reply": return t(`agentConnection.reply.${value.outcome}`);
     case "config-transition": return <code>{showConfigValue(value.before) ?? t("share.unset")} {"\u2192"} {showConfigValue(value.after) ?? t("share.unset")}</code>;
+    case "count-fact": return <CountPhrase locale={language} pattern="{n}" facts={{ n: value.fact }} />;
     case "exact": return formatNumber(value.n, language);
     case "lower-bound": return t("usage.minimum", { value: formatNumber(value.n, language) });
     case "ratio": {

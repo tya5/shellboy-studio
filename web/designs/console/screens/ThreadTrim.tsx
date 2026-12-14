@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
@@ -32,16 +33,16 @@ export function ThreadTrim({ model, threadId, instance, onClose, getReturnFocusT
     return () => { stop(); review.retire(); };
   }, [model, review, threadId]);
   const state = review.view.value;
-  return <ThreadTrimSheet t={model.t.value} state={state} ask={review.askView.value} exportView={review.exportView}
+  return <ThreadTrimSheet t={model.t.value} locale={model.lang.value} state={state} ask={review.askView.value} exportView={review.exportView}
     confirmation={review.confirmation} extracting={extracting} onClose={onClose} getReturnFocusTarget={getReturnFocusTarget}
     onConfirm={preview => void review.confirm(preview)} onExport={() => void review.export()} onPreview={() => void review.preview()}
     extraction={<TrimExtraction model={model} instance={instance} review={review}
       preview={state.kind === "ready" ? state.preview : undefined} open={extracting} setOpen={setExtracting} />} />;
 }
 
-export function ThreadTrimSheet({ t, state, ask, exportView, confirmation, extracting, extraction,
+export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmation, extracting, extraction,
   onClose, getReturnFocusTarget, onConfirm, onExport, onPreview }: {
-  t: Translate; state: TrimReviewState; ask?: TrimExtractionState; exportView: TrimExportView;
+  t: Translate; locale?: string; state: TrimReviewState; ask?: TrimExtractionState; exportView: TrimExportView;
   confirmation: TrimConfirmation; extracting: boolean; extraction?: ComponentChildren;
   onClose: () => void; getReturnFocusTarget: () => HTMLElement | null;
   onConfirm: (preview: ThreadTrimPreview) => void; onExport: () => void; onPreview: () => void;
@@ -70,14 +71,14 @@ export function ThreadTrimSheet({ t, state, ask, exportView, confirmation, extra
         {ask.partial ? <p>{t("thread.trimAskPartial")}</p> : null}</> : null}
       {!askBusy && (state.kind === "failed" || state.kind === "stale") ? <Button variant="ghost" onClick={onPreview}>{t("thread.trimRefresh")}</Button> : null}
       {state.kind === "ready" ? <>
-        <p>{t("thread.trimOriginals", { n: state.preview.sourceIds.length, amount: formatBytes(state.preview.logicalBytes) })}</p>
+        <p>{<CountPhrase locale={locale} pattern={t("thread.trimOriginals", { amount: formatBytes(state.preview.logicalBytes) })} facts={{ n: countFact(state.preview.sourceIds.length) }} />}</p>
         {state.preview.timeSpan ? <p>{t("thread.trimRange", state.preview.timeSpan)}</p> : null}
-        <p>{t("thread.trimCounts", { summaries: state.preview.summaries, spills: state.preview.spills, kept: state.preview.protectedSources })}</p>
-        <p>{t("thread.trimShared", { summaries: state.preview.sharedSummaries, spills: state.preview.sharedSpills })}</p>
+        <p>{<CountPhrase locale={locale} pattern={t("thread.trimCounts")} facts={{ summaries: countFact(state.preview.summaries), spills: countFact(state.preview.spills), kept: countFact(state.preview.protectedSources) }} />}</p>
+        <p>{<CountPhrase locale={locale} pattern={t("thread.trimShared")} facts={{ summaries: countFact(state.preview.sharedSummaries), spills: countFact(state.preview.sharedSpills) }} />}</p>
         {state.preview.sourceIds.length > 0 ? <CopyButton key={state.preview.marker} treatment="text"
           text={state.preview.sourceIds.join("\n")} label={t("thread.trimCopy")} copiedLabel={t("thread.trimCopied")}
           failedLabel={t("thread.trimCopyFailed")} /> : null}
-        {state.preview.spillRetrievalLost ? <Notice tone="bad">{t("thread.trimSpill", { n: state.preview.spills })}</Notice> : null}
+        {state.preview.spillRetrievalLost ? <Notice tone="bad">{<CountPhrase locale={locale} pattern={t("thread.trimSpill")} facts={{ n: countFact(state.preview.spills) }} />}</Notice> : null}
       </> : null}
       <WorkSheetRetiringRegion visible={state.kind === "ready"}>
         <Button variant="ghost" disabled={!exportAvailable || exportResult === "pending"}

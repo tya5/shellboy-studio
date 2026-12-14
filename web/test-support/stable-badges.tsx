@@ -5,7 +5,8 @@ import type { ShellboyData } from "../data/src";
 import { ConversationHeader } from "../designs/console/system/components/ConversationHeader";
 import { FilterMenu } from "../designs/console/system/components/FilterMenu";
 import { StatusMark } from "../designs/console/system/components/StatusMark";
-import { ThreadGroup } from "../designs/console/system/components/ThreadGroup";
+import { AppSidebarBand } from "../designs/console/screens/AppFrame";
+import { WorkGroupHeading } from "../designs/console/system/components/WorkGroupHeading";
 import { ThreadItem } from "../designs/console/system/components/ThreadItem";
 import { ListDivider } from "../designs/console/system/components/ListDivider";
 import { NavItem } from "../designs/console/system/components/NavItem";
@@ -42,7 +43,6 @@ const countText = (node: Element) => {
 };
 const t = translator("en");
 const noop = () => {};
-const fold = { open: false, show: "Show", hide: "Hide", showLabel: "Show Threads", hideLabel: "Hide Threads", onToggle: noop };
 const filterData = { owner: signal({ state: "disconnected" }) } as unknown as ShellboyData;
 const longStatus = "Stopped because the owner is waiting for a recovery decision";
 const statusText: typeof t = (key, args) => key === "status.completed" ? longStatus : t(key, args);
@@ -86,6 +86,7 @@ Object.assign(window, {
   otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en") => {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
+    const local = translator(locale);
     const execution = { icon: "panel.work" as const, title: "Execution title", command: "A command alongside elapsed time",
       status: wideStatus ? "completed" as const : undefined, time: value ? { kind: "duration" as const, ms: Math.min(n, 999) * 1234567 } : undefined };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
@@ -96,7 +97,7 @@ Object.assign(window, {
           { family: "list", id: "secondary", title: "Secondary status row", mark: { kind: "icon", icon: "panel.work" }, target: { kind: "none" }, valuePlacement: "secondary", value: wideStatus ? { kind: "guide-config-owned" } : undefined }] }} /></div>
       <div data-case="divider"><ListDivider locale={locale} label="Recipient" count={fact} action={<button>Show all</button>} /></div>
       <div data-case="page"><PageHeader title="Page title" metadata={{ kind: "count", fact, locale }} actions={<button>Back</button>} /></div>
-      <div data-case="band"><ThreadGroup label="Sidebar group" count={fact} locale={locale} fold={fold} /></div>
+      <div data-case="band"><AppSidebarBand label="Sidebar group" count={fact} lang={locale} t={local} loading={false} open={false} onFold={noop} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
         status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
@@ -106,12 +107,14 @@ Object.assign(window, {
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
       <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
       <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
+      <div data-case="work-heading"><details class="step step-group"><WorkGroupHeading t={local} locale={locale} status={{ running: true, label: local("status.running") }} counts={(["tools.count", "work.summary.reasoning", "work.summary.notification", "work.summary.interrupted", "work.summary.notShown"] as const).map(key => ({ fact, caption: n => local(key, { n }) }))} /></details></div>
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
       band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
+      'work-heading': ['summary', 'summary > .i', '.work-heading-counts > :nth-child(2)', '.work-heading-state', '.work-heading-state > *'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
@@ -122,6 +125,6 @@ Object.assign(window, {
       return [name, node ? countText(node) : null];
     }));
     const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(node => ({ ...countText(node), full: node.getAttribute("title") }));
-    return { boxes, badges, counts };
+    return { boxes, badges, counts, foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });

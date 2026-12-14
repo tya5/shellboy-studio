@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../system/components/StableValue";
 import { Disclosure } from "../system/components/Disclosure";
 import { excludedUsageLabel, formatRoute, hourlyTotals, usageChange, type AppModel, type DesignContext, type Translate } from "../../../ui-core/src";
 import { Button, IconButton } from "../system/components/Button";
@@ -65,7 +66,7 @@ export function RollingOverview({ context }: { context: DesignContext }) {
     if (change) outline.differences.set(h.key, changeLabel(change));
   });
   const bucket = facts.find(h => h.key === selection?.key);
-  const count = (n: number | undefined) => cutIncomplete && n !== undefined ? t("usage.minimum", { value: display(n) }) : display(n);
+  const count = (n: number | undefined) => n === undefined ? t("analytics.noValue") : <CountPhrase locale={model.lang.value} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(n, !cutIncomplete) }} />;
   const intervalLabel = `${localLabel(hours[0]!.since)} – ${localLabel(hours[hours.length - 1]!.until)} (UTC${interval.zone})`;
   return <div class="rolling-overview">
     <div class="head">
