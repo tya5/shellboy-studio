@@ -23,3 +23,15 @@
   .children-chip [data-count-wide]{display:none}
   .children-chip [data-count-narrow]{display:inline}
 }
+
+.children-chip-urgency{display:contents}
+/* A narrow coarse sidebar can use both halves of the existing touch row. */
+@media (any-pointer:coarse){
+  @container sidebar-thread-list (inline-size <= 16.25rem){
+    [data-sidebar-row] .children-chip,
+    [data-sidebar-row] .children-chip > :is(.btn,.children-chip-count){height:var(--size-touch)}
+    [data-sidebar-row] .children-chip-urgency{display:grid;grid-template-rows:repeat(2,var(--size-chip-height));align-items:center}
+    [data-sidebar-row] .children-chip-urgency > .children-chip-fact{block-size:var(--size-chip-height)}
+    [data-sidebar-row] .children-chip > .btn::after{content:none}
+  }
+}

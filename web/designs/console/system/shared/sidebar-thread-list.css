@@ -1,22 +1,21 @@
 .side-list{container:sidebar-thread-list / inline-size}
-@container app (max-width:899px){.side-list{--sidebar-phone:1;}}
-/* Select the density once at the list boundary; descendants share the profile. */
-@container sidebar-thread-list (inline-size <= 16.25rem) or style(--sidebar-phone){
-  .side-list > *{
-    --thread-item-depth-step:var(--space-sidebar-thread-depth);
-    --thread-item-depth-cap:1;
-    --thread-item-start:var(--space-sidebar-thread-start);
-    --thread-item-age-width:var(--size-sidebar-thread-age);
-    --thread-item-row-gap:0;
-    --thread-item-link-gap:0;
-    --thread-item-pending-inset:var(--space-2);
-    --thread-item-pending-width:var(--size-sidebar-thread-pending);
-    --thread-child-numeral:var(--size-sidebar-child-numeral);
-    --thread-child-gap:var(--space-sidebar-child-chip-gap);
-    --thread-child-inset:var(--space-sidebar-child-chip-inline);
-    --sidebar-rail-fine-width:var(--size-row-action);
-    --sidebar-rail-fine-end:0;
-  }
+/* Both size queries select the same profile; its values are defined once. */
+@container app (max-width:899px){.side-list > *{--sidebar-compact:1;--sidebar-narrow-age:var(--size-sidebar-thread-age);--sidebar-narrow-pending-inset:var(--space-2);}}
+@container sidebar-thread-list (inline-size <= 16.25rem){.side-list > *{--sidebar-compact:1;--sidebar-narrow-age:var(--size-sidebar-thread-age);--sidebar-narrow-pending-inset:var(--space-2);}}
+.side-list > *{
+  --sidebar-density:var(--sidebar-compact,0);
+  --sidebar-regular:calc(1 - var(--sidebar-density));
+  --thread-item-depth-step:calc(var(--sidebar-regular) * var(--space-16) + var(--sidebar-density) * var(--space-sidebar-thread-depth));
+  --thread-item-depth-cap:calc(3 - 2 * var(--sidebar-density));
+  --thread-item-start:calc(var(--sidebar-regular) * var(--space-8) + var(--sidebar-density) * var(--space-sidebar-thread-start));
+  --thread-item-row-gap:calc(var(--sidebar-regular) * var(--space-8));
+  --thread-item-link-gap:var(--thread-item-row-gap);
+  --thread-item-pending-width:calc(var(--sidebar-regular) * var(--size-stable-count) + var(--sidebar-density) * var(--size-sidebar-thread-pending));
+  --thread-child-numeral:calc(var(--sidebar-regular) * (var(--size-chip-icon) + var(--space-16)) + var(--sidebar-density) * var(--size-sidebar-child-numeral));
+  --thread-child-gap:calc(var(--sidebar-regular) * var(--space-4) + var(--sidebar-density) * var(--space-sidebar-child-chip-gap));
+  --thread-child-inset:calc(var(--sidebar-regular) * var(--space-chip-inline) + var(--sidebar-density) * var(--space-sidebar-child-chip-inline));
+  --sidebar-rail-fine-width:calc(var(--size-row-action) + var(--sidebar-regular) * 2 * var(--space-8));
+  --sidebar-rail-fine-end:calc(var(--sidebar-regular) * (var(--space-row-inset) - var(--space-8)));
 }
 
 /* Sidebar bands and menu rows use the same trailing rectangle. The button owns

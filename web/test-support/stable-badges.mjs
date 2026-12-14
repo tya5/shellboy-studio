@@ -25,7 +25,7 @@ try {
   await build({ configFile: false, oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } }, build: fixture, logLevel: 'error' });
   server = await preview({ configFile: false, build: fixture, preview: { host: '127.0.0.1', port: 0 } });
   let onLoad;
-  browser = launchChrome(chrome, join(work, 'profile'), event => { if (event.method === 'Page.loadEventFired') onLoad?.(); }, AbortSignal.timeout(45000));
+  browser = launchChrome(chrome, join(work, 'profile'), event => { if (event.method === 'Page.loadEventFired') onLoad?.(); }, AbortSignal.timeout(90000));
   const { sessionId } = await browser.attachStartupPage();
   const call = (method, params) => browser.call(method, params, sessionId);
   async function evaluate(expression) {
@@ -36,8 +36,8 @@ try {
   await call('Page.enable');
   if (out) await mkdir(out, { recursive: true });
   const modes = new Set();
-  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['phone-fine', 390, 844, 'light', 'sheet'], ['phone-light', 390, 844, 'light', 'sheet']]) {
-    const coarse = name === 'phone-light';
+  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['desktop-coarse', 1440, 900, 'light', 'dock'], ['phone-fine', 390, 844, 'light', 'sheet'], ['phone-light', 390, 844, 'light', 'sheet']]) {
+    const coarse = name === 'phone-light' || name === 'desktop-coarse';
     await call('Emulation.setTouchEmulationEnabled', { enabled: coarse });
     await call('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 500 });
     const loaded = Promise.withResolvers();
@@ -62,6 +62,7 @@ try {
     };
     const layout = () => evaluate('sidebarRowLayout()');
     const firstLevel = new Map();
+    let urgencyBaseline;
     for (const depth of [0, 1, 3]) for (let mask = 0; mask < 16; mask++) {
       await move(vw - 1, vh - 1);
       await evaluate(`sidebarRow(false,${mask},"Studio delivery",${depth})`);
@@ -84,7 +85,16 @@ try {
       await press(actionX + 1, actionY + actionH / 2);
       const opened = await layout();
       if (!captureOnly) {
-        assert(!idle.hovered && idle.visible === (placement === 'sheet') && (coarse || hover.hovered) && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        assert(!idle.hovered && idle.visible === (placement === 'sheet' || coarse) && (coarse || hover.hovered) && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        if (depth === 3 && (mask & 1)) {
+          const [awaiting, running] = idle.urgency;
+          if (name === 'desktop-coarse') {
+            if (!urgencyBaseline) urgencyBaseline = idle.urgency;
+            assert.deepEqual(idle.urgency, urgencyBaseline, `${name}: counts must not move the fixed urgency lanes`);
+            assert.equal(awaiting[0], running[0], `${name}: urgency slots must stack in one column`);
+            assert(awaiting[1] + awaiting[3] <= running[1], `${name}: the urgency slots overlap`);
+          } else assert(awaiting[0] + awaiting[2] <= running[0], `${name}: retain the side-by-side urgency lanes`);
+        }
         if (depth === 1) firstLevel.set(mask, idle.title);
         if (depth === 3) assert.deepEqual(idle.title, firstLevel.get(mask), `${name}: deeper nesting must share the level-one inset`);
         for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
