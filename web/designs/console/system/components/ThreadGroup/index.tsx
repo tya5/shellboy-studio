@@ -13,6 +13,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
     if (box.current) box.current.indeterminate = !!some && !all;
   }, [all, some]);
   const foldName = fold && [fold.open ? fold.hideLabel : fold.showLabel, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
+  const headerRefresh = fold?.open && !onSelect ? refresh : undefined;
   const content = (
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}
@@ -23,7 +24,7 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
   );
   return (
     <section class="tgroup" aria-label={label} data-group-heading={fold ? "section" : undefined}>
-      <header>
+      <header class={headerRefresh ? "tgroup-header-refresh" : undefined}>
         {onSelect ? (
           <label class="tcheck">
             <input ref={box} type="checkbox" aria-label={selectLabel} checked={all} onChange={(e) => onSelect(e.currentTarget.checked)} />
@@ -32,8 +33,8 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
         {fold ? (
           <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} onClick={fold.onToggle}>{content}</Button>
         ) : content}
-        {fold?.open && refresh && <span class="tgroup-refresh">
-          <IconButton glyph="action.refresh" compactIcon label={refresh.label} disabled={refresh.disabled} aria-busy={refresh.busy || undefined} onClick={refresh.run} />
+        {headerRefresh && <span class="tgroup-refresh">
+          <IconButton glyph="action.refresh" compactIcon label={headerRefresh.label} disabled={headerRefresh.disabled} aria-busy={headerRefresh.busy || undefined} onClick={headerRefresh.run} />
         </span>}
       </header>
       {children}
