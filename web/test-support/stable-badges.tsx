@@ -94,7 +94,7 @@ Object.assign(window, {
     const total = { count: 12_345, bytes: 256 };
     render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
       <SectionLanguage.Provider value={signal(locale)}>
-        <StudioStorageView view={{ state: initStudioStorage(), t: local, totals: large ? { reports: total, rescue: total, logs: total, guides: total } : null }}
+        <StudioStorageView view={{ state: initStudioStorage(), t: local, totals: large ? { reports: total, rescue: total, logs: total, guides: { ...total, bytes: Number.MAX_SAFE_INTEGER } } : null }}
           onIntent={noop} returnFocus={() => null} />
         <Section t={local} subject="paged" spec={{ title: "Paged outputs", state: "ready", rows: [row],
           more: { hidden: "unknown", open: noop } }} />
@@ -103,10 +103,27 @@ Object.assign(window, {
       </SectionLanguage.Provider>
     </main>, root);
     await document.fonts.ready;
-    const storage = root.querySelector(".section-r0-line > span:first-child");
+    const storage = root.querySelector('.section-storage-facts > span:first-child');
+    const size = root.querySelector('[data-stable-value="size"]');
+    const storageRows = Array.from(storage!.closest('section')!.querySelectorAll(':scope > [data-section-body] > [data-row-family="list"]'), row => {
+      const trigger = row.querySelector('.panel-list-main')!;
+      const title = row.querySelector('[data-row-title]')!;
+      const line = row.querySelector('.section-storage-facts')!;
+      const caption = line.firstElementChild!;
+      const bytes = line.lastElementChild!;
+      const titleAvailable = trigger.getBoundingClientRect().right - title.getBoundingClientRect().left;
+      const captionAvailable = bytes.getBoundingClientRect().left - caption.getBoundingClientRect().left - parseFloat(getComputedStyle(line).columnGap);
+      const noPrematureEllipsis = (node: Element, available: number) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getBoundingClientRect().width > available + 1 || countText(node).fits;
+      };
+      return { fits: noPrematureEllipsis(title, titleAvailable) && noPrematureEllipsis(caption, captionAvailable)
+        && (!bytes.textContent || countText(bytes).fits), boxes: [box(title), box(caption), box(bytes)] };
+    });
     const paged = root.querySelector('[data-section-slot="continuation"]');
     const capped = root.querySelector('[data-section-slot="show-all"]');
-    return { storage: storage?.textContent, paged: paged?.textContent, capped: capped?.textContent,
+    return { storage: storage?.textContent, size: size?.textContent, storageRows, paged: paged?.textContent, capped: capped?.textContent,
       storageFull: storage?.querySelector("[title]")?.getAttribute("title") };
   },
   otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en", live: boolean | "large-tool" = false, running = true) => {

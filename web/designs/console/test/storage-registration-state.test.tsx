@@ -37,7 +37,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
     onIntent={nothing} returnFocus={noFocus} />);
   draw();
   expect(button(host, t("studioStorage.deleteGroup", { group: t("studioStorage.guides") }))).toBeUndefined();
-  expect(host.textContent).toContain(amount(initial.guides));
+  expect(host.textContent).toContain(t("studioStorage.items", { count: initial.guides.count }));
   const opener = button(host, rescueButton())!;
   const selecting = transitionStudioStorage(base, initial, { type: "select", group: "rescue" });
   draw(selecting);
@@ -150,5 +150,6 @@ it("renders the published storage count compactly without changing the byte amou
   draw({ ...initial, guides: large });
   const count = host.querySelector('[title="12,345"]')!;
   expect(count.getAttribute("aria-label")).toBe("12,345");
-  expect(count.parentElement?.textContent).toBe(t("studioStorage.amount", { count: "12.3K", size: formatBytes(large.bytes) }));
+  expect(count.parentElement?.parentElement?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(large.bytes));
+  expect(count.parentElement?.textContent).toBe(t("studioStorage.items", { count: "12.3K" }));
 }));

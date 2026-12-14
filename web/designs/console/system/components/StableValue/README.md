@@ -45,3 +45,5 @@ The Work heading may enable a `narrowCap` in a container with fixed icon-and-num
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
 
 `spelling.ts` is private to the shared presentation owners that render counts or compose accessible names. Other modules use the public fact constructors and renderers; the boundary check covers both `.ts` and `.tsx` import edges.
+
+`ByteSizeValue` uses larger binary units for high-capacity storage totals so they fit the same `size` slot, with the ordinary byte caption in its tooltip. Its containing Section reserves the compact slot even when the size is unavailable.

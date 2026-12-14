@@ -24,7 +24,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     const title = t(`studioStorage.${group}`);
     const action = deleteAction(total);
     return { family: "list", id: group, title, mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" },
-      line2: { left: total && !total.reason ? { kind: "storage-total", count: countFact(total.count), bytes: total.bytes } : { kind: "scope", name: total?.reason ?? t("studioStorage.unavailable") } },
+      line2: { left: { kind: "storage-total", amount: total && !total.reason ? { count: countFact(total.count), bytes: total.bytes } : { unavailable: total?.reason ?? t("studioStorage.unavailable") } } },
       control: group === "guides" ? undefined : { kind: "icon", icon: "action.delete", label: t("studioStorage.deleteGroup", { group: title }),
         disabled: action.kind !== "ready", disabledReason: action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined,
         run: opener => { if (action.kind === "ready" && opener) onIntent({ type: "select", group }, opener); } },
