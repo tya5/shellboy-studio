@@ -16,6 +16,7 @@ import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import { CurrentScrollSync, type ScrollViewPort } from "./scrollTransaction";
 import { HeadingAnchor, ReadingAnchor, type ReadingContext } from "./scrollIntent";
 
+import type { ViewportCorrection } from "../../../ui-core/src/viewport-planner";
 import { viewportTrace } from "./viewportTrace";
 
 type ScrollReveal = { current: ((node: HTMLElement) => void) | undefined };
@@ -184,7 +185,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 measurements.push([key, height]);
                 if (viewportTrace) {
                   const beforeHeight = viewportTrace.height(node, height);
-                  if (beforeHeight !== height) viewportTrace.record(box, "row-measure", { trigger, row: key, beforeHeight, height });
+                  if (beforeHeight !== height) viewportTrace.recordData("row-measure", { trigger, row: key, beforeHeight, height });
                 }
               }
             }
@@ -230,30 +231,27 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 if (node.style.height !== height) {
                   const beforeHeight = viewportTrace && node.style.height;
                   node.style.height = height;
-                  viewportTrace?.record(box, "spacer", { trigger, from, to, beforeHeight, height });
+                  viewportTrace?.recordData("spacer", { trigger, from, to, beforeHeight, height });
                 }
               }
               // This is the only writer. Merely reading the final position must not arm an echo.
               // Spacer writes can move the reading anchor or clamp the native offset.
               // Resolve the DOM correction against that geometry, not the pre-write sample.
-              let target: number | "end" | undefined;
-              let committedReading: number | undefined;
+              let selected: ViewportCorrection | undefined;
               if (revealed) {
-                target = revealPosition(box, revealNode);
+                const target = revealPosition(box, revealNode);
+                selected = { target, source: "reveal" };
                 movedToReveal = scrollCorrection(box, target) !== undefined;
                 if (movedToReveal) planner.submit("detach");
               } else {
-                committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
-                target = committedReading === undefined
+                const committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
+                selected = committedReading === undefined
                   ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
-                  : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading });
+                  : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading }, "reading-after-spacers");
               }
-              const source = viewportTrace && (revealed ? "reveal" : target === "end" ? "follow-tail"
-                : correction.heading !== undefined ? "heading"
-                : committedReading !== undefined ? "reading-after-spacers" : correction.reading !== undefined ? "reading-before-spacers"
-                : (plan?.anchor === "preserved" || plan?.anchor === "displaced") ? "keyed-anchor" : correction.request !== undefined ? "request" : "row-origin");
-              writeScrollPosition(box, target === "end" ? box.scrollHeight : target, source ? {
-                path: source, trigger: revealed ? "reveal" : trigger, readingAnchor: readingAnchor.current.diagnosticAnchor(),
+              const target = selected?.target;
+              writeScrollPosition(box, target === "end" ? box.scrollHeight : target, viewportTrace && selected ? {
+                path: selected.source, trigger: revealed ? "reveal" : trigger, readingAnchor: readingAnchor.current.diagnosticAnchor(),
               } : undefined);
               // Native events and later layout samples both start at the achieved offset.
               if (current) planner.update(current.cut, { observation: { kind: "measured", sample: box, origin: start }, anchor: null });
