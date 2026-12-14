@@ -52,12 +52,14 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   expect(name(dialog(host))).toBe(t("studioStorage.partial"));
   expect(dialog(host).querySelector('[role="alert"]')?.textContent).toContain("Some items remain");
   expect(button(dialog(host), t("studioStorage.retry"))).toBeDefined();
-  expect(host.textContent).toContain(amount(remaining.rescue));
+  const rescueRow = host.querySelector('[data-panel-row-id="rescue"]');
+  expect(rescueRow?.textContent).toContain(t("studioStorage.items", { count: remaining.rescue.count }));
+  expect(rescueRow?.querySelector('[data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
   const retry = transitionStudioStorage(partial, remaining, { type: "delete" });
   const accepted = transitionStudioStorage(retry, remaining, { type: "result", request: retry.deletion! });
   draw(accepted, remaining);
   expect(dialog(host)).toBeNull();
-  expect(host.textContent).toContain(amount(remaining.rescue));
+  expect(host.querySelector('[data-panel-row-id="rescue"] [data-stable-value="size"]')?.textContent).toBe(formatBytes(remaining.rescue.bytes));
   draw(accepted, { ...remaining, rescue: empty });
   expect(opener.getAttribute("aria-disabled")).toBe("true");
   draw(selecting);
