@@ -196,13 +196,18 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   const t = translator("en");
   const label = `Inbox on ${new URL(endpoint).host}`;
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
+  const lowerBoundName = (n: number) => {
+    const action = t("sidebar.collapseGroup", { name: label });
+    const questions = t("sidebar.ownQuestions", { n: String(n) });
+    return `${action}, ${t("org.bandCountMinimum", { value: questions })}`;
+  };
   try {
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
     for (const [cursor, page] of pages) {
       const trigger = button(cursor === undefined ? t("sidebar.expandGroup", { name: label }) : "Show more");
       expect(trigger).toBeDefined();
       const count = cursor === undefined ? 16 : (Number(cursor.slice(5)) + 1) * 16;
-      const publication = domPublication(host, () => host.textContent?.includes(`${count}+`) === true);
+      const publication = domPublication(host, () => button(lowerBoundName(count)) !== undefined);
       try {
         await act(async () => { trigger!.click(); });
         await page.admitted;
@@ -210,10 +215,7 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
         await publication.promise;
       } finally { publication.dispose(); }
     }
-    expect(host.textContent).toContain("128+");
-    const action = t("sidebar.collapseGroup", { name: label });
-    const questions = t("sidebar.ownQuestions", { n: "128" });
-    expect(button(`${action}, ${t("org.bandCountMinimum", { value: questions })}`)).toBeDefined();
+    expect(button(lowerBoundName(128))).toBeDefined();
     expect(button("Show more")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
