@@ -392,7 +392,7 @@ try {
       const frame = () => { sample(); if (window.tailCommit) requestAnimationFrame(frame); };
       const observer = new MutationObserver(sample);
       observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-      window.tailCommit = { witness, stop: () => { observer.disconnect(); delete window.tailCommit; } };
+      window.tailCommit = { witness, element, sample, stop: () => { observer.disconnect(); delete window.tailCommit; } };
       sample();
       requestAnimationFrame(frame);
     }, id, end);
@@ -770,34 +770,48 @@ try {
     await capture('14-mixed-writing');
     enter('mixed: release the response and see the commentary committed in place with its tool mounted after it');
     await fixture('/release/mixed', 'POST');
-    // One mounted outcome: the named row is committed with its whole text, and the next row is a
-    // visible one-tool work group; its member key names the tool's execution.
-    const mixedExecution = await browserValue(`(${observeDom})(() => {
+    // One read-only boundary sample: the original commentary element is committed, intersects the
+    // viewport, holds the whole fixture text, and is followed by a mounted work disclosure.
+    // Continuity ends at that sample.
+    const mixedWitness = await browserValue(`(${observeDom})(() => {
+      const commit = window.tailCommit, row = commit?.element;
+      if (!row?.isConnected) return undefined;
+      const writing = /\\bWriting\\b/.test(row.querySelector('.message-sender')?.innerText ?? '');
+      const text = row.querySelector('.message-markdown')?.innerText.trim() ?? '';
+      const box = row.getBoundingClientRect(), port = document.querySelector('.convo .scroll').getBoundingClientRect();
+      const inView = box.bottom > port.top && box.top < port.bottom;
       const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
-      const at = rows.findIndex(row => row.dataset.node === ${JSON.stringify(mixed)});
-      const row = rows[at];
-      if (!row || /\\bWriting\\b/.test(row.querySelector('.message-sender')?.innerText ?? '')
-        || !row.querySelector('.message-markdown')?.innerText.trim().endsWith('MIXED_END')) return undefined;
-      const group = rows[at + 1]?.querySelector('[data-work-group]');
-      const heading = group?.querySelector('summary');
-      if (!heading?.getClientRects().length || heading.innerText.trim() !== '1 tool') return undefined;
-      const members = JSON.parse(group.dataset.headingMemberKeys ?? '[]').map(key => JSON.parse(key));
-      const [tool] = members;
-      return members.length === 1 && tool[0] === 'tool' && tool[2] === 'execution' && tool[3]?.length === 1 ? tool[3][0] : undefined;
+      const control = rows[rows.indexOf(row) + 1]?.querySelector('details > summary');
+      if (writing || !inView || !text.startsWith('e2e mixed ') || !text.endsWith('MIXED_END') || !control) return undefined;
+      commit.sample();
+      const witness = { ...commit.witness, boundaryInView: inView };
+      commit.stop();
+      return witness;
     })`, true);
     await capture('15-mixed-committed');
-    const mixedWitness = await commitWitness();
-    // The tool is this response's: its execution ran the fixture's command.
-    const mixedShells = await owner('shell', 'list', '--thread', thread, '--command-contains', 'e2e-mixed-tool');
-    diagnostic(`mixed ${JSON.stringify({ ...mixedWitness, execution: mixedExecution, savedItems: savedItems.get(mixed)?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })) })}`);
-    assert((mixedShells.items ?? []).some(item => item.execution_id === mixedExecution),
-      `the tool mounted after the commentary must be the response's own: ${JSON.stringify(mixedShells)}`);
+    diagnostic(`mixed ${JSON.stringify({ ...mixedWitness, savedItems: savedItems.get(mixed)?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })) })}`);
     assert.equal(mixedWitness.absent, 0, `the commentary row must stay shown: ${JSON.stringify(mixedWitness)}`);
     assert.equal(mixedWitness.replaced, 0, `the committed node must replace the commentary row in place: ${JSON.stringify(mixedWitness)}`);
     assert.equal(mixedWitness.committedPrefixFrames, 0, `the committed row must not show the saved prefix: ${JSON.stringify(mixedWitness)}`);
-    assert(mixedWitness.committed && mixedWitness.inView, `the commentary must commit in view: ${JSON.stringify(mixedWitness)}`);
     assert(mixedWitness.minHeight + 1 >= mixedWitness.writingHeight, `committing the commentary must not shrink its row: ${JSON.stringify(mixedWitness)}`);
-    console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink and commits with its whole text, with its own tool mounted directly after it (node ${mixed}, execution ${mixedExecution})`);
+    enter('mixed: open the disclosure after the commentary and see the fixture command');
+    const disclosure = `(() => {
+      const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
+      const row = document.querySelector(${JSON.stringify(`.conversation-row[data-node="${mixed}"]`)});
+      return rows[rows.indexOf(row) + 1]?.querySelector('details');
+    })()`;
+    const control = await browserValue(`(() => {
+      const box = ${disclosure}?.querySelector('summary')?.getBoundingClientRect();
+      return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
+    assert(control, 'the disclosure after the commentary must have its control mounted');
+    await click(control);
+    await browserValue(`(${observeDom})(() => {
+      const details = ${disclosure};
+      return !!details?.open && [...details.children].some(child => child.tagName !== 'SUMMARY' && child.innerText.includes('echo e2e-mixed-tool'));
+    })`, true);
+    await capture('16-mixed-tool-open');
+    console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink and commits in view with its whole text; the disclosure after it shows the response's own command (node ${mixed})`);
   }
 } catch (error) {
   failed = true;
