@@ -6,11 +6,13 @@ import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
 import type { Outcome, OpError } from "./errors";
 
-type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<{ page: Page<T>; header?: H }>>;
+type Coverage = "complete" | "partial";
+type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
+type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
 import { ReadLifecycle, readActivity, type Accepted, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
-type Cut<T, H> = { items: T[]; header?: H; cursors: Set<string> };
+type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string> };
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
-type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
+type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
 export function pageContinuationBlock(page: Pick<Section<unknown, unknown>, "transportReady" | "loadingMore" | "refreshing">): "unavailable" | "busy" | undefined {
   if (page.transportReady === false) return "unavailable";
@@ -28,9 +30,9 @@ export class PageRun<T, H = never> {
   private session?: Session<T, H>;
 
   private readonly lifecycle = new ReadLifecycle<Cut<T, H>>((state, accepted) => {
-    const activity = readActivity(state, value => this.isEmpty(value.items)), cut = state.cut, session = this.session;
+    const activity = readActivity(state, value => value.coverage !== "partial" && this.isEmpty(value.items)), cut = state.cut, session = this.session;
     const section: Section<T, H> = { ...activity, context: session?.context, items: cut?.value.items ?? [],
-      header: cut?.value.header, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
+      header: cut?.value.header, coverage: cut?.value.coverage, cursor: cut?.cursor, complete: cut?.complete, loaded: !!cut, error: state.error,
       // Keep the accepted cut visible on failure; only lifecycle retirement drops it.
       unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied" };
@@ -40,7 +42,8 @@ export class PageRun<T, H = never> {
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number,
     private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>) => void,
-    private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0) {}
+    private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
+    private readonly foldCoverage?: (previous: Coverage | undefined, next: Coverage | undefined) => Coverage | undefined) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
     if (typeof hints === "function") return this.observeBound({ load, resumable: false, displayOnly: false }, hints);
@@ -158,6 +161,7 @@ export class PageRun<T, H = never> {
     const cursors = new Set(append ? cut!.value.cursors : []);
     let cursor = append ? cut?.cursor : undefined;
     let header = append ? cut?.value.header : undefined;
+    let coverage = append ? cut?.value.coverage : undefined;
     let depth = 0, transferred = false;
     const limit = intent === "hint" || intent === "reconcile" ? cut?.depth ?? 1 : 1;
     try {
@@ -175,10 +179,11 @@ export class PageRun<T, H = never> {
           return { kind: "failed", error: { kind: "invalid_response", message: this.invalidContinuation } };
         }
         for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
+        coverage = this.foldCoverage?.(coverage, result.value.coverage);
         if (cursor === undefined) break;
       }
       transferred = true;
-      return { kind: "accepted", value: { items, header, cursors }, cursor, complete: cursor === undefined,
+      return { kind: "accepted", value: { items, header, coverage, cursors }, cursor, complete: cursor === undefined,
         depth: (append ? cut!.depth : 0) + depth, leases: [lease], replace: append ? "none" : "all" };
     } finally { off(); if (!transferred) lease.close(); }
   }

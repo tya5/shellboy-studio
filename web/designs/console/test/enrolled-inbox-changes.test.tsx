@@ -155,3 +155,60 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     host.remove();
   }
 });
+
+it("shows a lower-bound question count after the owner reply exhausts local retention", async () => {
+  const endpoint = "https://remote.example";
+  const pages = new Map(Array.from({ length: 8 }, (_, page) => {
+    const cursor = page === 0 ? undefined : `page-${page}`;
+    const items = Array.from({ length: 16 }, (_, offset) => ({
+      thread_id: "remote-thread", message_id: `question-${page}-${offset}`,
+      excerpt: `Remote question ${page}-${offset}`, text_answer: true,
+    }));
+    const reply = { owner: endpoint, state: "ready", result: {
+      grant: "a".repeat(64), instance: "remote-instance", epoch: "remote-instance.1", items, next_cursor: `page-${page + 1}`,
+    } };
+    let admit!: () => void;
+    const admitted = new Promise<void>(resolve => { admit = resolve; });
+    let release!: (value: typeof reply) => void;
+    const response = new Promise<typeof reply>(resolve => { release = resolve; });
+    return [cursor, { admitted, admit, response, release: () => release(reply) }] as const;
+  }));
+  const request: EnrolledRequest = async (path, body, signal) => {
+    if (path === "owner") return { owner: endpoint };
+    if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+    if (path !== "questions") return;
+    const page = pages.get((body as { cursor?: string }).cursor);
+    if (!page) throw new Error("Unexpected enrolled question continuation");
+    page.admit();
+    return page.response;
+  };
+  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  await owners.discover();
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), request, () => {}, () => "");
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = translator("en");
+  const label = `Inbox on ${new URL(endpoint).host}`;
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
+  try {
+    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    for (const [cursor, page] of pages) {
+      const trigger = button(cursor === undefined ? t("sidebar.expandGroup", { name: label }) : "Show more");
+      expect(trigger).toBeDefined();
+      const count = cursor === undefined ? 16 : (Number(cursor.slice(5)) + 1) * 16;
+      const publication = domPublication(host, () => host.textContent?.includes(`${count}+`) === true);
+      try {
+        await act(async () => { trigger!.click(); });
+        await page.admitted;
+        await act(async () => { page.release(); });
+        await publication.promise;
+      } finally { publication.dispose(); }
+    }
+    expect(host.textContent).toContain("128+");
+    expect(button("Show more")).toBeUndefined();
+  } finally {
+    await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
+    host.remove();
+  }
+});

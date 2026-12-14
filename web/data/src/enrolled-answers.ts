@@ -48,12 +48,12 @@ function decode(raw: unknown, continuation?: Cursor) {
   }
   const cursor = page.next_cursor, depth = (continuation?.depth ?? 0) + 1;
   const capped = cursor !== null && depth * HUMAN_PAGE_LIMIT >= HUMAN_RETAINED;
-  return { page: { items, next_cursor: cursor && !capped ? JSON.stringify({ grant: scope.grant, instance: scope.instance, cursor, depth }) : undefined }, header: { ...scope, capped } };
+  return { page: { items, next_cursor: cursor && !capped ? JSON.stringify({ grant: scope.grant, instance: scope.instance, cursor, depth }) : undefined }, header: scope, coverage: cursor === null ? "complete" as const : "partial" as const };
 }
 
 /** The remote adapter binds the Inbox ledger to one accepted owner/grant/instance. */
 export class EnrolledAnswers {
-  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, Identity & { capped: boolean }> }>();
+  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, Identity> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
@@ -65,6 +65,11 @@ export class EnrolledAnswers {
   readonly owner = computed(() => this.endpoint());
   readonly state = computed(() => this.binding.value?.pages.state.value);
   readonly permission = computed(() => this.access.value);
+  readonly count = computed(() => {
+    const cut = this.state.value;
+    return cut?.loaded && !this.permission.value
+      ? { value: cut.items.length, exact: cut.coverage === "complete" } : undefined;
+  });
   private readonly budgetRefused = signal(false);
   readonly referenceUnavailable = computed(() => this.budgetRefused.value);
   readonly retiredOwner = this.attempts.retiredOwner;
@@ -108,7 +113,7 @@ export class EnrolledAnswers {
       if (old?.data === data && old.pages.resume()) return;
       if (old && old.data !== data) this.retireScope();
       old?.pages.close();
-      const pages = new PageRun<Question, Identity & { capped: boolean }>(data, row => row.message_id, "Invalid enrolled Inbox continuation", cut => {
+      const pages = new PageRun<Question, Identity>(data, row => row.message_id, "Invalid enrolled Inbox continuation", cut => {
         const header = cut.header;
         if (!header) return;
         const owner = data.ownerContext.endpoint, scope = this.scope.peek();
@@ -119,9 +124,9 @@ export class EnrolledAnswers {
           }
           const visible = (id: string) => cut.items.some(row => key(row) === id);
           const focus = this.focus.peek();
-          if (focus && cut.complete && !header.capped && !visible(focus)) this.clearEditor();
+          if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
         });
-      });
+      }, undefined, (_previous, next) => next);
       const binding = { data, pages };
       this.binding.value = binding;
       pages.observeOwner(notify => data.watchEnrolledQuestions(() => {
