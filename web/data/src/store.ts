@@ -461,6 +461,8 @@ export class ShellboyData {
     holds: Map<string, ReadCharge>; disqualified: boolean;
   }>();
   private listFactGeneration = 0;
+  private replacingIndexOwner = false;
+  private indexOwnerEpoch = 0;
   private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
   private listRefs = 0;
@@ -538,6 +540,7 @@ export class ShellboyData {
       const next = new Map(this.threadRowsSig.peek());
       next.delete(id);
       this.threadRowsSig.value = next;
+      if (this.replacingIndexOwner) return;
       // Pins and children are displayed from leased query cuts, not this summary cache.
       for (const pages of [this.listPages, this.archivePages]) {
         const current = pages.state.peek();
@@ -1352,7 +1355,7 @@ export class ShellboyData {
           }
           if (next.identity === "replaced") {
             this.discardSessionPreviews("owner_restarted");
-            this.retireOwnerIndex();
+            this.requalifyOwnerIndex();
           }
           if (next.identity !== "replaced") this.invalidateChildReads();
           if (next.unavailable) {
@@ -1385,6 +1388,24 @@ export class ShellboyData {
   private markSessionStale(): void {
     for (const entry of this.entries.values()) this.retireWorkLabels(entry);
     this.markAllStale();
+  }
+
+  private requalifyOwnerIndex(): void {
+    this.indexOwnerEpoch = this.readQualificationEpoch;
+    this.listFactGeneration++;
+    this.markListsStale();
+    this.invalidateChildReads();
+    delete this.bandDemand.archive;
+    delete this.bandDemand.pinned;
+    // The leased list cuts remain displayable; the instance's exact-row
+    // ownership and continuation receipts are not transferable.
+    this.replacingIndexOwner = true;
+    try { this.retainedRows.clear(); }
+    finally { this.replacingIndexOwner = false; }
+    this.threadRowsSig.value = new Map();
+    this.inboxIdHold?.release(); this.inboxIdHold = undefined;
+    this.inboxThreadIdsSig.value = [];
+    this.childTotalCuts.value = new Map();
   }
 
   private retireOwnerIndex(): void {
@@ -1897,7 +1918,7 @@ export class ShellboyData {
       if (machine.state.mode.attachment !== "active") continue;
       for (const [id, row] of facts) {
         const cut = machine.state.cut, prior = cut?.value;
-        if (!prior?.items.includes(id)) continue;
+        if (!prior?.items.includes(id) || (prior.ownerEpoch ?? 0) < this.indexOwnerEpoch) continue;
         const current = prior.exactRows?.get(id)?.row ?? prior.leasedRows?.get(id);
         if (row && sameRow(current, row)) continue;
         const old = cut?.keyed.get(id);
@@ -1962,7 +1983,7 @@ export class ShellboyData {
       const value = cut?.value ?? { items: [], filter: state.peek().filter };
       const { boundary, ...rows } = value;
       const activity = readActivity(life, value => value.items.length === 0);
-      state.value = { ...rows, continuation: boundary && cut?.cursor !== undefined ? { cursor: cut.cursor, receipt: boundary } : undefined,
+      state.value = { ...rows, continuation: boundary?.epoch === this.readQualificationEpoch && cut?.cursor !== undefined ? { cursor: cut.cursor, receipt: boundary } : undefined,
         loaded: !!cut, complete: cut?.complete, emptyAllowed: activity.emptyAllowed,
         loading: activity.loading && !activity.loadingMore, loadingMore: activity.loadingMore,
         stale: !!cut && (life.mode.readiness !== "ready" || !!life.error || !!life.invalidated), error: life.error };

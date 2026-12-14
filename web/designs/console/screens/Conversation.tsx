@@ -1555,7 +1555,7 @@ function useInspectorAutomation(context: ThreadContext) {
 }
 
 export function OrderedHistory({ model, handle, win, t, openThreadSettings, reveal }: { model: AppModel; handle: NonNullable<AppModel["handle"]["value"]>; win: AppModel["longReader"]["value"]; t: AppModel["t"]["value"]; openThreadSettings?: OpenThreadSettings; reveal?: { current: ((node: HTMLElement) => void) | undefined } }) {
-  return <ConversationHistoryView t={t} history={model.historySupport === "unsupported" ? { kind: "unsupported" } : !win ? { kind: "loading" } : {
+  return <ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
     kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} /></>,
@@ -1621,7 +1621,7 @@ function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConso
     else model.openModelPicker();
   };
   const diagnostic = win?.diagnostic.value;
-  const historyFallback = model.historySupport === "unsupported" ? "unsupported" : !win ? "loading" : undefined;
+  const historyFallback = !win ? model.historySupport === "unsupported" ? "unsupported" : "loading" : undefined;
 
   const openSettings: OpenThreadSettings = field => openThreadPanel("settings", field);
   const jumpQueued = (id: string) => {

@@ -1544,6 +1544,11 @@ it.each(["owner restart", "event gap"] as const)("releases and reacquires the ex
     expect(group()?.textContent).not.toContain(f.model.t.value("common.loadingRows"));
     expect(group()?.querySelector("button")).toBeNull();
 
+    if (event === "owner restart") {
+      await act(async () => { f.t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } }); });
+      expect(link("Archived", "oldArchive")).not.toBeNull();
+      expect(link("Pinned", "oldPin")).not.toBeNull();
+    }
     f.db.threads = { parent: parentRow, seed: childRow("seed"), newArchive: summary("newArchive", { archived_at }) };
     const recovered = reserve();
     const bands = archiveReady("newArchive");
@@ -1710,7 +1715,7 @@ it.each(["Stop", "Retry"] as const)("retires Set parent and blocks held %s and A
     expect(f.t.calls(verb === "Stop" ? "run.stop" : "run.retry")).toHaveLength(0);
     expect(host.querySelector(".shell")).toBe(shell);
     expect(host.querySelector('.side-search input')).toBe(search);
-    expect(document.activeElement).toBe(host.querySelector("#sidebar-thread-list-heading"));
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Thread row menu");
     expect(staleConfirm.isConnected).toBe(false);
     await act(async () => { void originatingActions.confirmMove(confirmation); await flush(); });
     expect(f.t.calls("thread.set")).toHaveLength(0);

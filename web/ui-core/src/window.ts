@@ -143,6 +143,8 @@ export class ConversationWindow {
   private invalidated = false;
   private tailKnown: { ordinal: number; nodeId: string } | undefined;
   private epoch = 0;
+  private ownerPaused = false;
+  private ownerNeedsCut = false;
   private disposed = false;
   private inflight = new Map<number, { cancel: Cancel }>();
   private failed = new Set<number>();
@@ -411,7 +413,7 @@ export class ConversationWindow {
     const prior = this.acceptedView.peek(), capability = this.acceptedView.currentCapability;
     const binding = this.currentThread;
     const nodeId = offer.row.node_id!;
-    if (!this.historyImages?.() || !binding || binding.epoch !== binding.handle.liveEpoch()
+    if (this.ownerNeedsCut || !this.historyImages?.() || !binding || binding.epoch !== binding.handle.liveEpoch()
       || !this.acceptedView.isCurrent(prior) || !prior.changeCursor || !this.following.peek()
       || !coversSelectedTail(prior) || this.tailCancel || this.verifying || this.invalidated
       || prior.revision !== offer.baseRevision || prior.total + 1 !== offer.total
@@ -552,6 +554,31 @@ export class ConversationWindow {
     return true;
   }
 
+  /** Suspend owner reads without revoking the selected Thread's displayed cut. */
+  pauseOwner(): void {
+    if (this.ownerPaused) return;
+    this.ownerPaused = this.ownerNeedsCut = true;
+    this.epoch++;
+    this.verifying = this.tailAgain = this.jumping = false;
+    this.scrollRequest = this.scrollHandle = undefined;
+    this.stopTimer?.();
+    this.stopTimer = undefined;
+    this.cancelAll();
+    this.bodies.reconcile(() => undefined);
+  }
+
+  get ownerReadReady(): boolean { return !this.ownerNeedsCut; }
+
+  resumeOwner(handle: ThreadHandle): boolean {
+    if (!this.ownerPaused && this.isCurrentThread(handle)) return false;
+    if (this.currentThread?.handle !== handle) return false;
+    this.pauseOwner();
+    this.currentThread = { handle, threadId: handle.threadId, epoch: handle.liveEpoch() };
+    this.ownerPaused = false;
+    void this.refreshSelection(0, "rewrite");
+    return true;
+  }
+
   private conversationCommit?: (snapshot: WindowAcceptedSnapshot) => void;
 
   bindConversationInput(capture: (snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) => ConversationSemanticInput, committed?: (snapshot: WindowAcceptedSnapshot) => void): boolean {
@@ -569,7 +596,7 @@ export class ConversationWindow {
   /** A semantic source change uses the same constructor as an arriving history cut. */
   refreshConversationInput(ref: WindowAcceptedSnapshot, identify?: () => ConversationIdentity): boolean {
     const capability=this.acceptedView.currentCapability;
-    if(this.disposed||!this.acceptedView.isCurrent(ref))return false;
+    if(this.disposed||this.ownerNeedsCut||!this.acceptedView.isCurrent(ref))return false;
     const prior=this.acceptedInput;
     const proof = this.tailEvidence(ref);
     const sameProof = proof.latestTailProof === ref.latestTailProof && proof.heldEnds === ref.heldEnds;
@@ -721,7 +748,7 @@ export class ConversationWindow {
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, observed?: TailProof, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
-    if (this.disposed || capability !== this.acceptedView.currentCapability) return;
+    if (this.disposed || this.ownerNeedsCut || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), rows = this.rangeItems();
     const canonicalInput = accepted.canonicalInput && accepted.revision === this.revision
@@ -738,7 +765,7 @@ export class ConversationWindow {
 
   private async refreshSelection(minimumRevision: number, mode: "range" | "rewrite" | "follow" = "range"): Promise<void> {
     const rewrite = mode === "rewrite", reconcileTail = mode === "follow";
-    if(this.disposed)return;
+    if(this.disposed || this.ownerPaused)return;
     this.invalidated ||= rewrite || reconcileTail || minimumRevision !== this.revision;
     if(this.tailCancel||this.verifying)return;
     const expected=this.acceptedView.peek(),capability=this.acceptedView.currentCapability,epoch=this.epoch;
@@ -793,16 +820,16 @@ export class ConversationWindow {
           }
           if (!this.disposed && !cancel.cancelled && this.tailCancel === cancel && this.epoch === epoch && capability === this.acceptedView.currentCapability) this.tailAgain = true;
         };
-        let out = anchor?.nodeId ? await read({ node_id: anchor.nodeId }) : await read({}, follow);
+        let out = anchor?.nodeId && !(follow && this.ownerNeedsCut) ? await read({ node_id: anchor.nodeId }) : await read({}, follow);
         if (!out) return;
-        if (!out.ok && anchor?.nodeId && out.error.kind === "owner" && out.error.code === "cursor_expired") {
+        if (!out.ok && anchor?.nodeId && !(follow && this.ownerNeedsCut) && out.error.kind === "owner" && out.error.code === "cursor_expired") {
           anchorLost = true;
           const details = out.error.details as { total?: unknown; revision?: unknown } | undefined;
           const count = details?.total;
           out = await read(!follow && typeof count === "number" && Number.isSafeInteger(count) && count > 0
             ? { ordinal: Math.min(anchor.ordinal, count - 1) } : {}, follow);
           if (out?.ok && out.value.revision !== details?.revision) return;
-        } else if (out.ok && anchor?.nodeId) {
+        } else if (out.ok && anchor?.nodeId && !(follow && this.ownerNeedsCut)) {
           const page = out.value;
           if (!page.items.some(row => row.node_id === anchor.nodeId)) return;
           if (follow && page.items.at(-1)?.selection?.ordinal !== page.total - 1) {
@@ -848,7 +875,7 @@ export class ConversationWindow {
       }
       if(!captureResponseOwner()||!readOwnerCurrent()||revision===undefined||total===undefined)return;
       // An upward gesture during the owned latest read is not permission to navigate away.
-      if(follow&&!this.following.peek()){this.newer.value=true;return;}
+      if(follow&&!this.following.peek()){this.newer.value=true;this.tailAgain ||= this.ownerNeedsCut;return;}
       const cursor={revision,total};
       const firstOrdinal = rewrite ? rows[0]?.selection?.ordinal ?? 0 : follow ? Math.max(0,total-WINDOW_NODES) : range!.first;
       const lastOrdinal = rewrite ? rows.at(-1)?.selection?.ordinal ?? -1 : follow ? total-1 : range!.last;
@@ -901,6 +928,7 @@ export class ConversationWindow {
         return;
       }
       if (!this.commitSelectedPublication(staged,replacement,positions,commitExpected,capability,()=>{
+        this.ownerNeedsCut = false;
         if (this.restoringViewport === restore) this.restoringViewport = undefined;
         this.heights=nextHeights; this.tailKnown=nextTailKnown; this.lastAnchor=nextLastAnchor;
         this.scrollRequest = follow ? Number.MAX_SAFE_INTEGER : rewrite && nextLastAnchor ? this.scrollFor(nextLastAnchor) : old.scroll;
@@ -931,7 +959,7 @@ export class ConversationWindow {
   }
 
   private pump(): void {
-    if (this.disposed || this.total === 0 || this.verifying) return;
+    if (this.disposed || this.ownerNeedsCut || this.total === 0 || this.verifying) return;
     const center = Math.floor(this.locate(this.viewTop + this.viewHeight / 2) / WINDOW_NODES);
     const todo = [...this.wanted]
       .filter((b) => b * WINDOW_NODES < this.total && !this.complete(b) && !this.inflight.has(b) && !this.failed.has(b))
@@ -944,7 +972,7 @@ export class ConversationWindow {
 
   private admitBucket(b: number, request?: WindowReadArgs): boolean {
     // Pump, deferred retry and all other callers share this owner-level two-bucket gate.
-    if (this.disposed || this.inflight.has(b) || this.inflight.size >= READS_IN_FLIGHT) return false;
+    if (this.disposed || this.ownerNeedsCut || this.inflight.has(b) || this.inflight.size >= READS_IN_FLIGHT) return false;
     const epoch = this.epoch, capability = this.acceptedView.currentCapability;
     const cancel = new Cancel();
     this.inflight.set(b, { cancel });
@@ -1026,7 +1054,8 @@ export class ConversationWindow {
 
   /** The newest window; once nodes are known, only what follows the last one known, checked against it. */
   private async readTail(latest = false): Promise<void> {
-    if (this.disposed) return;
+    if (this.disposed || this.ownerPaused) return;
+    if (this.ownerNeedsCut) return this.refreshSelection(0, "rewrite");
     if (this.tailCancel || this.verifying) {
       this.tailAgain = true;
       return;
@@ -1124,8 +1153,9 @@ export class ConversationWindow {
 
   /** Consume one coalesced hint after the active owner read releases its slot. */
   private drainTailHint(): void {
-    if (!this.tailAgain || this.disposed || this.tailCancel || this.verifying) return;
+    if (!this.tailAgain || this.disposed || this.ownerPaused || this.tailCancel || this.verifying) return;
     this.tailAgain = false;
+    if (this.ownerNeedsCut) { void this.refreshSelection(0, "rewrite"); return; }
     if (this.restoringViewport) {
       if (this.restoringViewport.recovery) void this.refreshSelection(this.revision ?? 0, "rewrite");
       else void this.readTail();

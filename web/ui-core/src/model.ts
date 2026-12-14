@@ -1056,12 +1056,21 @@ export class AppModel {
   /** One reader per open Thread while the Conversation shows and the owner has the positional read. */
   private syncWindow(): void {
     const h = this.handle.value;
-    const want = this.route.value.view === "conversation" && h !== undefined && this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW);
+    const selected = this.route.value.view === "conversation" && h !== undefined;
     const cur = this.longReader.peek();
-    if (cur && (!want || this.readerThread !== h?.threadId || this.handle.peek() !== h || (h !== undefined && !cur.isCurrentThread(h)))) {
-      this.releaseConversationReader(); // leaving the view, Thread, or owner lifetime cancels its reads
+    if (cur && (!selected || this.readerThread !== h?.threadId)) this.releaseConversationReader();
+    if (!selected || !h) return;
+    // Live epoch qualifies reads, not the selected Thread's mounted History.
+    h.liveEpochSignal.value;
+    if (this.historySupport !== "supported") {
+      cur?.pauseOwner();
+      return;
     }
-    if (!want || !h) return;
+    const readerForSelection = this.longReader.peek();
+    if (readerForSelection?.resumeOwner(h)) {
+      this.readerTick = h.historyTick.value;
+      return;
+    }
     if (!this.longReader.peek()) {
       this.readerThread = h.threadId;
       this.readerTick = h.historyTick.peek();
@@ -1226,7 +1235,7 @@ export class AppModel {
     const reader = expected !== undefined && Object.prototype.hasOwnProperty.call(expected, "reader") ? expected.reader : this.longReader.peek();
     const route = this.route.peek();
     const bodies = panel ?? reader?.bodies;
-    if (!handle || !bodies || this.longReader.peek() !== reader) return;
+    if (!handle || !bodies || this.longReader.peek() !== reader || (!panel && reader && !reader.ownerReadReady)) return;
     const cacheKey = HistoryBodies.key(nodeId, expected?.identity);
     const position = { nodeId, ordinal: panel ? undefined : reader?.acceptedView.peek().rows.find(row => row.node_id === nodeId)?.selection?.ordinal };
     const tokens = bodies.reads;

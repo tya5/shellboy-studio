@@ -293,7 +293,6 @@ describe("AppModel over the fake transport", () => {
       expect(call).toBeDefined();
       t.ok(call!.id, { node_id: "body-node", kind: "assistant_response", text: "saved body" });
       await pending;
-      const reader = model.longReader.peek();
       const visible = computed(() => model.bodyState("body-node")?.text);
       const notifications: (string | undefined)[] = [];
       const stop = visible.subscribe(value => notifications.push(value));
@@ -301,7 +300,7 @@ describe("AppModel over the fake transport", () => {
       t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
       await flush(8);
       expect(model.handle.peek()).toBe(handle);
-      expect(model.longReader.peek()).not.toBe(reader);
+      expect(model.longReader.peek()?.acceptedView.peek().rows.some(row => row.node_id === "body-node")).toBe(true);
       expect(visible.value).toBeUndefined();
       expect(notifications).toContain(undefined);
       stop();
@@ -406,8 +405,8 @@ describe("AppModel over the fake transport", () => {
     const newReader = model.longReader.peek();
     expect(model.handle.peek()).toBe(handle);
     expect(newReader).toBeDefined();
-    expect(newReader).not.toBe(oldReader);
     expect(newReader!.acceptedView.isCurrent(newReader!.acceptedView.peek())).toBe(true);
+    expect(newReader!.acceptedView.peek().rows.some(row => row.node_id === "saved-a1")).toBe(true);
     expect(handle!.handoff.value.some(record => record.attemptId === matching)).toBe(false);
     t.push({ t: "live", thread_id: "lead", attempt_id: other, gap: false, deltas: [{ offset: 0, reasoning: false, text: "post-restart live" }] });
     await flush();
@@ -1160,4 +1159,47 @@ it("shows the named uncovered saved reply only after its bounded owner reply", a
     expect((await visible.promise).item.source.nodeId).toBe(replyId);
     expect(requestIds).toEqual([call.id]);
   } finally { model.dispose(); data.stop(); }
+});
+
+it("retains the accepted selected History until the restarted owner answers", async () => {
+  const initial = { node_id: "saved-input", kind: "user", selection: { ordinal: 0 }, excerpt: "Before restart" };
+  const replacement = { ...initial, excerpt: "After restart" };
+  const scope = (call: import("../../data/test/harness").CallFrame) =>
+    (call.args as { thread_id?: string }).thread_id === "lead";
+  let hold = false;
+  const { model, t, db, data } = await fixtureModel({ route: "conversation", threadId: "lead",
+    ownerResponds: call => !(hold && call.command === "history.window" && scope(call)), configure(db) {
+      db.history.lead = [initial];
+    } });
+  const accepted = signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.excerpt === initial.excerpt));
+  try {
+    await accepted.promise;
+    hold = true;
+    const previousRead = t.request("history.window", scope);
+    model.longReader.peek()!.changed();
+    const stale = await previousRead;
+    const currentRows = () => model.longReader.value?.acceptedView.current.rows.map(row => [row.node_id, row.excerpt]);
+    const trace: ReturnType<typeof currentRows>[] = [];
+    const stop = effect(() => { trace.push(currentRows()); });
+    try {
+      t.push({ t: "owner", event: "unreachable", owner: { state: "unreachable" } });
+      expect(t.cancels()).toContain(stale.id);
+      expect(currentRows()).toEqual([[initial.node_id, initial.excerpt]]);
+      db.history.lead = [replacement];
+      const nextRead = t.request("history.window", scope);
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+        protocol_version: 5, instance_id: "replacement", capabilities: ["history.window"],
+      } } });
+      const fresh = await nextRead;
+      expect(currentRows()).toEqual([[initial.node_id, initial.excerpt]]);
+      const changed = signalArrival(() => model.longReader.value?.acceptedView.current.rows.find(row => row.excerpt === replacement.excerpt));
+      try {
+        const reply = db.answer(fresh);
+        if (!reply.ok) throw new Error(reply.code);
+        t.ok(fresh.id, reply.result);
+        await changed.promise;
+      } finally { changed.dispose(); }
+      expect(trace).toEqual([[[initial.node_id, initial.excerpt]], [[replacement.node_id, replacement.excerpt]]]);
+    } finally { stop(); }
+  } finally { accepted.dispose(); model.dispose(); data.stop(); }
 });
