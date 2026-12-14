@@ -104,6 +104,11 @@ try {
       }
     };
     const button = name => click("button", name);
+    const foldName = open => {
+      const action = `${open ? "Expand" : "Collapse"} Inbox on ${endpoint}`;
+      return new RegExp(`^${action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|$)`);
+    };
+    const toggleInbox = open => click("button", foldName(open), nodes => nodes);
     const question = name => `${endpoint} ${name}`;
     const outcome = (nodes, name) => within(nodes, find(inbox(nodes), "region", `Answer outcome: ${name}`));
     const status = (text, scope = inbox) => wait(text, nodes => find(scope(nodes), "StaticText", text));
@@ -123,6 +128,38 @@ try {
     assert.equal(await connect(answerCode), 204);
     await click("button", "Refresh", nodes => within(nodes, find(nodes, "region", `Inbox on ${endpoint}`)));
     const first = "Saved question B", second = "Saved question other B";
+    const enrolledBand = nodes => within(nodes, find(nodes, "region", `Inbox on ${endpoint}`));
+    const measureHeader = async open => use(await wait(`Inbox ${open ? "open" : "folded"} geometry`, nodes => {
+      const band = enrolledBand(nodes);
+      const fold = find(band, "button", foldName(!open));
+      return fold && (!open || find(band, "button", "Refresh")) && fold;
+    }), `function () {
+      const header = this.closest("header");
+      const measure = node => {
+        const rect = node?.getBoundingClientRect();
+        return rect?.width > 0 && rect.height > 0 ? { left: rect.left, right: rect.right } : null;
+      };
+      const count = this.querySelector('[data-stable-value="count"]');
+      const refresh = [...header.querySelectorAll("button")].find(control => control.getAttribute("aria-label") === "Refresh");
+      return { count: count?.innerText.trim() ? measure(count) : null, refresh: measure(refresh),
+        chevron: measure(this.querySelector(".tgroup-chevron svg")) };
+    }`);
+    await wait(first, nodes => find(inbox(nodes), "button", question(first)));
+    for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height, mobile, deviceScaleFactor: 1 });
+      await toggleInbox(false);
+      const folded = await measureHeader(false);
+      assert(folded.chevron && !folded.refresh, `${width}: folded band keeps its chevron without Refresh`);
+      await toggleInbox(true);
+      await wait(first, nodes => find(inbox(nodes), "button", question(first)));
+      const expanded = await measureHeader(true);
+      assert(expanded.count && expanded.refresh && expanded.chevron, `${width}: expanded header renders all three slots`);
+      assert(expanded.count.right <= expanded.refresh.left && expanded.refresh.right <= expanded.chevron.left,
+        `${width}: Refresh must render between the count and chevron`);
+      assert(Math.abs(folded.chevron.right - expanded.chevron.right) < 0.5,
+        `${width}: opening the band must not move its trailing chevron`);
+    }
+    await cdp("Emulation.clearDeviceMetricsOverride");
     await button(question(first));
     assert.equal(find(inbox(await tree()), "button", question("Saved question A")), undefined);
 
@@ -154,10 +191,6 @@ try {
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     await button(question(second));
     await enter("Second answer from laptop");
-    const toggleInbox = open => {
-      const action = `${open ? "Expand" : "Collapse"} Inbox on ${endpoint}`;
-      return click("button", new RegExp(`^${action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|$)`), nodes => nodes);
-    };
     await toggleInbox(false);
     await wait("Inbox closes", nodes => inbox(nodes).length === 0);
     await toggleInbox(true);
