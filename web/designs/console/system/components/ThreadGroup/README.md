@@ -15,7 +15,7 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 - Spacing: `space-8` above a band that follows another group, `space-4` between the band and its first row. The first band has no top line.
 - Pass `verbatim` when the name is owner data (a tag), and `mono` when it is machine text (a directory). Neither is uppercased.
 
-The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The band shows only the numeral (at most three characters, with `99+` above 99) so the label has room in a sidebar at either viewport size. Non-folding groups retain the full visual caption. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
+The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The band shows only the numeral (at most three characters, with `99+` above 99) so the label has room in a sidebar at either viewport size. Non-folding groups retain the full visual caption. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
 
 ## Checkbox variant
 
@@ -34,7 +34,7 @@ aggregate counts across sections. Each section controls its own disclosure.
 
 The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.
 
-The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted.
+The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption.
 
 Use the same band for enrolled Inbox and the sidebar Awaiting you entry (#478).
 Place the Inbox band in the question list column rather than beside the page
