@@ -126,7 +126,7 @@ export class EnrolledAnswers {
           const focus = this.focus.peek();
           if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
         });
-      }, undefined, (_previous, next) => next);
+      });
       const binding = { data, pages };
       this.binding.value = binding;
       pages.observeOwner(notify => data.watchEnrolledQuestions(() => {

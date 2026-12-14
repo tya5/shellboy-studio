@@ -42,8 +42,7 @@ export class PageRun<T, H = never> {
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number,
     private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>) => void,
-    private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0,
-    private readonly foldCoverage?: (previous: Coverage | undefined, next: Coverage | undefined) => Coverage | undefined) {}
+    private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
     if (typeof hints === "function") return this.observeBound({ load, resumable: false, displayOnly: false }, hints);
@@ -161,7 +160,7 @@ export class PageRun<T, H = never> {
     const cursors = new Set(append ? cut!.value.cursors : []);
     let cursor = append ? cut?.cursor : undefined;
     let header = append ? cut?.value.header : undefined;
-    let coverage = append ? cut?.value.coverage : undefined;
+    let coverage: Coverage | undefined;
     let depth = 0, transferred = false;
     const limit = intent === "hint" || intent === "reconcile" ? cut?.depth ?? 1 : 1;
     try {
@@ -179,7 +178,7 @@ export class PageRun<T, H = never> {
           return { kind: "failed", error: { kind: "invalid_response", message: this.invalidContinuation } };
         }
         for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
-        coverage = this.foldCoverage?.(coverage, result.value.coverage);
+        coverage = result.value.coverage;
         if (cursor === undefined) break;
       }
       transferred = true;
