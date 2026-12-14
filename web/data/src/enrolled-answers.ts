@@ -66,8 +66,9 @@ export class EnrolledAnswers {
   readonly state = computed(() => this.binding.value?.pages.state.value);
   readonly permission = computed(() => this.access.value);
   readonly count = computed(() => {
-    const cut = this.state.value;
-    return cut?.loaded && !this.permission.value
+    const cut = this.state.value, scope = this.liveScope();
+    // A cooled cut can still be displayed, but only under its accepted identity.
+    return scope && cut?.loaded && cut.header && sameScope(scope, cut.header)
       ? { value: cut.items.length, exact: cut.coverage === "complete" } : undefined;
   });
   private readonly budgetRefused = signal(false);
