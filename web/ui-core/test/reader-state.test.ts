@@ -15,9 +15,17 @@ async function open(thread: string, branchNode?: number, count = 1) {
     route: "conversation", threadId: thread, capabilities: ["history.window"], settle: false,
     configure: (db) => {
       const base = db.answer.bind(db);
-      db.answer = c => c.command === "history.window" ? owner.answer(c) : c.command === "thread.branches" && branchNode !== undefined
-        ? { ok: true, result: { thread_id: thread, root_thread_id: thread, items: Array.from({ length: count }, (_, i) => ({ thread_id: `child-${i}`, selection_revision: 1, parent_thread_id: thread, divergence: { node_id: `n0-${branchNode}`, ordinal: branchNode, parent_selection_revision: 1 } })) } }
-        : base(c);
+      db.answer = c => {
+        if (c.command === "history.window") return owner.answer(c);
+        if (c.command === "thread.branches") {
+          const args = c.args as { thread_id: string; node_ids?: string[] };
+          if (!args.node_ids) throw new Error("Conversation must not request a family page");
+          const node = branchNode === undefined ? undefined : owner.nodeId(branchNode);
+          return { ok: true, result: { thread_id: args.thread_id, marks: node && args.node_ids.includes(node)
+            ? [{ node_id: node, alternatives_count: count + 1, role: "direct_child" }] : [] } };
+        }
+        return base(c);
+      };
     },
   });
   await settle(r.t, r.db);
@@ -63,7 +71,7 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
   });
 
   it("branch marks follow the windows in view", async () => {
-    const { model, goTo, w } = await open("lead", 396, 2);
+    const { model, goTo, w, t } = await open("lead", 396, 2);
     await goTo(390);
     expect(w.isLoaded(396)).toBe(true);
     expect(model.rowMarks.value.get("n0-396")).toEqual({ nodeId: "n0-396", branches: 2 });
@@ -73,6 +81,9 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
     await goTo(396);
     expect(w.isLoaded(396)).toBe(true);
     expect(model.marks.value.get("n0-396")).toBe(2);
+    const requests = t.calls("thread.branches").map(call => call.args as { node_ids: string[]; cursor?: string });
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.every(args => args.cursor === undefined && args.node_ids.length > 0 && args.node_ids.length <= 100)).toBe(true);
     expect(model.rowMarks.value.get("n0-396")).toEqual({ nodeId: "n0-396", branches: 2 });
   });
 
@@ -100,7 +111,7 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
 });
 
 
-it("shares the accepted family across views and updates same-count marks only for a family hint", async () => {
+it("loads and refreshes the family only on the Branches route", async () => {
   let node = "old-fork";
   const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: [], configure(db) {
     const answer = db.answer.bind(db);
@@ -114,24 +125,26 @@ it("shares the accepted family across views and updates same-count marks only fo
   } });
   const hint = (thread_id: string) => t.push({ t: "changed", list: true, thread_ids: [thread_id], config_changed: false });
   try {
-    expect([...model.marks.value]).toEqual([["old-fork", 1]]);
-    const count = t.calls("thread.branches").length;
+    expect(t.calls("thread.branches")).toHaveLength(0);
     model.applyRoute({ view: "branches", threadId: "lead" });
     await settle(t, db);
+    expect(model.branches.graph.value?.byId.get("child")?.item.divergence?.nodeId).toBe("old-fork");
     hint("unrelated");
     await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(count);
-    expect([...model.marks.value]).toEqual([["old-fork", 1]]);
+    expect(t.calls("thread.branches")).toHaveLength(1);
     node = "new-fork";
     hint("child");
     await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(count + 1);
-    expect([...model.marks.value]).toEqual([["new-fork", 1]]);
+    expect(t.calls("thread.branches")).toHaveLength(2);
     expect(model.branches.graph.value?.byId.get("child")?.item.divergence?.nodeId).toBe("new-fork");
     node = "replacement-owner-fork";
     t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 71, instance_id: "replacement", capabilities: [] } } });
     await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(count + 2);
-    expect([...model.marks.value]).toEqual([["replacement-owner-fork", 1]]);
+    expect(t.calls("thread.branches")).toHaveLength(3);
+    expect(model.branches.graph.value?.byId.get("child")?.item.divergence?.nodeId).toBe("replacement-owner-fork");
+    model.applyRoute({ view: "conversation", threadId: "lead" });
+    hint("lead");
+    await settle(t, db);
+    expect(t.calls("thread.branches")).toHaveLength(3);
   } finally { model.dispose(); }
 });

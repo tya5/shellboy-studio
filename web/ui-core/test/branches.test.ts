@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activeCursor, details, flush, settle } from "../../data/test/harness";
-import { branchMarks, branchRowMarks, branchTitle, formatRoute, parseRoute, materializeHistoryPresentation, readFamily, readRewind, readWholeFamily } from "../src";
+import { branchRowMarks, branchTitle, formatRoute, parseRoute, materializeHistoryPresentation, readFamily, readRewind, readWholeFamily } from "../src";
 import { Cancel } from "../../data/src";
 import type { HistoryItem, ThreadSummary } from "../../data/src";
 import { fixtureBranches, fixtureModel, fixtureRewind } from "./fixture";
@@ -37,10 +37,7 @@ describe("marks on conversation rows", () => {
     expect(branchRowMarks(items, rows, new Map([["b", 1]])).get("b")).toEqual({ nodeId: "b", branches: 1 });
     expect(branchRowMarks(items, rows, new Map([["elsewhere", 1]])).size).toBe(0);
   });
-  it("a Thread's marks are its children's points and its own departure", () => {
-    expect(branchMarks(family(), "lead")).toEqual(new Map([["n100", 1], ["n150", 1]]));
-    expect(branchMarks(family(), "fork-a")).toEqual(new Map([["n100", 1]]));
-  });
+
 });
 
 describe("rewind facts", () => {
@@ -222,20 +219,7 @@ describe("Branches over the fake transport", () => {
     await settle(t, db);
     expect(t.calls("thread.branches").length).toBe(after);
   });
-  it("a conversation refreshes marks on the selected family key", async () => {
-    const { t, db, model } = await branches("conversation");
-    expect(t.calls("thread.branches")).toHaveLength(1);
-    expect(model.marks.value.get("n100")).toBe(1);
-    t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-    await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(2);
-    const plain = db.answer;
-    db.answer = (c) => (c.command === "thread.branches" ? { ok: true, result: { ...fixtureBranches, items: [] } } : plain(c));
-    model.openThread("broken");
-    await settle(t, db);
-    expect(t.calls("thread.branches")).toHaveLength(3);
-    expect(model.marks.value.size).toBe(0);
-  });
+
 });
 
 describe("leaving these views cancels their reads", () => {

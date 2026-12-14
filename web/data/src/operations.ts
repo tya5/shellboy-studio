@@ -1108,6 +1108,31 @@ export class Operations {
       return decoded;
     }), read, context);
   }
+  /** Marks for one page of selected History nodes, not a family page. */
+  historyBranchMarks(context: ThreadContext, nodeIds: readonly string[], read?: ReadOptions): Promise<ThreadReadOutcome<ReadonlyMap<string, number>>> {
+    const wanted = new Set(nodeIds);
+    return this.read("thread.branches", { thread_id: context.threadId, node_ids: nodeIds }, outcomeDecoder(raw => {
+      if (!isObject(raw) || raw.thread_id !== context.threadId || !Array.isArray(raw.marks) || raw.marks.length > wanted.size * 2) {
+        return { ok: false, reason: "invalid page-scoped branch marks" };
+      }
+      const marks = new Map<string, number>();
+      const seen = new Set<string>();
+      for (const mark of raw.marks) {
+        if (!isObject(mark) || typeof mark.node_id !== "string" || !wanted.has(mark.node_id)
+          || (mark.role !== "own_fork" && mark.role !== "direct_child")
+          || typeof mark.alternatives_count !== "number" || !Number.isSafeInteger(mark.alternatives_count) || mark.alternatives_count < 2) {
+          return { ok: false, reason: "invalid branch mark fact" };
+        }
+        const key = JSON.stringify([mark.node_id, mark.role]);
+        if (seen.has(key)) return { ok: false, reason: "duplicate branch mark role" };
+        seen.add(key);
+        const count = (marks.get(mark.node_id) ?? 0) + (mark.role === "own_fork" ? 1 : mark.alternatives_count - 1);
+        if (!Number.isSafeInteger(count)) return { ok: false, reason: "invalid branch mark count" };
+        marks.set(mark.node_id, count);
+      }
+      return { ok: true, value: marks };
+    }), read, context);
+  }
   /** `dry_run`: runs in a rolled-back savepoint and writes nothing, so it carries no operation id. */
   threadRewindPreview(context: ThreadContext, input: Omit<ThreadRewindArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<Record<string, unknown>>> {
     const args = { ...input, thread_id: context.threadId };
