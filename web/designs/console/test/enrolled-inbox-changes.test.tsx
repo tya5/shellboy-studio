@@ -206,6 +206,9 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
       } finally { publication.dispose(); }
     }
     expect(host.textContent).toContain("128+");
+    const action = t("sidebar.collapseGroup", { name: label });
+    const questions = t("sidebar.ownQuestions", { n: "128" });
+    expect(button(`${action}, ${t("org.bandCountMinimum", { value: questions })}`)).toBeDefined();
     expect(button("Show more")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
