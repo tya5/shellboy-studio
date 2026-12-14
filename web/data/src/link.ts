@@ -1,3 +1,4 @@
+import type { NamedWatch } from "./named-request-cut";
 // One shared bridge connection: call correlation, a bounded call scheduler, frame fan-out.
 // No view logic here; the store (store.ts) interprets frames.
 import { signal, type ReadonlySignal } from "@preact/signals-core";
@@ -125,8 +126,8 @@ export class Link {
   }
 
   /** Replace this tab's subscription. Dropped if not open: the store re-sends on open. */
-  watch(threadIds: string[], list: boolean): boolean {
-    return this.transport.send({ t: "watch", thread_ids: threadIds, list });
+  watch(threadIds: string[], list: boolean, named?: NamedWatch): boolean {
+    return this.transport.send({ t: "watch", thread_ids: threadIds, list, ...(named && { named }) });
   }
 
   selectExecution(selection: number, threadId: string | null): boolean {

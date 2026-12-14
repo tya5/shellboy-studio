@@ -56,7 +56,7 @@ async fn fans_out_thread_list_and_config_hints() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    hub.watch(&tab, vec!["t1".into()], true).unwrap();
+    hub.watch(&tab, vec!["t1".into()], true, None).unwrap();
     let cancel = start_loop(owner, hub.clone());
 
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
@@ -89,7 +89,7 @@ async fn resync_required_resyncs_every_tab() {
     let hub = Hub::new();
     let (a, _) = hub.register().unwrap();
     let (b, _) = hub.register().unwrap();
-    hub.watch(&a, vec!["t1".into()], false).unwrap();
+    hub.watch(&a, vec!["t1".into()], false, None).unwrap();
     let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     drain_initial_resync(&hub, &a).await;
@@ -143,7 +143,7 @@ async fn work_capacity_busy_does_not_report_an_owner_loss() {
     let (owner, tx) = mock(|_| None);
     let hub = Hub::new();
     let (tab, _) = hub.register().unwrap();
-    hub.watch(&tab, vec!["t1".into()], false).unwrap();
+    hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
     let cancel = start_loop(owner, hub.clone());
     tx.send(events("inst1", "baseline", 1, &[], false)).unwrap();
     let baseline = drain_initial_resync(&hub, &tab).await;
@@ -243,7 +243,7 @@ mod live_text {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
         let cancel = start_loop(owner, hub.clone());
         // A baseline mid-attempt carries the retained tail.
         let identified = |offset, body| {
@@ -295,7 +295,7 @@ mod live_text {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
         let cancel = start_loop(owner, hub.clone());
         tx.send(text("baseline", 1, json!([]), false)).unwrap();
         let _ = drain_initial_resync(&hub, &tab).await;
@@ -323,7 +323,7 @@ mod live_text {
         let (owner, tx) = mock(|_| None);
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
         let cancel = start_loop(owner, hub.clone());
         tx.send(text(
             "baseline",

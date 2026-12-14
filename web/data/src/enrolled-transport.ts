@@ -1,3 +1,4 @@
+import type { NamedWatch } from "./named-request-cut";
 import type { ClientFrame } from "./protocol";
 import type { Transport, TransportHandlers } from "./transport";
 
@@ -11,6 +12,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   let sink: TransportHandlers | undefined;
   let watch: AbortController | undefined;
   let cursor: string | undefined;
+  let named: NamedWatch | undefined;
   let open = false;
   const unavailable = (handlers: TransportHandlers, controller: AbortController) => {
     if (watch !== controller || sink !== handlers) return;
@@ -21,8 +23,9 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
   const follow = async (handlers: TransportHandlers, controller: AbortController) => {
     try {
       while (watch === controller && sink === handlers) {
-        const raw = await request("changes", { cursor }, controller.signal) as {
-          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[] };
+        const demand = named?.grant ? { grant: named.grant, ...(cursor && named.fence && { fence: named.fence }) } : undefined;
+        const raw = await request(demand ? "question-changes" : "changes", { cursor, ...(demand && { named: demand }) }, controller.signal) as {
+          owner?: string; state?: string; page?: { cursor?: string; reset?: boolean; reconcile?: boolean; thread_ids?: string[]; named?: unknown };
         } | undefined;
         if (watch !== controller || sink !== handlers) return;
         if (raw?.owner !== endpoint) return unavailable(handlers, controller);
@@ -33,8 +36,9 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
           || page.thread_ids.some(id => typeof id !== "string" || !id || id.length > 128)) return unavailable(handlers, controller);
         const baseline = cursor === undefined;
         cursor = page.cursor;
-        if (baseline || page.reset || page.reconcile || page.thread_ids.length) {
-          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threadIds: page.thread_ids });
+        if (baseline || page.reset || page.reconcile || page.thread_ids.length || demand) {
+          handlers.onEnrolledChanges?.({ baseline, reset: page.reset, reconcile: page.reconcile, threadIds: page.thread_ids,
+            ...(demand && { named: { request: demand, result: page.named } }) });
         }
       }
     } catch {
@@ -62,6 +66,7 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       watch?.abort();
       watch = undefined;
       cursor = undefined;
+      named = undefined;
       unwatchDenial?.();
       unwatchDenial = undefined;
       for (const id of reads.keys()) abort(id);
@@ -72,7 +77,8 @@ export function enrolledTransport(endpoint: string, request: EnrolledRequest, de
       const handlers = sink;
       if (!handlers || !open) return false;
       if (frame.t === "watch") {
-        if (!frame.list && frame.thread_ids.length === 0) {
+        named = frame.named;
+        if (!frame.list && frame.thread_ids.length === 0 && !named?.grant) {
           watch?.abort();
           watch = undefined;
         } else if (!watch) {

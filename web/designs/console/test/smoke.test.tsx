@@ -2873,6 +2873,88 @@ describe("limited Branches comparison UI", () => {
   });
 });
 
+it("publishes exact named requests to the mounted Inbox and Decisions without reading the named page again", async () => {
+  const recipient = { kind: "name", name: "human" } as const;
+  const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
+  const second = { ...pendingReply("ask-second", "lead", recipient, "Second committed question"), order_key: ["2026-12-13T02:00:00Z", "receipt-second"] };
+  const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
+  let mounted!: Awaited<ReturnType<typeof fixtureModel>>;
+  let el!: HTMLElement;
+  await act(async () => {
+    mounted = await fixtureModel({ route: "inbox", realPending: true, capabilities: ["history.window"], ownerResponds: call => !human(call) });
+    el = draw(mounted.model);
+  });
+  const { model, t } = mounted;
+  try {
+    const firstPage = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
+    await act(async () => {
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+        protocol_version: 117, instance_id: "fenced-owner", capabilities: ["history.window", "events.named_request_fence"],
+      } } });
+      const baseline = await firstPage;
+      t.okRaw(baseline.id, { items: [first], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "first-fence" });
+    });
+    const published = signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) ? true : undefined);
+    await published.promise;
+    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } }); });
+    expect(el.textContent).toContain(first.excerpt);
+    const reads = t.calls("message.list").filter(human).length;
+    await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "next-unit", changes: { gap: false, facts: [
+      { recipient: "human", message_id: first.message_id, disposition: "replied" },
+      { recipient: "human", message_id: second.message_id, disposition: "pending", row: second },
+    ] } } }); });
+    expect(el.textContent).not.toContain(first.excerpt);
+    expect(el.textContent).toContain(second.excerpt);
+    await act(async () => { model.navigate({ view: "conversation", threadId: "lead" }); model.setPanelTab("decisions"); });
+    expect(el.textContent).toContain(second.excerpt);
+    // Moving between consumers rejoins the same first page; Core proves the held unit is the only change.
+    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "first-fence", unit_cursor: "next-unit" } });
+    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence", unit_cursor: "next-unit" }, fence: { position: "before", coverage: "apply_unit" }, reset: false } }); });
+    expect(el.textContent).toContain(second.excerpt);
+    await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "close-unit", changes: { gap: false, facts: [
+      { recipient: "human", message_id: second.message_id, disposition: "cancelled" },
+    ] } } }); });
+    expect(el.textContent).not.toContain(second.excerpt);
+    expect(t.calls("message.list").filter(human)).toHaveLength(reads);
+    await act(async () => { model.navigate({ view: "settings" }); });
+    expect(t.watches().at(-1)?.named).toBeUndefined();
+  } finally { model.dispose(); }
+});
+
+it("retires the selected exact Inbox question from its terminal fact without reading it again", async () => {
+  const recipient = { kind: "name", name: "human" } as const;
+  const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
+  const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
+  let mounted!: Awaited<ReturnType<typeof fixtureModel>>;
+  await act(async () => {
+    mounted = await fixtureModel({ route: "inbox", realPending: true, capabilities: ["history.window"], ownerResponds: call => !human(call) });
+    draw(mounted.model);
+  });
+  const { model, t } = mounted;
+  try {
+    const firstPage = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
+    await act(async () => {
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+        protocol_version: 117, instance_id: "fenced-owner", capabilities: ["history.window", "events.named_request_fence"],
+      } } });
+      const baseline = await firstPage;
+      t.okRaw(baseline.id, { items: [first], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "first-fence" });
+    });
+    const published = signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) ? true : undefined);
+    await published.promise;
+    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } }); });
+    await act(async () => { model.openInboxQuestion(first.message_id); });
+    expect(model.pending.exact?.value).toBeUndefined();
+    const receipts = t.calls("message.get").length;
+    await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "answered-unit", changes: { gap: false, facts: [
+      { recipient: "human", message_id: first.message_id, disposition: "replied" },
+    ] } } }); });
+    expect(model.pending.items.value).toEqual([]);
+    expect(model.pending.exact?.value).toEqual({ id: first.message_id, status: "unavailable" });
+    expect(t.calls("message.get")).toHaveLength(receipts);
+  } finally { model.dispose(); }
+});
+
 it("real HumanInbox reread does not transiently unmount or lose the message draft", async () => {
   const { model, t, db } = await fixtureModel({ route:"inbox", realPending:true });
   try {

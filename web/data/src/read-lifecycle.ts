@@ -49,6 +49,7 @@ type Event<C> =
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
   | ({ type: "revise" } & CutEdit<C>)
+  | { type: "named-unit"; revise: (cut: Accepted<C>) => C }
   | ({ type: "summary-image" } & ImageEdit<C>)
   | { type: "qualification-failed"; error: OpError };
 type Effect<C> =
@@ -171,6 +172,18 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     case "evicted":
       if (next.mode.attachment === "cooled" && next.cut?.token === event.token) drop();
       break;
+    case "named-unit": {
+      if (!canStart(next.mode) || !next.cut || (next.current && next.current.work.request.intent !== "more")) break;
+      const cut = next.cut;
+      const value = event.revise(cut);
+      const { retired } = retireRequest(next.current);
+      if (retired) {
+        effects.push({ type: "cancel", demand: retired });
+        finish(retired.work.request);
+      }
+      update({ current: undefined, cut: value === cut.value ? cut : { ...cut, value } });
+      break;
+    }
     case "revise":
     case "summary-image": {
       const cut = event.type === "revise" ? next.mode.attachment === "active" && next.cut : imageCut(next);

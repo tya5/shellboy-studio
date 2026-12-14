@@ -283,3 +283,153 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
     host.remove();
   }
 });
+
+type Wait = { path: string; body: { cursor?: string; named?: { grant: string; fence?: { page_cursor: string; unit_cursor?: string } } }; resolve: (reply: unknown) => void };
+
+/** One enrolled owner whose wait requests and question reads the test releases one by one. */
+async function namedEnrolledOwner(seed: readonly Record<string, unknown>[]) {
+  const endpoint = "https://remote.example";
+  const grant = "b".repeat(64), instance = "issuer", epoch = "issuer.1";
+  const waits: Wait[] = [];
+  const watchers = new Set<() => void>();
+  let reads = 0;
+  const request: EnrolledRequest = async (path, raw) => {
+    const body = raw as Wait["body"];
+    if (path === "owner") return { owner: endpoint };
+    if (path === "questions") {
+      const offset = body.cursor === undefined ? 0 : Number(body.cursor.slice("page-".length)) * HUMAN_PAGE_LIMIT;
+      reads++;
+      const end = offset + HUMAN_PAGE_LIMIT;
+      return { owner: endpoint, state: "ready", result: { grant, instance, epoch, items: seed.slice(offset, end),
+        next_cursor: end < seed.length ? `page-${end / HUMAN_PAGE_LIMIT}` : null, ...(offset === 0 && { change_cursor: "page-fence" }) } };
+    }
+    if (path === "changes" || path === "question-changes") {
+      return new Promise(resolve => { waits.push({ path, body, resolve }); for (const notify of watchers) notify(); });
+    }
+    return new Promise(() => {});
+  };
+  /** The next unanswered wait request; it must satisfy `expectation`. */
+  const nextWait = (expectation: (wait: Wait) => boolean) => new Promise<Wait>((resolve, reject) => {
+    const take = () => {
+      const wait = waits.shift();
+      if (!wait) return false;
+      watchers.delete(take);
+      if (expectation(wait)) resolve(wait); else reject(new Error(`Unexpected wait ${JSON.stringify(wait)}`));
+      return true;
+    };
+    if (!take()) watchers.add(take);
+  });
+  const ready = (cursor: string, named?: object) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [], named } });
+  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  await owners.discover();
+  const remote = owners.remote.peek()!;
+  const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
+    () => owners.enableAwaiting(remote), request, () => {}, () => "");
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = translator("en");
+  const label = `Inbox on ${new URL(endpoint).host}`;
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
+  const named = (extra: object) => ({ grant, instance, epoch, gap: false, facts: [], ...extra });
+  /** Open the section, accept the first page and join it on the named wait. */
+  const open = async () => {
+    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    const visible = signalArrival(() => answers.state.value?.items.length ? true : undefined);
+    try {
+      await act(async () => { button(t("sidebar.expandGroup", { name: label }))!.click(); });
+      await visible.promise;
+    } finally { visible.dispose(); }
+    const first = await nextWait(wait => wait.path === "changes" && wait.body.cursor === undefined);
+    await act(async () => { first.resolve(ready("ordinary")); });
+    const join = await nextWait(wait => wait.body.cursor === "ordinary" && wait.body.named?.fence?.page_cursor === "page-fence");
+    await act(async () => { join.resolve(ready("joined", named({ fence: { position: "at", coverage: "covered" } }))); });
+  };
+  const close = async () => { await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); }); host.remove(); };
+  return { answers, host, t, label, button, nextWait, ready, named, open, close, reads: () => reads };
+}
+
+const namedQuestion = (i: number) => ({ thread_id: "asking-thread", message_id: `seed-${i}`, excerpt: `Prior question ${i}`, text_answer: true,
+  order_key: ["2026-12-13T01:00:00Z", String(i).padStart(3, "0")] });
+
+it("applies an enrolled answer-grant withdrawal without rereading questions", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0)]);
+  try {
+    await owner.open();
+    const before = owner.reads();
+    const wait = await owner.nextWait(wait => wait.body.cursor === "joined");
+    const publication = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 0"));
+    try {
+      await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-0" }] }))); });
+      await publication.promise;
+    } finally { publication.dispose(); }
+    expect(owner.answers.state.peek()?.items).toEqual([]);
+    expect(owner.reads()).toBe(before);
+  } finally { await owner.close(); }
+});
+
+it("admits a newer enrolled ask into a capped cut without changing its continuation or exactness", async () => {
+  const seed = Array.from({ length: HUMAN_RETAINED + HUMAN_PAGE_LIMIT }, (_, i) => namedQuestion(i));
+  const owner = await namedEnrolledOwner(seed);
+  const { button, t, label } = owner;
+  const lowerBound = (n: number) => `${t("sidebar.collapseGroup", { name: label })}, ${t("org.bandCountMinimum", { value: t("sidebar.ownQuestions", { n: n.toLocaleString("en") }) })}`;
+  try {
+    await owner.open();
+    for (let count = HUMAN_PAGE_LIMIT; count < HUMAN_RETAINED; count += HUMAN_PAGE_LIMIT) {
+      const loaded = signalArrival(() => owner.answers.state.value?.items.some(item => item.message_id === `seed-${count}`) ? true : undefined);
+      try {
+        await act(async () => { button("Show more")!.click(); });
+        await loaded.promise;
+      } finally { loaded.dispose(); }
+    }
+    expect(button(lowerBound(HUMAN_RETAINED))).toBeDefined();
+    expect(button("Show more")).toBeUndefined();
+    const before = owner.answers.state.peek()!;
+    expect(before.coverage).toBe("partial");
+    const reads = owner.reads();
+    // Newest key: it belongs past the unread continuation, yet the mounted cut admits it.
+    const asked = { ...namedQuestion(999), message_id: "named-new", excerpt: "Newest committed question", order_key: ["2026-12-14T00:00:00Z", "receipt-new"] };
+    const wait = await owner.nextWait(wait => wait.body.cursor === "joined");
+    const publication = domPublication(owner.host, () => !!owner.host.textContent?.includes(asked.excerpt));
+    try {
+      await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "pending", message_id: asked.message_id, row: asked }] }))); });
+      await publication.promise;
+    } finally { publication.dispose(); }
+    const after = owner.answers.state.peek()!;
+    expect(after.items.map(item => item.message_id)).toEqual([...before.items.map(item => item.message_id), asked.message_id]);
+    expect(after.cursor).toBe(before.cursor);
+    expect(after.coverage).toBe("partial");
+    expect(owner.answers.count.peek()).toEqual({ value: HUMAN_RETAINED + 1, exact: false });
+    expect(button(lowerBound(HUMAN_RETAINED + 1))).toBeDefined();
+    expect(button("Show more")).toBeUndefined();
+    for (const prior of before.items) expect(owner.host.textContent).toContain(prior.excerpt);
+    expect(owner.reads()).toBe(reads);
+  } finally { await owner.close(); }
+});
+
+it("rejoins a repaired enrolled first page that returns the same fence", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0), namedQuestion(1)]);
+  try {
+    await owner.open();
+    const reads = owner.reads();
+    const gap = await owner.nextWait(wait => wait.body.cursor === "joined");
+    await act(async () => { gap.resolve(owner.ready("gap", owner.named({ gap: true }))); });
+    // The wait armed before the repair read carries no fence; the repaired page's unchanged fence starts a new join.
+    let join = await owner.nextWait(wait => wait.body.cursor === "gap" && !wait.body.named?.fence);
+    for (let quiet = 0; !join.body.named?.fence; quiet++) {
+      expect(quiet).toBeLessThan(3);
+      const cursor = `quiet-${quiet}`;
+      await act(async () => { join.resolve(owner.ready(cursor, owner.named({}))); });
+      join = await owner.nextWait(wait => wait.body.cursor === cursor);
+    }
+    expect(join.body.named?.fence).toEqual({ page_cursor: "page-fence" });
+    expect(owner.reads()).toBe(reads + 1);
+    await act(async () => { join.resolve(owner.ready("rejoined", owner.named({ fence: { position: "before", coverage: "covered" } }))); });
+    const change = await owner.nextWait(wait => wait.body.cursor === "rejoined");
+    const publication = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 1"));
+    try {
+      await act(async () => { change.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-1" }] }))); });
+      await publication.promise;
+    } finally { publication.dispose(); }
+    expect(owner.answers.state.peek()?.items.map(item => item.message_id)).toEqual(["seed-0"]);
+    expect(owner.reads()).toBe(reads + 1);
+  } finally { await owner.close(); }
+});

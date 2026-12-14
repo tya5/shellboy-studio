@@ -1,5 +1,6 @@
 //! The only write behind enrollment: reply to one saved named human question.
 mod projection;
+pub(super) use projection::{Question, question};
 mod receipt;
 #[cfg(test)]
 mod tests;

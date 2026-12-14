@@ -1,3 +1,4 @@
+import { isNamedCursor, isNamedOrder, type NamedRow } from "./named-request-cut";
 import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ProvedActiveRow } from "./active-cut";
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
 import { type BoundThread, type OwnerBinding, type OwnerAvailability, type OwnerReadProvenance, type ReadProvenance, type ThreadContext, type ThreadReadProvenance } from "./owner-context";
@@ -200,7 +201,11 @@ function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, Messag
     if ("owed_by" in direction && !(recipient.kind === "thread" && recipient.thread_id === direction.owed_by)
       || "asked_by" in direction && row.asked_by !== direction.asked_by
       || "to" in direction && !(recipient.kind === "name" && recipient.name === direction.to)) return "pending reply does not match its direction";
-  }, recordFilters.messages);
+  }, raw => {
+    if (!isObject(raw) || !("reply_state" in raw)) return recordFilters.messages(raw);
+    const { reply_state, ...filters } = raw;
+    return "to" in direction && direction.to === "human" && reply_state === "awaiting" && recordFilters.messages(filters);
+  });
   return raw => {
     if (!isObject(raw) || !Array.isArray(raw.items) || raw.items.length > REPLY_PAGE_SIZE)
       return { ok: false, reason: "expected a bounded pending reply page" };
@@ -209,6 +214,13 @@ function replyPage(direction: ReplyDirection): Decoder<Page<PendingReply, Messag
       return { ok: false, reason: "duplicate pending reply identity" };
     return page;
   };
+}
+
+export function decodeNamedHumanRow(row: unknown): (PendingReply & NamedRow) | undefined {
+  if (!isObject(row) || !isNamedOrder(row.order_key)) return;
+  const parsed = replyPage({ to: "human" })({ items: [row], limit: 1, filters: { reply_state: "awaiting" } });
+  const value = parsed.ok ? parsed.value.items[0] : undefined;
+  return value?.asked_by ? { ...value, order_key: row.order_key } : undefined;
 }
 
 export const ATTACHMENT_PAGE_SIZE = 50;
@@ -1230,6 +1242,19 @@ export class Operations {
   }
   namedReplyList(name: string, cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<PendingReply, MessageListFilters>, OwnerReadProvenance>> {
     return this.read("message.list", this.replyListArgs({ to: name }, cursor), outcomeDecoder(replyPage({ to: name })), read, undefined);
+  }
+  namedHumanPage(cursor?: string, read?: ReadOptions): Promise<AdmittedRead<Page<PendingReply & NamedRow, MessageListFilters> & { changeCursor?: string }, OwnerReadProvenance>> {
+    const direction = { to: "human" };
+    const first = cursor === undefined;
+    const decode = replyPage(direction);
+    return this.read("message.list", { ...this.replyListArgs(direction, cursor), reply_state: "awaiting", ...(first && { include_change_cursor: true }) }, outcomeDecoder(raw => {
+      const page = decode(raw);
+      if (!page.ok) return page;
+      if (!isObject(raw) || (first ? !isNamedCursor(raw.change_cursor) : raw.change_cursor !== undefined)
+        || !page.value.items.every((row): row is PendingReply & NamedRow => "order_key" in row && isNamedOrder(row.order_key)))
+        return { ok: false, reason: "invalid fenced human request page" };
+      return { ok: true, value: { ...page.value, items: page.value.items, ...(first && { changeCursor: raw.change_cursor as string }) } };
+    }), read, undefined);
   }
   messageList(scope: { thread: ThreadContext; side: "owed_by" | "asked_by" }, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<Page<PendingReply, MessageListFilters>>> {
     const direction: ReplyDirection = scope.side === "owed_by"

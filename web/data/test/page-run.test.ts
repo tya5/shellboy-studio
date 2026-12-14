@@ -50,6 +50,32 @@ describe("PageRun continuation", () => {
     expect(pages.state.value.complete).not.toBe(true);
   });
 
+  it("keeps rows admitted by exact edits after the paged rows until a continuation page reaches them", async () => {
+    const firstPages: boolean[] = [];
+    const pages = new PageRun<number>(readyData(), n => n, "bad cursor", (_, firstPage) => { firstPages.push(firstPage); });
+    const pending: ((out: Outcome<{ page: Page<number> }>) => void)[] = [];
+    pages.observe(() => ({ close() {} }), () => new Promise(resolve => pending.push(resolve)));
+    const accept = async (items: number[], next_cursor?: string) => {
+      pending.shift()!({ ok: true, value: { page: { items, next_cursor } } });
+      await flush();
+    };
+    try {
+      await accept([1, 2], "c1");
+      pages.applyExact(items => [...items, 9]);
+      expect(pages.state.value).toMatchObject({ items: [1, 2, 9], cursor: "c1", complete: false });
+      void pages.more();
+      await accept([3], "c2");
+      expect(pages.state.value).toMatchObject({ items: [1, 2, 3, 9], cursor: "c2" });
+      void pages.more();
+      await accept([4, 9], "c3");
+      expect(pages.state.value).toMatchObject({ items: [1, 2, 3, 4, 9], cursor: "c3" });
+      void pages.more();
+      await accept([4]);
+      expect(pages.state.value).toMatchObject({ items: [1, 2, 3, 4, 9], cursor: "c3", error: { kind: "invalid_response" } });
+      expect(firstPages).toEqual([true, false, false]);
+    } finally { pages.close(); }
+  });
+
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
     const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};

@@ -24,6 +24,8 @@ pub enum ClientFrame {
         thread_ids: Vec<String>,
         #[serde(default)]
         list: bool,
+        #[serde(default)]
+        named: Option<NamedWatch>,
     },
     /// Select the exact execution demand independently of ordinary watches.
     ExecutionSelect {
@@ -36,6 +38,21 @@ pub enum ClientFrame {
         action: crate::launcher::Action,
         instance_id: Option<String>,
     },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedWatch {
+    pub fence: Option<shellboy_protocol::command_args::NamedRequestFence>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NamedOffer {
+    pub request: Option<shellboy_protocol::command_args::NamedRequestFence>,
+    pub fence: Option<shellboy_protocol::event_reply::NamedRequestFenceResult>,
+    pub unit_cursor: Option<String>,
+    pub changes: Option<shellboy_protocol::event_reply::NamedRequestChanges>,
+    pub reset: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -113,6 +130,9 @@ pub enum PathBrowse {
 #[derive(Debug, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerFrame {
+    NamedRequests {
+        offer: NamedOffer,
+    },
     RescueState {
         state: crate::launcher::rescue::State,
     },

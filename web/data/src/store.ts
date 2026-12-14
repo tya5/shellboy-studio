@@ -1,3 +1,4 @@
+import type { NamedWatch } from "./named-request-cut";
 import { activePosition, applyActivePage, type ActivePage } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { summaryImages, SUMMARY_IMAGE_CAPABILITY, type SummaryEnvelope } from "./summary-image";
@@ -670,6 +671,28 @@ export class ShellboyData {
   // ---- tracking ----
 
   readonly awaitingHuman = new PageRun<ThreadSummary>(this, row => row.thread_id, "Invalid human attention continuation");
+  private namedReader?: { demand: NamedWatch; receive: (result: unknown, request?: NamedWatch, reset?: boolean) => void };
+
+  /** Only the accepted human pager may demand this owner's named extension. */
+  observeNamedRequests(demand: NamedWatch, receive: (result: unknown, request?: NamedWatch, reset?: boolean) => void) {
+    if (this.namedReader) throw new Error("Named request pager already attached");
+    const reader = { demand, receive };
+    this.namedReader = reader;
+    this.scheduleWatch();
+    return {
+      replace: (demand: NamedWatch) => {
+        if (this.namedReader !== reader) return;
+        reader.demand = demand;
+        this.scheduleWatch();
+      },
+      close: () => {
+        if (this.namedReader !== reader) return;
+        this.namedReader = undefined;
+        this.scheduleWatch();
+      },
+    };
+  }
+
   private readonly enrolledQuestionHints = new Set<() => void>();
 
   watchEnrolledQuestions(notify: () => void): Handle {
@@ -1125,7 +1148,10 @@ export class ShellboyData {
         break;
       case "enrolled_changes": {
         if (!this.authorizeEachRead) break;
-        const { baseline, reset, reconcile, threadIds } = e.changes;
+        const { baseline, reset, reconcile, threadIds, named } = e.changes;
+        if (named) this.namedReader?.receive(named.result, named.request, reset);
+        else if (reset) this.namedReader?.receive(undefined, undefined, true);
+        if (!baseline && !reset && !reconcile && !threadIds.length) break;
         const scoped = baseline || reset || reconcile;
         // A granted scan has no image-admission fence. Reconcile, never replace it.
         for (const id of scoped ? this.hintWatchers.keys() : threadIds) this.invalidateThreadReads(id);
@@ -1184,6 +1210,10 @@ export class ShellboyData {
         if (current?.number === f.selection && current.owned && (!f.execution || f.execution.thread_id === current.threadId)) {
           this.selectedExecution.value = { ...current, execution: f.execution ?? undefined };
         }
+        break;
+      }
+      case "named_requests": {
+        if (!this.authorizeEachRead) this.namedReader?.receive(f.offer);
         break;
       }
       case "changed": {
@@ -1503,6 +1533,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
+      named: this.namedReader?.demand,
       list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
   }
@@ -1520,7 +1551,7 @@ export class ShellboyData {
     if (command?.kind === "deferWatch") {
       this.deferWatch(() => this.sessionEvent({ kind: "flushWatch", demand: this.watchDemand() }));
     } else if (command?.kind === "watch") {
-      this.link.watch(command.threadIds, command.list);
+      this.link.watch(command.threadIds, command.list, command.named);
     }
   }
 

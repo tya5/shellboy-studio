@@ -19,11 +19,12 @@ pub(super) struct QuestionsRequest {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct Question {
+pub(in crate::enrolled) struct Question {
     thread_id: String,
     message_id: String,
     excerpt: String,
     text_answer: bool,
+    order_key: [String; 2],
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -33,9 +34,11 @@ pub(super) struct Questions {
     epoch: String,
     items: Vec<Question>,
     next_cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change_cursor: Option<String>,
 }
 
-fn question(row: Value) -> Result<Question, StatusCode> {
+pub(in crate::enrolled) fn question(row: Value) -> Result<Question, StatusCode> {
     let malformed = StatusCode::BAD_GATEWAY;
     if row["recipient"]["kind"] != "name"
         || row["recipient"]["name"] != "human"
@@ -52,11 +55,20 @@ fn question(row: Value) -> Result<Question, StatusCode> {
             .map(str::to_owned)
             .ok_or(malformed)
     };
+    let order_key: [String; 2] =
+        serde_json::from_value(row["order_key"].clone()).map_err(|_| malformed)?;
+    if order_key
+        .iter()
+        .any(|part| part.is_empty() || part.len() > 128)
+    {
+        return Err(malformed);
+    }
     Ok(Question {
         thread_id: id("asked_by")?,
         message_id: id("message_id")?,
         excerpt: row["excerpt"].as_str().ok_or(malformed)?.to_owned(),
         text_answer: row.get("answer_schema").is_none(),
+        order_key,
     })
 }
 
@@ -72,17 +84,18 @@ pub(super) async fn questions<O: Owner>(
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     bounded(&state, async {
         let (grant, _) = answer_grant(&state, bearer, None).await?;
+        let first = request.cursor.is_none();
         let (owner, reply) = state
             .owner
             .call_with_welcome(
                 Command::MessageList(MessageListArgs {
+                    include_change_cursor: first,
                     reply_state: Some(MessageListReplyState::Awaiting),
                     owed_by_thread_id: None,
                     asked_by_thread_id: None,
                     to: Some("human".into()),
                     limit: QUESTION_LIMIT,
                     cursor: request.cursor,
-                    include_change_cursor: false,
                 }),
                 None,
                 None,
@@ -92,7 +105,13 @@ pub(super) async fn questions<O: Owner>(
         let page: MessageListPage =
             serde_json::from_value(reply.result.ok_or(StatusCode::BAD_GATEWAY)?)
                 .map_err(|_| StatusCode::BAD_GATEWAY)?;
-        if page.items.len() > QUESTION_LIMIT as usize {
+        if page.items.len() > QUESTION_LIMIT as usize
+            || first != page.change_cursor.is_some()
+            || page
+                .change_cursor
+                .as_ref()
+                .is_some_and(|cursor| cursor.is_empty() || cursor.len() > 1024)
+        {
             return Err(StatusCode::BAD_GATEWAY);
         }
         let items = page
@@ -106,6 +125,7 @@ pub(super) async fn questions<O: Owner>(
             epoch: owner.operation_epoch,
             items,
             next_cursor: page.next_cursor,
+            change_cursor: page.change_cursor,
         }))
     })
     .await?
@@ -119,7 +139,7 @@ mod tests {
     #[test]
     fn named_human_projection_keeps_the_saved_thread_and_never_exposes_typed_schema() {
         let mut row = json!({"recipient":{"kind":"name","name":"human"}, "sender":{"kind":"model","thread_id":"t"},
-            "asked_by":"t", "reply":{"state":"pending"}, "message_id":"q", "excerpt":"Which option?"});
+            "asked_by":"t", "reply":{"state":"pending"}, "message_id":"q", "excerpt":"Which option?", "order_key":["2026-12-13T00:00:00Z", "receipt"]});
         assert!(question(row.clone()).unwrap().text_answer);
         row["answer_schema"] = json!({"type":"object"});
         let typed = question(row.clone()).unwrap();

@@ -1,3 +1,4 @@
+import { applyNamedUnit, decodeNamedWait, isNamedCursor, isNamedOrder, NamedPageJoin, type NamedRow } from "./named-request-cut";
 import { batch, computed, effect, signal } from "@preact/signals-core";
 import type { EnrolledRequest } from "./enrolled-transport";
 import type { Outcome } from "./errors";
@@ -18,7 +19,7 @@ const hex = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}
 
 type Identity = { grant: string; instance: string; epoch: string };
 type QuestionId = { thread_id: string; message_id: string };
-type Question = QuestionId & { epoch: string; excerpt: string; text_answer: boolean };
+type Question = QuestionId & Partial<NamedRow> & { epoch: string; excerpt: string; text_answer: boolean };
 type Target = Identity & QuestionId & { attempt: string };
 type Result = "sending" | "checking" | "answered" | "stale" | "refused" | "not_sent" | "unconfirmed";
 type PendingResult = "sending" | "checking" | "unconfirmed";
@@ -28,6 +29,15 @@ type Scope = Pick<Identity, "grant" | "instance"> & { owner: string; data: Shell
 type Cursor = Pick<Identity, "grant" | "instance"> & { cursor: string; depth: number };
 const sameScope = (a: Cursor | Scope | Identity, b: Cursor | Scope | Identity) => a.grant === b.grant && a.instance === b.instance;
 const key = (v: QuestionId) => JSON.stringify([v.thread_id, v.message_id]);
+
+function question(raw: unknown, epoch: string): Question | undefined {
+  const row = object(raw);
+  if (!row || !id(row.thread_id) || !id(row.message_id) || typeof row.excerpt !== "string" || typeof row.text_answer !== "boolean") return;
+  const { thread_id, message_id, excerpt, text_answer } = row;
+  return { epoch, thread_id, message_id, excerpt, text_answer, ...(isNamedOrder(row.order_key) && { order_key: row.order_key }) };
+}
+
+type QuestionHeader = Identity & { fence?: string };
 
 function decode(raw: unknown, continuation?: Cursor) {
   const page = object(raw);
@@ -40,20 +50,20 @@ function decode(raw: unknown, continuation?: Cursor) {
   const items: Question[] = [];
   const ids = new Set<string>();
   for (const raw of page.items) {
-    const row = object(raw);
-    if (!row || !id(row.thread_id) || !id(row.message_id) || ids.has(row.message_id)
-      || typeof row.excerpt !== "string" || typeof row.text_answer !== "boolean") return;
+    const row = question(raw, scope.epoch);
+    if (!row || ids.has(row.message_id) || (page.change_cursor !== undefined && !row.order_key)) return;
     ids.add(row.message_id);
-    items.push({ epoch: scope.epoch, thread_id: row.thread_id, message_id: row.message_id, excerpt: row.excerpt, text_answer: row.text_answer });
+    items.push(row);
   }
   const cursor = page.next_cursor, depth = (continuation?.depth ?? 0) + 1;
   const capped = cursor !== null && depth * HUMAN_PAGE_LIMIT >= HUMAN_RETAINED;
-  return { page: { items, next_cursor: cursor && !capped ? JSON.stringify({ grant: scope.grant, instance: scope.instance, cursor, depth }) : undefined }, header: scope, coverage: cursor === null ? "complete" as const : "partial" as const };
+  return { page: { items, next_cursor: cursor && !capped ? JSON.stringify({ grant: scope.grant, instance: scope.instance, cursor, depth }) : undefined },
+    header: { ...scope, fence: isNamedCursor(page.change_cursor) ? page.change_cursor : undefined }, coverage: cursor === null ? "complete" as const : "partial" as const };
 }
 
 /** The remote adapter binds the Inbox ledger to one accepted owner/grant/instance. */
 export class EnrolledAnswers {
-  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, Identity> }>();
+  private readonly binding = signal<{ data: ShellboyData; pages: PageRun<Question, QuestionHeader> }>();
   private readonly access = signal<"read_only" | "sign_in_needed" | undefined>();
   private readonly scope = signal<Scope>();
   private readonly focus = signal<string>();
@@ -114,9 +124,11 @@ export class EnrolledAnswers {
       if (old?.data === data && old.pages.resume()) return;
       if (old && old.data !== data) this.retireScope();
       old?.pages.close();
-      const pages = new PageRun<Question, Identity>(data, row => row.message_id, "Invalid enrolled Inbox continuation", cut => {
+      let startJoin: ((header: QuestionHeader) => void) | undefined;
+      const pages = new PageRun<Question, QuestionHeader>(data, row => row.message_id, "Invalid enrolled Inbox continuation", (cut, firstPage) => {
         const header = cut.header;
         if (!header) return;
+        if (firstPage) startJoin?.(header);
         const owner = data.ownerContext.endpoint, scope = this.scope.peek();
         batch(() => {
           if (!scope || scope.data !== data || !sameScope(scope, header)) {
@@ -130,9 +142,39 @@ export class EnrolledAnswers {
       });
       const binding = { data, pages };
       this.binding.value = binding;
-      pages.observeOwner(notify => data.watchEnrolledQuestions(() => {
-        if (!this.access.peek()) notify();
-      }), (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
+      pages.observeOwner(notify => {
+        type Exact = Question & NamedRow;
+        let identity: QuestionHeader | undefined;
+        let watch: ReturnType<ShellboyData["observeNamedRequests"]> | undefined;
+        const legacy = data.watchEnrolledQuestions(() => { if (!this.access.peek() && !identity?.fence) notify(); });
+        const join = new NamedPageJoin<Exact>(fence => {
+          if (identity) watch?.replace({ grant: identity.grant, fence });
+        }, units => {
+          pages.applyExact(items => {
+            let rows = items as readonly Exact[];
+            for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
+            return rows;
+          });
+          const focus = this.focus.peek();
+          if (focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
+        }, () => pages.reread());
+        startJoin = header => {
+          if (!header.fence) return;
+          identity = header;
+          watch ??= data.observeNamedRequests({ grant: header.grant }, (raw, demand, reset) => {
+            const scope = identity;
+            if (!scope || demand?.grant !== scope.grant && !reset) return;
+            const result = object(raw);
+            if (result && (!sameScope(scope, result as Identity) || result.epoch !== scope.epoch)) { join.receive(undefined, undefined); return; }
+            join.receive(reset ? { reset: true } : decodeNamedWait(raw, true, value => {
+              const row = question(value, scope.epoch);
+              return row?.order_key ? { ...row, order_key: row.order_key } : undefined;
+            }), demand?.fence);
+          });
+          join.baseline(header.fence);
+        };
+        return { close: () => { startJoin = undefined; watch?.close(); legacy.close(); } };
+      }, (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
         const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
         const controller = new AbortController();
         const off = cancel.add(() => controller.abort());
@@ -260,7 +302,7 @@ export class EnrolledAnswers {
         this.binding.peek()?.pages.reread();
       } else if (result === "answered" || result === "stale") {
         if (this.focus.peek() === id) this.clearEditor();
-        void this.binding.peek()?.pages.refreshPrefix();
+        if (!this.binding.peek()?.pages.state.peek().header?.fence) void this.binding.peek()?.pages.refreshPrefix();
       }
     });
   }

@@ -10,7 +10,8 @@ type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
 import { ReadLifecycle, readActivity, type Accepted, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
-type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string> };
+/** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
+type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
 type Section<T, H> = { context?: ThreadContext; items: readonly T[]; header?: H; coverage?: Coverage; cursor?: string; loading: boolean; loadingMore?: boolean; refreshing?: boolean; error?: OpError; unavailable?: boolean; complete?: boolean; loaded?: boolean; transportReady?: boolean; emptyAllowed?: boolean; signInNeeded?: boolean };
 /** The same admission rule backs the visible continuation and its request. */
@@ -37,11 +38,11 @@ export class PageRun<T, H = never> {
       unavailable: state.error !== undefined || state.mode.readiness === "unavailable",
       transportReady: session ? state.mode.readiness === "ready" : undefined, signInNeeded: state.mode.readiness === "denied" };
     this.stateSignal.value = section;
-    if (accepted) this.onAccepted?.(section);
+    if (accepted) this.onAccepted?.(section, accepted.firstPage);
   });
 
   constructor(private readonly data: ShellboyData, private readonly key: (row: T) => string | number,
-    private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>) => void,
+    private readonly invalidContinuation: string, private readonly onAccepted?: (cut: Section<T, H>, firstPage: boolean) => void,
     private readonly isEmpty: (items: readonly T[]) => boolean = items => items.length === 0) {}
 
   observe(hints: HintSource, load: Load<T, H>): () => void {
@@ -132,6 +133,14 @@ export class PageRun<T, H = never> {
     return true;
   }
   reread(): void { void this.request("restart", true); }
+  /** Edit accepted rows by exact identity; the continuation, coverage and paged keys stay as accepted. */
+  applyExact(revise: (items: readonly T[]) => readonly T[]): void {
+    if (!this.session) return;
+    this.lifecycle.dispatch({ type: "named-unit", revise: cut => {
+      const items = revise(cut.value.items);
+      return items === cut.value.items ? cut.value : { ...cut.value, items: [...items] };
+    } });
+  }
   reconcile(): void {
     if (pageContinuationBlock(this.state.peek())) void this.request("hint");
     else void this.request("reconcile");
@@ -155,8 +164,8 @@ export class PageRun<T, H = never> {
     const lease = new ReadLease(true, session.displayOnly);
     const off = cancel.add(() => lease.close());
     const append = intent === "more";
-    const items = append ? [...cut!.value.items] : [];
-    const ids = new Set(items.map(this.key));
+    let items = append ? [...cut!.value.items] : [];
+    const paged = new Set(append ? cut!.value.paged : []);
     const cursors = new Set(append ? cut!.value.cursors : []);
     let cursor = append ? cut?.cursor : undefined;
     let header = append ? cut?.value.header : undefined;
@@ -174,15 +183,20 @@ export class PageRun<T, H = never> {
         const { page } = result.value;
         if (i === 0 && !append) header = result.value.header;
         cursor = page.next_cursor;
-        if ((cursor !== undefined && cursors.has(cursor)) || page.items.some(row => ids.has(this.key(row)))) {
+        if ((cursor !== undefined && cursors.has(cursor)) || page.items.some(row => paged.has(this.key(row)))) {
           return { kind: "failed", error: { kind: "invalid_response", message: this.invalidContinuation } };
         }
-        for (const row of page.items) { ids.add(this.key(row)); items.push(row); }
+        // Exact edits may already hold rows past the paged ones; the page takes their place.
+        const reached = new Set(page.items.map(this.key));
+        let last = items.length - 1;
+        while (last >= 0 && !paged.has(this.key(items[last]!))) last--;
+        items = [...items.slice(0, last + 1), ...page.items, ...items.slice(last + 1).filter(row => !reached.has(this.key(row)))];
+        for (const key of reached) paged.add(key);
         coverage = result.value.coverage;
         if (cursor === undefined) break;
       }
       transferred = true;
-      return { kind: "accepted", value: { items, header, coverage, cursors }, cursor, complete: cursor === undefined,
+      return { kind: "accepted", value: { items, header, coverage, cursors, paged, firstPage: !append }, cursor, complete: cursor === undefined,
         depth: (append ? cut!.depth : 0) + depth, leases: [lease], replace: append ? "none" : "all" };
     } finally { off(); if (!transferred) lease.close(); }
   }

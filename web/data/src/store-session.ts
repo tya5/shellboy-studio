@@ -1,3 +1,4 @@
+import type { NamedWatch } from "./named-request-cut";
 import type { LinkEvent } from "./link";
 import type { OwnerLocations, OwnerState, PathBrowse, LauncherState, RescueState, ReleaseNoticeState, StartupStage } from "./protocol";
 import type { StartupProgressRecord } from "./startup-progress";
@@ -6,9 +7,9 @@ export type OwnerView = { state: "unknown" } | OwnerState;
 type Frame = Extract<LinkEvent, { kind: "frame" }>["frame"];
 export const MAX_WATCHED_THREADS = 64;
 
-export type WatchDemand = { unpaused: readonly string[]; hints: readonly string[]; list: boolean };
+export type WatchDemand = { unpaused: readonly string[]; hints: readonly string[]; list: boolean; named?: NamedWatch };
 
-type Watch = { threadIds: string[]; list: boolean };
+type Watch = { threadIds: string[]; list: boolean; named?: NamedWatch };
 
 export function admitSessionWatch(occupied: ReadonlySet<string>, cold: Iterable<string>, id: string): "admit" | "refuse" | { evict: string } {
   if (occupied.has(id) || occupied.size < MAX_WATCHED_THREADS) return "admit";
@@ -86,10 +87,10 @@ export function transitionSession(state: SessionState, event: SessionEvent): { s
 /** Resolve a watch write from demand sampled at dispatch, including after reopen teardown. */
 export function deliverWatch(state: SessionState, demand: WatchDemand, replay = false): { state: SessionState; command?: SessionCommand } {
   const threadIds = [...new Set([...demand.unpaused, ...demand.hints])];
-  const key = JSON.stringify([[...threadIds].sort(), demand.list]);
+  const key = JSON.stringify([[...threadIds].sort(), demand.list, demand.named]);
   const next = { ...state, watchKey: key, watchQueued: replay && state.watchQueued };
   return replay || key !== state.watchKey
-    ? { state: next, command: { kind: "watch", threadIds, list: demand.list } }
+    ? { state: next, command: { kind: "watch", threadIds, list: demand.list, ...(demand.named && { named: demand.named }) } }
     : { state: next };
 }
 
