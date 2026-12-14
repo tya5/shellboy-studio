@@ -207,11 +207,11 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const count = (n: number) => n ? countFact(n, exact) : undefined;
     const { tools, reasoning, notifications, interrupted, notShown } = group.heading;
     const counts: readonly WorkHeadingFact[] = [
-      { fact: count(tools), icon: "work.tool", caption: n => t(exact && tools === 1 ? "tools.countOne" : "tools.count", { n }) },
-      { fact: count(reasoning), icon: "work.reasoning", caption: n => t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning", { n }) },
-      { fact: count(notifications), icon: "work.notification", caption: n => t(exact && notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification", { n }) },
-      { fact: count(interrupted), icon: "work.interruption", caption: n => t("work.summary.interrupted", { n }), exception: true, problem: true },
-      { fact: count(notShown), icon: "work.unsupported", caption: n => t("work.summary.notShown", { n }), exception: true },
+      { fact: count(tools), caption: n => t(exact && tools === 1 ? "tools.countOne" : "tools.count", { n }) },
+      { fact: count(reasoning), caption: n => t(exact && reasoning === 1 ? "work.summary.reasoningOne" : "work.summary.reasoning", { n }) },
+      { fact: count(notifications), caption: n => t(exact && notifications === 1 ? "work.summary.notificationOne" : "work.summary.notification", { n }) },
+      { fact: count(interrupted), caption: n => t("work.summary.interrupted", { n }), exception: true, problem: true },
+      { fact: count(notShown), caption: n => t("work.summary.notShown", { n }), exception: true },
     ];
     const stateLabel = active ? t("status.running") : failures ? activityStatusLabel(t, "failed") : undefined;
     const first = planByKey.get(group.firstMemberKey)?.entry.item;

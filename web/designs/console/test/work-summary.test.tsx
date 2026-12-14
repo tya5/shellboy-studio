@@ -16,10 +16,10 @@ it("updates the running tail's work summary when another saved member arrives", 
   document.body.append(host);
   try {
     await act(async () => { render(<Conversation model={f.model} />, host); await settle(f.t, f.db); });
-    const heading = () => [...host.querySelectorAll("summary")].find(node => node.getAttribute("aria-label")?.includes("reasoning step"));
-    expect(heading()?.getAttribute("aria-label")).toContain("1 reasoning step");
+    const heading = () => [...host.querySelectorAll("summary")].find(node => node.textContent?.includes("reasoning step"));
+    expect(heading()?.textContent).toContain("1 reasoning step");
     f.db.history.lead!.push({ node_id: "next", kind: "reasoning_unavailable" });
     await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
-    expect(heading()?.getAttribute("aria-label")).toContain("2 reasoning steps");
+    expect(heading()?.textContent).toContain("2 reasoning steps");
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
