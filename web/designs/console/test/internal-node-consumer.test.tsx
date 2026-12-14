@@ -139,7 +139,7 @@ it('counts only the disclosed notice at an older cut edge', async () => {
   const label = f.model.t.value('work.summary.notification', { n: '1+' });
   const heading = domPublication(host, () => {
     const summary = findDisclosure()?.querySelector('summary');
-    return summary?.getAttribute('aria-label')?.includes(label) === true && summary.textContent?.includes('1+') === true;
+    return summary?.getAttribute('aria-label')?.includes(label) === true && summary.textContent?.includes(label) === true;
   });
   let admitted: ReturnType<typeof domPublication> | undefined;
   try {

@@ -76,9 +76,8 @@ async function toolFixture(state?: string, abbreviated = false, phone = false, c
 it.each(['stopped', undefined] as const)('counts a tool with %s state without claiming completion', async state => {
   const { group } = await toolFixture(state);
   const heading = group.querySelector('summary')!;
-  expect(heading.getAttribute('aria-label')).toContain('1 tool');
-  expect(heading.textContent).toBe('1');
-  expect(heading.getAttribute('aria-label')).not.toContain('Completed');
+  expect(heading.textContent).toContain('1 tool');
+  expect(heading.textContent).not.toContain('Completed');
 });
 
 it('keeps updating inline tool output after leaving its panel detail', async () => {

@@ -2,8 +2,8 @@
 
 The named summary of an existing History Work disclosure, including its windowed heading. Use the existing native disclosure pattern ([WAI-ARIA APG Disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/)); the windowed caller supplies the same heading identity and ref as ordinary History. Membership and exactness remain with the accepted Work projection.
 
-Keep count and status slots mounted. One compact row uses existing semantic Work icons as count labels rather than reserving five full caption widths. Fixed tracks reflow only where the available width cannot fit one row. CountValue formats the numeral; its tooltip and the spoken summary keep the full localized caption. Use Section for Inspector groups and ExecutionLine for individual executions, not this component.
+Counts read as captioned facts ("3 tools", "2 reasoning steps") in natural flow and wrap with the available width. Only present counts render; there are no reserved empty tracks and no icons as count labels. Exceptions (interrupted, not shown) follow after a divider at the trailing edge; interruptions use the problem colour. A running group shows the running StatusMark; a failed group shows the failed label in the problem colour. The accessible name carries every present fact and the state. Use Section for Inspector groups and ExecutionLine for individual executions, not this component.
 
-Styles: style.css in this directory owns the fixed count tracks and separate status lane.
+Styles: style.css in this directory owns the wrapping fact rows and the exception divider.
 
-When the bank cannot fit all full-width slots, use the compact numeral variant capped at `99+`; preserve the uncapped localized fact in the accessible name and tooltip. The cap changes display only, never the underlying count or exactness.
+Icons as count labels are not part of this component (#490); they need their own design Issue with competitor research and a user-approved before/after mock.

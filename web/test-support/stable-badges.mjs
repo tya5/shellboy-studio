@@ -185,20 +185,6 @@ try {
         if (placement === 'dock') assert.equal(baseline.band.width, 260);
         if (locale === 'en') assert.equal(baseline.band.label, 'This Studio');
         assert(baseline.band.labelFits, `${name} ${locale}: uncounted sidebar group label must fit`);
-        assert(baseline.workOneLine, `${name}: an empty Work summary must fit one line`);
-        if (locale === 'ja') {
-          const live = await evaluate('otherSlots(undefined,false,"ja",true)');
-          assert.deepEqual(live.boxes, baseline.boxes, `${name}: the live tool + notification changed sibling boxes`);
-          assert(live.workOneLine, `${name}: the live tool and notification must fit one line`);
-          const updated = await evaluate('otherSlots(undefined,false,"ja","large-tool",false)');
-          assert(updated.workOneLine);
-          assert.deepEqual(updated.boxes, live.boxes, `${name}: updating a live count and removing status moved boxes`);
-          const notification = facts => facts.find(fact => fact.title === '通知 1 件');
-          assert.deepEqual(notification(updated.workFacts), notification(live.workFacts));
-          assert(!updated.workName.includes('実行中') && updated.workName.includes('9,007,199,254,740,991'));
-          if (placement === 'sheet') assert(updated.workFacts.some(fact => fact.text === '99+'));
-          assert(live.workName.includes('ツール 1 件') && live.workName.includes('通知 1 件'));
-        }
         assert.deepEqual(baseline.badges, { nav: null, thread: null, filter: null });
         for (const [value, longStatus, badgeText] of [[1, false, '1'], ['2+', false, '2+'], [99, false, '9+'], ['999+', false, '9+'], ['999+', true, '9+'], [`${Number.MAX_SAFE_INTEGER}+`, true, '9+']]) {
           const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus},${JSON.stringify(locale)})`);
@@ -210,7 +196,6 @@ try {
           assert.deepEqual(state.band.countLane, baseline.band.countLane, `${name} ${locale} ${value}: sidebar count lane must not move`);
           assert(state.band.labelFits, `${name} ${locale} ${value}: sidebar group label must fit`);
           assert(state.band.count.text.length <= 3 && state.band.count.fits, `${name} ${locale} ${value}: sidebar group count must fit in three characters`);
-          assert(state.workOneLine, `${name}: Work counts must fit one line`);
           if (placement === 'sheet') assert(state.titleRoom > 0, `${name}: counts must leave room for the Thread title`);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
@@ -240,12 +225,6 @@ try {
         await evaluate(`document.querySelector('[data-case="band"]').scrollIntoView({block:"center"})`);
         const screenshot = await call('Page.captureScreenshot', { format: 'png' });
         await writeFile(join(out, `${name}-sidebar-band-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
-      }
-      for (const [tag, variant] of [['absent', 'otherSlots()'], ['long', 'otherSlots("9007199254740991+",true)'], ['wide-ja', 'otherSlots("9007199254740991+",true,"ja")'], ['live-ja', 'otherSlots(undefined,false,"ja",true)'], ['live-ja-capped', 'otherSlots(undefined,false,"ja","large-tool",false)']]) {
-        await evaluate(variant);
-        await evaluate(`document.querySelector('[data-case="work-heading"]').scrollIntoView({block:"end"})`);
-        const screenshot = await call('Page.captureScreenshot', { format: 'png' });
-        await writeFile(join(out, `${name}-slots-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
     }
     let storageBaseline;
