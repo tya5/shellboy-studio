@@ -579,6 +579,7 @@ mod tests {
             let (Command::EventsWait(_), unselected) = commands.recv().await.unwrap() else {
                 panic!("ordinary wait")
             };
+            assert!(hub.take(&tab).0.resync);
             hub.watch(&tab, vec!["other".into()], false).unwrap();
             hub.select_execution(&tab, 1, Some("selected".into()))
                 .unwrap();
