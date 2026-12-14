@@ -1,7 +1,7 @@
 .thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-8);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
-.thread-item-depth-1{--thread-item-indent:var(--space-16)}
-.thread-item-depth-2{--thread-item-indent:calc(var(--space-16) + var(--space-16))}
-.thread-item-depth-3{--thread-item-indent:calc(var(--space-16) + var(--space-16) + var(--space-16))}
+.thread-item-depth-1{--thread-item-indent:var(--space-6)}
+.thread-item-depth-2{--thread-item-indent:calc(var(--space-6) + var(--space-6))}
+.thread-item-depth-3{--thread-item-indent:calc(var(--space-6) + var(--space-6) + var(--space-6))}
 .thread-item-root.thread-item-child{padding-left:calc(var(--space-8) + var(--thread-item-indent, 0px))}
 .thread-tree-continuation{margin-inline-start:var(--thread-item-indent)}
 .thread-item-root .thread-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -15,7 +15,13 @@
   .thread-item-root .tree-link{align-self:stretch}
 }
 .thread-item-root .tree-link{display:flex;align-items:center;flex:1;min-width:0;gap:var(--space-8);color:inherit;text-decoration:none}
-.thread-item-root:has(> [data-row-action]) .tree-link .thread-item-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The menu lives in a permanent trailing rail; revealing it never reflows the link. */
+.thread-item-root[data-sidebar-row]{column-gap:var(--space-4)}
+.thread-item-root[data-sidebar-row] .tree-link{gap:var(--space-4)}
+.thread-item-root[data-sidebar-row] .thread-item-name{flex:1 1 0%}
+@container thread-row (inline-size < 30em){
+  .thread-item-root[data-sidebar-row] .thread-item-pending{inline-size:var(--size-row-action)}
+}
 
 .thread-item-age{flex:none;color:var(--muted);font:var(--type-caption);white-space:nowrap}
 

@@ -2,7 +2,7 @@
 
 - **Use for:** Render a sidebar Thread as a link with its status, depth, descendant summary and in-flow actions.
 - **Do not use for:** Use SelectRow when multi-selection is the main task and ThreadGroup for group headings.
-- **Why:** A reserved trailing action slot keeps the title stable; bold title, not an extra status mark, denotes unread completion.
+- **Why:** A fixed trailing action rail keeps the title stable across menu states; bold title, not an extra status mark, denotes unread completion.
 - **Source:** [Studio Thread list (Orca, shadcn/ui, APG)](../../patterns/thread-list.md); [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
 A sidebar Thread row composed on `ThreadListRow`, with a navigable title, status, count
@@ -10,7 +10,10 @@ and depth. At phone width its title link fills the row's touch-height area; the
 menu remains a separate trailing action. `ThreadListRow` owns the in-flow actions and menu state. Follow shadcn/ui
 `SidebarMenuAction` (`showOnHover`): hover-capable devices reveal the action on row
 hover, `:focus-within`, selection, or an open menu; touch devices always show it.
-The title truncates before the reserved action width. The menu follows shadcn/ui
+The title owns the remaining link width after the status and fixed pending lane.
+The trailing menu rail is separate from the link and never changes that width
+when the action is revealed or the menu opens. Truncate only if the title text
+exceeds its available width. The menu follows shadcn/ui
 `DropdownMenu` / Radix and the WAI-ARIA APG Menu Button pattern.
 
 `pending` is the projected count of this Thread's own questions, not its descendants'. When positive, keep only the localized numeral in the existing badge. Append `+` only when `pendingExact` is false (a lower bound). The link’s accessible name includes the title, activity label if present, and localized count context once (for example, `Questions: 17+`).
@@ -74,4 +77,8 @@ Compact count badges show `9+` for ten or more rather than clipping digits.
 
 The opaque pending CountFact preserves the full localized own-question count in the row name. Its compact badge is capped at 9+ independently of the bold unread marker.
 
-At sidebar widths the child chip uses capped lanes so title space survives updates. Pending badges keep their separate existing cap.
+At sidebar widths, compact row gaps, shallow depth steps, and fixed narrow count
+lanes leave room for the title even with a running mark and all count lanes
+populated. Child facts use the shared narrow child lanes; the own-pending badge
+keeps its separate `9+` cap. The continuation and loading rows use the same depth
+inset as the Thread row.

@@ -19,7 +19,8 @@
 .children-chip [data-stable-value="count"]{inline-size:var(--size-children-numeral)}
 /* A sidebar-sized row must leave room for its title, even with all three counts. */
 @container thread-row (inline-size < 30em){
-  .children-chip{--size-children-numeral:calc(var(--size-chip-icon) + var(--space-16))}
+  .children-chip{--size-children-numeral:calc(var(--space-12) + var(--space-12))}
+  .children-chip>.btn,.children-chip-count{gap:var(--space-2);padding-inline:var(--space-4)}
   .children-chip [data-count-wide]{display:none}
   .children-chip [data-count-narrow]{display:inline}
 }

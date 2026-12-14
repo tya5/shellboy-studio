@@ -45,6 +45,47 @@ try {
       await call('Page.navigate', { url: `${server.resolvedUrls.local[0]}test-support/stable-badges.html?theme=${theme}&view=${name}` });
       await loaded.promise;
     } finally { clearTimeout(watchdog); onLoad = undefined; }
+    const move = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    const button = async ([x, y, w, h]) => {
+      for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: x + w / 2, y: y + h / 2 });
+    };
+    const layout = () => evaluate('sidebarRowLayout()');
+    for (const depth of [0, 3]) for (let mask = 0; mask < 16; mask++) {
+      await move(vw - 1, vh - 1);
+      await evaluate(`sidebarRow(false,${mask},"Studio delivery",${depth})`);
+      const idle = await layout();
+      await move(idle.row[0] + 1, idle.row[1] + 1);
+      const hover = await layout();
+      await evaluate(`sidebarRow(true,${mask},"Studio delivery",${depth})`);
+      await move(vw - 1, vh - 1);
+      const selected = await layout();
+      const capture = out && depth === 0 && [0, 15].includes(mask);
+      const rowShot = async state => {
+        if (!capture) return;
+        const clip = { x: 0, y: 0, width: selected.row[2], height: selected.row[3] * 3, scale: 1 };
+        const shot = await call('Page.captureScreenshot', { format: 'png', clip });
+        await writeFile(join(out, `${name}-row-menu-${mask ? 'populated' : 'absent'}-${state}.png`), Buffer.from(shot.data, 'base64'));
+      };
+      await rowShot('selected');
+      await button(selected.action);
+      const opened = await layout();
+      if (!captureOnly) {
+        assert(!idle.hovered && idle.visible === (placement === 'sheet') && hover.hovered && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
+          const context = `${name} depth=${depth} facts=${mask} ${state}`;
+          assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
+          assert(sample.title[2] > 0, `${context}: title has no width ${JSON.stringify(sample)}`);
+          if (sample.needed <= sample.title[2]) assert(sample.fits, `${context}: title clips despite available space`);
+          else assert(sample.title[2] >= sample.firstGlyphAndEllipsis, `${context}: only the ellipsis fits (${sample.title[2]} px)`);
+          assert.deepEqual(sample.title, idle.title, `${context}: menu state changed the title box`);
+          assert(sample.title[0] + sample.title[2] <= sample.action[0], `${context}: action and title overlap`);
+          assert(sample.counts.every(count => count.fits && count.text.length <= 3), `${context}: compact counts must fit ${JSON.stringify(sample)}`);
+        }
+      }
+      await rowShot('open');
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    }
     const variant = (value, width, expected) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)},"work",${JSON.stringify(expected) ?? 'undefined'})`);
     if (!captureOnly) {
       const retained = await evaluate('otherSlots(`${enrolledRetention}+`)');

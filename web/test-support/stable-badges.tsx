@@ -1,3 +1,4 @@
+import { OverlayHost } from "../designs/console/system/components/OverlayHost";
 import { countFact } from "../designs/console/system/components/StableValue";
 import "@preact/signals";
 import { signal } from "@preact/signals-core";
@@ -69,6 +70,28 @@ async function fitted(tabs: Element, expected: string) {
 
 Object.assign(window, {
   enrolledRetention: HUMAN_RETAINED,
+  sidebarRow(selected: boolean, mask: number, title = "Studio delivery", depth = 0) {
+    const fact = countFact(Number.MAX_SAFE_INTEGER, false);
+    render(<OverlayHost key={`${depth}:${mask}`}><main style={{ container: "app / inline-size" }}><div style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><ThreadItem
+      sidebar current={selected} href="#thread" title={title} depth={depth} status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
+      pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
+      menu={{ label: "Thread actions", entries: [{ key: "archive", label: "Archive", icon: "action.archive", onSelect: noop }] }} /></div></main></OverlayHost>, root);
+  },
+  sidebarRowLayout() {
+    const row = root.querySelector('[data-sidebar-row]')!;
+    const title = row.querySelector('.thread-item-name')!;
+    const action = row.querySelector('[aria-label="Thread actions"]')!;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const text = range.getBoundingClientRect();
+    const font = document.createElement('canvas').getContext('2d')!;
+    font.font = getComputedStyle(title).font;
+    const firstGlyphAndEllipsis = font.measureText(`${title.textContent![0]}\u2026`).width;
+    return { firstGlyphAndEllipsis, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+      action: box(action), visible: getComputedStyle(action).visibility === 'visible',
+      hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
+      counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };
+  },
   badgeVariant: async (value?: number | `${number}+`, width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
     const count = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     render(<main style={{ container: "app / inline-size", padding: "16px" }}>
