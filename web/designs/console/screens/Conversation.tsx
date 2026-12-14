@@ -1271,7 +1271,9 @@ function admitsInspectorPage<T extends { context?: ThreadContext }>(page: T, con
 
 function projectInspectorDecisions(model: AppModel, context: ThreadContext, membership: CardMembership, pages?: ReplyPages) {
   const { children, childPartial } = inspectorChildren(model, context);
-  const facts = panelDecisions(context, model.data.ownerContext, children, model.pending.items.value);
+  const archivedChildren = [...model.rowById.value.values()].map(row => row.summary)
+    .filter(row => row.archived_at && row.parent_thread_id === context.threadId);
+  const facts = panelDecisions(context, model.data.ownerContext, [...children, ...archivedChildren], model.pending.items.value);
   const owed = pages && admitsInspectorPage(pages.owed_by.value, context) ? pages.owed_by.value : undefined;
   const sent = pages && admitsInspectorPage(pages.asked_by.value, context) ? pages.asked_by.value : undefined;
   const connected = model.data.owner.value.state === "connected" && model.data.connection.value === "open";
