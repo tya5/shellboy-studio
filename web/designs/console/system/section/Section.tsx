@@ -1,4 +1,4 @@
-import { ByteSizeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
+import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
@@ -77,7 +77,6 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
   const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
   const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
-    : right.kind === "clock-time" ? clockTime(right.iso, language)
     : right.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
     : right.kind === "duration" ? formatDuration(right.ms) : right.kind === "size" ? formatBytes(right.bytes)
     : undefined;
@@ -92,7 +91,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
       <span>{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
       <ByteSizeValue bytes={storage.bytes} />
     </span> : line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
-      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
+      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} /> : right?.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
     children: row.valuePlacement === "secondary" && <span class="section-secondary-value" data-section-slot="value" title={value}>{value}</span>,
     feedback: row.artifactReveal && <>
       <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>

@@ -2,6 +2,8 @@
 
 Use for a short status or elapsed value beside another fact or control. Mount the slot even when its value is absent. Tokens reserve the same width in each variant and longer values ellipsize, retaining their text for assistive technology. Do not use for prose, a whole status announcement, or a badge whose established contract is an overlay (PanelTabs).
 
+Use `ClockTimeValue` for an ISO wall-clock fact with localized display text in a typed row. Its lane keeps the normal caption reservation but grows to the full text width; do not use it for an updating elapsed duration.
+
 Styles: style.css in this directory.
 
 ## Adjacent value inventory (#474)
