@@ -28,8 +28,11 @@ ref-based anchor is used.
 
 On hover-capable devices, show the borderless ghost trigger for row hover,
 `:focus-within`, current selection, or an open menu. Touch always shows it. The
-32px/44px row and 24px/28px action boxes reserve their action width so titles truncate
-in place. The menu uses 168px minimum width, 8px corners, a fine border, the
+ordinary 32px/44px row and 24px/28px action boxes reserve their action width so
+titles truncate in place. In the Thread sidebar, the shared rail is the menu
+button's full hit rectangle, centered on the band chevron axis. The rail keeps
+a 44 CSS px target on touch; it never extends a hit overlay over neighboring
+slots or outside the row. The menu uses 168px minimum width, 8px corners, a fine border, the
 tokenized `shadow-popover`, and 4px inset. Items pair an optional semantic IconRole (16px muted icon) with
 text; once any item has an icon or a check, every item reserves the icon column so labels share one left edge (design system v2), using 6px vertical / 8px horizontal spacing and 6px corners. Glyph names and the role-to-glyph map stay module-private inside `Icon`; only semantic roles are exposed. The separator spans the panel; Delete is last
 and uses `bad` with `bad-soft` on hover/focus.

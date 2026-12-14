@@ -107,7 +107,8 @@ Object.assign(window, {
       hits(x + width / 2, y + inset), hits(x + width / 2, y + height - inset)];
     const outside = [hits(x - inset, y + height / 2), hits(x + width + inset, y + height / 2),
       hits(x + width / 2, y - inset), hits(x + width / 2, y + height + inset)];
-    return { bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+    const urgency = [...(chip?.querySelectorAll('.children-chip-fact') ?? [])].map(box);
+    return { urgency, bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
       action: box(action), visible: getComputedStyle(action).visibility === 'visible',
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
       counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };

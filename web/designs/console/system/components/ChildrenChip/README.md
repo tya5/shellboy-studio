@@ -47,3 +47,9 @@ symmetric `space-sidebar-child-chip-inline` tokens. Keep all three lanes fixed
 through missing or changing values; retain the usual chip height, icon and type.
 The chip name and tooltips retain full localized facts. Use the regular
 chip gap and inset outside this shared sidebar density; screens do not override them.
+
+For coarse-pointer sidebars at 260 CSS px or narrower, keep the total in its
+inline position and stack the fixed awaiting and running lanes within the
+existing 44 CSS px touch row. Both counts and their marks remain visible, and
+empty lanes keep their footprint. Fine-pointer rows and the wider phone
+layout retain their inline anatomy.
