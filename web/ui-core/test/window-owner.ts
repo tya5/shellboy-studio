@@ -7,7 +7,7 @@ import { connected, FakeTransport, flush, type CallFrame } from "../../data/test
 import { ShellboyData, type ThreadHandle } from "../../data/src";
 import type { Schedule } from "../../data/src/live";
 import { ConversationWindow, type WindowOptions } from "../src/window";
-import { captureConversationInput, captureCurrentWork } from "../src/conversation-input";
+import { captureConversationInput } from "../src/conversation-input";
 
 export class WindowOwner {
   revision = 1;
@@ -147,7 +147,7 @@ export async function rig(total: number, options: { capability?: boolean; thread
     let windowRef: ConversationWindow;
     windowRef = createBoundWindow({ read: (a, c) => handle.readWindow(a, c) }, handle, { state: producer, capture: (snapshot, _replacement, retiring) => {
       const capability = windowRef.acceptedView.currentCapability;
-      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, work: captureCurrentWork(handle.threadId, handle.work.value.value), current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
+      return captureConversationInput(snapshot, { scope: handle.threadId, threadId: handle.threadId, records: handle.handoff.value, retiring, current: () => windowRef.isCurrentThread(handle) && windowRef.acceptedView.currentCapability === capability });
     } }, opts);
     return windowRef;
   };

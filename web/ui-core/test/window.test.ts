@@ -352,8 +352,7 @@ describe("following and leaving", () => {
     r.w.changed(); await r.settle();
     expect(r.since(mark)).toHaveLength(2);
     expect(args(r.since(mark)[0]!)).toMatchObject({ ordinal: 299, before: 0, expect_node_id: "n0-299" });
-    expect(args(r.since(mark)[0]!)).not.toHaveProperty("include_observation");
-    expect(args(r.since(mark)[1]!)).toMatchObject({include_observation:true,items:true});
+    expect(args(r.since(mark)[1]!)).toMatchObject({items:true});
     expect(r.since(mark).every(call=>args(call).after!==undefined&&Number(args(call).after)+Number(args(call).before)+1<=200)).toBe(true);
     expect(r.w.total).toBe(302);
     expect(r.w.isLoaded(301)).toBe(true);

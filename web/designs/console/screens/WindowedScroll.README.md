@@ -38,7 +38,12 @@ only. A Writing row enters when Core places a reply whose text has been
 published; it leaves only when the same node is in an accepted History cut,
 and that node's row takes the same key in the same place. The publish-time
 handoff release in `ui-core/src/window.ts` uses the same test
-(`replyCommitted`). Newer placements, attempt-end receipts, owner changes and
-the reader's scroll position never remove or hide a Writing row. Turn progress
-is shown in the status bar and the tool-group summary, never as a row in the
-scroll content.
+(`replyCommitted`); it is the only release. Newer placements, attempt-end
+receipts and the reader's scroll position never remove or hide a Writing row.
+The one other exit is owner loss: the reader ends with its owner lifetime, the
+handoff ledger keeps the published text of every keyed reply
+(`Handoff.discard`), and the new owner's reader admits that reply again when
+the new owner places it, until the same node is committed in its cut. Only
+the last view releasing the ledger (`Handoff.close`) drops that text. Turn
+progress belongs to `ConversationStatusView` and the tool-group summary, never
+to a row in the scroll content.

@@ -34,7 +34,6 @@ export interface AcceptedWorkGroup extends WorkGroup {
 
 export interface ConversationDisplayPlan {
   readonly acceptedGeneration: number;
-  readonly tailProgressTurn?: string;
   readonly exactReply?: Readonly<{ arriving?: string; saved?: string }>;
   readonly revision: number | undefined;
   readonly capability: AcceptedCapability;
@@ -53,7 +52,6 @@ export interface ConversationDisplayPlan {
 export interface AcceptedPublicationInput {
   readonly coverage: ConversationDisplayPlan["coverage"];
   readonly generation: number;
-  readonly tailProgressTurn?: string;
   readonly exactReply?: Readonly<{ arriving?: string; saved?: string }>;
   readonly revision: number | undefined;
   readonly capability: AcceptedCapability;
@@ -74,10 +72,10 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   const generation = input.generation, revision = input.revision;
   const version = input.userDecision.cohortVersion;
   const cohortKey = conversationCohortKey(version);
-  // The window supplies this only for the same immutable saved and Work inputs.
+  // The window supplies this only for the same immutable saved inputs.
   // Entry cuts describe the retained proof, not the generation of a new live tail.
   if (retained && retained.capability === input.capability && retained.revision === revision && retained.scope === input.scope)
-    return Object.freeze({ ...retained, tailProgressTurn: input.tailProgressTurn, exactReply: input.exactReply, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
+    return Object.freeze({ ...retained, exactReply: input.exactReply, acceptedGeneration: generation, coverage: input.coverage, cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion });
   const cut: DisplayCut = Object.freeze({ generation, revision, capability: input.capability, scope: input.scope });
   const work = new Map<string, CapturedWorkElement>();
   const workContexts = new Map<string, CapturedWorkElement["metadata"]>();
@@ -130,7 +128,7 @@ export function createConversationDisplayPlan(input: AcceptedPublicationInput, r
   const workGroups = Object.freeze((input.projection.workGroups ?? []).map((group, index): AcceptedWorkGroup => Object.freeze({
     ...group, openOlderEdge: index === 0 && (input.firstOrdinal ?? 0) > 0 && group.continuationBefore !== "closed",
   })));
-  return Object.freeze({ tailProgressTurn: input.tailProgressTurn, exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups, partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
+  return Object.freeze({ exactReply: input.exactReply, acceptedGeneration: generation, revision, capability: input.capability, coverage: input.coverage, sequence: Object.freeze([...(input.projection.sequence ?? [])]), workGroups, partitionUnknownKeys: Object.freeze([...input.projection.partitionUnknownKeys]), entries: Object.freeze(entries), cohortKey, cohortVersion: version, localRegion: input.userDecision.localRegion, scope: input.scope });
 }
 
 

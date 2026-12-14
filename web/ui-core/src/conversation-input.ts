@@ -1,13 +1,12 @@
 import { orderTailEntries } from "./viewport-planner";
-import { turnCue } from "./turn-cue";
 import type { HistoryItem } from "../../data/src/protocol";
 import { ownSendPresentation, type OwnSendTailRow } from "./own-send-presentation";
 import type { HandoffRecord } from '../../data/src/handoff';
-import type { EndMessageMarker, WorkItem } from '../../data/src/protocol';
+import type { EndMessageMarker } from '../../data/src/protocol';
 import type { WindowAcceptedSnapshot } from './window';
 import type { OwnUserDecision, ConversationDisplayPlan } from './conversation-display-plan';
 import { projectHistoryWindowItems, projectOwnedHandoffFacts, projectSavedItems, projectSelectedItems,
-  isActiveWorkTurn, scopeIssuedWorkFacts,
+  scopeIssuedWorkFacts,
   type NormalizedSavedItem, type SavedItemProjection } from './conversation-items';
 
 export interface CanonicalHistoryInput {
@@ -27,25 +26,8 @@ function canonicalHistoryInput(snapshot:WindowAcceptedSnapshot,scope:string):Can
 
 export interface ConversationIdentity {
   readonly rows: WindowAcceptedSnapshot['rows']; readonly revision: number | undefined;
-  readonly records?: readonly HandoffRecord[]; readonly work: WorkCaptureDescriptor;
+  readonly records?: readonly HandoffRecord[];
   readonly own?: OwnSendIdentity; readonly scope: string; readonly current: boolean;
-}
-export interface WorkCaptureDescriptor {
-  readonly source: object;
-  readonly activeTurns?: readonly string[];
-  readonly endedTurnIds?: readonly string[];
-}
-export const EMPTY_WORK_SOURCE = Object.freeze({});
-export const EMPTY_WORK_DESCRIPTOR: WorkCaptureDescriptor = Object.freeze({ source: EMPTY_WORK_SOURCE });
-const workBySource = new WeakMap<object, { scope: string; endedTurnIds?: readonly string[]; descriptor: WorkCaptureDescriptor }>();
-export function captureCurrentWork(scope: string, value: { readonly items: readonly WorkItem[] } | undefined, endedTurnIds?: readonly string[]): WorkCaptureDescriptor {
-  if (!value) return EMPTY_WORK_DESCRIPTOR;
-  const previous = workBySource.get(value);
-  if (previous?.scope === scope && previous.endedTurnIds === endedTurnIds) return previous.descriptor;
-  const descriptor = Object.freeze({ source: value, endedTurnIds,
-    activeTurns: Object.freeze(value.items.flatMap(item => item.thread_id === scope && isActiveWorkTurn(item) && item.turn_id && !endedTurnIds?.includes(item.turn_id) ? [item.turn_id] : [])) });
-  workBySource.set(value, { scope, endedTurnIds, descriptor });
-  return descriptor;
 }
 
 export interface OwnSendIdentity {
@@ -61,7 +43,7 @@ function ownSendIdentityEqual(a: OwnSendIdentity | undefined, b: OwnSendIdentity
 }
 export function conversationIdentityEqual(a: ConversationIdentity, b: ConversationIdentity): boolean {
   return a.rows === b.rows && a.revision === b.revision && a.records === b.records
-    && a.work.source === b.work.source && a.work.endedTurnIds === b.work.endedTurnIds && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
+    && ownSendIdentityEqual(a.own, b.own) && a.scope === b.scope && a.current === b.current;
 }
 
 
@@ -75,7 +57,6 @@ export interface ConversationSemanticInput {
   readonly projection: SavedItemProjection;
   readonly decision: OwnUserDecision;
   readonly coverage: ConversationDisplayPlan['coverage'];
-  readonly tailProgressTurn?: string;
 }
 
 const attemptsByRows = new WeakMap<readonly HistoryItem[], ReadonlySet<string>>();
@@ -117,8 +98,10 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
     if (shell) additions.push({ entry: shell, ordinal: position.ordinal });
   }
   for (const reply of snapshot.replyRows ?? []) {
-    const record = reply.writing ? records.find(record => record.replyId === reply.nodeId) : undefined;
-    const fact = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? { key: reply.nodeId, replyId: reply.nodeId, text: '' }]), [scope])?.[0];
+    // A Writing slot's record outlives it: the ledger frees it only after the same node commits.
+    const source = reply.writing ? records.find(record => record.replyId === reply.nodeId) : { key: reply.nodeId, replyId: reply.nodeId, text: '' };
+    if (!source) continue;
+    const fact = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [source]), [scope])?.[0];
     if (fact && 'domain' in fact) {
       replyByRecord.set(fact.recordId, reply);
       additions.push({ entry: fact, ordinal: reply.ordinal });
@@ -154,7 +137,7 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
 /** One current semantic recipe for both candidate publication and fixture admission. */
 export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input: {
   readonly scope: string; readonly threadId: string; readonly records: readonly HandoffRecord[];
-  readonly work: WorkCaptureDescriptor; readonly current: () => boolean;
+  readonly current: () => boolean;
   readonly retiring?: ReadonlySet<string>;
 }): ConversationSemanticInput {
   const canonicalInput=canonicalHistoryInput(snapshot,input.scope), baseCanonical=canonicalInput.projection;
@@ -167,9 +150,8 @@ export function captureConversationInput(snapshot: WindowAcceptedSnapshot, input
     ? projectSelectedWindow(snapshot, input.scope, input.records, canonicalProjection)
     : canonicalProjection;
   return { liveTail, isCurrent: input.current,
-    tailProgressTurn: current && workAtTail ? turnCue(input.work.activeTurns ?? []) : undefined,
     identity: createConversationIdentity({ rows: snapshot.rows, revision: snapshot.revision, records: input.records,
-      work: input.work, scope: input.scope, current }),
+      scope: input.scope, current }),
     canonicalInput, scope: input.scope, canonicalProjection, projection: projected,
     decision: { cohortVersion: { accepted: [] }, localRegion: ownSendPresentation(input.scope, [], snapshot.rows, liveTail, projected, snapshot.placement, snapshot.ownerPlacement) },
     coverage: snapshot.ownerPlacement ? (snapshot.placement ? 'complete' : 'unavailable') : current && workAtTail ? 'complete' : 'unavailable' };

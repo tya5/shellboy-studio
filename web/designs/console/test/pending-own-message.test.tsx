@@ -1582,7 +1582,7 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it('keeps each attempt row in place across commentary, tool work and the reply, with Turn progress only in the status bar', async () => {
+it('keeps each attempt row in place across commentary, tool work and the reply, keeps the reply text across owner loss, with Turn progress only in the status bar', async () => {
  const thread = 't', turn = 'turn', firstReply = 'first-reply', nextReply = 'next-reply';
  type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
  const isWork = (call: { command: string; args?: unknown }) => call.command === 'status'
@@ -1628,7 +1628,7 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
        ...(state.live ? { live: { reply_id: state.live, position: { ordinal: state.items.length, revision: state.revision } } } : {}) } });
    serve(terminal, ranged);
  });
- for (const terminal of [undefined, firstReply]) for (const ranged of [false, true]) serve(terminal, ranged);
+ for (const terminal of [undefined, firstReply, nextReply]) for (const ranged of [false, true]) serve(terminal, ranged);
  const publish = async (revision: number, items: HistoryItem[], live?: string) => {
    const work = f.t.request('status', isWork);
    const settled = domPublication(host, () => {
@@ -1668,11 +1668,28 @@ it('keeps each attempt row in place across commentary, tool work and the reply, 
    // A is still the queried receipt even while B is the presented attempt.
    expect(queried.at(-1)).toBe(firstReply);
    expect(writing(nextReply)).toBeDefined();
-   const replyRow = host.querySelector(`[data-node="${nextReply}"]`);
+   expect(host.querySelector(`[data-node="${nextReply}"]`)?.textContent).toContain(streamed[nextReply]);
    expect(cue()).toBe(1);
+   // Owner loss: the reader ends with the connection, but the published reply text does not.
+   // The new owner places the same reply; its row shows that text with no new live frame
+   // and leaves only when the same node commits.
+   const owner = f.data.owner.peek();
+   if (owner.state !== 'connected') throw new Error('expected a connected owner');
+   await act(async () => { f.t.drop(); });
+   const work = f.t.request('status', isWork);
+   const restored = domPublication(host, () => writing(nextReply) !== undefined && cue() === 1);
+   try {
+     await act(async () => {
+       f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner });
+       f.t.ok((await work).id, { items: [active], next_cursor: null });
+     });
+     await restored.promise;
+   } finally { restored.dispose(); }
+   const restoredRow = host.querySelector(`[data-node="${nextReply}"]`);
+   expect(restoredRow?.textContent).toContain(streamed[nextReply]);
    await publish(4, [input, savedToolCall, answer]);
    expect(writing(nextReply)).toBeUndefined();
-   expect(host.querySelector(`[data-node="${nextReply}"]`)).toBe(replyRow);
+   expect(host.querySelector(`[data-node="${nextReply}"]`)).toBe(restoredRow);
    expect(savedAnswer()?.textContent?.trim()).toBe("answer");
    expect(host.querySelector(`[data-node="${firstReply}"]`)!.compareDocumentPosition(savedAnswer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    expect(savedNotice()).toHaveLength(1);

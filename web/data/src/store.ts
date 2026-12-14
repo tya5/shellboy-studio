@@ -1026,11 +1026,11 @@ export class ShellboyData {
         e.transition("release");
         if (nextOrdinal && --e.liveRefs === 0 && !e.closed) {
           e.liveOrdinal = undefined;
-          e.live.discard("connection_closed");
+          e.live.close();
         }
         if (e.closed) {
           e.panelReads?.close();
-          e.live.discard("connection_closed");
+          e.live.close();
           e.cancel.cancel();
           this.entries.delete(threadId);
           for (const lease of e.displayed.values()) lease.close();

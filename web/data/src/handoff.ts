@@ -130,19 +130,39 @@ export class Handoff {
     this.publish(); this.dropPayload(h);
   }
 
-  discard(_reason: PreviewDiscardReason): void {
+  /**
+   * The live source is lost (owner change, reconnect, resync). A keyed reply with published text
+   * keeps that text, frozen, until releaseAccepted runs for its committed node; nothing else
+   * frees it while a view holds this ledger.
+   */
+  discard(reason: PreviewDiscardReason): void {
     batch(() => {
-      if (_reason !== "resync") this.advanceEpoch();
-      this.discarded.value = _reason;
-      this.replacing = _reason === "resync" && this.sig.peek().length > 0;
+      if (reason !== "resync") this.advanceEpoch();
+      this.discarded.value = reason;
+      this.replacing = reason === "resync" && this.sig.peek().length > 0;
       this.terminal.clear(); this.terminalBlocked = false;
       if (!this.replacing) this.releaseRetiring();
+      const kept: Held[] = [];
       for (const h of this.held) {
-        h.stop(); h.source.discard(_reason);
-        if (this.replacing && this.sig.peek().includes(h.record)) this.retiring.push({ token: h.token, unpin: h.unpin });
+        h.stop(); h.source.discard(reason);
+        if (h.record.replyId !== undefined && h.record.text !== '') {
+          this.updateRecord(h, { ...h.record, status: "ended" });
+          kept.push(h);
+        } else if (this.replacing && this.sig.peek().includes(h.record)) this.retiring.push({ token: h.token, unpin: h.unpin });
         else this.dropPayload(h);
       }
-      this.held = []; this.active = undefined;
+      this.held = kept; this.active = undefined;
+      this.overflowSig.value = false; this.publish();
+    });
+  }
+  /** The last consumer released this ledger; no view remains to show any record. */
+  close(): void {
+    batch(() => {
+      this.advanceEpoch();
+      this.terminal.clear(); this.terminalBlocked = false;
+      this.releaseRetiring();
+      for (const h of this.held) { h.stop(); h.source.discard("connection_closed"); this.dropPayload(h); }
+      this.held = []; this.active = undefined; this.replacing = false;
       this.overflowSig.value = false; this.publish();
     });
   }

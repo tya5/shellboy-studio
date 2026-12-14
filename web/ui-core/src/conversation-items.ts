@@ -1,5 +1,5 @@
 import type { HandoffRecord } from "../../data/src/handoff";
-import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnavailableReason, WorkItem, ToolDescriptor, ToolDetailAvailability, NotificationDescriptor } from "../../data/src/protocol";
+import type { SavedOutputLimit, HistoryItem, HistorySavedItem, HistoryItemsUnavailableReason, ToolDescriptor, ToolDetailAvailability, NotificationDescriptor } from "../../data/src/protocol";
 /** Internal normalized contract only. Not a Core wire type or a body adapter. */
 export type WorkCategory = "Tools" | "Reasoning" | "Notifications" | "Problems";
 export const CANONICAL_CASES = {
@@ -450,11 +450,6 @@ function projectHistoryNodes(input: { readonly keyScope?: readonly string[]; rea
   }
   const projection = projectSavedItemsCore(segment, decodedLegacy);
   return Object.freeze({ projection, nodes: Object.freeze(nodes), ...(retryFrom ? { retryFrom } : {}) });
-}
-
-/** Active Turn status feeds the position-free Working cue, not History rows. */
-export function isActiveWorkTurn(item: WorkItem): boolean {
-  return item.kind === "turn" && ["preparing", "running", "waiting"].includes(item.state);
 }
 
 /** Assigns only the stable presentation host after an owned display association is qualified.
