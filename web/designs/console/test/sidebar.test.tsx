@@ -127,7 +127,7 @@ it("updates joined header images and reads details only on a moved revision or c
       const accepted = signalArrival(() => f.model.details.value?.model === "Updated Model" ? true : undefined);
       try {
         const call = await nextDetail;
-        await act(async () => { f.t.ok(call.id, { ...initial, model: "Updated Model" }); await accepted.promise; });
+        await act(async () => { f.t.ok(call.id, { ...initial, detail_revision: 1, model: "Updated Model" }); await accepted.promise; });
       } finally { accepted.dispose(); }
       await act(async () => {
         f.t.ok(old.id, { items: [before], change_cursor: activeCursor(1) });
@@ -155,16 +155,16 @@ it("updates joined header images and reads details only on a moved revision or c
       exactCut = { items: [renamed], change_cursor: activeCursor(4) };
       f.db.threads.lead = renamed;
       const configDetail = f.t.request("thread.get", detail);
-      const effective = signalArrival(() => f.model.details.value?.model === "Effective Model" ? true : undefined);
+      const effective = signalArrival(() => f.model.threadSettings.value?.effectiveMaxTokens === 456 ? true : undefined);
       try {
         await act(async () => {
           f.t.push({ t: "changed", list: false, config_changed: true, thread_ids: [before.thread_id],
             summaries: { from: activeCursor(3), to: activeCursor(4), changes: [{ seq: 4, thread_id: before.thread_id, summary: renamed }] } });
-          f.t.ok((await configDetail).id, { ...initial, model: "Effective Model" });
+          f.t.ok((await configDetail).id, { ...initial, detail_revision: 1, model: "Updated Model", effective_max_tokens: 456 });
           await effective.promise;
         });
         expect(mainTitle(renamed.title)).toBe(true);
-        expect(shown("Updated Model")).toBe(true);
+        expect(f.model.handle.value?.savedSettings.value?.model).toBe("Updated Model");
       } finally { effective.dispose(); }
     } finally { changed.dispose(); }
   } finally {

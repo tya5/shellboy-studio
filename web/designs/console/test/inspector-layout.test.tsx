@@ -8,6 +8,8 @@ import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { expect, expectTypeOf, it } from "vitest";
 import { details, pendingReply, summary } from "../../../data/test/harness";
+import { domPublication } from "../../../test-support/dom-publication";
+import { signalArrival } from "../../../test-support/signal-arrival";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ConversationInspectorParts } from "../screens/Conversation";
 import { translator } from "../../../ui-core/src/i18n";
@@ -69,7 +71,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       db.threads[id] = summary(id, { title: `Thread ${label}`, has_children: true });
       const child = `child-${id}`;
       db.threads[child] = summary(child, { title: `${label} direct child`, parent_thread_id: id });
-      db.details[id] = details(id, { model: `${label} saved model`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
+      db.details[id] = details(id, { detail_revision: 1, model: `${label} saved model`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
       db.replies.push(pendingReply(`human-${id}`, child, { kind: "name", name: "human" }, `${label} human decision`),
         pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
       db.work[id] = [{kind:"turn",id:`turn-${id}`,thread_id:id,run_id:`run-${id}`,state:"running"},{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
@@ -333,4 +335,81 @@ it("opens only negotiated Output subjects and settles the held first read", asyn
     await published(host, t("panel.emptyList"));
     expect(subject(t("artifact.band"))).toBeNull();
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
+});
+
+
+it("reopens Settings with a newer exact summary and publishes only the matching saved detail", async () => {
+  const id = "reopened";
+  let held = false;
+  const detailRequest = (call: { command: string; args?: unknown }) => call.command === "thread.get" && (call.args as { thread_id?: string }).thread_id === id;
+  const f = await fixtureModel({ route: "settings", ownerResponds: call => !held || !detailRequest(call), configure(db) {
+    db.threads[id] = summary(id, { detail_revision: 1 });
+    db.details[id] = details(id, { detail_revision: 1, model: "Previously qualified model" });
+  } });
+  const host = document.createElement("div");
+  const context = f.data.threadContext(id);
+  const runtime = { model: f.model, visible: true, shown: true, jumpQueued() {}, artifactPlatform: undefined };
+  const draw = () => render(<ConversationInspectorParts context={context} sections={["settings"]} runtime={runtime} />, host);
+  const row = () => host.querySelector('[data-setting-id="thread.model"]');
+  const observations: { dispose(): void }[] = [];
+  const watch = (text: string) => {
+    const result = domPublication(host, () => row()?.textContent?.includes(text) === true);
+    observations.push(result);
+    return result.promise;
+  };
+  let handle: ReturnType<typeof f.data.openThread> | undefined;
+  try {
+    const original = watch("Previously qualified model");
+    act(draw);
+    await original;
+    handle = f.data.openThread(context, () => 0);
+    if (!handle.ok) throw new Error(handle.error.message);
+    const retired = handle.value.captureSavedSettings();
+    expect(retired?.isCurrent()).toBe(true);
+    act(() => render(null, host));
+    handle.value.close();
+    expect(retired?.isCurrent()).toBe(false);
+
+    // Publish a newer exact row without invalidating the retained detail cache.
+    f.db.threads[id] = summary(id, { title: "New header", detail_revision: 2 });
+    await f.data.readActiveRows([id]);
+    held = true;
+    const readsAtReopen = f.t.calls("thread.get").filter(detailRequest).length;
+    const reopened = f.data.openThread(context, () => 0);
+    if (!reopened.ok) throw new Error(reopened.error.message);
+    handle = reopened;
+    await act(async () => { draw(); });
+    expect(reopened.value.detail.value.value?.model).toBe("Previously qualified model");
+    expect(f.t.calls("thread.get").filter(detailRequest)).toHaveLength(readsAtReopen);
+    expect(row()).toBeNull();
+    expect(host.querySelector('[data-section-state="loading"]')).not.toBeNull();
+    expect(reopened.value.captureSavedSettings()).toBeUndefined();
+
+    const mismatch = f.t.request("thread.get", detailRequest);
+    const independentlyReadable = signalArrival(() => reopened.value.detail.value.value?.run_id === "new-run" ? true : undefined);
+    observations.push(independentlyReadable);
+    await act(async () => {
+      f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [id] });
+      f.t.ok((await mismatch).id, details(id, { detail_revision: 3, model: "Unqualified model", run_id: "new-run" }));
+      await independentlyReadable.promise;
+    });
+    expect(row()).toBeNull();
+    expect(reopened.value.captureSavedSettings()).toBeUndefined();
+
+    const match = f.t.request("thread.get", detailRequest);
+    const qualified = watch("Qualified replacement model");
+    act(() => f.t.push({ t: "changed", list: false, config_changed: false, thread_ids: [id] }));
+    const matchedRead = await match;
+    act(() => f.t.ok(matchedRead.id, details(id, { detail_revision: 2, model: "Qualified replacement model", run_id: "new-run" })));
+    await qualified;
+    expect(reopened.value.captureSavedSettings()?.isCurrent()).toBe(true);
+    expect(retired?.isCurrent()).toBe(false);
+    expect(host.textContent).not.toContain("Previously qualified model");
+  } finally {
+    for (const observation of observations) observation.dispose();
+    act(() => render(null, host));
+    if (handle?.ok) handle.value.close();
+    f.model.dispose();
+    f.data.stop();
+  }
 });

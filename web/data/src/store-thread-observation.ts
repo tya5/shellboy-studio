@@ -81,36 +81,29 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-const savedSettingFields = ["connection", "model", "effort", "agents_path", "auto_compact_at",
+const savedSettingFields = ["connection", "model", "effort", "agents_path", "cwd", "title", "auto_compact_at",
   "auto_compact_target_percent", "summary_max_chars", "max_tokens", "spill"] as const;
 export type SavedThreadSettings = Pick<ThreadDetails, typeof savedSettingFields[number]> & { detail_revision: number };
-type SavedSettingsReceipt = { ownerEpoch: number; value: SavedThreadSettings };
+type SavedSettingsReceipt = { ownerEpoch: number; token: object; source: ThreadDetails & { detail_revision: number } };
 
-function qualifySettings(previous: SavedSettingsReceipt | undefined, next: ThreadDetails, epoch: number, expected?: number) {
-  const revision = next.detail_revision;
-  const current = previous?.ownerEpoch === epoch ? previous : undefined;
-  if (revision === undefined || !Number.isSafeInteger(revision) || revision < 0
-    || (expected !== undefined && expected !== revision)
-    || (current && (expected === undefined || revision <= current.value.detail_revision))) return current;
-  const value = Object.fromEntries(savedSettingFields.filter(key => Object.hasOwn(next, key)).map(key => [key, next[key]]));
-  return { ownerEpoch: epoch, value: { ...value, detail_revision: revision } as SavedThreadSettings };
-}
-
-export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number) {
-  if (s.detailEpoch !== epoch || s.detail.stale || !s.detail.value) return s;
-  const savedSettings = qualifySettings(s.savedSettings, s.detail.value, epoch, revision);
+export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number | undefined): ObservationState {
+  const source = s.detail.value;
+  const retained = s.savedSettings?.ownerEpoch === epoch ? s.savedSettings : undefined;
+  const savedSettings = source && s.detailEpoch === epoch && !s.detail.stale && revision !== undefined
+    && Number.isSafeInteger(revision) && revision >= 0 && source.detail_revision === revision
+    && retained?.source !== source
+    ? { ownerEpoch: epoch, token: retained?.source.detail_revision === revision ? retained.token : {}, source: source as SavedSettingsReceipt["source"] } : retained;
   return savedSettings === s.savedSettings ? s : { ...s, savedSettings };
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>, expectedRevision?: number) {
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
   if (receipt.hint !== s.detailHint) {
     return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
   }
   const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
     : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
-  const savedSettings = out.ok ? qualifySettings(s.savedSettings, out.value, receipt.ownerEpoch, expectedRevision) : s.savedSettings;
-  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch, savedSettings }, display: out.ok };
+  return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch }, display: out.ok };
 }
 
 const accepted = <T>(value: T): Resource<T> => ({ value, loading: false, stale: false, error: undefined });

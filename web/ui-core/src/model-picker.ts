@@ -101,7 +101,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail" | "savedSettings">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "detail" | "savedSettings" | "savedSettingsRevision">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -140,7 +140,7 @@ export class ModelPicker {
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
   private checkedSession?: Receipt;
-  private observation?: NonNullable<ReturnType<ThreadHandle["captureDetail"]>>;
+  private observation?: NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
   private readonly stop: () => void;
 
   constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "loadedConnections" | "ensure">, private readonly inputs: Inputs) {
@@ -152,6 +152,8 @@ export class ModelPicker {
     const stopScope = effect(() => {
       this.session.value;
       this.inputs.handle.value?.detail.value;
+      this.inputs.handle.value?.savedSettings.value;
+      this.inputs.handle.value?.savedSettingsRevision.value;
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
@@ -160,7 +162,7 @@ export class ModelPicker {
   private scope() {
     const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();
     if (route.view !== "conversation" || !handle || owner.state !== "connected" || this.data.connection.peek() !== "open"
-      || this.inputs.selected.peek() !== handle.threadId || this.observation?.value.thread_id !== handle.threadId || !this.observation.isCurrent()) return;
+      || this.inputs.selected.peek() !== handle.threadId || this.observation?.threadId !== handle.threadId || !this.observation.isCurrent()) return;
     return { route, handle, owner };
   }
   private advance(event: Event) {
@@ -171,12 +173,10 @@ export class ModelPicker {
   }
   open() {
     const handle = this.inputs.handle.peek();
-    const saved = handle?.savedSettings.peek();
-    const detail = handle?.captureDetail();
-    this.observation = saved && detail && detail.value.detail_revision === saved.detail_revision ? detail : undefined;
+    this.observation = handle?.captureSavedSettings();
     const scope = this.scope();
     if (!scope) { this.close(); return; }
-    this.advance({ type: "open", scope, connection: saved!.connection });
+    this.advance({ type: "open", scope, connection: this.observation?.connection ?? undefined });
     if (this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) this.config.ensure();
   }
   close() { this.observation = undefined; this.advance({ type: "close" }); }

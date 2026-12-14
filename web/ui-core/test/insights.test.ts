@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { connected, flush, settle } from "../../data/test/harness";
 import {
   addSum, ANALYTICS_SECTIONS, analyticsSection, cacheRate, dayFacts, effectiveTokens, formatBytes, formatRoute, loadPrefs, savePrefs, usageChange, MAX_GROUPS, MAX_WINDOWS, meanInput, mergeGroups, niceMax, parseRoute, periodOf, periodTotals,
-  hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettings, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
+  hourlyTotals, rollingPeriod, rollingUsagePeriod, readCompactionEvent, readGroup, readIndex, readStorage, readSum, readThreadSettingsSnapshot, settingsSection, SETTINGS_SECTIONS, splitParts, totalGroups, zoneOf, type Prefs,
 } from "../src";
 import { fixtureCompaction, fixtureIndex, fixtureModel, fixtureStorage, NOW, usageItem, usagePage } from "./fixture";
 
@@ -151,7 +151,7 @@ describe("resource facts", () => {
     expect(readIndex({ reason: "Embedding connection/model is not configured", spaces: [] }).reason).toContain("not configured");
   });
   it("thread settings separate the Thread's own value from the one in use", () => {
-    const s = readThreadSettings({ connection: "c", model: "m", auto_compact_at: null, effective_auto_compact_at: 60000, max_tokens: null, effective_max_tokens: 64000 });
+    const s = readThreadSettingsSnapshot({ connection: "c", model: "m", auto_compact_at: null, effective_auto_compact_at: 60000, max_tokens: null, effective_max_tokens: 64000 });
     expect(s).toMatchObject({ autoCompactAt: undefined, effectiveAutoCompactAt: 60000, maxTokens: undefined, effectiveMaxTokens: 64000 });
     expect(s.effort).toBeUndefined();
   });

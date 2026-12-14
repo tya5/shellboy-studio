@@ -9,7 +9,7 @@ import { ThreadExporter, type PageFileEffects } from "./thread-export";
 import { OwnerBinding, type BoundThread, type OwnerAvailability, type OwnerContext, type ThreadContext } from "./owner-context";
 import { EMPTY_WORK_BODIES, beginThreadWork, coreDemand, corePage, initThreadWork, markThreadWork, projectCoreWork, retireLabels, selectCoreScope, settleLabels, settleThreadWork, workDemand, type CoreWorkCut, type CoreWorkState, type WorkReceipt, type WorkScope } from "./store-work";
 export { coreWorkKey } from "./store-work";
-import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope } from "./store-thread-observation";
+import { advancesLiveEpoch, beginDefinition, beginDetail, canObserve, currentDetail, definitionsNeeded, initObservation, qualifyObservedSettings, retireObservation, settleDefinition, settleDetail, settleWindow, threadRefresh, transitionObservation, windowRefusal, type EntryScope, type ObservationState, type SavedThreadSettings } from "./store-thread-observation";
 import { INDEX_RETENTION_REFUSAL, admitsChildTotals, settleChildTotals, admitsRow, admitsDisplayRow, exactFacts, nextListPage, observeCut, projectRows, rowShape, qualifiedRows, qualifiesBoundary, settleDisplayedObservation, sameListFilter, settleCut, startList, type ChildPageState, type ChildTotalCut, type CutObservation, type ListFilter, type ExactReceipt, type RowFence, type RowProof, type PagedState, type PendingMember, type ThreadListState, type IndexValue, type IndexPage } from "./store-index";
 import { ThreadActionScope } from "./thread-action-scope";
 import { admitSessionWatch, deliverWatch, initSession, MAX_WATCHED_THREADS, sessionLifecycle, shouldRequalifyRead, transitionSession, type Lifecycle, type OwnerView, type SessionEvent, type WatchDemand } from "./store-session";
@@ -87,11 +87,19 @@ export interface ThreadDetailObservation {
   isCurrent(): boolean;
 }
 
+export interface SavedSettingsAction {
+  readonly threadId: string;
+  readonly connection?: string | null;
+  isCurrent(): boolean;
+}
+
 export interface ThreadHandle extends Handle {
   readonly context: ThreadContext;
+  captureSavedSettings(): SavedSettingsAction | undefined;
   captureDetail(): ThreadDetailObservation | undefined;
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
+  readonly savedSettingsRevision: ReadonlySignal<number | undefined>;
   readonly savedSettings: ReadonlySignal<SavedThreadSettings | undefined>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
@@ -158,7 +166,31 @@ class ThreadEntry {
   get closed(): boolean { return this.observation.peek().lifetime === "closed"; }
   get paused(): boolean { return this.observation.peek().lifetime === "paused"; }
   readonly detail = computed(() => this.observation.value.detail);
-  readonly savedSettings = computed(() => this.observation.value.savedSettings?.value);
+  readonly savedSettings = computed(() => this.observation.value.savedSettings?.source as SavedThreadSettings | undefined);
+  readonly savedSettingsRevision = signal<number>();
+  private detailLease?: ReadLease;
+  private savedLease?: ReadLease;
+
+  publishDetail(state: ObservationState, epoch: number, revision?: number, lease = this.detailLease): void {
+    const previous = this.observation.peek();
+    const next = qualifyObservedSettings(state, epoch, revision);
+    // The two views can share one pin. Keep the older pin only while it backs Settings.
+    const savedLease = !next.savedSettings ? undefined : next.savedSettings === previous.savedSettings ? this.savedLease : lease;
+    const retired = new Set([this.detailLease, this.savedLease]);
+    this.detailLease = lease;
+    this.savedLease = savedLease;
+    batch(() => {
+      this.savedSettingsRevision.value = revision;
+      this.observation.value = next;
+      for (const pin of retired) if (pin !== lease && pin !== savedLease) pin?.close();
+    });
+  }
+
+  retireDetail(): void {
+    this.detailLease?.close();
+    this.savedLease?.close();
+    this.detailLease = this.savedLease = undefined;
+  }
   readonly definitions = {
     schedule: computed(() => this.observation.value.definitions.schedule),
     service: computed(() => this.observation.value.definitions.service),
@@ -207,7 +239,7 @@ class ThreadEntry {
 const sameRow = (a: ThreadSummary | undefined, b: ThreadSummary | undefined): boolean =>
   a === b || (a !== undefined && JSON.stringify(a) === JSON.stringify(b));
 
-type RetainedThreadRow = { row?: ThreadSummary; exact?: ExactReceipt; proof?: RowProof };
+type RetainedThreadRow = { row?: ThreadSummary; exact?: ExactReceipt & { detailRevision?: number; detailEpoch?: number }; proof?: RowProof };
 const rowBytes = (row: ThreadSummary) => 192 + retainedStringBytes(row.thread_id) + retainedStringBytes(JSON.stringify(row));
 
 
@@ -853,7 +885,7 @@ export class ShellboyData {
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
-  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "captureSavedSettings" | "savedSettingsRevision" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
     return this.binding.thread(context, thread => this.openBoundThread(thread),
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
   }
@@ -874,9 +906,9 @@ export class ShellboyData {
         if (ref && value) {
           const lease = new ReadLease();
           lease.hold(ref, ref.pin);
-          entry.display("detail", lease);
           const scope = this.entryScope(entry);
-          entry.observation.value = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().detailHint }, scope, { ok: true, value })!.state;
+          const settled = settleDetail(entry.observation.peek(), { ...scope, hint: entry.observation.peek().detailHint }, scope, { ok: true, value })!;
+          entry.publishDetail(settled.state, scope.ownerEpoch, this.savedSettingsRevision(threadId), lease);
         } else void this.requestThread(threadId, false);
         void this.refreshThreadRows([threadId]);
       }
@@ -901,6 +933,20 @@ export class ShellboyData {
     const handle: ThreadHandle = {
       context,
       get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
+      captureSavedSettings: () => {
+        const receipt = this.entryScope(e);
+        const saved = e.observation.peek().savedSettings;
+        if (!saved) return undefined;
+        const { detail_revision: revision, connection } = saved.source;
+        const qualified = saved.token;
+        const isCurrent = () => {
+          const state = e.observation.peek();
+          return currentDetail(state, receipt, this.entryScope(e), !closed)
+            && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
+            && this.savedSettingsRevision(threadId) === revision;
+        };
+        return isCurrent() ? { threadId, connection, isCurrent } : undefined;
+      },
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);
@@ -910,6 +956,7 @@ export class ShellboyData {
       threadId,
       detail: e.detail,
       savedSettings: e.savedSettings,
+      savedSettingsRevision: e.savedSettingsRevision,
       work: e.work,
       workBodies: e.workBodies,
       setWorkActive,
@@ -992,6 +1039,7 @@ export class ShellboyData {
           this.entries.delete(threadId);
           for (const lease of e.displayed.values()) lease.close();
           e.displayed.clear();
+          e.retireDetail();
           this.pinRows();
           e.retained.clear();
           e.observation.value = retireObservation(e.observation.peek());
@@ -1116,6 +1164,7 @@ export class ShellboyData {
         if (listOnly) {
           // Retain the displayed facts, but let reads launched after this hint qualify them again.
           this.listFactGeneration++;
+          for (const entry of this.entries.values()) entry.savedSettingsRevision.value = undefined;
         }
         if (keyed) this.deletionHint.value = { ids: f.thread_ids };
         this.invalidateResourceCuts(f.index_changed === true, f.retention_changed === true);
@@ -1354,12 +1403,23 @@ export class ShellboyData {
     if (next) this.threadRowsSig.value = next;
   }
 
-  private advanceSummaryJoins(ids: Iterable<string>, exact: ExactReceipt): boolean {
+  private savedSettingsRevision(id: string): number | undefined {
+    const exact = this.retainedRows.peek(id)?.exact;
+    return exact?.generation === this.listFactGeneration && exact.detailEpoch === this.readQualificationEpoch ? exact.detailRevision : undefined;
+  }
+
+  private advanceSummaryJoins(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact: ExactReceipt): boolean {
     let complete = true;
-    for (const id of ids) {
+    for (const [id, row] of facts) {
       const prior = this.retainedRows.peek(id);
       if (!admitsRow(this.listFactGeneration, prior?.exact, exact)) continue;
-      if (!this.retainedRows.set(id, { ...prior, exact }, 32 + (prior?.row ? rowBytes(prior.row) : retainedStringBytes(id)))) complete = false;
+      const receipt = { ...exact, detailRevision: row?.detail_revision, detailEpoch: this.readQualificationEpoch };
+      if (!this.retainedRows.set(id, { ...prior, exact: receipt }, 32 + (prior?.row ? rowBytes(prior.row) : retainedStringBytes(id)))) {
+        complete = false;
+        continue;
+      }
+      const entry = this.entries.get(id);
+      if (entry) entry.publishDetail(entry.observation.peek(), this.readQualificationEpoch, receipt.detailRevision);
     }
     return complete;
   }
@@ -1777,7 +1837,7 @@ export class ShellboyData {
         // Open headers consume the canonical exact row, independently of sidebar cuts.
         const open = [...facts].filter(([id]) => this.entries.has(id));
         this.admitThreadFacts(open.map(([id, row]) => [id, row, images.get(id)?.proof] as const), { generation, sequence: receipt.sequence });
-        this.advanceSummaryJoins(facts.keys(), receipt);
+        this.advanceSummaryJoins(facts, receipt);
         return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
       } finally {
         for (const release of pins) release();
@@ -1997,12 +2057,10 @@ export class ShellboyData {
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
-    const fact = this.retainedRows.peek(entry.id);
-    const revision = fact?.exact?.generation === this.listFactGeneration ? fact.row?.detail_revision : undefined;
-    const settled = settleDetail(entry.observation.peek(), receipt, this.entryScope(entry), out, revision);
-    if (settled?.display) entry.display("detail", lease);
-    else lease.close();
-    if (settled) entry.observation.value = settled.state;
+    const now = this.entryScope(entry);
+    const settled = settleDetail(entry.observation.peek(), receipt, now, out);
+    if (!settled?.display) lease.close();
+    if (settled) entry.publishDetail(settled.state, now.ownerEpoch, this.savedSettingsRevision(entry.id), settled.display ? lease : undefined);
   }
 
   private async refreshThreadRows(ids: readonly string[], { missingFence = false, fenceOnly = false } = {}): Promise<boolean> {
@@ -2052,7 +2110,7 @@ export class ShellboyData {
     batch(() => {
       if (!exact.fenceOnly) this.applyExactToCuts(facts, exact, epoch);
       const rowsAdmitted = this.admitThreadFacts(display, proof);
-      const joined = this.advanceSummaryJoins(facts.map(([id]) => id), exact);
+      const joined = this.advanceSummaryJoins(facts, exact);
       admitted = rowsAdmitted && joined;
       this.pinRows();
     });

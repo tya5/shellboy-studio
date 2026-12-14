@@ -21,17 +21,17 @@ type Intent = { kind: 'add'; opener: HTMLElement } | { kind: 'edit' | 'remove' |
 const nameOf = (row: InstructionLayer) => (row.source.kind === 'file' ? row.source.path.split(/[\\/]/).filter(Boolean).at(-1)
   : row.source.text.split(/\r?\n/).find(line => line.trim())?.trim()) || row.id;
 
-function useInstructionRead({ model, thread, turn, focus, enabled = true }: { model: Model; thread?: string; turn?: unknown; focus?: string; enabled?: boolean }) {
+function useInstructionRead({ model, thread, revision, focus, enabled = true, canWrite }: { model: Model; thread?: string; revision?: number; focus?: string; enabled?: boolean; canWrite?: () => boolean }) {
   const owner = model.data.owner.value;
   const instance = owner.state === 'connected' && model.data.capabilities.value.includes('config.edit') ? owner.info.instance_id ?? undefined : undefined;
   const hint = model.data.configChanged.value;
   const port = model.instructionLayers;
-  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, turn, hint } : undefined); }, [port, instance, thread, turn, hint, enabled]);
+  useLayoutEffect(() => { if (enabled) port.observe(instance ? { instance, thread, revision, hint } : undefined); }, [port, instance, thread, revision, hint, enabled]);
   useLayoutEffect(() => enabled ? () => port.observe() : undefined, [port, enabled]);
   const publication = port.publication.value;
   const props: InstructionListProps = { model, instance, thread, focus,
     rows: enabled ? port.rows(instance, thread) : undefined, loading: enabled && port.loading.value, write: enabled ? port.write.value : undefined,
-    error: enabled && !!publication && 'error' in publication, submit: change => enabled && !!instance && port.submit(change, instance) };
+    error: enabled && !!publication && 'error' in publication, submit: change => enabled && (!canWrite || canWrite()) && !!instance && port.submit(change, instance) };
   return props;
 }
 

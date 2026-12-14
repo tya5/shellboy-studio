@@ -64,11 +64,11 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   expect(rename()?.value).toBe('Saved title');
   expect(reset.getAttribute("aria-disabled")).toBe("true");
   expect(row('title').textContent).toContain('Saved title');
-  const accepted = { ...r.db.details.lead!, title:'Automatic title derived from the first message' };
+  const accepted = { ...r.db.details.lead!, detail_revision: 2, title:'Automatic title derived from the first message' };
   await act(async () => { r.t.ok(pending.id,accepted); });
   await act(async () => {
    r.db.details.lead = accepted;
-   r.db.threads.lead = { ...r.db.threads.lead!, title: accepted.title };
+   r.db.threads.lead = { ...r.db.threads.lead!, title: accepted.title, detail_revision: accepted.detail_revision };
    r.t.push({ t:'changed',thread_ids:['lead'],list:false,config_changed:false });
    await settle(r.t,r.db);
   });

@@ -809,8 +809,8 @@ describe("Conversation", () => {
     expect(button("spill", "Undo")).toBeUndefined();
     expect(t.calls("thread.get")).toHaveLength(reads);
     db.answered.add(call.id);
-    db.details.lead = { ...db.details.lead!, detail_revision: 1, spill: null, effective_spill: true };
-    db.threads.lead = { ...db.threads.lead!, detail_revision: 1 };
+    db.details.lead = { ...db.details.lead!, detail_revision: 2, spill: null, effective_spill: true };
+    db.threads.lead = { ...db.threads.lead!, detail_revision: 2 };
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
     expect(row("spill").textContent).toContain("On");
     act(() => button("spill", "Undo").click());
@@ -862,13 +862,13 @@ describe("Conversation", () => {
     act(() => [...row().querySelectorAll("button")].find(b => b.textContent === "Reset to default")!.click());
     const call = t.calls("thread.set").at(-1)!;
     expect(call.args).toEqual({ thread_id: "lead", max_tokens: "" });
-    const readback = { ...db.details.lead!, detail_revision: 1, max_tokens: null, effective_max_tokens: 32768 };
+    const readback = { ...db.details.lead!, detail_revision: 2, max_tokens: null, effective_max_tokens: 32768 };
     db.answered.add(call.id);
     await act(async () => { t.ok(call.id, readback); });
     expect(row().querySelector('[role="status"]')?.textContent).toBe(model.t.value("common.loading"));
     expect(row().textContent).not.toContain("32.8k");
     db.details.lead = readback;
-    db.threads.lead = { ...db.threads.lead!, detail_revision: 1 };
+    db.threads.lead = { ...db.threads.lead!, detail_revision: 2 };
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); await settle(t, db); });
     expect(row().textContent).not.toContain("Reset to default");
     expect(row().querySelector('[title="32,768"]')?.textContent).toBe("32.8k");

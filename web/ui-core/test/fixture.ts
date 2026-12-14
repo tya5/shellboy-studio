@@ -36,6 +36,7 @@ export function fixtureDb(): FakeOwnerDb {
     hold: summary("hold", { title: "Wait for the nightly build", cwd: "/home/me/dev/rag", state: "waiting", activity: "waiting", updated_at: at(5), excerpt: "Waiting for a child" }),
   } as FakeOwnerDb["threads"];
   db.details.lead = details("lead", {
+    detail_revision: 1,
     title: "Improve history search",
     cwd: "/home/me/dev/shellboy",
     model: "example-model",
@@ -45,6 +46,7 @@ export function fixtureDb(): FakeOwnerDb {
 
   }) as FakeOwnerDb["details"][string];
   db.details.broken = details("broken", {
+    detail_revision: 1,
     title: "Check embedding endpoint",
     cwd: "/home/me/dev/rag",
     model: "example-model",

@@ -96,7 +96,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
         panel={<><PanelTabs label={t("panel.title")} items={[{ id: "work", label: t("threadSettings.appearance"), icon: "panel.information" },
           { id: "thread", label: t("threadSettings.tab"), icon: "panel.threadSettings" }]} selected={tab} onSelect={noop} />
           {tab === "thread" && !collapsed && <>
-            <ThreadSettingsPanel model={model} details={accepted} destination={destination?.field === "instructions" ? undefined : destination} />
+            <ThreadSettingsPanel model={model} details={accepted} saved={{...accepted, detail_revision: 0}} action={{threadId: accepted.thread_id, isCurrent: () => true}} destination={destination?.field === "instructions" ? undefined : destination} />
             <div ref={node => {
               if (!node || destination?.field !== "instructions" || destination.instance !== instance) return;
               node.querySelector<HTMLElement>('[data-setting-id="thread.instructions"]')?.focus({ preventScroll: true });

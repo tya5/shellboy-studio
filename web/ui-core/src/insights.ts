@@ -23,7 +23,7 @@ import {
   type WalkCoverage,
 } from "./analytics";
 import type { AnalyticsSection, SettingsSection } from "./route";
-import { readIndex, readReceipts, readStorage, readThreadSettings, type IndexFacts, type ReceiptFacts, type StorageFacts, type ThreadSettings } from "./resources";
+import { readIndex, readReceipts, readStorage, readThreadSettingsSnapshot, type IndexFacts, type ReceiptFacts, type StorageFacts, type ThreadSettings } from "./resources";
 
 /** Replies one walk reads before it stops and offers to continue. */
 export const MAX_WINDOWS = 64;
@@ -811,7 +811,7 @@ export class Insights {
     this.thread.value = { ...this.thread.peek(), threadId, loading: true };
     const out = await this.ops.threadGet(context, { cancel: this.reads });
     if (generation !== this.threadGeneration) return;
-    this.thread.value = out.ok ? { threadId, loading: false, value: readThreadSettings(out.value), error: undefined } : { threadId, loading: false, value: undefined, error: out.error };
+    this.thread.value = out.ok ? { threadId, loading: false, value: readThreadSettingsSnapshot(out.value), error: undefined } : { threadId, loading: false, value: undefined, error: out.error };
   }
 
   /** One GET to the connection's model list. Only ever from an explicit press. */

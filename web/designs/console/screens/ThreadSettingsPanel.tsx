@@ -3,7 +3,7 @@ import type { ComponentProps } from "preact";
 import { CorePathPicker, pathPickerOwner, pathPickerUnavailable, type PathPickerModel } from "./CorePathPicker";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ThreadDetails } from "../../../data/src";
+import type { SavedSettingsAction, SavedThreadSettings, ThreadDetails } from "../../../data/src";
 import { readThreadSettings, type AppModel, type MessageKey } from "../../../ui-core/src";
 import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
@@ -16,10 +16,10 @@ export type SettingsDestination = { instance?: string; thread: string; field: Fi
 type Row = { field: FieldName; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
-function rows(details: ThreadDetails) {
-  const d = readThreadSettings(details);
+function rows(details: ThreadDetails, saved: Partial<SavedThreadSettings>) {
+  const d = readThreadSettings(details, saved);
   return [
-      { field: "title", label: "threadSettings.title", own: details.title },
+      { field: "title", label: "threadSettings.title", own: saved.title },
       { field: "cwd", label: "threadSettings.cwd", own: d.cwd },
       { field: "connection", label: "model.connection", own: d.connection },
       { field: "model", label: "details.model", own: d.model },
@@ -42,7 +42,7 @@ type ThreadSettingsModel = PathPickerModel & {
   handle: { peek(): { threadId: string } | undefined };
 };
 
-export function useThreadSettingsPanel({ model, details, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; readOnly?: boolean; details: ThreadDetails; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
+export function useThreadSettingsPanel({ model, details, saved, action, cwdSupported, destination, onChangeOwner, readOnly }: { model: ThreadSettingsModel; readOnly?: boolean; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; cwdSupported?: boolean; destination?: SettingsDestination | undefined; onChangeOwner?: (field: RoutedThreadSetting) => void }) {
   const t = model.t.value;
   const heading = useRef<HTMLHeadingElement>(null);
   const [highlight, setHighlight] = useState<FieldName | "instructions">();
@@ -58,9 +58,9 @@ export function useThreadSettingsPanel({ model, details, cwdSupported, destinati
     row.querySelector("button")?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
-  const enabled = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
-  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details);
-  const options = { model, details, enabled, highlight };
+  const enabled = !readOnly && action?.isCurrent() === true && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
+  const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved);
+  const options = { model, details, saved, action, enabled, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
   const tokens = useThreadSetting({ ...options, row: maxTokens });
   const threshold = useThreadSetting({ ...options, row: compactAt });
@@ -70,7 +70,7 @@ export function useThreadSettingsPanel({ model, details, cwdSupported, destinati
   const routed = (row: Row & { field: RoutedThreadSetting }): PropertyRowSpec => ({
     family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
-    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => onChangeOwner?.(row.field) },
+    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (action?.isCurrent()) onChangeOwner?.(row.field); } },
   });
   const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
@@ -84,7 +84,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} />{picker}</>;
 }
 
-function useThreadSetting({ model, row, details, enabled, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; enabled: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
+function useThreadSetting({ model, row, details, saved, action, enabled, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -96,7 +96,7 @@ function useThreadSetting({ model, row, details, enabled, cwdSupported, highligh
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const cwdReadOnly = cwdSupported === false;
-  const [settle, setSettle] = useState<{ expected: Value; previous: Value; before: ThreadDetails }>();
+  const [settle, setSettle] = useState<{ expected: Value; previous: Value; before: SavedThreadSettings }>();
   const [undo, setUndo] = useState<{ expected: Value; previous: Value }>();
   const lifetime = useRef<object>();
   const change = useRef<HTMLButtonElement>(null);
@@ -107,14 +107,14 @@ function useThreadSetting({ model, row, details, enabled, cwdSupported, highligh
     if (!editing && returnFocus.current) { returnFocus.current = false; change.current?.focus(); }
   }, [editing]);
   useEffect(() => {
-    if (!settle || details === settle.before) return;
+    if (!settle || saved === settle.before) return;
     if (!Object.is(row.own, settle.expected)) {
       if (!Object.is(row.own, settle.previous)) { setSettle(undefined); setError(t("config.changedElsewhere")); }
       return;
     }
     setSettle(undefined);
     setUndo(settle);
-  }, [settle, details, row.own]);
+  }, [settle, saved, row.own]);
   useEffect(() => {
     if (undo && !Object.is(undo.expected, row.own)) setUndo(undefined);
   }, [undo, row.own]);
@@ -123,7 +123,7 @@ function useThreadSetting({ model, row, details, enabled, cwdSupported, highligh
   const inherited = row.defaultable && row.own === undefined;
   const shown = inherited ? row.inherited : row.own;
   const save = async (value: string) => {
-    if (!enabled || busy || cwdReadOnly) return;
+    if (!enabled || !action?.isCurrent() || busy || cwdReadOnly) return;
     if (row.own !== unreadable && value === wireValue(shown)) { close(); return; }
     const scope = lifetime.current;
     const handle = model.handle.peek();
@@ -146,14 +146,14 @@ function useThreadSetting({ model, row, details, enabled, cwdSupported, highligh
       return;
     }
     if (out.value.thread_id !== thread) { setError(t("common.notReadable")); return; }
-    const result = rows(out.value).find(r => r.field === row.field);
-    setSettle({ expected: result?.own, previous: row.own, before: details });
+    const result = rows(out.value, out.value).find(r => r.field === row.field);
+    setSettle({ expected: result?.own, previous: row.own, before: saved });
     close();
   };
   const displayed = shown === unreadable ? t("common.notReadable") : typeof shown === "boolean" ? t(shown ? "config.on" : "config.off")
     : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
-  const saved = undo && Object.is(undo.expected, row.own) ? undo : undefined;
-  const undoValue = saved && saved.previous !== unreadable && !Object.is(saved.expected, saved.previous) ? saved : undefined;
+  const undoReceipt = undo && Object.is(undo.expected, row.own) ? undo : undefined;
+  const undoValue = undoReceipt && undoReceipt.previous !== unreadable && !Object.is(undoReceipt.expected, undoReceipt.previous) ? undoReceipt : undefined;
   const disabledReason = t(busy ? "activity.actionPending" : model.data.owner.value.state === "connected" ? "threadSettings.unavailable" : "activity.actionDisconnected");
   const value: PropertyValue = row.field === "max_tokens" && typeof shown === "number" ? { kind: "tokens", known: shown, lowerBound: false }
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
