@@ -4,7 +4,7 @@ import type { OwnerContext, ThreadContext } from "../../../data/src";
 import { pageContinuationBlock } from "../../../data/src/page-run";
 import type { ShellboyData } from "../../../data/src/store";
 import type { DesignContext } from "../../../ui-core/src";
-import { Disclosure } from "../system/components/Disclosure";
+import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Section } from "../system/section/Section";
 
 interface AwaitingBinding {
@@ -62,12 +62,15 @@ export function AwaitingPlacement({ model, owners, local, remote, close }: {
       refresh: () => owners.refreshAwaiting(remote),
       open: thread => { if (owners.openAwaiting(thread)) close(); } },
   ];
-  return <Disclosure open={open} onToggle={event => {
-    const next = event.currentTarget.open;
-    if (next && !owners.signInNeeded.peek()) owners.enableAwaiting(remote);
-    setOpen(next);
-  }} touchTarget>
-    <summary>{t("sidebar.needsYou")}</summary>
+  const label = t("sidebar.needsYou");
+  return <ThreadGroup label={label} count={undefined} fold={{ open,
+    show: t("sidebar.expand"), hide: t("sidebar.collapse"),
+    showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
+    onToggle: () => {
+      if (!open && !owners.signInNeeded.peek()) owners.enableAwaiting(remote);
+      setOpen(!open);
+    },
+  }}>
     {open && <CombinedAwaiting bindings={bindings} t={t} />}
-  </Disclosure>;
+  </ThreadGroup>;
 }

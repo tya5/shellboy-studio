@@ -113,9 +113,9 @@ try {
       return node && !disabled(node) && node;
     }), "function (text) { this.value = text; this.dispatchEvent(new Event('input', { bubbles: true })); }", [text]);
     await click("link", "Inbox", nodes => nodes);
-    await wait("enrolled Inbox disclosure", nodes => find(nodes, "DisclosureTriangle", `Inbox on ${endpoint}`));
+    await wait("enrolled Inbox disclosure", nodes => find(nodes, "button", `Expand Inbox on ${endpoint}`));
     assert.equal(await connect(code), 204);
-    await click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
+    await click("button", `Expand Inbox on ${endpoint}`, nodes => nodes);
     await status("Read only");
     assert.equal(editor(await tree()), undefined);
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
@@ -154,10 +154,10 @@ try {
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     await button(question(second));
     await enter("Second answer from laptop");
-    const toggleInbox = () => click("DisclosureTriangle", `Inbox on ${endpoint}`, nodes => nodes);
-    await toggleInbox();
+    const toggleInbox = open => click("button", `${open ? "Expand" : "Collapse"} Inbox on ${endpoint}`, nodes => nodes);
+    await toggleInbox(false);
     await wait("Inbox closes", nodes => inbox(nodes).length === 0);
-    await toggleInbox();
+    await toggleInbox(true);
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     await click("button", "Check answer", nodes => outcome(nodes, first));
     const firstOutcome = nodes => outcome(nodes, first);
@@ -168,9 +168,9 @@ try {
     assert.equal(b.call("message", "get", "--message", b.id.question).reply.node_id, exact.reply.node_id);
     assert.equal(b.call("message", "get", "--message", b.id.second.question).reply.state, "pending");
     await snap("studio-443-answered.png");
-    await toggleInbox();
+    await toggleInbox(false);
     await wait("Inbox closes after receipt", nodes => inbox(nodes).length === 0);
-    await toggleInbox();
+    await toggleInbox(true);
     await wait("second editor reopens without a settled outcome", nodes => editor(nodes) && firstOutcome(nodes).length === 0);
 
     await loseAcknowledgment();

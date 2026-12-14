@@ -34,4 +34,9 @@ aggregate counts across sections. Each section controls its own disclosure.
 
 The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.
 
-The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption.
+The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted.
+
+Use the same band for enrolled Inbox and the sidebar Awaiting you entry (#478).
+Place the Inbox band in the question list column rather than beside the page
+layout. Its count describes the accepted owner question cut, not a Thread total.
+The Awaiting you entry groups owner Sections and does not aggregate counts.
