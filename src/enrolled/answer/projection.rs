@@ -82,6 +82,7 @@ pub(super) async fn questions<O: Owner>(
                     to: Some("human".into()),
                     limit: QUESTION_LIMIT,
                     cursor: request.cursor,
+                    include_change_cursor: false,
                 }),
                 None,
                 None,

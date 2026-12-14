@@ -1382,6 +1382,11 @@ mod tests {
         );
         for (command, args) in [
             (
+                "thread.get",
+                json!({"thread_id":"thread","include_execution":true}),
+            ),
+            ("message.list", json!({"include_change_cursor":true})),
+            (
                 "shell.write",
                 json!({"execution_id":"shell","text":"input","encoding":"UTF-8"}),
             ),

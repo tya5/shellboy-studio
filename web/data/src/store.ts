@@ -92,6 +92,7 @@ export interface ThreadHandle extends Handle {
   captureDetail(): ThreadDetailObservation | undefined;
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
+  readonly savedSettings: ReadonlySignal<SavedThreadSettings | undefined>;
   readonly work: ReadonlySignal<Resource<Page<WorkItem>>>;
   readonly workBodies: ReadonlySignal<ReadonlyMap<string, string>>;
   readonly panelReads: ThreadPanelReads;
@@ -157,6 +158,7 @@ class ThreadEntry {
   get closed(): boolean { return this.observation.peek().lifetime === "closed"; }
   get paused(): boolean { return this.observation.peek().lifetime === "paused"; }
   readonly detail = computed(() => this.observation.value.detail);
+  readonly savedSettings = computed(() => this.observation.value.savedSettings?.value);
   readonly definitions = {
     schedule: computed(() => this.observation.value.definitions.schedule),
     service: computed(() => this.observation.value.definitions.service),
@@ -851,7 +853,7 @@ export class ShellboyData {
   }
 
   /** An inspector lease shares the existing bounded Thread entry without consuming its live tail. */
-  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
+  observeThread(context: ThreadContext): Outcome<Pick<ThreadHandle, "context" | "threadId" | "detail" | "savedSettings" | "work" | "workBodies" | "definitions" | "observeDefinitions" | "panelReads" | "setWorkActive" | "close">> {
     return this.binding.thread(context, thread => this.openBoundThread(thread),
       (): Outcome<never> => ({ ok: false, error: { kind: "not_applied", message: "Thread belongs to a different owner context" } }));
   }
@@ -907,6 +909,7 @@ export class ShellboyData {
       },
       threadId,
       detail: e.detail,
+      savedSettings: e.savedSettings,
       work: e.work,
       workBodies: e.workBodies,
       setWorkActive,
@@ -1122,7 +1125,6 @@ export class ShellboyData {
           this.invalidateThreadReads(id);
           if (entry) {
             entry.transition("changed");
-            if (!images?.joined.has(id)) entry.transition("unqualifiedDetail");
             entry.workState.value = markThreadWork(entry.workState.peek(), "hint");
           }
           const offer = history?.get(id);
@@ -1988,17 +1990,16 @@ export class ShellboyData {
 
   private async readDetail(entry: ThreadEntry, onSent: () => void): Promise<void> {
     const scope = this.entryScope(entry);
-    const fact = this.retainedRows.peek(entry.id);
-    const revision = fact?.exact?.fence?.epoch === scope.ownerEpoch && fact.exact.generation === this.listFactGeneration
-      ? fact.row?.detail_revision : undefined;
-    const receipt = { ...scope, hint: entry.observation.peek().detailHint, revision, config: this.configChanged.peek(), generation: this.listFactGeneration };
+    const receipt = { ...scope, hint: entry.observation.peek().detailHint };
     const cancel = entry.cancel;
     entry.observation.value = beginDetail(entry.observation.peek());
     const lease = new ReadLease(true);
     const off = cancel.add(() => lease.close());
     const out = await this.operations.threadGet(entry.context, { onSent, cancel, retain: { scope: entry.id, lease } });
     off();
-    const settled = settleDetail(entry.observation.peek(), receipt, this.entryScope(entry), out);
+    const fact = this.retainedRows.peek(entry.id);
+    const revision = fact?.exact?.generation === this.listFactGeneration ? fact.row?.detail_revision : undefined;
+    const settled = settleDetail(entry.observation.peek(), receipt, this.entryScope(entry), out, revision);
     if (settled?.display) entry.display("detail", lease);
     else lease.close();
     if (settled) entry.observation.value = settled.state;

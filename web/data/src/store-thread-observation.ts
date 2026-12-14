@@ -34,7 +34,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "historyNotification" | "changed" | "unqualifiedDetail" | "configChanged" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "historyNotification" | "changed" | "configChanged" | "disconnected" | "initiallyUnavailable";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -50,7 +50,6 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       } : s.definitions };
     case "invalidateReads": return { ...s, readHint: s.readHint + 1, detailHint: s.detailHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
-    case "unqualifiedDetail": return { ...s, savedSettings: undefined };
     case "configChanged": return { ...s, detailHint: s.detailHint + 1, detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "changed": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false), detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
@@ -82,31 +81,35 @@ export function currentDetail(s: ObservationState, receipt: EntryReceipt, now: E
   return canObserve(s, now, handleOpen) && sameScope(receipt, now) && s.detailEpoch === now.ownerEpoch && !s.detail.stale && !s.detail.error;
 }
 
-type SavedSettingsReceipt = { ownerEpoch: number; revision?: number; config: number; generation: number };
 const savedSettingFields = ["connection", "model", "effort", "agents_path", "auto_compact_at",
   "auto_compact_target_percent", "summary_max_chars", "max_tokens", "spill"] as const;
+export type SavedThreadSettings = Pick<ThreadDetails, typeof savedSettingFields[number]> & { detail_revision: number };
+type SavedSettingsReceipt = { ownerEpoch: number; value: SavedThreadSettings };
 
-function acceptDetail(previous: ThreadDetails | undefined, next: ThreadDetails, last: SavedSettingsReceipt | undefined, receipt: Partial<SavedSettingsReceipt>) {
-  if (!previous || !last || receipt.revision === undefined || last.revision !== receipt.revision
-    || last.ownerEpoch !== receipt.ownerEpoch || last.config !== receipt.config || last.generation !== receipt.generation) return next;
-  // Only saved overrides share the revision. Every other field comes from this reply.
-  const detail: ThreadDetails = { ...next };
-  for (const key of savedSettingFields) {
-    if (Object.hasOwn(previous, key)) (detail as Record<string, unknown>)[key] = previous[key];
-    else delete detail[key];
-  }
-  return detail;
+function qualifySettings(previous: SavedSettingsReceipt | undefined, next: ThreadDetails, epoch: number, expected?: number) {
+  const revision = next.detail_revision;
+  const current = previous?.ownerEpoch === epoch ? previous : undefined;
+  if (revision === undefined || !Number.isSafeInteger(revision) || revision < 0
+    || (expected !== undefined && expected !== revision)
+    || (current && (expected === undefined || revision <= current.value.detail_revision))) return current;
+  const value = Object.fromEntries(savedSettingFields.filter(key => Object.hasOwn(next, key)).map(key => [key, next[key]]));
+  return { ownerEpoch: epoch, value: { ...value, detail_revision: revision } as SavedThreadSettings };
 }
 
-export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number } & Partial<SavedSettingsReceipt>, now: EntryScope, out: Outcome<ThreadDetails>) {
+export function qualifyObservedSettings(s: ObservationState, epoch: number, revision: number) {
+  if (s.detailEpoch !== epoch || s.detail.stale || !s.detail.value) return s;
+  const savedSettings = qualifySettings(s.savedSettings, s.detail.value, epoch, revision);
+  return savedSettings === s.savedSettings ? s : { ...s, savedSettings };
+}
+
+export function settleDetail(s: ObservationState, receipt: EntryReceipt & { hint: number }, now: EntryScope, out: Outcome<ThreadDetails>, expectedRevision?: number) {
   if (s.lifetime === "closed" || !sameScope(receipt, now)) return undefined;
   if (receipt.hint !== s.detailHint) {
     return { state: { ...s, detail: { ...s.detail, loading: false, stale: true } }, display: false };
   }
-  const detail = out.ok ? accepted(acceptDetail(s.detail.value, out.value, s.savedSettings, receipt)) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
+  const detail = out.ok ? accepted(out.value) : out.error.kind === "cancelled" ? { ...s.detail, loading: false }
     : { ...s.detail, loading: false, stale: s.detail.value !== undefined, error: out.error };
-  const savedSettings = out.ok && receipt.revision !== undefined && receipt.config !== undefined && receipt.generation !== undefined
-    ? { ownerEpoch: receipt.ownerEpoch, revision: receipt.revision, config: receipt.config, generation: receipt.generation } : undefined;
+  const savedSettings = out.ok ? qualifySettings(s.savedSettings, out.value, receipt.ownerEpoch, expectedRevision) : s.savedSettings;
   return { state: { ...s, detail, detailEpoch: out.ok ? receipt.ownerEpoch : s.detailEpoch, savedSettings }, display: out.ok };
 }
 

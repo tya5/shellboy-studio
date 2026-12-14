@@ -164,22 +164,22 @@ function outputLimit(v: unknown): OutputLimitReadback {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? { kind: "value", value: v } : { kind: "unknown" };
 }
 
-export function readThreadSettings(d: Record<string, unknown>): ThreadSettings {
-  const own = outputLimit(d.max_tokens);
+export function readThreadSettings(d: Record<string, unknown>, saved: Partial<import("../../data/src").SavedThreadSettings> = d): ThreadSettings {
+  const own = outputLimit(saved.max_tokens);
   const effective = outputLimit(d.effective_max_tokens);
   return {
-    connection: str(d.connection),
-    model: str(d.model),
-    effort: str(d.effort),
+    connection: str(saved.connection),
+    model: str(saved.model),
+    effort: str(saved.effort),
     cwd: str(d.cwd),
-    agentsPath: str(d.agents_path),
-    autoCompactAt: num(d.auto_compact_at),
+    agentsPath: str(saved.agents_path),
+    autoCompactAt: num(saved.auto_compact_at),
     effectiveAutoCompactAt: num(d.effective_auto_compact_at),
-    autoCompactTargetPercent: num(d.auto_compact_target_percent),
+    autoCompactTargetPercent: num(saved.auto_compact_target_percent),
     effectiveAutoCompactTargetPercent: num(d.effective_auto_compact_target_percent),
-    summaryMaxChars: num(d.summary_max_chars),
+    summaryMaxChars: num(saved.summary_max_chars),
     effectiveSummaryMaxChars: num(d.effective_summary_max_chars),
-    spill: typeof d.spill === "boolean" ? d.spill : undefined,
+    spill: typeof saved.spill === "boolean" ? saved.spill : undefined,
     effectiveSpill: typeof d.effective_spill === "boolean" ? d.effective_spill : undefined,
     maxTokensState: own,
     effectiveMaxTokensState: effective,

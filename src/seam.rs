@@ -37,6 +37,9 @@ pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWait
         timeout_ms,
         include_output: true,
         history_thread_ids: Vec::new(),
+        execution_thread_id: None,
+        named_request_recipient: None,
+        named_request_fence: None,
         include_text: cfg!(feature = "next-shellboy"),
         include_reasoning_activity: false,
     }
