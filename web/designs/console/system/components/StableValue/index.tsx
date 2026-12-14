@@ -55,12 +55,14 @@ function countSpelling(fact: CountFact | undefined, locale: string) {
   return { full, text };
 }
 
-export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean }) {
+export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false, narrowCap }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean; narrowCap?: 99 }) {
   const { text: numeral } = countSpelling(fact, locale);
   const text = numeral === undefined || numeralOnly ? numeral : caption?.(numeral) ?? numeral;
   const description = describeCount(fact, locale, caption);
+  const raw = fact?.[countPayload];
+  const narrow = narrowCap && raw && raw.count > narrowCap ? `${narrowCap.toLocaleString(locale)}+` : undefined;
   return <span class={className} data-stable-value="count" title={description}
-    role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{text}</span>;
+    role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{narrow ? <><span data-count-wide="">{text}</span><span data-count-narrow="" hidden>{narrow}</span></> : text}</span>;
 }
 
 /** Inline prose keeps its sentence layout; each count still has a full localized tooltip. */

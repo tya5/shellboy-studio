@@ -1,13 +1,21 @@
 .step-group > [data-work-heading]{display:grid;grid-template-columns:var(--size-icon) minmax(0,1fr) auto;align-items:start;font:var(--type-caption)}
 /* Fixed tracks wrap by available width, not by occupied cells or label length. */
-.work-heading-counts{--size-work-heading-count:calc(var(--size-stable-numeral) + var(--size-icon-small) + var(--space-2));display:grid;grid-template-columns:repeat(auto-fill,var(--size-work-heading-count));gap:var(--space-4) var(--space-2);align-items:center}
+.work-heading-counts{container:work-counts / inline-size}
+.work-heading-bank{--size-work-heading-count:calc(var(--size-stable-numeral) + var(--size-icon-small) + var(--space-2));display:grid;grid-template-columns:repeat(auto-fill,var(--size-work-heading-count));gap:var(--space-4) var(--space-2);align-items:center}
 .work-heading-count{display:grid;grid-template-columns:var(--size-icon-small) minmax(0,1fr);align-items:center;gap:var(--space-2);inline-size:var(--size-work-heading-count);min-block-size:1lh}
 .work-heading-count-icon{display:grid;place-items:center}
 .work-heading-count > [data-stable-value]{inline-size:100%;text-align:start}
-.work-heading-state{inline-size:var(--size-stable-elapsed);white-space:nowrap}
+.work-heading-state{inline-size:var(--size-stable-elapsed);block-size:1lh;white-space:nowrap}
 .work-heading-problem{color:var(--bad)}
 .work-heading-state > .st{display:inline-flex}
 @container app (max-width:899px){
   .work-heading-state{inline-size:var(--size-icon-small)}
   .work-heading-state [data-icon-label]{display:none}
+}
+
+/* Five wide slots (81px each) and four 2px gaps need 413px of bank space. */
+@container work-counts (width < 413px){
+  .work-heading-bank{--size-work-heading-count:calc(2 * var(--size-icon-small) + var(--space-12))}
+  .work-heading-count [data-count-wide]{display:none}
+  .work-heading-count [data-count-narrow]{display:inline}
 }

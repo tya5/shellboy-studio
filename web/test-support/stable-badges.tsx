@@ -39,7 +39,7 @@ const countText = (node: Element) => {
   const bounds = node.getBoundingClientRect();
   const style = getComputedStyle(node);
   const fits = text.left >= bounds.left && text.right <= bounds.right && node.scrollWidth <= node.clientWidth;
-  return { text: node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
+  return { text: node.querySelector("[data-count-narrow]") ? (node as HTMLElement).innerText : node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
 };
 const t = translator("en");
 const noop = () => {};
@@ -83,7 +83,7 @@ Object.assign(window, {
     if (expected) await fitted(tabs, expected);
     return { ...sample(), immediate };
   },
-  otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en", live = false) => {
+  otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en", live: boolean | "large-tool" = false, running = true) => {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
     const n = value === undefined ? 0 : Number.parseInt(String(value), 10);
     const local = translator(locale);
@@ -107,18 +107,18 @@ Object.assign(window, {
       <div data-case="filter"><div style={{ display: "flex" }}><FilterMenu label="Filters" count={countFact(n)} data={filterData} canTag={false} canCwd={false} entries={() => []} /><button>Neighbour</button></div></div>
       <div data-case="history"><ExecutionLine facts={execution} t={statusText} /></div>
       <div data-case="inspector"><ExecutionLine facts={execution} t={statusText} statusWord={false} /></div>
-      <div data-case="work-heading"><details class="step step-group"><WorkGroupHeading t={local} locale={locale} status={{ running: true, label: local("status.running") }} counts={([
-        ["work.tool", live ? "tools.countOne" : "tools.count"], ["work.reasoning", "work.summary.reasoning"],
+      <div data-case="work-heading"><details class="step step-group"><WorkGroupHeading t={local} locale={locale} status={running ? { running: true, label: local("status.running") } : undefined} counts={([
+        ["work.tool", live === true ? "tools.countOne" : "tools.count"], ["work.reasoning", "work.summary.reasoning"],
         ["work.notification", live ? "work.summary.notificationOne" : "work.summary.notification"],
         ["work.interruption", "work.summary.interrupted"], ["work.unsupported", "work.summary.notShown"],
-      ] as const).map(([icon, key], i) => ({ icon, fact: live ? i === 0 || i === 2 ? countFact(1) : undefined : fact, caption: n => local(key, { n }) }))} /></details></div>
+      ] as const).map(([icon, key], i) => ({ icon, fact: live ? i === 0 ? live === "large-tool" ? countFact(Number.MAX_SAFE_INTEGER) : countFact(1) : i === 2 ? countFact(1) : undefined : fact, caption: n => local(key, { n }) }))} /></details></div>
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
       band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
-      'work-heading': ['summary', 'summary > .i', ...Array.from({ length: 5 }, (_, i) => `.work-heading-count:nth-child(${i + 1})`), '.work-heading-state', '.work-heading-state > *'],
+      'work-heading': ['summary', 'summary > .i', '.work-heading-counts', '.work-heading-state'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
       const group = root.querySelector(`[data-case="${name}"]`)!;
@@ -129,7 +129,10 @@ Object.assign(window, {
       return [name, node ? countText(node) : null];
     }));
     const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(node => ({ ...countText(node), full: node.getAttribute("title") }));
-    const workLines = new Set(Array.from(root.querySelectorAll(".work-heading-count"), node => node.getBoundingClientRect().top)).size;
-    return { boxes, badges, counts, workLines, workName: root.querySelector("[data-work-heading]")?.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
+    const work = root.querySelector<HTMLElement>("[data-work-heading]")!;
+    const bank = work.querySelector<HTMLElement>(".work-heading-counts")!;
+    const lineHeight = Number.parseFloat(getComputedStyle(work).lineHeight);
+    const workFacts = Array.from(bank.querySelectorAll<HTMLElement>('[data-stable-value="count"][title]')).map(node => ({ title: node.title, box: box(node), text: node.innerText }));
+    return { boxes, badges, counts, workFacts, workOneLine: bank.getBoundingClientRect().height <= lineHeight + 1, workName: work.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });

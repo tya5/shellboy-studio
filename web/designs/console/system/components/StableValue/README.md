@@ -39,3 +39,5 @@ form. Compact badge caps and rail rendering are separate contracts.
 CountPhrase uses the same count spelling in translated prose. Leave the count placeholders in the pattern and pass facts separately. Use CountValue, not prose, for fixed geometry.
 
 Use `numeralOnly` for a slot that already labels its count with a semantic icon. The translated caption still names the fact and appears in the tooltip.
+
+The Work heading may enable a `narrowCap` in a container with fixed icon-and-numeral slots. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
