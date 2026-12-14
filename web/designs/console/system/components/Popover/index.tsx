@@ -1,3 +1,4 @@
+import { tabStops, visibleFocusTarget } from "../../focus";
 import { useFloatingSurface } from "../OverlayHost";
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -40,6 +41,7 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   pointerPosition?: { x: number; y: number } | null;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const focusedAction = useRef<HTMLElement>();
   const slot = useFloatingSurface(open, anchor, onClose, () => returnFocusTo === undefined ? anchor : returnFocusTo);
   const [point, setPoint] = useState<PanelPlacement>();
 
@@ -69,23 +71,41 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
 
   const placed = point !== undefined;
   useLayoutEffect(() => {
-    if (open && placed && focusOnOpen) (panel.current?.querySelector<HTMLElement>("a[href],button:not([disabled])") ?? panel.current)?.focus();
+    const surface = panel.current;
+    if (open && placed && focusOnOpen && surface) (tabStops(surface)[0] ?? surface).focus();
   }, [open, placed, focusOnOpen]);
+
+  useLayoutEffect(() => {
+    const surface = panel.current;
+    if (!open || !focusOnOpen || !surface) { focusedAction.current = undefined; return; }
+    const previous = focusedAction.current;
+    if (previous && !surface.contains(previous)) {
+      focusedAction.current = undefined;
+      if (document.activeElement === document.body) (tabStops(surface)[0] ?? surface).focus();
+    }
+  });
 
   useEffect(() => {
     if (!open) return;
-    const tab = (event: KeyboardEvent) => { if (event.key !== "Tab") return;
-      if (focusOnOpen && panel.current?.contains(document.activeElement)) {
-        const actions = [...panel.current.querySelectorAll("a[href],button:not([disabled])")];
-        if (document.activeElement !== (event.shiftKey ? actions[0] : actions.at(-1))) return;
-        if (anchor) { event.preventDefault(); anchor.focus(); }
+    const tab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || event.defaultPrevented) return;
+      const surface = panel.current;
+      if (focusOnOpen && surface?.contains(document.activeElement)) {
+        const actions = tabStops(surface);
+        if (actions.length && document.activeElement !== (event.shiftKey ? actions[0] : actions.at(-1))) return;
+        // The portal's DOM order differs from the disclosure's order at its anchor.
+        const scope = anchor?.closest('dialog[open]') ?? document;
+        const stops = tabStops(scope).filter(node => !surface.contains(node));
+        const anchorIndex = anchor ? stops.indexOf(anchor) : -1;
+        const destination = event.shiftKey ? visibleFocusTarget(returnFocusTo === undefined ? anchor : returnFocusTo)
+          : anchorIndex < 0 ? undefined : stops[anchorIndex + 1];
+        if (destination) { event.preventDefault(); destination.focus(); }
       }
-      onClose(); };
-    document.addEventListener("keydown", tab);
-    return () => {
-      document.removeEventListener("keydown", tab);
+      onClose();
     };
-  }, [open, onClose, focusOnOpen, anchor]);
+    document.addEventListener("keydown", tab);
+    return () => document.removeEventListener("keydown", tab);
+  }, [open, onClose, focusOnOpen, anchor, returnFocusTo]);
 
   const consumeOutsidePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -100,6 +120,8 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
   const style: JSX.CSSProperties = point ? { left: `${point.left}px`, top: `${point.top}px`, maxHeight: `${point.maxHeight}px` } : { visibility: "hidden" };
   return createPortal(<>
     <div class="popover-dismiss-layer" aria-hidden="true" onPointerDown={consumeOutsidePointerDown} onClick={consumeOutsideClick} onAuxClick={consumeOutsideClick} onContextMenu={consumeOutsideClick} />
-    {open ? <div ref={panel} tabIndex={-1} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
+    {open ? <div ref={panel} tabIndex={-1} onFocusIn={event => {
+      if (focusOnOpen && event.target instanceof HTMLElement) focusedAction.current = event.target;
+    }} class={`popover-panel ${className}`.trim()} style={style}>{children}</div> : null}
   </>, slot);
 }

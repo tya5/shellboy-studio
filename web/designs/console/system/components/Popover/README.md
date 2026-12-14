@@ -34,5 +34,8 @@ Console menus mount to OverlayHost, or to the modal slot containing their anchor
 
 For short guidance with native links (App connection footer), opt into
 `focusOnOpen`: focus enters the first action after positioning. Tab traverses
-any other actions; leaving an edge closes the popup and returns focus to its
-trigger. This is not a menu and does not replace its keyboard model.
+any other actions. Forward Tab from the last action closes and continues after
+the trigger in page order; Shift+Tab from the first action closes and returns to
+the trigger. If the focused action is removed and no other control has taken
+focus, the popover focuses the first remaining action (or the panel). This is
+not a menu and does not replace its keyboard model.

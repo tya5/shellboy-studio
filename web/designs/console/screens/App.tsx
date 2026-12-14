@@ -496,7 +496,7 @@ function AppSurface({ context }: { context: DesignContext }) {
             <ReleaseNotice context={context} t={t} />
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
             <CoreBanner model={model} />
-            {conn === "ownerDown" && !narrow && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
+            {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
             {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
