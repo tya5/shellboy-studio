@@ -65,7 +65,7 @@
 .section-secondary-value{display:block;min-block-size:1lh;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Storage rows have no trailing title value; use that column's space for the title. */
-[data-section] > [data-section-body] > [data-row-family="list"] > .panel-list-main:has(.section-storage-facts){grid-template-columns:var(--size-icon) minmax(0,1fr)}
+[data-section] > [data-section-body] > [data-row-family="list"][data-row-title-lane="fill"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr)}
 .section-storage-facts{--size-storage-bytes:9ch;display:grid;grid-template-columns:minmax(0,1fr) var(--size-storage-bytes);gap:var(--space-8);color:var(--muted);font:var(--type-caption)}
 .section-storage-facts > span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-storage-facts > [data-stable-value="size"]{text-align:end;font-variant-numeric:tabular-nums}

@@ -64,6 +64,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : { kind: "link" as const, href: row.target.href, onNavigate: row.target.navigate };
   const control = row.control;
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
+  const storage = row.storageTotal;
   const line = row.line2;
   const left = line?.left;
   const right = line?.right;
@@ -72,7 +73,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     {left.default && <> / {t("model.effort.default")}</>}
     <> / {t(`config.connectionCredential.${left.credential}`)}</>
   </> : undefined;
-  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "storage-total" ? "unavailable" in left.amount ? left.amount.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: left.amount.count }} /> : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
+  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
   const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
   const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
@@ -82,13 +83,14 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!row.line2 || !topValue, trailingValue: topValue ? value : undefined,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!line || !topValue, titleLane: storage ? "fill" : undefined, trailingValue: topValue ? value : undefined,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
       destructive: item.destructive, modalHandoff: item.modalHandoff, run: item.run, href: item.href })),
-    subtitle: left?.kind === "storage-total" ? <span class="section-storage-facts" data-section-slot="line2">
-      <span>{leftText}</span><ByteSizeValue bytes={"bytes" in left.amount ? left.amount.bytes : undefined} />
+    subtitle: storage ? <span class="section-storage-facts" data-section-slot="line2">
+      <span>{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
+      <ByteSizeValue bytes={storage.bytes} />
     </span> : line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
       {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
     children: row.valuePlacement === "secondary" && <span class="section-secondary-value" data-section-slot="value" title={value}>{value}</span>,

@@ -51,10 +51,12 @@ export type ListRowSpec = {
   readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
   readonly feedback?: Feedback;
 } & (
-  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never }
-  | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary";
-  readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "storage-total"; readonly amount: { readonly count: ExactCountFact; readonly bytes: number } | { readonly unavailable: string } } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
+  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never }
+  | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
+  readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
   }
+  | { readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
+      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never }
 );
 
 type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size
