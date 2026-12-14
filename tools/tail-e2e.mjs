@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { write } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter, once } from 'node:events';
 import { launchChrome } from './chrome-pipe.mjs';
 
 const runFile = promisify(execFile);
-const [profile, control, chromeBin, core, scratch, budget, mode] = process.argv.slice(2);
+const [profile, control, chromeBin, core, scratch, budget, mode, captures] = process.argv.slice(2);
 const origin = await readFile('/dev/stdin', 'utf8');
 const watchdog = AbortSignal.timeout(Number(budget));
 const events = new EventEmitter();
@@ -223,6 +223,32 @@ try {
     });
   };
   const state = () => evaluate(readState);
+  const capture = async name => {
+    if (!captures) return;
+    const { data } = await call('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(captures, `${name}.png`), Buffer.from(data, 'base64'));
+  };
+  const waitProse = (text, writing, node) => browserValue(`(${observeDom})(() =>
+    (${readState})().find(row => row.node && (!${JSON.stringify(node ?? null)} || row.node === ${JSON.stringify(node ?? null)})
+      && row.text === ${JSON.stringify(text)} && /\\bWriting\\b/.test(row.header ?? '') === ${writing}))`, true);
+  const watchProse = node => evaluate(id => {
+    const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
+    const read = () => {
+      const row = document.querySelector(selector);
+      return row?.getClientRects().length ? row.getBoundingClientRect().height : 0;
+    };
+    const witness = { initial: read(), absent: false };
+    const observer = new MutationObserver(() => { if (!read()) witness.absent = true; });
+    observer.observe(document.querySelector('.convo'), { subtree: true, childList: true, attributes: true, characterData: true });
+    (window.tailWitness ??= {})[id] = { witness, observer, read };
+    return witness.initial;
+  }, node);
+  const checkProse = (node, finish = false) => evaluate((id, done) => {
+    const { witness, observer, read } = window.tailWitness[id];
+    if (done) { observer.disconnect(); delete window.tailWitness[id]; }
+    return { ...witness, height: read() };
+  }, node, finish);
+
   // CDP sends a real pointer click at a point currently owned by the target.
   const hitTarget = (kind, text) => {
     const composer = document.querySelector('#composer');
@@ -448,21 +474,51 @@ try {
         return !!view && !jump && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
       });
     }
+    let commentary;
+    const grownCommentary = 'e2e stream\n\nCommentary continues before the tool.';
+    if (toolPreviewRepro) {
+      commentary = (await waitProse('e2e stream', true)).node;
+      assert(await watchProse(commentary) > 0);
+      await capture('01-commentary-writing');
+    }
     const readsBeforeRelease = historyReadCount;
     if (scenario !== 'idle') {
       enter(`${scenario}: release held completion`);
       await fixture(`/release/${scenario}`, 'POST');
     }
     if (toolPreviewRepro) {
-      enter('stream: observe tool-only settlement without the streamed text');
+      enter('stream: see the admitted commentary grow in place');
+      await fixture('/wait-entered/grow');
+      await waitProse(grownCommentary, true, commentary);
+      const growth = await checkProse(commentary);
+      assert(!growth.absent && growth.height > growth.initial, 'the same Writing row must grow');
+      await capture('02-commentary-grown');
+      await fixture('/release/grow', 'POST');
+      enter('stream: see committed commentary in place alongside the tool');
       await fixture('/wait-entered/shell');
-      await browserValue(`(${observeDom})(() => {
-        const tools = [...document.querySelectorAll('summary')].some(row =>
-          (row.getAttribute('aria-label') ?? '').split(' · ').includes('Work: 1 tool'));
-        return tools && !(${readState})().some(row => row.text === 'e2e stream');
-      })`, true);
-      console.log('REPRODUCED: streamed Writing row vanished when the tool count reached one');
+      await waitProse(grownCommentary, false, commentary);
+      const saved = await checkProse(commentary);
+      assert(!saved.absent && saved.height + 1 >= growth.height, 'committing commentary must not remove or shrink its row');
+      assert((await history()).items.some(item => item.node_id === commentary && item.excerpt === grownCommentary),
+        'Core must commit the displayed commentary under its reserved node ID');
+      await capture('03-commentary-committed');
       await fixture('/release/shell', 'POST');
+      enter('stream: see the next attempt stream into a separate reply row');
+      await fixture('/wait-entered/reply');
+      const reply = (await waitProse('e2e stream', true)).node;
+      assert.notEqual(reply, commentary);
+      assert(await watchProse(reply) > 0);
+      await capture('04-reply-writing');
+      await fixture('/release/reply', 'POST');
+      await fixture('/wait-entered/reply-grow');
+      await waitProse(answer, true, reply);
+      await capture('05-reply-grown');
+      await fixture('/release/reply-grow', 'POST');
+      await waitProse(answer, false, reply);
+      assert(!(await checkProse(reply, true)).absent, 'the reply slot must have no absence frame');
+      assert(!(await checkProse(commentary, true)).absent, 'commentary must stay when the reply commits');
+      await capture('06-reply-committed');
+      console.log('TAIL_IN_PLACE_OK: commentary grows and survives the tool, then the reply commits in its own row');
     }
     enter(`${scenario}: receive saved History`);
     const saved = await savedPath(receipt);

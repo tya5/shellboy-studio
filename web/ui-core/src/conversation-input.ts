@@ -102,7 +102,9 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
   const range = snapshot.range;
   const inside = (ordinal: number) => !!range && ordinal >= range.first && ordinal <= range.last;
   const ordinals = new Map(snapshot.rows.flatMap(row => row.node_id && row.selection ? [[row.node_id, row.selection.ordinal] as const] : []));
-  const sources = canonical.items.map(item => item.source);
+  const heldShells = new Set(snapshot.replyRows?.filter(reply => reply.writing && records.some(record => record.replyId === reply.nodeId && record.text)).map(reply => reply.nodeId));
+  const sources = canonical.items.map(item => item.source).filter(source =>
+    source.kind !== 'unavailable' || !source.nodeId || !heldShells.has(source.nodeId));
   const replyByRecord = new Map<string, NonNullable<typeof snapshot.replyRows>[number]>();
   const shells = new Map<string, number>();
   const additions: { entry: NormalizedSavedItem; ordinal: number }[] = [];
@@ -116,6 +118,7 @@ function projectSelectedWindow(snapshot: WindowAcceptedSnapshot, scope: string, 
   }
   for (const reply of snapshot.replyRows ?? []) {
     const record = reply.writing ? records.find(record => record.replyId === reply.nodeId) : undefined;
+    if (reply.writing && !record?.text) continue;
     const fact = scopeIssuedWorkFacts(projectOwnedHandoffFacts(scope, [record ?? { key: reply.nodeId, replyId: reply.nodeId, text: '' }]), [scope])?.[0];
     if (fact && 'domain' in fact) {
       replyByRecord.set(fact.recordId, reply);

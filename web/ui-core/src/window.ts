@@ -58,6 +58,11 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
   readonly total: number; readonly revision: number | undefined; readonly pending: boolean;
 }
+function isCommittedReply(row: HistoryItem, replyId: string | undefined): boolean {
+  return replyId !== undefined && row.node_id === replyId && row.kind === "assistant_response"
+    && !!row.items?.some(item => item.kind === "text" && item.text);
+}
+
 export interface WindowScrollRequest { readonly id: object; readonly target: number }
 export type WindowStatus = "loading" | "ready" | "error";
 export interface Anchor {
@@ -442,7 +447,6 @@ export class ConversationWindow {
     }
     const staged = this.prepareAccepted(snapshot, capability, false);
     if (!staged || !this.commitSelectedPublication(staged, buckets, positions, prior, capability, () => {
-      if (end) binding.handle.releaseAcceptedHandoff(end.attempt_id);
       this.tailKnown = { ordinal: range.last, nodeId };
       this.lastAnchor = undefined;
       for (const ordinal of this.heights.h.keys()) if (ordinal < range.first) this.heights.clear(ordinal);
@@ -618,7 +622,7 @@ export class ConversationWindow {
 
   private prepareCaptured(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, input: ConversationSemanticInput, reason: PublicationReason, replacement = false, retained?: ConversationDisplayPlan): PreparedConversationPublication | undefined {
     const exactReply = snapshot.ownerPlacement ? Object.freeze({
-      arriving: snapshot.replyRows?.find(row => row.writing)?.nodeId,
+      arriving: snapshot.replyRows?.find(row => row.writing && input.identity.records?.some(record => record.replyId === row.nodeId && record.text))?.nodeId,
       saved: snapshot.promotedReply,
     }) : undefined;
     const displayPlan = composeConversationDisplayPlan({ generation: snapshot.generation, revision: snapshot.revision,
@@ -658,10 +662,12 @@ export class ConversationWindow {
     batch(() => {
       published = this.acceptedView.publish(publication, snapshot => {
         if (replacement) binding.handle.commitHandoffReplacement();
-        const terminal = snapshot.placement?.terminal;
-        if (terminal) {
-          const record = binding.handle.handoff.peek().find(record => record.replyId === terminal.reply_id);
-          if (record) binding.handle.releaseAcceptedHandoff(record.attemptId);
+        if (snapshot.ownerPlacement) {
+          for (const record of binding.handle.handoff.peek()) {
+            if (record.replyId && snapshot.rows.some(row => isCommittedReply(row, record.replyId))) {
+              binding.handle.releaseAcceptedHandoff(record.attemptId);
+            }
+          }
         }
         if (!snapshot.ownerPlacement) {
           const savedAttempts = savedAttemptIds(snapshot.rows);
@@ -725,6 +731,19 @@ export class ConversationWindow {
     const membership = planReplyRows({ ...selection, selectedTail }, savedReply, observedReply,
       presented, receipt?.state === 'saved' ? receipt.reply_id : undefined);
     const replyRows = membership.rows.filter(row => !row.edge || showEdge);
+    // A newer placement (including a terminal receipt) is not a rendered
+    // successor. Carry the previously offered position while the tail is admitted.
+    if (sameOwner && selectedTail) {
+      const records = this.currentThread?.handle.handoff.peek();
+      for (const row of prior.replyRows ?? []) {
+        if (!row.writing || !records?.some(record => record.replyId === row.nodeId && record.text)
+          || selection.rows.some(saved => isCommittedReply(saved, row.nodeId))) continue;
+        const index = replyRows.findIndex(next => next.nodeId === row.nodeId);
+        if (index === -1) replyRows.push(row);
+        else if (!replyRows[index]!.writing) replyRows[index] = row;
+      }
+    }
+
     const changeCursor = page?.change_cursor ?? (sameSelection ? prior.changeCursor : undefined);
     const promotedReply = membership.saved ?? (sameSelection && selection.rows.some(row => row.node_id === prior.promotedReply)
       ? prior.promotedReply : undefined);

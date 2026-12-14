@@ -1315,7 +1315,6 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
      }), stop: () => observer.disconnect() };
    };
    const queued = window([operation]);
-   const firstVisible = mounted(() => !!writing(reply));
    await act(async () => {
      hint();
      f.t.ok((await queued).id, { thread_id: thread, total: 0, revision: 1, items: [], placement: {
@@ -1323,17 +1322,15 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
        outstanding_inputs: [{ client_operation_id: operation, position: null }],
      } });
    });
-   try { await firstVisible.promise; } finally { firstVisible.stop(); }
-   expect(writing(reply)).toBeTruthy();
-   expect(row(reply)).not.toBeNull();
-   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
+   expect(row(reply)).toBeNull();
    const draft = 'First answer in an empty window';
-   const textVisible = mounted(() => !!row(reply)?.textContent?.includes(draft));
+   const textVisible = mounted(() => !!writing(reply) && !!row(reply)?.textContent?.includes(draft));
    await act(async () => {
      f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(104), reply_id: reply,
        gap: false, deltas: [{ offset: 0, reasoning: false, text: draft }] });
    });
    try { await textVisible.promise; } finally { textVisible.stop(); }
+   expect(host.querySelector('[data-conversation-outbox]')?.textContent).toContain(text);
    const placed = window([operation], reply);
    const placedVisible = mounted(() => !!row(node));
    const user = { node_id: node, kind: 'user', selection: { ordinal: 0 }, provenance: { sender: { kind: 'human' } } } as const;
@@ -1353,7 +1350,7 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
    const replyRow = { node_id: reply, kind: 'assistant_response', selection: { ordinal: 1 }, provenance: { sender: { kind: 'assistant' } } } as const;
    const successor = '00000000-0000-4000-8000-000000000002';
    const saved = window([], reply);
-   const successorVisible = mounted(() => !!writing(successor));
+   const successorVisible = mounted(() => !!row(node)?.textContent?.includes(text));
    await act(async () => {
      hint();
      f.t.ok((await saved).id, { thread_id: thread, total: 2, revision: 1, items: [
@@ -1368,11 +1365,12 @@ it.each(['idle', 'during a Run'] as const)('owner placement moves a send %s from
    expect(row(node)).toBe(userShell);
    expect(row(node)?.textContent).toContain(text);
    expect(row(reply)).toBe(liveShell);
-   expect(writing(reply)).toBeNull();
-   expect(writing(successor)).toBeTruthy();
+   expect(liveShell?.textContent).toContain(draft);
+   expect(writing(reply)).toBeTruthy();
+   expect(row(successor)).toBeNull();
    const afterAbort = window([], successor);
    const body = 'The canonical reply body';
-   const bodyVisible = mounted(() => !!row(reply)?.textContent?.includes(body));
+   const bodyVisible = mounted(() => !!row(reply)?.textContent?.includes(body) && !writing(reply));
    await act(async () => {
      hint();
      f.t.ok((await afterAbort).id, { thread_id: thread, total: 2, revision: 1, items: [
@@ -1423,7 +1421,7 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
  };
  try {
    const initial = read(undefined, args => args.node_id === undefined && args.ordinal === undefined);
-   const live = mounted(() => !!writing());
+   const live = mounted(() => !!row('kept-end'));
    try {
      await act(async () => {
        f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
@@ -1431,6 +1429,7 @@ it('keeps a detached reading anchor through compaction and ignores the obsolete 
      });
      await live.promise;
    } finally { live.stop(); }
+   expect(writing()).toBeFalsy();
    const box = host.querySelector<HTMLElement>('.scroll-frame > .scroll')!;
    const rect = box.getBoundingClientRect();
    box.querySelector<HTMLElement>('.vspace')!.getBoundingClientRect = () => new DOMRect(rect.x, -box.scrollTop, rect.width, rect.height);
@@ -1534,6 +1533,9 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
        f.t.ok((await request).id, { thread_id: thread, total: items.length, revision, items, placement: { instance_id: 'i1', read_sequence: revision,
          live: { reply_id: reply, position },
        } });
+       if (revision === 1) {
+         f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(428), reply_id: reply, gap: false, deltas: [{ offset: 0, reasoning: false, text: 'answer' }] });
+       }
        await accepted.promise;
      });
    } finally { accepted.dispose(); }
@@ -1594,7 +1596,8 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  const active = { kind: 'turn', id: turn, turn_id: turn, thread_id: thread, state: 'running' };
  const input: HistoryItem = { node_id: 'input', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'input', text: 'input', text_complete: true }] };
  const savedToolCall: HistoryItem = { node_id: firstReply, kind: 'assistant_response', selection: { ordinal: 1 },
-   items: [{ kind: 'tool_call', item_identity: 'call', execution_ids: [] }] };
+   items: [{ kind: 'text', item_identity: 'commentary', text: 'commentary', text_complete: true }, { kind: 'tool_call', item_identity: 'call', execution_ids: [] }] };
+ const streamed: Record<string, string> = { [firstReply]: 'commentary', [nextReply]: 'answer' };
  const answer: HistoryItem = { node_id: nextReply, kind: 'assistant_response', selection: { ordinal: 2 },
    items: [{ kind: 'text', item_identity: 'answer', text: 'answer', text_complete: true }] };
  const cue = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === "Working");
@@ -1603,14 +1606,28 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  const savedAnswer = () => host.querySelector(`[data-node="${nextReply}"] .message-markdown`);
  const savedNotice = () => [...host.querySelectorAll('[role="status"] span')]
    .filter(node => node.textContent?.trim() === "Reply saved.");
- const read = (terminal?: string, anchor?: string) => f.t.request('history.window', call => {
+ const read = (terminal: string | undefined, ranged: boolean) => f.t.request('history.window', call => {
    const args = call.args as WindowArgs;
    return args.thread_id === thread && args.items === true && args.include_placement === true
-     && args.terminal_reply_id === terminal && args.expect_node_id === anchor && args.node_id === undefined;
+     && args.terminal_reply_id === terminal && (args.expect_node_id !== undefined) === ranged && args.node_id === undefined;
  });
- const publish = async (revision: number, items: HistoryItem[], live?: string, terminal?: string, anchor?: string) => {
-   const tail = read(terminal);
-   const anchorRead = anchor ? read(terminal, anchor) : undefined;
+ // Answer every read from the current owner state; the read sequence is the reader's choice.
+ let state: { revision: number; items: HistoryItem[]; live?: string } = { revision: 0, items: [] };
+ let sequence = 0, serving = true;
+ const queried: (string | undefined)[] = [];
+ const serve = (terminal: string | undefined, ranged: boolean) => void read(terminal, ranged).then(call => {
+   if (!serving) return;
+   const args = call.args as WindowArgs;
+   if (!ranged) queried.push(args.terminal_reply_id);
+   const page = { thread_id: thread, total: state.items.length, revision: state.revision };
+   f.t.ok(call.id, ranged
+     ? { ...page, items: state.items.slice(args.ordinal!), placement: { instance_id: 'i1', read_sequence: ++sequence } }
+     : { ...page, items: state.items, placement: { instance_id: 'i1', read_sequence: ++sequence,
+       ...(state.live ? { live: { reply_id: state.live, position: { ordinal: state.items.length, revision: state.revision } } } : {}) } });
+   serve(terminal, ranged);
+ });
+ for (const terminal of [undefined, firstReply]) for (const ranged of [false, true]) serve(terminal, ranged);
+ const publish = async (revision: number, items: HistoryItem[], live?: string) => {
    const work = f.t.request('status', isWork);
    const settled = domPublication(host, () => {
      if (live) return !!writing(live) && cue().length === 1 && savedNotice().length === 0;
@@ -1619,22 +1636,17 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    });
    try {
      await act(async () => {
+       state = { revision, items, live };
        if (revision === 1) {
          f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
        } else {
          f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
        }
        f.t.ok((await work).id, { items: revision === 4 ? [] : [active], next_cursor: null });
-       if (anchorRead) {
-         const call = await anchorRead;
-         const ordinal = (call.args as WindowArgs).ordinal!;
-         f.t.ok(call.id, { thread_id: thread, total: items.length, revision, items: items.slice(ordinal), placement: { instance_id: 'i1', read_sequence: revision } });
-       }
-       f.t.ok((await tail).id, { thread_id: thread, total: items.length, revision, items, placement: {
-         instance_id: 'i1', read_sequence: revision,
-         ...(live ? { live: { reply_id: live, position: { ordinal: items.length, revision } } } : {}),
-       } });
      });
+     if (live) {
+       await act(async () => { f.t.push({ t: 'live', thread_id: thread, attempt_id: canonicalAttemptId(revision), reply_id: live, gap: false, deltas: [{ offset: 0, reasoning: false, text: streamed[live]! }] }); });
+     }
      await settled.promise;
    } finally { settled.dispose(); }
  };
@@ -1642,21 +1654,27 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
    await publish(1, [input], firstReply);
    expect(cue()).toHaveLength(1);
    expect(writing(firstReply)).toBeDefined();
-   await publish(2, [input, savedToolCall], undefined, firstReply, input.node_id);
+   const commentaryRow = host.querySelector(`[data-node="${firstReply}"]`);
+   await publish(2, [input, savedToolCall]);
    expect(writing(firstReply)).toBeUndefined();
+   expect(host.querySelector(`[data-node="${firstReply}"]`)).toBe(commentaryRow);
+   expect(commentaryRow?.textContent).toContain('commentary');
    expect(cue()).toHaveLength(1);
    expect(savedNotice()).toHaveLength(1);
+   await publish(3, [input, savedToolCall], nextReply);
    // A is still the queried receipt even while B is the presented attempt.
-   await publish(3, [input, savedToolCall], nextReply, firstReply, savedToolCall.node_id);
+   expect(queried.at(-1)).toBe(firstReply);
    expect(writing(nextReply)).toBeDefined();
+   const replyRow = host.querySelector(`[data-node="${nextReply}"]`);
    expect(cue()).toHaveLength(1);
-   await publish(4, [input, savedToolCall, answer], undefined, firstReply, savedToolCall.node_id);
+   await publish(4, [input, savedToolCall, answer]);
    expect(writing(nextReply)).toBeUndefined();
+   expect(host.querySelector(`[data-node="${nextReply}"]`)).toBe(replyRow);
    expect(savedAnswer()?.textContent?.trim()).toBe("answer");
    expect(host.querySelector(`[data-node="${firstReply}"]`)!.compareDocumentPosition(savedAnswer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    expect(savedNotice()).toHaveLength(1);
    expect(cue()).toHaveLength(0);
- } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
+ } finally { serving = false; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
 
