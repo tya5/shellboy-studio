@@ -22,3 +22,5 @@ Use the compact icon heading action for one owner-scoped control in a narrow sec
 Heading counts always use a reserved `CountValue` lane. In typed list rows, the trailing value/chevron column and line-two right value use stable widths. Do not join a changing count to a title.
 
 Use valuePlacement: "secondary" when a list row always owns a secondary status lane. Declare it even before the status has arrived; the lane stays one line and preserves the full caption as a tooltip.
+
+Storage line-two totals and both continuation labels use the shared count renderer inside the existing translated phrase. Supply a `CountFact` for a known amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.

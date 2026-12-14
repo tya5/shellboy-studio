@@ -7,6 +7,7 @@ import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
+import { countFact } from "../system/components/StableValue";
 import { WorkSheet } from "../system/components/WorkSheet";
 export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   view: { state: StudioStorageState; totals?: StudioStorageTotals | null; t: Translate };
@@ -23,7 +24,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     const title = t(`studioStorage.${group}`);
     const action = deleteAction(total);
     return { family: "list", id: group, title, mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" },
-      line2: { left: total && !total.reason ? { kind: "storage-total", count: total.count, bytes: total.bytes } : { kind: "scope", name: total?.reason ?? t("studioStorage.unavailable") } },
+      line2: { left: total && !total.reason ? { kind: "storage-total", count: countFact(total.count), bytes: total.bytes } : { kind: "scope", name: total?.reason ?? t("studioStorage.unavailable") } },
       control: group === "guides" ? undefined : { kind: "icon", icon: "action.delete", label: t("studioStorage.deleteGroup", { group: title }),
         disabled: action.kind !== "ready", disabledReason: action.kind === "empty" ? t("studioStorage.empty") : action.kind === "unavailable" ? t("studioStorage.deleteUnavailable") : undefined,
         run: opener => { if (action.kind === "ready" && opener) onIntent({ type: "select", group }, opener); } },

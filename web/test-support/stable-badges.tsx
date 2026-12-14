@@ -12,6 +12,11 @@ import { ListDivider } from "../designs/console/system/components/ListDivider";
 import { NavItem } from "../designs/console/system/components/NavItem";
 import { PageHeader } from "../designs/console/system/components/PageHeader";
 import { QuestionItem } from "../designs/console/system/components/QuestionItem";
+import { StudioStorageView } from "../designs/console/screens/StudioStorageView";
+import { initStudioStorage } from "../designs/console/screens/studio-storage-state";
+import { SectionPages } from "../designs/console/system/section/navigation";
+import { SectionLanguage } from "../designs/console/system/section/language";
+import type { ListRowSpec } from "../designs/console/system/section/spec";
 import { Section } from "../designs/console/system/section/Section";
 import { ExecutionLine } from "../designs/console/system/components/WorkElementRow";
 import { translator } from "../ui-core/src/i18n";
@@ -82,6 +87,27 @@ Object.assign(window, {
     const immediate = sample();
     if (expected) await fitted(tabs, expected);
     return { ...sample(), immediate };
+  },
+  sectionCounts: async (large: boolean, locale: "en" | "ja" = "en") => {
+    const local = translator(locale);
+    const row: ListRowSpec = { family: "list", id: "output", title: "Published output", mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" } };
+    const total = { count: 12_345, bytes: 256 };
+    render(<main style={{ container: "app / inline-size", padding: "16px", maxInlineSize: "500px" }}>
+      <SectionLanguage.Provider value={signal(locale)}>
+        <StudioStorageView view={{ state: initStudioStorage(), t: local, totals: large ? { reports: total, rescue: total, logs: total, guides: total } : null }}
+          onIntent={noop} returnFocus={() => null} />
+        <Section t={local} subject="paged" spec={{ title: "Paged outputs", state: "ready", rows: [row],
+          more: { hidden: large ? countFact(12_345, false) : "unknown", open: noop } }} />
+        <SectionPages><Section t={local} subject="preview" spec={{ title: "Output preview", state: "ready", rows: [row],
+          count: large ? countFact(12_346) : undefined }} /></SectionPages>
+      </SectionLanguage.Provider>
+    </main>, root);
+    await document.fonts.ready;
+    const storage = root.querySelector(".section-r0-line > span:first-child");
+    const paged = root.querySelector('[data-section-slot="continuation"]');
+    const capped = root.querySelector('[data-section-slot="show-all"]');
+    return { storage: storage?.textContent, paged: paged?.textContent, capped: capped?.textContent,
+      storageFull: storage?.querySelector("[title]")?.getAttribute("title") };
   },
   otherSlots: async (value?: number | `${number}+`, wideStatus = false, locale: "en" | "ja" = "en", live: boolean | "large-tool" = false, running = true) => {
     const fact = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");

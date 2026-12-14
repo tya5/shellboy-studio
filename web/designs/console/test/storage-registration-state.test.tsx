@@ -140,3 +140,15 @@ it("keeps picked Guide paths local until Save and qualifies add/remove receipts"
   expect(mismatch.editor).toEqual(remove.editor);
   expect(mismatch.error).toEqual({ changed: true });
 });
+
+it("renders the published storage count compactly without changing the byte amount", () => mount((host, show) => {
+  const large = { count: 12_345, bytes: 256 };
+  const draw = (totals: StudioStorageTotals | null) => show(<StudioStorageView view={{ state: openStudio(), totals, t }}
+    onIntent={nothing} returnFocus={noFocus} />);
+  draw(null);
+  expect(host.textContent).toContain(t("studioStorage.unavailable"));
+  draw({ ...initial, guides: large });
+  const count = host.querySelector('[title="12,345"]')!;
+  expect(count.getAttribute("aria-label")).toBe("12,345");
+  expect(count.parentElement?.textContent).toBe(t("studioStorage.amount", { count: "12.3K", size: formatBytes(large.bytes) }));
+}));

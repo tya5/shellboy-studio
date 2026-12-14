@@ -1,4 +1,4 @@
-import { CountValue, countFact, hiddenCount, StableValue } from "../components/StableValue";
+import { CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
@@ -72,7 +72,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     {left.default && <> / {t("model.effort.default")}</>}
     <> / {t(`config.connectionCredential.${left.credential}`)}</>
   </> : undefined;
-  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "storage-total" ? t("studioStorage.amount", { count: left.count, size: formatBytes(left.bytes) }) : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
+  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "storage-total" ? <CountPhrase locale={language} pattern={t("studioStorage.amount", { size: formatBytes(left.bytes) })} facts={{ count: left.count }} /> : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
   const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
   const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
@@ -233,6 +233,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   const cap = 5;
   const hidden = list && hiddenCount(Math.min(cap, list.length), list.length, spec.count);
   const capped = !!page && !full && hidden !== undefined;
+  const showAll = (fact: CountFact) => <span><CountPhrase locale={language} pattern={t("panel.showAll")} facts={{ n: fact }} /></span>;
   const rows = active || state === "retained-unavailable" ? list?.slice(0, capped ? cap : undefined) : undefined;
   useLayoutEffect(() => () => page?.retire({ id: subject }), [subject]);
   useLayoutEffect(() => {
@@ -244,7 +245,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
     : state === "empty" ? undefined : t(stateLabel[state]);
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
     disabledReason={more.blocked ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
-    {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : t("panel.showAll", { n: more.hidden })}
+    {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
   </Button></div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
     entries: headingAction.items.map(item => ({ key: item.id, label: item.label, icon: item.icon, destructive: item.destructive,
@@ -273,7 +274,7 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
       </dl>)}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
-        {t("panel.showAll", { n: hidden })}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
+        {showAll(hidden)}<span class="section-drill-in-cue"><Icon role="list.openDetail" size="small" /></span>
       </Button></div>}
       {!capped && continuation}
     </div>
