@@ -31,3 +31,10 @@ Owner loss cancels read admission without replacing the displayed cut. On
 return, the existing bounded selection read replaces the cut atomically;
 matching node keys and the existing viewport anchor remain in use. Do not
 warm-start the replacement from the disconnected owner's receipts.
+
+The selected tail admits a Writing row only after Core supplies both its
+position and nonempty text for the reserved node. The committed prose uses
+the same row key for commentary and final replies. An attempt-end receipt
+alone cannot clear the handoff or replace its text; only the same node in an
+accepted History cut can do that. Activity with no text stays outside the
+scroll content. The existing keyed viewport owns any detached correction.

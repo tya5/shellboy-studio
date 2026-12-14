@@ -23,28 +23,28 @@ def provider(deadline, tool_preview_repro=False):
     def await_gate(event):
         return monotonic() < deadline and event.wait(max(0, deadline - monotonic()))
 
-    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream')}
+    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream', 'grow', 'reply', 'reply-grow')}
     release = {name: Event() for name in entered}
     shell_called = Event()
     markers = {f'e2e {marker}': marker for marker in (
         'idle send', 'scroll seed', 'stream send',
-        *(f'{name} {stage}' for name in entered if name != 'stream' for stage in ('start', 'send'))
+        *(f'{name} {stage}' for name in entered if name not in ('stream', 'grow', 'reply', 'reply-grow') for stage in ('start', 'send'))
     )}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
-        def send(self, body, content_type='application/json', *, preview=b''):
+        def send(self, body, content_type='application/json', *, stages=()):
             self.send_response(200)
             self.send_header('Content-Type', content_type)
-            self.send_header('Content-Length', str(len(preview) + len(body)))
+            self.send_header('Content-Length', str(len(body) + sum(len(chunk) for _, chunk in stages)))
             self.end_headers()
-            if preview:
-                self.wfile.write(preview)
+            for gate, chunk in stages:
+                self.wfile.write(chunk)
                 self.wfile.flush()
-                entered['stream'].set()
-                if not await_gate(release['stream']):
+                entered[gate].set()
+                if not await_gate(release[gate]):
                     return  # Abort the partial response; never report a release on expiry.
             self.wfile.write(body)
 
@@ -126,13 +126,18 @@ def provider(deadline, tool_preview_repro=False):
             def sse(event):
                 return f'data: {json.dumps(event)}\n\n'.encode()
 
+            def delta(item, text):
+                return sse(dict(type='response.output_text.delta', item_id=item, content_index=0, delta=text))
+
             if preview_tool:
-                preview = sse(dict(type='response.output_text.delta', delta='e2e stream '))
-                self.send(sse(response), 'text/event-stream', preview=preview)
+                stages = [('stream', delta('commentary', 'e2e stream')),
+                          ('grow', delta('commentary', '\n\nCommentary continues before the tool.'))]
+                self.send(sse(response), 'text/event-stream', stages=stages)
             elif marker == 'stream send':
-                preview = sse(dict(type='response.output_text.delta', delta='e2e stream '))
-                final_delta = sse(dict(type='response.output_text.delta', delta='answer'))
-                self.send(final_delta + sse(response), 'text/event-stream', preview=preview)
+                stages = [('reply', delta('message', 'e2e stream')),
+                          ('reply-grow', delta('message', ' answer'))] if tool_preview_repro else [('stream', delta('message', 'e2e stream'))]
+                final_delta = b'' if tool_preview_repro else delta('message', ' answer')
+                self.send(final_delta + sse(response), 'text/event-stream', stages=stages)
             else:
                 self.send(sse(response), 'text/event-stream')
 
@@ -152,12 +157,12 @@ def provider(deadline, tool_preview_repro=False):
             thread.join()
 
 
-def run_driver(command, url, deadline, tool_preview_repro=False):
+def run_driver(command, url, deadline, tool_preview_repro=False, captures=None):
     # Node, Chrome, and the driver's other children share a private process group.
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError('Tail run watchdog expired before driver startup')
-    mode = ["--tool-preview-repro"] if tool_preview_repro else []
+    mode = ["--tool-preview-repro", str(captures) if captures else ""] if tool_preview_repro else []
     with subprocess.Popen([*command, str(int(remaining * 1000)), *mode], stdin=subprocess.PIPE,
                           text=True, start_new_session=True) as process:
         try:
@@ -177,8 +182,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('core', 'studio', 'chrome'):
         parser.add_argument(f'--{name}', required=True, type=Path)
-    parser.add_argument('--tool-preview-repro', action='store_true', help='reproduce Studio #469 on IPC 112')
+    parser.add_argument('--tool-preview-repro', action='store_true', help='witness streamed commentary, tool and reply in place')
+    parser.add_argument('--captures', type=Path)
     args = parser.parse_args()
+    if args.captures and not args.tool_preview_repro:
+        parser.error('--captures requires --tool-preview-repro')
+    if args.captures:
+        args.captures.mkdir(parents=True, exist_ok=False)
     core, studio, chrome = (path.resolve(strict=True) for path in (args.core, args.studio, args.chrome))
     deadline = monotonic() + 180
     with provider(deadline, args.tool_preview_repro) as (fixture, release_gates), isolated_owner.isolated_pair(
@@ -188,7 +198,7 @@ def main():
         driver = Path(__file__).with_suffix('.mjs').resolve()
 
         try:
-            status = run_driver(['node', driver, root / 'chrome', fixture, chrome, core, root], url, deadline, args.tool_preview_repro)
+            status = run_driver(['node', driver, root / 'chrome', fixture, chrome, core, root], url, deadline, args.tool_preview_repro, args.captures and args.captures.resolve())
         finally:
             release_gates()
         if status:
