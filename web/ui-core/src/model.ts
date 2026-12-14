@@ -264,7 +264,11 @@ export class AppModel {
   readonly handle = computed(() => this.selection.value.active?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
   readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
-  get historySupported(): boolean { return this.data.capabilities.value.includes(CAPABILITY_HISTORY_WINDOW); }
+  get historySupport(): "unknown" | "supported" | "unsupported" {
+    const owner = this.data.owner.value;
+    if (this.data.connection.value !== "open" || owner.state !== "connected") return "unknown";
+    return owner.info.capabilities.includes(CAPABILITY_HISTORY_WINDOW) ? "supported" : "unsupported";
+  }
   readonly details: ReadonlySignal<ThreadDetails | undefined>;
   readonly selectedRow: ReadonlySignal<ThreadRow | undefined>;
   readonly conversation: ReadonlySignal<ConversationRow[]>;
