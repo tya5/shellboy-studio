@@ -1,4 +1,4 @@
-.thread-item-root{box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-8);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
+.thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--space-8);border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
 .thread-item-depth-1{--thread-item-indent:var(--space-16)}
 .thread-item-depth-2{--thread-item-indent:calc(var(--space-16) + var(--space-16))}
 .thread-item-depth-3{--thread-item-indent:calc(var(--space-16) + var(--space-16) + var(--space-16))}

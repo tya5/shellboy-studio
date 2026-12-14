@@ -61,8 +61,9 @@ export function CountValue({ fact, className, locale = "en", caption, numeralOnl
   const description = describeCount(fact, locale, caption);
   const raw = fact?.[countPayload];
   const narrow = narrowCap && raw && raw.count > narrowCap ? `${narrowCap.toLocaleString(locale)}+` : undefined;
+  const namesMatch = description === text && narrow === undefined;
   return <span class={className} data-stable-value="count" title={description}
-    role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{narrow ? <><span data-count-wide="">{text}</span><span data-count-narrow="" hidden>{narrow}</span></> : text}</span>;
+    role={namesMatch ? undefined : "img"} aria-label={namesMatch ? undefined : description}>{narrow ? <><span data-count-wide="">{text}</span><span data-count-narrow="" hidden>{narrow}</span></> : text}</span>;
 }
 
 /** Inline prose keeps its sentence layout; each count still has a full localized tooltip. */

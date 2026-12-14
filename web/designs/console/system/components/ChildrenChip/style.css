@@ -1,4 +1,4 @@
-.children-chip{box-sizing:border-box;height:var(--size-chip-height);flex:none;border-radius:var(--radius-s);font:var(--type-caption);font-size:var(--size-chip-text);font-variant-numeric:tabular-nums;color:var(--muted)}
+.children-chip{--size-children-numeral:var(--size-stable-numeral);box-sizing:border-box;height:var(--size-chip-height);flex:none;border-radius:var(--radius-s);font:var(--type-caption);font-size:var(--size-chip-text);font-variant-numeric:tabular-nums;color:var(--muted)}
 .children-chip[data-urgency="awaiting"]{background:var(--wait-bg);color:var(--wait)}
 .children-chip[data-urgency="running"]{background:var(--accent-bg);color:var(--accent)}
 .children-chip>.btn{color:inherit;gap:var(--space-4);height:var(--size-chip-height);min-height:var(--size-chip-height);padding-inline:var(--space-chip-inline)}
@@ -12,6 +12,14 @@
 
 .children-chip-spinner,.children-chip-spinner .mark{display:inline-flex;place-content:center;inline-size:var(--size-chip-icon);block-size:var(--size-chip-icon)}
 
-.children-chip-fact{display:grid;grid-template-columns:var(--size-chip-icon) var(--size-stable-numeral);align-items:center;flex:none}
+.children-chip-fact{display:grid;grid-template-columns:var(--size-chip-icon) var(--size-children-numeral);align-items:center;flex:none}
 .children-chip-fact > [data-stable-value]{grid-column:2;grid-row:1}
 .children-chip-fact > .st{grid-column:1;grid-row:1}
+
+.children-chip [data-stable-value="count"]{inline-size:var(--size-children-numeral)}
+/* A sidebar-sized row must leave room for its title, even with all three counts. */
+@container thread-row (inline-size < 30em){
+  .children-chip{--size-children-numeral:calc(var(--size-chip-icon) + var(--space-16))}
+  .children-chip [data-count-wide]{display:none}
+  .children-chip [data-count-narrow]{display:inline}
+}

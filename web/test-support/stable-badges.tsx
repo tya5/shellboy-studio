@@ -129,10 +129,16 @@ Object.assign(window, {
       return [name, node ? countText(node) : null];
     }));
     const counts = Array.from(root.querySelectorAll('[data-stable-value="count"]')).filter(node => node.textContent).map(node => ({ ...countText(node), full: node.getAttribute("title") }));
+    const threadTitle = root.querySelector<HTMLElement>(".thread-item-name")!;
+    const firstWord = document.createRange();
+    firstWord.setStart(threadTitle.firstChild!, 0);
+    firstWord.setEnd(threadTitle.firstChild!, threadTitle.textContent!.indexOf(" "));
+    const titleRoom = threadTitle.getBoundingClientRect().width - firstWord.getBoundingClientRect().width;
+    const threadCounts = Array.from(root.querySelectorAll<HTMLElement>('.children-chip [data-stable-value="count"][title]'), node => ({ text: node.innerText, title: node.title }));
     const work = root.querySelector<HTMLElement>("[data-work-heading]")!;
     const bank = work.querySelector<HTMLElement>(".work-heading-counts")!;
     const lineHeight = Number.parseFloat(getComputedStyle(work).lineHeight);
     const workFacts = Array.from(bank.querySelectorAll<HTMLElement>('[data-stable-value="count"][title]')).map(node => ({ title: node.title, box: box(node), text: node.innerText }));
-    return { boxes, badges, counts, workFacts, workOneLine: bank.getBoundingClientRect().height <= lineHeight + 1, workName: work.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
+    return { boxes, badges, counts, titleRoom, threadCounts, workFacts, workOneLine: bank.getBoundingClientRect().height <= lineHeight + 1, workName: work.getAttribute("aria-label"), foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });
