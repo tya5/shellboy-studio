@@ -25,3 +25,5 @@ recovery action, not navigation. Do not use it to edit or preview a layout.
 Inside a CompactApp slot (#439), use an ordinary status notice for a failed App
 launch. Do not escalate a valid layout with an unavailable App to a shell-wide
 rejection banner.
+
+For a title containing a count, pass CountPhrase as title content; the Notice still owns the strong title and live-region role.

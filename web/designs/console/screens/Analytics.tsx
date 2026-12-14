@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../system/components/StableValue";
 import type { AnalyticsCell } from "../system/section/spec";
 import { LargeThreads } from "./LargeThreads";
 import { Disclosure } from "../system/components/Disclosure";
@@ -240,7 +241,7 @@ function ThreadUsageDetails({ model, weights }: { model: AppModel; weights: Weig
           ? usageValues(g.summary, !complete).map((value, index) => ({ label: usageColumns(t)[index]!.label, value })) : undefined },
         { kind: "tokens", known: meanInput(g), lowerBound: false },
         { kind: "tokens", known: g.inputMax, lowerBound: false },
-        { kind: "exact", n: g.compactions },
+        { kind: "count-fact", fact: countFact(g.compactions) },
         { kind: "table-model-actions", thread: nameOf(g.key), opened: selected === g.key, toggle: () => select(selected === g.key ? undefined : g.key),
           compactionHref: formatRoute({ view: "analytics", section: "compaction", threadId: g.key }) },
       ];
@@ -317,18 +318,18 @@ function PeriodHead({ model, section }: { model: AppModel; section: PeriodSectio
 function Coverage({ language, t, walk, source }: { language: string; t: Translate; walk: WalkState; source: ComponentChildren }) {
   const c = walk.coverage;
 
-  const exclusions = [
-    c.excludedTime > 0 && t("analytics.excludedStarts", { n: formatNumber(c.excludedTime, language) }),
-    c.unknownTimeCompactions > 0 && t("analytics.excludedSummaryStarts", { n: formatNumber(c.unknownTimeCompactions, language) }),
-    c.malformedCompactions > 0 && t("analytics.excludedMalformed", { n: formatNumber(c.malformedCompactions, language) }),
-  ].filter(Boolean).join(" ");
+  const exclusions = ([
+    [c.excludedTime, "analytics.excludedStarts"],
+    [c.unknownTimeCompactions, "analytics.excludedSummaryStarts"],
+    [c.malformedCompactions, "analytics.excludedMalformed"],
+  ] as const).filter(([n]) => n > 0);
 
   return (
     <Disclosure class="muted caption">
       <summary>{t("analytics.details")}</summary>
-      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{t("analytics.covered", { windows: formatNumber(c.windows, language), ms: formatDuration(c.elapsedMs), requests: formatNumber(c.matchedAttempts, language), compactions: formatNumber(c.matchedCompactions, language) })}{" "}
+      {walk.status === "done" ? <div>{walk.suffix ? `${t("analytics.suffixCoverage")} ` : ""}{<CountPhrase locale={language} pattern={t("analytics.covered", { ms: formatDuration(c.elapsedMs) })} facts={{ windows: countFact(c.windows), requests: countFact(c.matchedAttempts), compactions: countFact(c.matchedCompactions) }} />}{" "}
       {c.scopeIncomplete ? t("usage.unfinished") : null}{" "}
-      {exclusions}
+      {exclusions.map(([n, key], i) => <Fragment key={key}>{i > 0 && " "}<CountPhrase locale={language} pattern={t(key)} facts={{ n: countFact(n) }} /></Fragment>)}
       </div> : null}
       <div>{t("common.source", { source: "" })}<code>{source}</code></div>
     </Disclosure>
@@ -372,7 +373,7 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
   const dailyTotals = dailyParts.map(values => values.some(v => v !== undefined) ? values.reduce<number>((sum, v) => sum + (v ?? 0), 0) : undefined);
   const dailyLowerBound = !complete || days.some((d, index) => d.recorded && (d.incomplete || d.inconsistent || dailyParts[index]!.some(v => v === undefined)));
 
-  const summaryCount = walk.coverage.windows > 0 ? formatNumber(totals.summaryRequests, language) : undefined;
+  const summaryCount = walk.coverage.windows > 0 ? countFact(totals.summaryRequests, complete) : undefined;
   const summaryShare = complete && !totals.effectiveLowerBound && !totals.summaryEffectiveLowerBound
     && totals.summaryEffective !== undefined && totals.effective !== undefined && totals.effective > 0
     ? shareText(totals.summaryEffective / totals.effective) : undefined;
@@ -380,13 +381,10 @@ function UsagePane({ context, section }: { context: DesignContext; section: "ove
     <Stat
       label={t("stat.summary")}
       {...statValue(totals.summaryEffective !== undefined ? tokenAmount(t, totals.summaryEffective, language, totals.summaryEffectiveLowerBound || !complete) : undefined)}
-      note={[
-        summaryCount !== undefined ? t("stat.summaryRequests", { n: complete ? summaryCount : t("usage.minimum", { value: summaryCount }) }) : undefined,
-        summaryShare !== undefined ? t("stat.summaryShare", { share: summaryShare }) : undefined,
-      ].filter(Boolean).join("; ") || undefined}
+      note={<>{summaryCount && <CountPhrase locale={language} lowerBound={value => t("usage.minimum", { value })} pattern={t("stat.summaryRequests")} facts={{ n: summaryCount }} />}{summaryShare !== undefined && <>{summaryCount && "; "}{t("stat.summaryShare", { share: summaryShare })}</>}</>}
     />
   );
-  const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? complete ? formatNumber(totals.compactions, language) : t("usage.minimum", { value: formatNumber(totals.compactions, language) }) : undefined)} note={t("stat.compactionsNote")} />;
+  const eventsStat = <Stat label={t("stat.compactions")} {...statValue(hasSomething ? <CountPhrase locale={language} lowerBound={value => t("usage.minimum", { value })} pattern="{n}" facts={{ n: countFact(totals.compactions, complete) }} /> : undefined)} note={t("stat.compactionsNote")} />;
 
   return (
     <>

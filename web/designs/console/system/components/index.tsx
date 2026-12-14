@@ -21,3 +21,5 @@ export { MetricRow } from "./MetricRow";
 export { PropertyRow } from "./PropertyRow";
 
 export { CountBadge, CountValue, StableValue, type CountFact } from "./StableValue";
+
+export { WorkGroupHeading } from "./WorkGroupHeading";

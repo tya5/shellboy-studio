@@ -1,6 +1,6 @@
 import type { Ref } from "preact";
 import type { Translate } from "../../../../ui-core/src/i18n";
-import { formatNumber } from "../../../../ui-core/src";
+import { CountPhrase, countFact } from "../components/StableValue";
 import { excludedUsageLabel } from "../../../../ui-core/src/usage-label";
 import { Button } from "../components/Button";
 import { DataTable } from "../components/DataTable";
@@ -28,15 +28,14 @@ export function AnalyticsTable({ view, title, t, language }: { view: TableShape<
           case "table-thread": return <>{value.href ? <a class="nav-link" href={value.href}>{value.name}</a> : <span class="mono">{value.name}</span>}
             {value.incomplete && <div class="muted caption">{t("common.incomplete")}</div>}</>;
           case "table-summary": {
-            const requests = formatNumber(value.requests, language);
-            const text = <>{t("usage.requests")}: {value.lowerBound ? t("usage.minimum", { value: requests }) : requests}</>;
+            const text = <>{t("usage.requests")}: <CountPhrase locale={language} pattern="{n}" facts={{ n: countFact(value.requests, !value.lowerBound) }} lowerBound={value => t("usage.minimum", { value })} /></>;
             return value.tokens ? <>{value.tokens.map(token => <div key={token.label}>{token.label}: {formatProperty(token.value, t, language)}</div>)}<div>{text}</div></> : text;
           }
           case "table-model-actions": return <><Button variant="ghost" aria-pressed={value.opened} aria-label={`${t("usage.showModels")}: ${value.thread}`} onClick={value.toggle}>{t("usage.showModels")}</Button>
             <a class="nav-link" href={value.compactionHref}>{t("threads.show")}</a></>;
           case "table-cache-rate": return <>{value.fraction === undefined ? value.missing : new Intl.NumberFormat(language, { style: "percent" }).format(value.fraction)}
             {value.excluded > 0 && <div class="muted caption">{excludedUsageLabel(t, value.excluded)}</div>}</>;
-          case "rank-count": return <><span>{formatNumber(value.n, language)}</span>{value.href && <> <a class="nav-link" href={value.href}>{t("analytics.bucketOpen")}</a></>}</>;
+          case "rank-count": return <><CountPhrase locale={language} pattern="{n}" facts={{ n: countFact(value.n) }} />{value.href && <> <a class="nav-link" href={value.href}>{t("analytics.bucketOpen")}</a></>}</>;
           case "rank-bar": return <RankedBar name={value.name} parts={[...value.parts]} max={value.max} />;
           case "rank-share": {
             if (!value.total) return t("analytics.noValue");

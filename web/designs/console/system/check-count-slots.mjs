@@ -13,18 +13,12 @@ const classOwners = new Map([
   ['panel-tab-count', 'system/components/PanelTabs/index.tsx'],
 ]);
 const stableValue = 'system/components/StableValue/index.tsx';
-const formatOwners = new Set([stableValue, ...['PanelTabs', 'NavItem', 'FilterMenu', 'ThreadItem'].map(name => `system/components/${name}/index.tsx`)]);
+const formatOwners = new Set([stableValue, ...['PanelTabs', 'NavItem', 'FilterMenu', 'ThreadItem', 'ThreadGroup', 'WorkGroupHeading', 'ChildrenChip'].map(name => `system/components/${name}/index.tsx`)]);
 
 export function countSlotProblems(program, file, path) {
   const checker = program.getTypeChecker();
   const issues = [];
   const reject = node => issues.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: render counts through a shared component slot`);
-  function usesCountFormatter(node) {
-    let symbol = checker.getSymbolAtLocation(node);
-    if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-    return ['fullCount', 'cappedBadgeCount'].includes(symbol?.name) && symbol.declarations?.some(declaration =>
-      declaration.getSourceFile().fileName.replaceAll('\\', '/').endsWith(`/${stableValue}`));
-  }
   function isOpaqueFact(type) {
     if (type.isUnionOrIntersection()) return type.types.some(isOpaqueFact);
     return type.getProperties().some(property => property.declarations?.some(declaration => {
@@ -33,6 +27,9 @@ export function countSlotProblems(program, file, path) {
       return key?.name === 'countPayload' && key.declarations?.some(origin =>
         origin.getSourceFile().fileName.replaceAll('\\', '/').endsWith(`/${stableValue}`));
     }));
+  }
+  function isStringLike(type) {
+    return type.isUnionOrIntersection() ? type.types.some(isStringLike) : !!(type.flags & ts.TypeFlags.StringLike);
   }
   function visit(node) {
     if (ts.isJsxAttribute(node)) {
@@ -44,7 +41,10 @@ export function countSlotProblems(program, file, path) {
     }
     if (ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent)
       && isOpaqueFact(checker.getTypeAtLocation(node.expression))) reject(node);
-    if (!formatOwners.has(path) && ts.isIdentifier(node) && usesCountFormatter(node)) reject(node);
+    if (ts.isTemplateSpan(node) && isOpaqueFact(checker.getTypeAtLocation(node.expression))) reject(node);
+    if (!formatOwners.has(path) && ts.isCallExpression(node)
+      && node.arguments.some(arg => isOpaqueFact(checker.getTypeAtLocation(arg)))
+      && isStringLike(checker.getTypeAtLocation(node))) reject(node);
     ts.forEachChild(node, visit);
   }
   visit(file);

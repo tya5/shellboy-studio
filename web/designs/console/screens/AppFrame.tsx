@@ -13,7 +13,7 @@ import { ThreadGroup } from "../system/components/ThreadGroup";
 import { Tooltip } from "../system/components/Tooltip";
 import { ModalOverlaySlot } from "../system/components/OverlayHost";
 import type { SidebarOccurrence } from "../../../ui-core/src/sidebar";
-import { formatNumber, formatRoute, statusLabel, type ThreadPresentation } from "../../../ui-core/src";
+import { formatRoute, statusLabel, type ThreadPresentation } from "../../../ui-core/src";
 import { ThreadItem } from "../system/components/ThreadItem";
 import { NavItem } from "../system/components/NavItem";
 import { SidebarTree } from "./SidebarTree";
@@ -70,9 +70,9 @@ export function AppSidebarBand({ label, count, lang, partial, loading, open, onF
 }) {
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }), onToggle: () => onFold(open) };
   const partialLabel = partial ? t("threads.activePartial") : undefined;
-  return <ThreadGroup label={label} count={count} countCaption={n => t("org.bandCount", { n })} locale={lang} countPartial={partial} countLoading={loading}
+  return <ThreadGroup label={label} count={count} countCaption={n => t("org.bandCount", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })} locale={lang} countPartial={partial} countLoading={loading}
     fold={partialLabel ? { ...fold, hideLabel: `${fold.hideLabel}, ${partialLabel}`, showLabel: `${fold.showLabel}, ${partialLabel}` } : fold}>
-    {open && rows ? <SidebarTree name={count ? `${label}, ${count}` : label}>{rows}</SidebarTree> : null}
+    {open && rows ? <SidebarTree name={label}>{rows}</SidebarTree> : null}
     {open ? continuation : null}
   </ThreadGroup>;
 }
@@ -93,14 +93,8 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
   const { occurrence, row, position } = node;
   const id = row.thread_id;
   const { summary: live, status, pending, pendingExact } = presentation;
-  const number = (value: number) => formatNumber(value, lang);
   const count = node.totals?.count;
   const running = node.totals?.running;
-  const label = [
-    count === undefined ? t("sidebar.childrenAvailable") : t("sidebar.children", { n: number(count) }),
-    ...(node.awaiting ? [t("sidebar.childrenAwaiting", { n: number(node.awaiting) })] : []),
-    ...(running === undefined ? [] : [t("sidebar.childrenRunning", { n: number(running) })]),
-  ].join(lang === "ja" ? "、" : ", ");
   return <ThreadItem {...slots} onSelect={event => {
     if (selection && !selection.active && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault(); selection.open(selection.threadContext(id));
@@ -111,7 +105,7 @@ export function AppSidebarOccurrence({ node, presentation, firstLoading, selecte
     status={status} statusLabel={status ? statusLabel(t, status) : ""}
     depth={node.depth} current={id === selected && selection?.active !== false} pending={countFact(pending, pendingExact)}
     lang={lang}
-    childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting ? countFact(node.awaiting) : undefined, running: running ? countFact(running) : undefined, open: node.expanded, loading: firstLoading,
-      label,
+    childrenFold={node.childAvailable ? { locale: lang, count: count === undefined ? undefined : countFact(count), awaiting: node.awaiting ? countFact(node.awaiting) : undefined, running: running === undefined ? undefined : countFact(running), open: node.expanded, loading: firstLoading,
+      label: t("sidebar.childrenAvailable"), captions: { total: n => t("sidebar.children", { n }), awaiting: n => t("sidebar.childrenAwaiting", { n }), running: n => t("sidebar.childrenRunning", { n }) },
       awaitingLabel: t("sidebar.needsYou"), runningLabel: statusLabel(t, "running"), onToggle: onFold } : undefined} />;
 }

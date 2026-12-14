@@ -1,0 +1,5 @@
+.step-group > [data-work-heading]{display:grid;grid-template-columns:var(--size-icon) minmax(0,1fr) auto;align-items:start;font:var(--type-caption)}
+.work-heading-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(2 * var(--size-stable-numeral) + 2 * var(--space-24)),1fr));gap:var(--space-4) var(--space-8)}
+.work-heading-counts > [data-stable-value]{inline-size:100%;min-block-size:1lh;text-align:start}
+.work-heading-state{inline-size:var(--size-stable-elapsed);white-space:nowrap}
+.work-heading-problem{color:var(--bad)}

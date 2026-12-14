@@ -29,7 +29,7 @@
   .tgroup-chevron{height:var(--size-touch)}
 }
 
-.tgroup-count{position:relative;display:grid;grid-template-columns:var(--size-stable-status) var(--size-icon-small);align-items:center}
+.tgroup-count{position:relative;display:grid;grid-template-columns:calc(2 * var(--size-stable-numeral) + var(--space-16)) var(--size-icon-small);align-items:center}
 .tgroup-count > [data-stable-value]{grid-area:1/1;inline-size:100%}
 .tgroup-count > .tgroup-count-loading{grid-area:1/1;justify-self:end}
 .tgroup-partial{grid-area:1/2;text-align:center}

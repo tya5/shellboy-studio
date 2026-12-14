@@ -27,6 +27,16 @@ export function fullCount(fact: CountFact | undefined, locale?: string, positive
   return `${locale ? count.toLocaleString(locale) : count}${exact ? "" : "+"}`;
 }
 
+export function describeCount(fact: CountFact | undefined, locale = "en", caption?: (numeral: string) => string, lowerBound?: (caption: string) => string): string | undefined {
+  const full = fullCount(fact, locale, false);
+  if (full === undefined) return undefined;
+  if (fact && !fact[countPayload].exact && lowerBound) {
+    const numeral = full.slice(0, -1);
+    return lowerBound(caption?.(numeral) ?? numeral);
+  }
+  return caption?.(full) ?? full;
+}
+
 export function cappedBadgeCount(fact: CountFact | undefined): string | undefined {
   return fact && fact[countPayload].count >= 10 ? "9+" : fullCount(fact);
 }
@@ -38,12 +48,30 @@ export function CountBadge({ count, className = "count" }: { count?: CountFact; 
 
 const compactOptions = { notation: "compact", maximumFractionDigits: 1, roundingMode: "floor" } as const;
 
-export function CountValue({ fact, className, locale = "en", caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
+function countSpelling(fact: CountFact | undefined, locale: string) {
   const raw = fact?.[countPayload];
   const full = fullCount(fact, locale, false);
-  const numeral = raw && raw.count >= 1_000 ? `${raw.count.toLocaleString(locale, compactOptions)}${raw.exact ? "" : "+"}` : full;
+  const text = raw && raw.count >= 1_000 ? `${raw.count.toLocaleString(locale, compactOptions)}${raw.exact ? "" : "+"}` : full;
+  return { full, text };
+}
+
+export function CountValue({ fact, className, locale = "en", caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
+  const { text: numeral } = countSpelling(fact, locale);
   const text = numeral === undefined ? undefined : caption?.(numeral) ?? numeral;
-  const description = full === undefined ? undefined : caption?.(full) ?? full;
+  const description = describeCount(fact, locale, caption);
   return <span class={className} data-stable-value="count" title={description}
     role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{text}</span>;
+}
+
+/** Inline prose keeps its sentence layout; each count still has a full localized tooltip. */
+export function CountPhrase({ pattern, facts, lowerBound, locale = "en" }: { lowerBound?: (numeral: string) => string; pattern: string; facts: Readonly<Record<string, CountFact>>; locale?: string }) {
+  return <>{pattern.split(/(\{\w+\})/g).map((part, i) => {
+    const fact = part.startsWith("{") ? facts[part.slice(1, -1)] : undefined;
+    if (!fact) return part;
+    const spelling = countSpelling(fact, locale);
+    const format = (value?: string) => !fact[countPayload].exact && lowerBound && value ? lowerBound(value.slice(0, -1)) : value;
+    const text = format(spelling.text);
+    const full = format(spelling.full);
+    return <span key={i} title={full} aria-label={full === text ? undefined : full} role={full === text ? undefined : "img"}>{text}</span>;
+  })}</>;
 }

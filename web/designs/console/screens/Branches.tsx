@@ -1,3 +1,4 @@
+import { CountPhrase, countFact } from "../system/components/StableValue";
 import { ownedScrollport } from '../system/owned-scrollport';
 import { useClockPane, useClockText } from "./clock-display";
 // Branches (#138): a Thread's lines of work as coloured vertical lanes, where each split off, the two picked lines
@@ -8,7 +9,7 @@ import { useClockPane, useClockText } from "./clock-display";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CAPABILITY_HISTORY_WINDOW, type HistoryItem } from "../../../data/src";
-import { formatNumber, anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
+import { anchorCandidate, branchTitle, headNeed, formatAge, formatRoute, leavingRows, plainExcerpt, type AppModel, type BranchFamily, type BranchItem, type BranchTarget, type CompareSide, type Lane, type LaneGraph, type LaneNeed, type LaneRow, type NodeExcerpt, type RewindFacts, type Translate } from "../../../ui-core/src";
 import { BranchLanes, LaneName, LaneTinted, type LaneMark, type LaneRowView } from "../system/components/BranchLanes";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -45,7 +46,7 @@ function LineCard({ t, language, lane, name, parentName, now, picked, onPick }: 
   const i = lane.item;
   const origin = i.divergence && !lane.detached && parentName ? t("branches.splitFrom", { parent: parentName, n: i.divergence.ordinal + 1 }) : lane.detached && parentName ? t("branches.apart", { parent: parentName }) : t("branches.original");
   const age = useClockText(now, clock => formatAge(i.tipAt, clock), [i.tipAt]);
-  const facts = [origin, ...(i.pathNodes !== undefined ? [t("branches.messages", { n: formatNumber(i.pathNodes, language) })] : []), ...(age ? [t("branches.lastAt", { age })] : [])];
+  const facts = [origin, ...(i.pathNodes !== undefined ? [<CountPhrase locale={language} pattern={t("branches.messages")} facts={{ n: countFact(i.pathNodes) }} />] : []), ...(age ? [t("branches.lastAt", { age })] : [])];
   return <LaneTinted as="li" mark={markOf(lane)} class="branch-line" data-picked={picked || undefined}>
     <span class="branch-line-head"><LaneName mark={markOf(lane)} name={name} strong /><LaneStatus t={t} item={i} /></span>
     <span class="caption muted">{facts.map((fact, index) => <span key={index}>{index > 0 ? " / " : ""}{fact}</span>)}</span>
@@ -121,7 +122,7 @@ function CompareSideView({ t, language, side, lane, name, now, onMore }: { t: Tr
   const first = side.busy && side.pages.length === 0;
   return <LaneTinted as="article" mark={mark} class="branch-side">
     <header class="branch-side-head"><LaneName mark={mark} name={name} strong /><LaneStatus t={t} item={side.item} /></header>
-    {count !== undefined ? <p class="caption muted">{t("branches.afterSplit", { n: formatNumber(count, language) })}{age && <span> / {t("branches.lastAt", { age })}</span>}</p> : null}
+    {count !== undefined ? <p class="caption muted"><CountPhrase locale={language} pattern={t("branches.afterSplit")} facts={{ n: countFact(count) }} />{age && <span> / {t("branches.lastAt", { age })}</span>}</p> : null}
     {first ? <LoadingRows label={t("common.loading")} rows={2} /> : null}
     {side.error ? <Notice tone="wait">{t("branches.compareError")}</Notice> : null}
     <ol class="branch-msgs">{rows.map((row) => <li key={row.node_id}>
@@ -289,7 +290,7 @@ export function Branches({ model }: { model: AppModel }) {
       const busy = admission === "opening";
       const button = admission === "ready" || admission === "blocked" || busy;
       return { ...base, run: {
-        text: from === to ? t("branches.runOne", { n: from + 1 }) : t("branches.run", { n: formatNumber(to - from + 1, model.lang.value), from: from + 1, to: to + 1 }),
+        text: from === to ? t("branches.runOne", { n: from + 1 }) : <CountPhrase locale={model.lang.value} pattern={t("branches.run", { from: from + 1, to: to + 1 })} facts={{ n: countFact(to - from + 1) }} />,
         action: admission === "unavailable" ? undefined : busy ? t("common.loading") : admission === "limit" ? t("branches.openedMax") : openFailed.has(row.key) ? t("branches.showFailed") : t("branches.showMore"),
         busy,
         disabled: admission === "blocked",

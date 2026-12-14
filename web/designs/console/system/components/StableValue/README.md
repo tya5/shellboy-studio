@@ -35,3 +35,5 @@ For large non-badge counts, use localized compact notation rounded down. Keep
 `+` only for owner-proved lower bounds. Expose the full localized count in the
 accessible text and tooltip; reserve width for the widest supported compact
 form. Compact badge caps and rail rendering are separate contracts.
+
+CountPhrase uses the same count spelling in translated prose. Leave the count placeholders in the pattern and pass facts separately. Use CountValue, not prose, for fixed geometry.
