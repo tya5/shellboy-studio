@@ -1,22 +1,24 @@
 //! The single `events.wait` long-poll shared by every tab.
 //!
-//! Owner: the task that runs `run`. Concurrency: exactly one request in flight to the
+//! Owner: the task that runs `run`. Concurrency: exactly one shared wait in flight to the
 //! owner at a time (one ordinary owner slot, held for the poll's duration). A separate
 //! bounded status read supplies owner locations after connection or resync. State: the
 //! opaque cursor and the last seen instance, in memory only. Shutdown: the cancellation
 //! token; dropping the in-flight call closes its connection. No queue, no buffer.
 //!
-//! Hints are not data. The loop never reads Thread facts; it tells the hub which Threads
-//! changed and lets tabs re-read through the proxy. There is no polling stand-in: when the
+//! Ordinary hints are not execution data. The selected execution is qualified by a one-shot
+//! baseline and then delivered by the wait itself. There is no polling stand-in: when the
 //! owner is unreachable the loop only retries `events.wait` with capped exponential backoff.
 use crate::{
     envelope::OwnerEvent,
-    hub::{EventUpdate, Hub, connected},
+    hub::{EventUpdate, ExecutionDemand, Hub, connected},
     owner::Owner,
     seam,
 };
-use shellboy::protocol::{ApiError, Command, ErrorCode};
-use shellboy_protocol::event_reply::EventsWaitStatus;
+use shellboy::protocol::{ApiError, Command, ErrorCode, EventCursor, ThreadGetArgs};
+use shellboy_protocol::event_reply::{
+    EventsWaitStatus, ThreadExecutionBaseline, ThreadExecutionChange,
+};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
@@ -119,12 +121,59 @@ async fn observe<O, F, Read>(
     let mut last_epoch = String::new();
     let mut backoff = config.backoff_min;
     let mut history_demand = hub.history_demand();
+    type BaselineRead = std::pin::Pin<
+        Box<dyn std::future::Future<Output = Option<ThreadExecutionBaseline>> + Send>,
+    >;
+    let mut execution_demand = hub.execution_demand();
+    let mut selected: Option<ExecutionDemand> = None;
+    let mut execution_cut = None;
+    let mut baseline_needed = false;
+    let mut baseline: Option<BaselineRead> = None;
     loop {
         let mut args =
             seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
         let demand = history_demand.borrow_and_update().clone();
         if cfg!(feature = "next-shellboy") {
             args.history_thread_ids = demand;
+        }
+        let next_selection = execution_demand.borrow_and_update().clone();
+        if selected != next_selection {
+            selected = next_selection;
+            execution_cut = None;
+            baseline = None;
+            baseline_needed = selected.is_some();
+        }
+        args.execution_thread_id = selected.as_ref().map(|d| d.thread_id.clone());
+        if baseline_needed
+            && let (Some(demand), Some(instance)) = (&selected, &last_instance)
+            && connected_now
+            && cursor.is_some()
+        {
+            baseline_needed = false;
+            let owner = owner.clone();
+            let thread_id = demand.thread_id.clone();
+            let instance = instance.clone();
+            let epoch = last_epoch.clone();
+            baseline = Some(Box::pin(async move {
+                let (welcome, reply) = owner
+                    .call_with_welcome(
+                        Command::ThreadGet(ThreadGetArgs {
+                            thread_id: Some(thread_id.clone()),
+                            display: false,
+                            include_execution: true,
+                        }),
+                        None,
+                        None,
+                    )
+                    .await
+                    .ok()?;
+                if !reply.ok || welcome.instance_id != instance || welcome.operation_epoch != epoch
+                {
+                    return None;
+                }
+                let result: ThreadExecutionBaseline = serde_json::from_value(reply.result?).ok()?;
+                (result.execution.thread_id == thread_id).then_some(result)
+            }));
         }
         let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
         tokio::pin!(wait);
@@ -133,6 +182,18 @@ async fn observe<O, F, Read>(
                 biased;
                 _ = cancel.cancelled() => return,
                 outcome = &mut wait => break Some(outcome),
+                _ = execution_demand.changed() => break None,
+                result = async { baseline.as_mut().expect("guarded baseline").await }, if baseline.is_some() => {
+                    baseline = None;
+                    if let (Some(demand), Some(result)) = (&selected, result)
+                        && let Ok(cut) = EventCursor::decode(&result.change_cursor)
+                        && Some(cut.instance_id.as_str()) == last_instance.as_deref()
+                        && execution_cut.is_none_or(|seq| seq <= cut.seq)
+                    {
+                        execution_cut = Some(cut.seq);
+                        hub.publish_execution(demand, Some(result.execution));
+                    }
+                }
                 _ = history_demand.changed(), if cfg!(feature = "next-shellboy") => break None,
                 (instance, epoch, locations, newer) = async {
                     let LocationPublication::Reading { read, newer_demand } = &mut publication else { unreachable!() };
@@ -191,6 +252,12 @@ async fn observe<O, F, Read>(
                 } else {
                     None
                 };
+                baseline = None;
+                baseline_needed = selected.is_some();
+                execution_cut = None;
+                if let Some(demand) = &selected {
+                    hub.publish_execution(demand, None);
+                }
                 connected_now = false;
                 publication = LocationPublication::Unread;
                 hub.live_clear(); // the owner is gone, and with it the text it held
@@ -242,6 +309,13 @@ async fn observe<O, F, Read>(
                 );
                 if let crate::envelope::OwnerState::Connected { info } = &mut next {
                     info.operation_epoch = Some(welcome.operation_epoch.clone());
+                    if welcome
+                        .capabilities
+                        .iter()
+                        .any(|cap| cap == "events.thread_execution")
+                    {
+                        info.capabilities.push("events.thread_execution".into());
+                    }
                     if cfg!(feature = "next-shellboy") {
                         info.capabilities
                             .extend(welcome.capabilities.into_iter().filter(|capability| {
@@ -276,6 +350,36 @@ async fn observe<O, F, Read>(
         }
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
+        if let Some(demand) = &selected {
+            if owner_changed || reset {
+                baseline = None;
+                baseline_needed = true;
+                execution_cut = None;
+                hub.publish_execution(demand, None);
+            } else if let Ok(cut) = EventCursor::decode(&result.change_cursor)
+                && Some(cut.instance_id.as_str()) == last_instance.as_deref()
+                && execution_cut.is_none_or(|seq| seq < cut.seq)
+            {
+                match result.execution_change {
+                    Some(ThreadExecutionChange::Current { execution })
+                        if execution.thread_id == demand.thread_id =>
+                    {
+                        execution_cut = Some(cut.seq);
+                        hub.publish_execution(demand, Some(execution));
+                    }
+                    Some(ThreadExecutionChange::Gap { thread_id })
+                        if thread_id == demand.thread_id =>
+                    {
+                        baseline = None;
+                        baseline_needed = true;
+                        execution_cut = Some(cut.seq);
+                        hub.publish_execution(demand, None);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         let ends = result.attempt_ends.unwrap_or_default();
         let history_changes = if history_capable && !owner_changed && !reset {
             changes
@@ -298,6 +402,8 @@ async fn observe<O, F, Read>(
                         summary: change.summary.clone(),
                         active: change.active,
                         active_unchanged: change.active_unchanged,
+                        history_revision: None,
+                        history_coverage_lost: false,
                         history: None,
                     })
                     .collect(),
@@ -395,6 +501,179 @@ mod tests {
         ) -> Result<Response<Value>, ApiError> {
             panic!("observer must use events.wait with Welcome")
         }
+    }
+
+    struct ExecutionOwner(mpsc::UnboundedSender<(Command, oneshot::Sender<Value>)>);
+
+    impl Owner for ExecutionOwner {
+        async fn call_with_welcome(
+            &self,
+            command: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Reply {
+            if matches!(command, Command::Status(_)) {
+                return Err(ApiError::new(ErrorCode::InvalidState, "no locations"));
+            }
+            let (send, receive) = oneshot::channel();
+            self.0.send((command, send)).unwrap();
+            let result = receive.await.unwrap();
+            Ok((
+                Welcome {
+                    protocol_version: shellboy::protocol::PROTOCOL_VERSION,
+                    instance_id: "execution-owner".into(),
+                    operation_epoch: "execution-owner.0".into(),
+                    capabilities: vec!["events.thread_execution".into()],
+                    owner_version: None,
+                },
+                Response::success("execution-owner:1", result),
+            ))
+        }
+
+        async fn call(
+            &self,
+            _: Command,
+            _: Option<String>,
+            _: Option<Origin>,
+        ) -> Result<Response<Value>, ApiError> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn selected_execution_joins_one_wait_and_repairs_only_a_scoped_gap() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        let cancel = CancellationToken::new();
+        let (send, mut commands) = mpsc::unbounded_channel();
+        let observer = tokio::spawn(run(
+            Arc::new(ExecutionOwner(send)),
+            hub.clone(),
+            PollConfig::default(),
+            cancel.clone(),
+        ));
+        let cursor = |seq| {
+            EventCursor {
+                v: 1,
+                instance_id: "execution-owner".into(),
+                seq,
+            }
+            .encode()
+        };
+        let page = |seq, status, changes, execution_change| {
+            json!({
+                "status": status, "change_cursor": cursor(seq), "changes": changes, "more": false,
+                "config_changed": false, "index_changed": false, "retention_changed": false,
+                "execution_change": execution_change,
+            })
+        };
+        let image = |run_id: Value| json!({"thread_id":"selected","run_id":run_id,"turn_id":null,"recovering":false});
+        let exercise = async {
+            let (Command::EventsWait(args), initial) = commands.recv().await.unwrap() else {
+                panic!("initial shared wait")
+            };
+            assert!(args.execution_thread_id.is_none());
+            initial
+                .send(page(1, "baseline", json!([]), Value::Null))
+                .unwrap();
+            let (Command::EventsWait(_), unselected) = commands.recv().await.unwrap() else {
+                panic!("ordinary wait")
+            };
+            hub.watch(&tab, vec!["other".into()], false).unwrap();
+            hub.select_execution(&tab, 1, Some("selected".into()))
+                .unwrap();
+            let (Command::EventsWait(args), selected) = commands.recv().await.unwrap() else {
+                panic!("shared wait must be armed before baseline")
+            };
+            assert!(unselected.is_closed());
+            assert!(args.thread_ids.is_empty());
+            assert_eq!(args.execution_thread_id.as_deref(), Some("selected"));
+            assert_eq!(args.change_cursor, Some(cursor(1)));
+            let (Command::ThreadGet(args), baseline) = commands.recv().await.unwrap() else {
+                panic!("one-shot execution baseline")
+            };
+            assert!(args.include_execution);
+            assert_eq!(args.thread_id.as_deref(), Some("selected"));
+            selected
+                .send(page(
+                    2,
+                    "changed",
+                    json!([{"thread_id":"other","seq":2}]),
+                    Value::Null,
+                ))
+                .unwrap();
+            let (Command::EventsWait(args), current) = commands.recv().await.unwrap() else {
+                panic!("ordinary hints must not reread")
+            };
+            assert_eq!(args.change_cursor, Some(cursor(2)));
+            assert!(hub.take(&tab).0.threads.contains("other"));
+            current
+                .send(page(
+                    3,
+                    "changed",
+                    json!([]),
+                    json!({"status":"current","execution":image(json!("live"))}),
+                ))
+                .unwrap();
+            let (Command::EventsWait(_), gap) = commands.recv().await.unwrap() else {
+                panic!("shared continuation")
+            };
+            assert_eq!(
+                hub.take(&tab)
+                    .0
+                    .execution
+                    .unwrap()
+                    .1
+                    .unwrap()
+                    .run_id
+                    .as_deref(),
+                Some("live")
+            );
+            baseline
+                .send(json!({"execution":image(json!("older")),"change_cursor":cursor(2)}))
+                .unwrap();
+            gap.send(page(
+                4,
+                "changed",
+                json!([]),
+                json!({"status":"gap","thread_id":"selected"}),
+            ))
+            .unwrap();
+            let (Command::EventsWait(args), next) = commands.recv().await.unwrap() else {
+                panic!("repair must not replace the wait")
+            };
+            assert_eq!(args.change_cursor, Some(cursor(4)));
+            assert_eq!(hub.take(&tab).0.execution, Some((1, None)));
+            let (Command::ThreadGet(args), repair) = commands.recv().await.unwrap() else {
+                panic!("one gap permits repair")
+            };
+            assert!(args.include_execution);
+            repair
+                .send(json!({"execution":image(Value::Null),"change_cursor":cursor(5)}))
+                .unwrap();
+            let idle = loop {
+                if let Some((1, Some(fact))) = hub.take(&tab).0.execution {
+                    break fact;
+                }
+                tab.wake.notified().await;
+            };
+            assert!(idle.run_id.is_none());
+            next.send(page(4, "timeout", json!([]), Value::Null))
+                .unwrap();
+            let (Command::EventsWait(args), _later) = commands.recv().await.unwrap() else {
+                panic!("no read on timeout")
+            };
+            assert_eq!(
+                args.change_cursor,
+                Some(cursor(4)),
+                "the baseline cursor is not a global continuation"
+            );
+            cancel.cancel();
+        };
+        tokio::time::timeout(Duration::from_secs(3), exercise)
+            .await
+            .unwrap();
+        observer.await.unwrap();
     }
 
     #[tokio::test]

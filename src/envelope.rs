@@ -172,6 +172,10 @@ pub enum ServerFrame {
         selection: u64,
         owned: bool,
     },
+    Execution {
+        selection: u64,
+        execution: Option<shellboy_protocol::event_reply::ThreadExecution>,
+    },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):
     /// a gap qualifies the held text, not whether the attempt was adopted.
     Live {

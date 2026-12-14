@@ -1097,6 +1097,28 @@ export class ShellboyData {
     return Promise.all(jobs).then(() => undefined);
   }
 
+  private executionSelection = 0;
+  private readonly selectedExecution = signal<{
+    threadId: string;
+    number: number;
+    owned: boolean;
+    execution?: import("./protocol").ThreadExecution;
+  } | undefined>();
+  readonly execution = computed(() => this.selectedExecution.value);
+
+  selectExecution(threadId: string | undefined, reselect = false): void {
+    const current = this.selectedExecution.peek();
+    if (this.authorizeEachRead || (current?.threadId === threadId && (!reselect || current?.owned))) return;
+    const number = ++this.executionSelection;
+    this.selectedExecution.value = threadId ? { threadId, number, owned: true } : undefined;
+    this.link.selectExecution(number, threadId ?? null);
+  }
+
+  private invalidateExecution(release = false): void {
+    const current = this.selectedExecution.peek();
+    if (current) this.selectedExecution.value = { ...current, owned: current.owned && !release, execution: undefined };
+  }
+
   // ---- frames ----
 
   private onEvent(e: LinkEvent): void {
@@ -1145,11 +1167,29 @@ export class ShellboyData {
         this.sessionEvent({ kind: "frame", frame: f });
         break;
       case "owner":
-        this.runLifecycle({ kind: "owner", frame: f });
+        batch(() => {
+          this.invalidateExecution();
+          this.runLifecycle({ kind: "owner", frame: f });
+        });
         break;
       case "resync":
-        this.runLifecycle({ kind: "resync" });
+        batch(() => {
+          this.invalidateExecution();
+          this.runLifecycle({ kind: "resync" });
+        });
         break;
+      case "execution_selection": {
+        const current = this.selectedExecution.peek();
+        if (current?.number === f.selection) this.selectedExecution.value = { threadId: current.threadId, number: current.number, owned: f.owned };
+        break;
+      }
+      case "execution": {
+        const current = this.selectedExecution.peek();
+        if (current?.number === f.selection && current.owned && (!f.execution || f.execution.thread_id === current.threadId)) {
+          this.selectedExecution.value = { ...current, execution: f.execution ?? undefined };
+        }
+        break;
+      }
       case "changed": {
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
@@ -1285,6 +1325,7 @@ export class ShellboyData {
         break;
       case "closed":
         batch(() => {
+          this.invalidateExecution(true);
           this.session.value = next.state;
           this.reads.clear();
           this.markSessionStale();

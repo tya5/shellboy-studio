@@ -124,16 +124,27 @@ export type RescueState = {
 export type ClientFrame =
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string; selected_instance?: string }
   | { t: "watch"; thread_ids: string[]; list: boolean }
+  | { t: "execution_select"; selection: number; thread_id: string | null }
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
 
 export type PathBrowse = "available" | "remote_owner" | "rescue_session";
+
+export type ThreadExecution = {
+  thread_id: string;
+  run_id: string | null;
+  turn_id: string | null;
+  recovering: boolean;
+  recovery_reason?: string;
+};
 
 export type ServerFrame =
   | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
+  | { t: "execution_selection"; selection: number; owned: boolean }
+  | { t: "execution"; selection: number; execution: ThreadExecution | null }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
   | { t: "shell_output"; thread_id: string; execution_id: string; seq: number; output_at: string }
   | { t: "shell_placement"; thread_id: string; execution_id: string; seq: number }
@@ -223,6 +234,18 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "changed":
       if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
+    case "execution_selection":
+      if (!Number.isSafeInteger(v.selection) || typeof v.owned !== "boolean") return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    case "execution": {
+      const e = v.execution;
+      if (!Number.isSafeInteger(v.selection) || (e !== null && (!isObject(e)
+        || typeof e.thread_id !== "string" || !e.thread_id || typeof e.recovering !== "boolean"
+        || (e.run_id !== null && typeof e.run_id !== "string")
+        || (e.turn_id !== null && typeof e.turn_id !== "string")
+        || (e.recovery_reason !== undefined && typeof e.recovery_reason !== "string")))) return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    }
     case "live":
       if (
         typeof v.thread_id !== "string" ||

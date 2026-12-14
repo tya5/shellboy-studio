@@ -49,8 +49,9 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
-    /// Keyed adoption shares the terminal bound but does not depend on row coverage.
     pub execution_selection: Option<(u64, bool)>,
+    pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
+    /// Keyed adoption shares the terminal bound but does not depend on row coverage.
     pub history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
@@ -264,6 +265,7 @@ impl Hub {
             && let Some(session) = inner.sessions.get_mut(&previous.session)
         {
             session.pending.execution_selection = Some((previous.selection, false));
+            session.pending.execution = None;
             session.wake.notify_one();
         }
         if let Some(demand) = &next
@@ -274,6 +276,20 @@ impl Hub {
         }
         self.execution_demand.send_replace(next);
         Ok(())
+    }
+
+    pub(crate) fn publish_execution(
+        &self,
+        demand: &ExecutionDemand,
+        execution: Option<shellboy_protocol::event_reply::ThreadExecution>,
+    ) {
+        let mut inner = self.lock();
+        if self.execution_demand.borrow().as_ref() == Some(demand)
+            && let Some(session) = inner.sessions.get_mut(&demand.session)
+        {
+            session.pending.execution = Some((demand.selection, execution));
+            session.wake.notify_one();
+        }
     }
 
     pub fn history_demand(&self) -> tokio::sync::watch::Receiver<Vec<String>> {
@@ -635,6 +651,8 @@ impl Hub {
                 summary: None,
                 active: None,
                 active_unchanged: false,
+                history_revision: None,
+                history_coverage_lost: false,
                 history: Some(body.clone()),
             })
             .ok()?;

@@ -80,6 +80,7 @@ async fn issuer<O: Owner>(
             change_cursor: request.cursor,
             thread_ids: Vec::new(),
             timeout_ms: WAIT_MS,
+            history_display: false,
             history_thread_ids: Vec::new(),
             execution_thread_id: None,
             named_request_recipient: None,

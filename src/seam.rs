@@ -36,6 +36,7 @@ pub fn events_args(change_cursor: Option<String>, timeout_ms: u64) -> EventsWait
         thread_ids: Vec::new(),
         timeout_ms,
         include_output: true,
+        history_display: false,
         history_thread_ids: Vec::new(),
         execution_thread_id: None,
         named_request_recipient: None,

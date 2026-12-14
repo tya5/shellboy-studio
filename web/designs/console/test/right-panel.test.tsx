@@ -751,6 +751,45 @@ describe('right panel purpose',()=>{
  });
 
 
+ it('uses the selected execution for Inspector Stop and falls back when another tab takes it', async () => {
+  const f = await setupExposedPanelWithCapabilities(['history.window', 'events.thread_execution']);
+  const text = f.model.t.value;
+  const menu = () => f.host.querySelector<HTMLButtonElement>(`#panel-page-work [aria-label="${text('activity.runningActions')}"]`);
+  const publish = (selection: number, runId: string | null) => f.t.push({t:'execution',selection,execution:{
+    thread_id:'lead',run_id:runId,turn_id:runId ? 'live-turn' : null,recovering:false,
+  }});
+  try {
+   const select = f.t.sent.find(frame => frame.t === 'execution_select' && frame.thread_id === 'lead');
+   if (!select || select.t !== 'execution_select') throw new Error('missing selected demand');
+   await signalArrival(() => f.model.details.value?.run_id === 'run-1' ? true : undefined).promise;
+   expect(menu()).toBeNull();
+   const detailReads = f.t.calls('thread.get').length;
+   act(() => publish(select.selection, 'wait-run'));
+   await observePublication(f.host, () => menu() !== null);
+   expect(f.model.selectedTurn.value).toBe('live-turn');
+   expect(f.t.calls('thread.get')).toHaveLength(detailReads);
+   await interact(() => menu()!.click());
+   await interact(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find(item => item.textContent === text('action.stopEverythingConfirm'))!.click());
+   const stop = f.t.request('run.stop', request => (request.args as {run_id:string}).run_id === 'wait-run');
+   await interact(() => [...f.host.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')]
+      .find(button => button.textContent === text('action.stopEverything'))!.click());
+   act(() => f.t.ownerError((f.t.calls('run.stop').at(-1))!.id,'run_not_running','Settled'));
+   expect((await stop).args).toMatchObject({run_id:'wait-run'});
+   act(() => publish(select.selection, null));
+   await observePublication(f.host, () => menu() === null);
+   expect(f.model.selectedTurn.value).toBeNull();
+   act(() => f.t.push({t:'execution_selection', selection:select.selection, owned:false}));
+   await observePublication(f.host, () => menu() !== null);
+   expect(f.model.details.value?.run_id).toBe('run-1');
+   act(() => f.model.openThread('lead'));
+   const renewed = f.t.sent.filter(frame => frame.t === 'execution_select').at(-1);
+   expect(renewed).toMatchObject({thread_id:'lead',selection:select.selection + 1});
+   act(() => publish(select.selection, 'retired-run'));
+   expect(f.model.selectedTurn.value).toBeUndefined();
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('captures the Run ID and opener through Activity confirmation when thread details change', async () => {
   const f=await setup();
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
