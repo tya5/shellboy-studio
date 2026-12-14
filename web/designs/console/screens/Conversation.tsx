@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
 import { defaultConsoleLayout, type InspectorTabPart } from "../layout";
 import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-display-plan";
@@ -1100,7 +1101,7 @@ function acceptedCount(n: number, complete: boolean): Count | undefined {
 }
 
 function tabCount(count?: Count) {
-  return count?.n ? count.kind === "exact" ? count.n : `${count.n}+` as const : undefined;
+  return count && countFact(count.n, count.kind === "exact");
 }
 
 function RightPanel({ model, context, layout, layoutContext, panelCollapsed = false, phone, destination, clearDestination, onSheetActiveLabel, onChangeOwner, jumpQueued, disclosure }: { context: ThreadContext; layout: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; jumpQueued(id: string): void; disclosure?: { kind: "info" | "settings"; key: number }; model: AppModel; panelCollapsed?: boolean; phone?: boolean; onSheetActiveLabel?: (label: string | undefined) => void; destination?: SettingsDestination | undefined; clearDestination: () => void; onChangeOwner?: (field: RoutedThreadSetting) => void }) {

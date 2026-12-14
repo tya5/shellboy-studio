@@ -12,39 +12,27 @@ const classOwners = new Map([
   ['count', 'system/components/StableValue/index.tsx'],
   ['panel-tab-count', 'system/components/PanelTabs/index.tsx'],
 ]);
-const numericOwners = new Set([...classOwners.values()]);
+const stableValue = 'system/components/StableValue/index.tsx';
+const formatOwners = new Set([stableValue, ...['PanelTabs', 'NavItem', 'FilterMenu', 'ThreadItem'].map(name => `system/components/${name}/index.tsx`)]);
 
 export function countSlotProblems(program, file, path) {
   const checker = program.getTypeChecker();
   const issues = [];
   const reject = node => issues.push(`${path}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: render counts through a shared component slot`);
-  function rawCount(node, seen = new Set()) {
-    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) return rawCount(node.expression, seen);
-    if (ts.isConditionalExpression(node)) return rawCount(node.whenTrue, seen) || rawCount(node.whenFalse, seen);
-    if (ts.isTemplateExpression(node)) return node.templateSpans.some(span => rawCount(span.expression, seen));
-    if (ts.isBinaryExpression(node)) return rawCount(node.right, seen) || (node.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken && rawCount(node.left, seen));
-    if (ts.isPropertyAccessExpression(node)) {
-      const shape = checker.getNonNullableType(checker.getTypeAtLocation(node.expression));
-      if (node.name.text === 'count' && checker.getPropertyOfType(shape, 'exact')) return true;
-    }
-    if (ts.isCallExpression(node)) {
-      let symbol = checker.getSymbolAtLocation(node.expression);
-      if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
-      if (symbol?.declarations?.some(decl => decl.getSourceFile().fileName.endsWith('/ui-core/src/format.ts') && symbol.name === 'formatCount')) return true;
-      return node.arguments.some(arg => rawCount(arg, seen));
-    }
-    if (ts.isIdentifier(node)) {
-      const declaration = checker.getSymbolAtLocation(node)?.valueDeclaration;
-      if (!declaration || seen.has(declaration)) return false;
-      seen.add(declaration);
-      if (ts.isVariableDeclaration(declaration) && declaration.initializer) return rawCount(declaration.initializer, seen);
-      if (ts.isBindingElement(declaration) && ts.isObjectBindingPattern(declaration.parent)) {
-        const name = declaration.propertyName ?? declaration.name;
-        const shape = checker.getNonNullableType(checker.getTypeAtLocation(declaration.parent));
-        return ts.isIdentifier(name) && name.text === 'count' && !!checker.getPropertyOfType(shape, 'exact');
-      }
-    }
-    return false;
+  function usesCountFormatter(node) {
+    let symbol = checker.getSymbolAtLocation(node);
+    if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    return ['fullCount', 'cappedBadgeCount'].includes(symbol?.name) && symbol.declarations?.some(declaration =>
+      declaration.getSourceFile().fileName.replaceAll('\\', '/').endsWith(`/${stableValue}`));
+  }
+  function isOpaqueFact(type) {
+    if (type.isUnionOrIntersection()) return type.types.some(isOpaqueFact);
+    return type.getProperties().some(property => property.declarations?.some(declaration => {
+      if (!declaration.name || !ts.isComputedPropertyName(declaration.name)) return false;
+      const key = checker.getSymbolAtLocation(declaration.name.expression);
+      return key?.name === 'countPayload' && key.declarations?.some(origin =>
+        origin.getSourceFile().fileName.replaceAll('\\', '/').endsWith(`/${stableValue}`));
+    }));
   }
   function visit(node) {
     if (ts.isJsxAttribute(node)) {
@@ -54,7 +42,9 @@ export function countSlotProblems(program, file, path) {
         if (node.initializer.text.split(/\s+/).some(token => classOwners.has(token) && classOwners.get(token) !== path)) reject(node);
       }
     }
-    if (!numericOwners.has(path) && ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent) && rawCount(node.expression)) reject(node);
+    if (ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent)
+      && isOpaqueFact(checker.getTypeAtLocation(node.expression))) reject(node);
+    if (!formatOwners.has(path) && ts.isIdentifier(node) && usesCountFormatter(node)) reject(node);
     ts.forEachChild(node, visit);
   }
   visit(file);

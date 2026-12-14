@@ -1,6 +1,6 @@
-import { CountBadge } from "../StableValue";
+import { CountBadge, fullCount, type CountFact } from "../StableValue";
 import { useShellExtent } from "../../shell-extent";
-import { formatNumber, isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
+import { isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";
 import { StatusMark } from "../StatusMark";
 import { ChildrenChip, type ChildrenChipProps } from "../ChildrenChip";
@@ -21,10 +21,10 @@ export function ThreadItemLoadingRows({ depth, rows }: { depth: number; rows: nu
   return <div aria-hidden="true">{Array.from({ length: rows }, (_, i) => <div key={i} class={`thread-loading-skeleton ${threadItemDepthClass(depth)}`}><LoadingCount rowPlaceholder /></div>)}</div>;
 }
 
-export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending: number; pendingExact?: boolean; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: JSX.MouseEventHandler<HTMLAnchorElement>; menu?: { label: string; entries: MenuEntry[] } }) {
+export function ThreadItem(props: { href: string; linkId?: string; shellLeading?: boolean; title: string; status: StatusKey | undefined; statusLabel: string; depth: number; treePosition?: { setsize: number; posinset: number }; group?: ComponentChildren; current: boolean; pending?: CountFact; lang?: Lang; childrenFold?: ChildrenChipProps; sidebar?: boolean; beforeLink?: ComponentChildren; unread?: boolean; age?: ComponentChildren; onSelect?: JSX.MouseEventHandler<HTMLAnchorElement>; menu?: { label: string; entries: MenuEntry[] } }) {
   const extent = useShellExtent<HTMLAnchorElement>("leading", props.shellLeading ?? false);
   const lang = props.lang ?? "en";
-  const pendingNumeral = props.pending > 0 ? `${formatNumber(props.pending, lang)}${props.pendingExact === false ? "+" : ""}` : undefined;
+  const pendingNumeral = fullCount(props.pending, lang);
   const linkLabel = pendingNumeral
     ? [props.title, props.status ? props.statusLabel : undefined, translator(lang)("sidebar.ownQuestions", { n: pendingNumeral })].filter(Boolean).join(lang === "ja" ? "、" : ", ")
     : undefined;
@@ -34,7 +34,7 @@ export function ThreadItem(props: { href: string; linkId?: string; shellLeading?
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault(); props.childrenFold.onToggle(event.key === "ArrowRight");
     }
-  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}<span class="thread-item-pending" aria-hidden="true"><CountBadge count={props.pendingExact === false && props.pending > 0 ? `${props.pending}+` : props.pending} /></span></a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ThreadListRow>;
+  }}>{props.status ? <StatusMark status={props.status} label={props.statusLabel} word={false} /> : null}{props.sidebar && props.unread ? <strong class="thread-item-name" data-icon-label={props.status ? "" : undefined} data-unread>{props.title}</strong> : <span class="thread-item-name" data-icon-label={props.status ? "" : undefined}>{props.title}</span>}<span class="thread-item-pending" aria-hidden="true"><CountBadge count={props.pending} /></span></a>{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}{props.age ? <span class="thread-item-age">{props.age}</span> : null}</ThreadListRow>;
   if (!props.treePosition) return link;
   return <div class="thread-tree-item" id={`${props.linkId}-item`} role="treeitem" tabIndex={-1} aria-labelledby={props.linkId}
     aria-level={props.depth + 1} aria-expanded={props.childrenFold?.open} aria-current={props.current ? "true" : undefined}

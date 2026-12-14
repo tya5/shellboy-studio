@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import { EnrolledInbox } from "./EnrolledInbox";
 import { useEffect, useLayoutEffect, useMemo } from "preact/hooks";
 import { errorMessage, statusLabel, type AppModel } from "../../../ui-core/src";
@@ -119,7 +120,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
     const summary = p.threadId ? titles.get(p.threadId)?.summary : undefined;
     const count = p.recipient === "human" ? summary?.awaiting_named_count : undefined;
     const title = threadTitle(p.threadId, p.sender) || t("inbox.titleUnavailable");
-    const pendingCount = count === undefined ? undefined : { count, exact: summary?.awaiting_named_count_exact !== false };
+    const pendingCount = count === undefined ? undefined : countFact(count, summary?.awaiting_named_count_exact !== false);
     return <QuestionItem key={p.id} title={title} count={pendingCount} age={ages.get(p.id)} question={p.question} current={p.id === current?.id} onClick={() => onIntent({ type: "pick", id: p.id })} />;
   };
   const directoryComplete = directory.complete === true;
@@ -136,7 +137,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         {!directory.loaded && directory.loading ? <p class="muted caption" role="status">{t("inbox.loadingRecipients")}</p> : null}
         {directory.error ? <p role="alert">{t(directory.loaded ? "inbox.refreshFailed" : "inbox.recipientsFailed")}</p> : null}
         {showHumanSection ? <div class="stack" role="region" aria-label={t("inbox.recipientYou")}>
-          <ListDivider label={t("inbox.recipientYou")} count={human?.pending} />
+          <ListDivider label={t("inbox.recipientYou")} count={human && countFact(human.pending.count, human.pending.exact)} />
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
@@ -144,7 +145,7 @@ export function InboxView({ view, onIntent }: { view: InboxViewState; onIntent(a
         </div> : null}
         {pending.error ? <p role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
-          <ListDivider label={row.name} count={row.pending} />
+          <ListDivider label={row.name} count={countFact(row.pending.count, row.pending.exact)} />
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}

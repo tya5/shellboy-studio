@@ -1,4 +1,4 @@
-import { cappedBadgeCount } from "../StableValue";
+import { cappedBadgeCount, fullCount, type CountFact } from "../StableValue";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
@@ -8,7 +8,7 @@ export interface PanelTabItem {
   readonly label: string;
   readonly heading?: string;
   readonly icon?: IconRole;
-  readonly count?: number | `${number}+`;
+  readonly count?: CountFact;
 }
 
 export function PanelTabs(props: {
@@ -48,7 +48,8 @@ export function PanelTabs(props: {
   const parts = (item: PanelTabItem) => {
     const icon = item.icon ? <Icon role={item.icon} size="small" /> : null;
     const label = <span class="panel-tab-label" data-icon-label={props.rail ? undefined : ""}>{item.label}</span>;
-    if (props.rail) return <>{icon}{label}{item.count ? <span class="panel-tab-count">{item.count}</span> : null}</>;
+    const full = fullCount(item.count);
+    if (props.rail) return <>{icon}{label}{full ? <span class="panel-tab-count">{full}</span> : null}</>;
     const count = cappedBadgeCount(item.count);
     const badge = (overlay = false) => count && <span class={`panel-tab-count${overlay ? " panel-tab-overlay" : ""}`} data-single={count.length === 1}>{count}</span>;
     return <><span class="panel-tab-icon">{icon}{badge(true)}</span>{label}<span class="panel-tab-count-slot">{badge()}</span></>;
@@ -70,7 +71,8 @@ export function PanelTabs(props: {
     if (next >= 0) { event.preventDefault(); tabs[next]?.focus(); if (!props.rail) props.onSelect(props.items[next]!.id); }
   }}>
     {props.items.map(item => {
-      const tab = <button type="button" class="panel-tab" role="tab" aria-selected={props.selected === item.id} aria-controls={`panel-page-${item.id}`} id={`panel-tab-${item.id}`} aria-label={item.count ? `${item.heading ?? item.label} ${item.count}` : item.heading ?? item.label} data-panel-tab={item.id} aria-describedby={props.rail ? `panel-tip-${item.id}` : undefined} onFocus={() => { if (props.rail) setRailFocus(item.id); }} tabIndex={(props.rail ? railFocus ?? props.selected : props.selected) === item.id ? 0 : -1} key={item.id} onClick={() => props.onSelect(item.id)}>
+      const full = fullCount(item.count);
+      const tab = <button type="button" class="panel-tab" role="tab" aria-selected={props.selected === item.id} aria-controls={`panel-page-${item.id}`} id={`panel-tab-${item.id}`} aria-label={full ? `${item.heading ?? item.label} ${full}` : item.heading ?? item.label} data-panel-tab={item.id} aria-describedby={props.rail ? `panel-tip-${item.id}` : undefined} onFocus={() => { if (props.rail) setRailFocus(item.id); }} tabIndex={(props.rail ? railFocus ?? props.selected : props.selected) === item.id ? 0 : -1} key={item.id} onClick={() => props.onSelect(item.id)}>
       {parts(item)}
       {props.rail && <span id={`panel-tip-${item.id}`} class="panel-tab-tip" role="tooltip">{item.heading ?? item.label}</span>}
     </button>;

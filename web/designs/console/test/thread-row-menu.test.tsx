@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 import { ThreadActionScope } from "../../../data/src/thread-action-scope";
 import { ThreadActions } from "../../../ui-core/src/branching";
 // @vitest-environment happy-dom
@@ -52,7 +53,7 @@ function expectVisibleMenu() {
   expect(popover!.querySelector('[role="menuitem"]')?.textContent).toBe("Archive");
 }
 function treeRow(title: string, current = false) {
-  return <ThreadItem href="#" title={title} status={undefined} statusLabel="" depth={0} current={current} pending={0} menu={rowMenu} />;
+  return <ThreadItem href="#" title={title} status={undefined} statusLabel="" depth={0} current={current} menu={rowMenu} />;
 }
 function selectRow(title: string, checked = false) {
   return <SelectRow title={title} href="#" status={null} depth={0} checked={checked} checkLabel="select" onToggle={() => {}} menu={rowMenu} />;
@@ -140,7 +141,7 @@ describe("Thread row menu and delete", () => {
     const select = vi.fn();
     try {
       act(() => render(<ThreadItem href="#/conversation/t1" title="One" status={undefined} statusLabel=""
-        depth={0} current={false} pending={0} sidebar onSelect={select} menu={rowMenu} />, host));
+        depth={0} current={false} sidebar onSelect={select} menu={rowMenu} />, host));
       const row = host.querySelector("[data-sidebar-row]")!;
       const link = row.querySelector("a")!;
       const trigger = row.querySelector<HTMLButtonElement>("button[aria-haspopup=menu]")!;
@@ -159,7 +160,7 @@ describe("Thread row menu and delete", () => {
     document.body.append(host);
     try {
       act(() => render(<ThreadItem href="#/conversation/child" linkId="thread-link-sidebar-child"
-        title="A long nested thread title" status="running" statusLabel="Running" depth={2} current pending={3} sidebar menu={rowMenu} />, host));
+        title="A long nested thread title" status="running" statusLabel="Running" depth={2} current pending={countFact(3)} sidebar menu={rowMenu} />, host));
       const row = host.querySelector<HTMLElement>("[data-thread-row]")!;
       const link = row.querySelector<HTMLAnchorElement>("a")!;
       expect(row.classList.contains("thread-item-depth-2")).toBe(true);

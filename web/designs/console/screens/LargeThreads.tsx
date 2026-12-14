@@ -151,7 +151,7 @@ export function LargeThreadsView({ t, snapshot, onBack, focusReturn, blocked, ex
       }}>{t("largeThreads.review")}</Button>
     </div>;
     return <CommittedFocusScope.Provider value={focusReturn}><div ref={detail}>
-      <PageHeader title={target.title || target.thread_id} metadata={{ value: badge(target) }} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
+      <PageHeader title={target.title || target.thread_id} metadata={{ kind: "status", value: badge(target) }} description={size ? t("largeThreads.history", { amount: formatBytes(size.history) }) : t("largeThreads.unmeasured")}
         actions={back(() => setTarget(undefined), t("largeThreads.backList"))} />
       {snapshot.error && <Notice tone="bad">{snapshot.error}</Notice>}
       {reviewAction("trim", t("thread.trim"), t("largeThreads.trimNote"))}

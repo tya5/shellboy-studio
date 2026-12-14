@@ -89,7 +89,7 @@ function useInstructionList({ model, instance, thread, focus, rows, loading = fa
       ] : []),
     ];
     return { family: 'list', id, settingId: id, title: name, mark: { kind: 'icon', icon: 'work.command' },
-      value: thread ? { kind: 'instruction-state', state: row.enabled ? row.applied ? 'applied' : 'next-reply' : row.applied ? 'previously-applied' : 'off' } : undefined,
+      valuePlacement: "secondary", value: thread ? { kind: 'instruction-state', state: row.enabled ? row.applied ? 'applied' : 'next-reply' : row.applied ? 'previously-applied' : 'off' } : undefined,
       line2: { left: row.source.kind === 'file' ? { kind: 'path', path: row.source.path } : { kind: 'scope', name: scope } },
       target: { kind: 'open', open: opener => open('preview', opener) },
       control: external ? undefined : { kind: 'switch', label: name, on: row.enabled, disabled: !!reason, disabledReason: reason,

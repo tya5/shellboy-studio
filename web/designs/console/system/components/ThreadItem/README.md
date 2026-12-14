@@ -71,3 +71,5 @@ so ordinary activation can switch owners; modified clicks retain link semantics.
 Unread remains bold text, not a badge. A fixed trailing lane holds the published pending count; an empty value never changes the age, child fold, or menu position.
 
 Compact count badges show `9+` for ten or more rather than clipping digits.
+
+The opaque pending CountFact preserves the full localized own-question count in the row name. Its compact badge is capped at 9+ independently of the bold unread marker.

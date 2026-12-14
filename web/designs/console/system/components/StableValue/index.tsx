@@ -5,20 +5,38 @@ export function StableValue({ kind, value, className }: { kind: "status" | "elap
   return <span data-stable-value={kind} class={className} title={typeof value === "string" ? value : undefined}>{value}</span>;
 }
 
-/** Compact badges keep exact single digits and lower bounds; larger totals use 9+. */
-export function cappedBadgeCount(count: number | `${number}+` | undefined): string | undefined {
-  return count ? Number.parseInt(String(count), 10) >= 10 ? "9+" : String(count) : undefined;
+const countPayload = Symbol("count payload");
+export type CountFact = { readonly [countPayload]: { readonly count: number; readonly exact: boolean } };
+
+export function countFact(count: number, exact = true): CountFact {
+  return { [countPayload]: { count, exact } };
 }
 
-export function CountBadge({ count, className = "count" }: { count: number | `${number}+` | undefined; className?: string }) {
+/** Only shared renderers may turn a count fact into display text. */
+export function fullCount(fact: CountFact | undefined, locale?: string, positiveOnly = true): string | undefined {
+  if (!fact) return undefined;
+  const { count, exact } = fact[countPayload];
+  if (positiveOnly && !count) return undefined;
+  return `${locale ? count.toLocaleString(locale) : count}${exact ? "" : "+"}`;
+}
+
+export function cappedBadgeCount(fact: CountFact | undefined): string | undefined {
+  return fact && fact[countPayload].count >= 10 ? "9+" : fullCount(fact);
+}
+
+export function CountBadge({ count, className = "count" }: { count?: CountFact; className?: string }) {
   const text = cappedBadgeCount(count);
-  return text ? <span class={className} data-count-badge="" title={String(count)}>{text}</span> : null;
+  return text ? <span class={className} data-count-badge="" title={fullCount(count)}>{text}</span> : null;
 }
 
-export type CountFact = { readonly count: number; readonly exact: boolean };
+const compactOptions = { notation: "compact", maximumFractionDigits: 1, roundingMode: "floor" } as const;
 
-export function CountValue({ fact, className, locale, caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
-  const numeral = fact && `${locale ? fact.count.toLocaleString(locale) : fact.count}${fact.exact ? "" : "+"}`;
+export function CountValue({ fact, className, locale = "en", caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
+  const raw = fact?.[countPayload];
+  const full = fullCount(fact, locale, false);
+  const numeral = raw && raw.count >= 1_000 ? `${raw.count.toLocaleString(locale, compactOptions)}${raw.exact ? "" : "+"}` : full;
   const text = numeral === undefined ? undefined : caption?.(numeral) ?? numeral;
-  return <span class={className} data-stable-value="count" title={text}>{text}</span>;
+  const description = full === undefined ? undefined : caption?.(full) ?? full;
+  return <span class={className} data-stable-value="count" title={description}
+    role={description === text ? undefined : "img"} aria-label={description === text ? undefined : description}>{text}</span>;
 }

@@ -12,6 +12,6 @@
 
 .children-chip-spinner,.children-chip-spinner .mark{display:inline-flex;place-content:center;inline-size:var(--size-chip-icon);block-size:var(--size-chip-icon)}
 
-.children-chip-fact{display:grid;grid-template-columns:var(--size-chip-icon) var(--size-stable-count);align-items:center;flex:none}
+.children-chip-fact{display:grid;grid-template-columns:var(--size-chip-icon) var(--size-stable-numeral);align-items:center;flex:none}
 .children-chip-fact > [data-stable-value]{grid-column:2;grid-row:1}
 .children-chip-fact > .st{grid-column:1;grid-row:1}

@@ -73,15 +73,20 @@ try {
       }
       const baseline = await evaluate('otherSlots()');
       assert.deepEqual(baseline.badges, { nav: null, thread: null, filter: null });
-      for (const [value, longStatus, badgeText] of [[1, false, '1'], ['2+', false, '2+'], [99, false, '9+'], ['999+', false, '9+'], ['999+', true, '9+']]) {
-        const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus})`);
+      for (const locale of ["en", "ja"]) for (const [value, longStatus, badgeText] of [[1, false, '1'], ['2+', false, '2+'], [99, false, '9+'], ['999+', false, '9+'], ['999+', true, '9+'], [`${Number.MAX_SAFE_INTEGER}+`, true, '9+']]) {
+        const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus},${JSON.stringify(locale)})`);
         for (const [component, expected] of Object.entries(baseline.boxes)) assert.deepEqual(state.boxes[component], expected, `${name} ${component} ${value} (${longStatus}) moved sibling boxes`);
         for (const [component, count] of Object.entries(state.badges)) {
           assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
           assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
         }
         assert(state.counts.length > 0);
-        for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${count.text} clips count text`);
+        for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
+        if (value === `${Number.MAX_SAFE_INTEGER}+`) {
+          const full = `${Number.MAX_SAFE_INTEGER.toLocaleString(locale)}+`;
+          const localized = locale === 'ja' ? '9007.1兆+' : '9007.1T+';
+          assert(state.counts.some(count => count.full === full && count.text === localized), `${name} ${locale} did not show the compact maximum and full fact`);
+        }
       }
     }
     if (out) {

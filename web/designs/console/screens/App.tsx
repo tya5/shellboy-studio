@@ -42,7 +42,7 @@ import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
 import { useSidebarThreadSelection } from "../system/components/SidebarThreadSelection";
-import { formatCount, formatNumber } from "../../../ui-core/src";
+import { countFact, type CountFact } from "../system/components/StableValue";
 import { ReleaseNotice } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
@@ -265,9 +265,10 @@ function AppSurface({ context }: { context: DesignContext }) {
     }, SEARCH_DEBOUNCE_MS);
   }, [scheduler, model, query, filters, route.view]);
 
-  const nav = (view: ViewName, role: IconRole, count?: number | `${number}+`) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view, ...(count !== undefined ? { count } : {}) });
+  const nav = (view: ViewName, role: IconRole, count?: CountFact) => ({ key: view, href: formatRoute({ view }), role, label: t(`view.${view}`), current: route.view === view, ...(count !== undefined ? { count } : {}) });
   const conversationNav = nav("conversation", "nav.conversation");
-  const inboxNav = nav("inbox", "nav.inbox", formatCount(model.pendingCount.value));
+  const pending = model.pendingCount.value;
+  const inboxNav = nav("inbox", "nav.inbox", countFact(pending.count, pending.exact));
   const moreItems = ([["apps", "nav.apps"], ["branches", "nav.branches"], ["analytics", "nav.analytics"], ["settings", "nav.settings"]] as const).map(([view, role]) => nav(view, role));
 
   const list = model.data.threadList.value;
@@ -415,7 +416,7 @@ function AppSurface({ context }: { context: DesignContext }) {
       <AppSidebarTools>
         <div class="side-controls">
           <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
-          <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={activeFilters.length} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
+          <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={countFact(activeFilters.length)} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
           <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
         </div>
         <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
@@ -439,7 +440,6 @@ function AppSurface({ context }: { context: DesignContext }) {
             const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
             const open = group.open;
             const pages = group.key === "archive" ? archive : list;
-            const count = pages.loaded ? t("org.bandCount", { n: `${formatNumber(group.count, model.lang.value)}${group.partial ? "+" : ""}` }) : "";
             const roots = group.roots;
             const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren, firstLoading: boolean) => {
               const { occurrence } = node;
@@ -453,7 +453,7 @@ function AppSurface({ context }: { context: DesignContext }) {
                 menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
                   (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, live.parent_thread_id, opener) } : {}) })] }} />;
             };
-            return <AppSidebarBand key={group.key} label={label} count={count} countFact={pages.loaded ? { count: group.count, exact: !group.partial } : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
+            return <AppSidebarBand key={group.key} label={label} count={pages.loaded ? countFact(group.count, !group.partial) : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
               onFold={add => setFold("sidebarClosedBands", group.key, add)}
               rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
               continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">

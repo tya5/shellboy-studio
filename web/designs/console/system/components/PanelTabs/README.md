@@ -57,3 +57,5 @@ is a reference for an icon overlay; the exact Studio placement and format
 are the established contract above.
 
 The compact badge formatter is shared with other capped badges; the rail keeps its full count.
+
+Callers pass an opaque CountFact. The tab owns the full accessible count, the capped horizontal overlay, and the unchanged rail format.

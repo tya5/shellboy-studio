@@ -192,7 +192,6 @@ describe("approved list section and status rules", () => {
     expect(source).toContain('class="tgroup-toggle"');
     expect(source).toContain("onSelect(e.currentTarget.checked)");
     expect(source).not.toContain("labelContent");
-    expect(source).toContain("count?: CountFact");
     expect(source).toContain("aria-busy={countLoading || undefined}");
     const select = componentStyleFiles["../system/components/SelectRow/style.css"] ?? "";
     expect(select).toContain(".srow-status{flex:none;display:inline-grid;place-items:center;width:var(--size-icon)}");

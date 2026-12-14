@@ -20,3 +20,5 @@ Use Property rows for a named full value or editor: the label and value share a 
 
 Use the compact icon heading action for one owner-scoped control in a narrow section, following [shadcn/ui SidebarGroupAction](https://ui.shadcn.com/docs/components/sidebar). The trailing action reserves its own column and only the title ellipsizes. Give the action an accessible name; publish availability through the typed `state` slot, never by appending a separator and status to the title. Use the existing `scope` line-two fact for single-line owner metadata, not for controls.
 Heading counts always use a reserved `CountValue` lane. In typed list rows, the trailing value/chevron column and line-two right value use stable widths. Do not join a changing count to a title.
+
+Use valuePlacement: "secondary" when a list row always owns a secondary status lane. Declare it even before the status has arrived; the lane stays one line and preserves the full caption as a tooltip.

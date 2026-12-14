@@ -1,3 +1,4 @@
+import { countFact } from "../system/components/StableValue";
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { useReducer, useRef, useState } from "preact/hooks";
@@ -13,7 +14,7 @@ import { ThreadItem } from "../system/components/ThreadItem";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 
 const t = translator("en");
-const row = (title: string) => <ThreadItem title={title} href="#/conversation/lead" status={undefined} statusLabel="" depth={0} current={false} pending={0} sidebar />;
+const row = (title: string) => <ThreadItem title={title} href="#/conversation/lead" status={undefined} statusLabel="" depth={0} current={false} sidebar />;
 
 it("opens the phone drawer and returns focus to its opener on Close", () => {
   function Frame() {
@@ -112,8 +113,8 @@ it("renders the approved section disclosure and emits the exact fold without cha
   const folds: [string, boolean][] = [];
   function draw(open: boolean) {
     act(() => render(<div class="side-list">
-      <AppSidebarBand label="All" count="2" loading={false} open={open} t={t} onFold={add => folds.push(["all", add])} rows={<>{row("Lead")}{row("Other")}</>} />
-      <AppSidebarBand label="Pinned" count="1" loading={false} open t={t} onFold={add => folds.push(["pins", add])} rows={row("Other")} />
+      <AppSidebarBand label="All" count={countFact(2)} loading={false} open={open} t={t} onFold={add => folds.push(["all", add])} rows={<>{row("Lead")}{row("Other")}</>} />
+      <AppSidebarBand label="Pinned" count={countFact(1)} loading={false} open t={t} onFold={add => folds.push(["pins", add])} rows={row("Other")} />
     </div>, host));
   }
   try {
@@ -146,7 +147,7 @@ it("renders a busy band and skeletons from initial Index loading facts", () => {
   const host = document.createElement("div");
   try {
     act(() => render(<div class="side-list">
-      <AppSidebarBand label="All" count="" loading open t={t} onFold={() => {}} />
+      <AppSidebarBand label="All" loading open t={t} onFold={() => {}} />
       <AppSidebarListStatus loading empty={false} filtered={false} t={t} />
     </div>, host));
     const toggle = host.querySelector(".tgroup .tgroup-toggle")!;
