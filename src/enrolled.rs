@@ -141,6 +141,18 @@ pub(crate) fn routes<O: Owner>(
             post(changes::handle::<O>).layer(DefaultBodyLimit::max(4096)),
         );
     }
+    if enrolled.upstream.is_some() {
+        router = router.route(
+            changes::NAMED_RELAY_PATH,
+            post(changes::handle_named_relay::<O>).layer(DefaultBodyLimit::max(16 * 1024)),
+        );
+    }
+    if enrolled.issuer.is_some() {
+        router = router.route(
+            changes::NAMED_PATH,
+            post(changes::handle_named::<O>).layer(DefaultBodyLimit::max(16 * 1024)),
+        );
+    }
     answer::routes(router, enrolled)
 }
 

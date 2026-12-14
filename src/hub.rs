@@ -40,6 +40,7 @@ impl PartialEq for HistoryBody {
 /// What a session has not been told yet.
 #[derive(Debug, Default, PartialEq)]
 pub struct Pending {
+    pub(crate) named: Option<crate::envelope::NamedOffer>,
     pub owner: Option<OwnerEvent>,
     pub locations: bool,
     pub resync: bool,
@@ -142,6 +143,7 @@ pub(crate) struct ExecutionDemand {
 }
 
 struct Session {
+    named: Option<crate::envelope::NamedWatch>,
     watch: HashSet<String>,
     list: bool,
     pending: Pending,
@@ -183,6 +185,7 @@ pub struct Hub {
     inner: Mutex<Inner>,
     execution_demand: tokio::sync::watch::Sender<Option<ExecutionDemand>>,
     history_demand: tokio::sync::watch::Sender<Vec<String>>,
+    named_demand: tokio::sync::watch::Sender<()>,
     startup_stage: tokio::sync::watch::Sender<(
         Option<shellboy::shared::startup::StartupStage>,
         Option<serde_json::Value>,
@@ -199,7 +202,13 @@ pub struct SessionGuard {
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         let mut inner = self.hub.lock();
-        inner.sessions.remove(&self.id);
+        if inner
+            .sessions
+            .remove(&self.id)
+            .is_some_and(|session| session.named.is_some())
+        {
+            self.hub.named_demand.send_replace(());
+        }
         self.hub.execution_demand.send_if_modified(|current| {
             if current
                 .as_ref()
@@ -221,6 +230,7 @@ impl Hub {
             startup_stage: tokio::sync::watch::channel((None, None)).0,
             history_demand: tokio::sync::watch::channel(Vec::new()).0,
             execution_demand: tokio::sync::watch::channel(None).0,
+            named_demand: tokio::sync::watch::channel(()).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
@@ -331,6 +341,7 @@ impl Hub {
         inner.sessions.insert(
             id,
             Session {
+                named: None,
                 watch: HashSet::new(),
                 list: false,
                 pending: Pending::default(),
@@ -395,7 +406,22 @@ impl Hub {
         guard: &SessionGuard,
         thread_ids: Vec<String>,
         list: bool,
+        named: Option<crate::envelope::NamedWatch>,
     ) -> Result<(), String> {
+        let token_ok = |token: &str| !token.is_empty() && token.len() <= 1024;
+        if named
+            .as_ref()
+            .and_then(|watch| watch.fence.as_ref())
+            .is_some_and(|fence| {
+                !token_ok(&fence.page_cursor)
+                    || fence
+                        .unit_cursor
+                        .as_deref()
+                        .is_some_and(|token| !token_ok(token))
+            })
+        {
+            return Err("invalid named-request fence".into());
+        }
         if thread_ids.len() > MAX_WATCH {
             return Err(format!("at most {MAX_WATCH} thread_ids can be watched"));
         }
@@ -408,6 +434,19 @@ impl Hub {
         let mut inner = self.lock();
         let Inner { sessions, live, .. } = &mut *inner;
         if let Some(session) = sessions.get_mut(&guard.id) {
+            let changed = session.named.is_some() != named.is_some()
+                || session
+                    .named
+                    .as_ref()
+                    .and_then(|watch| watch.fence.as_ref())
+                    != named.as_ref().and_then(|watch| watch.fence.as_ref());
+            if changed {
+                if named.is_none() {
+                    session.pending.named = None;
+                }
+                session.named = named;
+                self.named_demand.send_replace(());
+            }
             session.watch = thread_ids.into_iter().collect();
             let list_continues = session.list && list;
             session.list = list;
@@ -447,6 +486,88 @@ impl Hub {
         }
         self.update_history_demand(&inner);
         Ok(())
+    }
+
+    pub(crate) fn named_watch_changed(&self) -> tokio::sync::watch::Receiver<()> {
+        self.named_demand.subscribe()
+    }
+
+    pub(crate) fn named_watch(
+        &self,
+        after: u64,
+    ) -> (
+        bool,
+        Option<(u64, shellboy_protocol::command_args::NamedRequestFence)>,
+    ) {
+        let inner = self.lock();
+        let mut enabled = false;
+        let mut next = None;
+        let mut first = None;
+        for (&id, session) in &inner.sessions {
+            let Some(watch) = &session.named else {
+                continue;
+            };
+            enabled = true;
+            let Some(fence) = &watch.fence else { continue };
+            if first.as_ref().is_none_or(|(prior, _)| id < *prior) {
+                first = Some((id, fence));
+            }
+            if id > after && next.as_ref().is_none_or(|(prior, _)| id < *prior) {
+                next = Some((id, fence));
+            }
+        }
+        (
+            enabled,
+            next.or(first).map(|(id, fence)| (id, fence.clone())),
+        )
+    }
+
+    pub(crate) fn publish_named(
+        &self,
+        selected: Option<(u64, shellboy_protocol::command_args::NamedRequestFence)>,
+        result: &shellboy_protocol::event_reply::EventsWaitResult,
+        reset: bool,
+    ) {
+        let mut inner = self.lock();
+        for (&id, session) in &mut inner.sessions {
+            let Some(watch) = &mut session.named else {
+                continue;
+            };
+            let request = selected
+                .as_ref()
+                .filter(|(selected, fence)| *selected == id && watch.fence.as_ref() == Some(fence))
+                .map(|(_, fence)| fence.clone());
+            if !reset && request.is_none() && result.named_request_changes.is_none() {
+                continue;
+            }
+            let fence = request.as_ref().and(result.named_request_fence.clone());
+            // A slow tab gets a gap, not a queue of unconsumed units.
+            let lost = reset || session.pending.named.is_some();
+            if lost
+                || fence.as_ref().is_some_and(|result| {
+                    result.coverage
+                        != shellboy_protocol::event_reply::NamedFenceCoverage::NotReached
+                })
+            {
+                watch.fence = None;
+            }
+            session.pending.named = Some(crate::envelope::NamedOffer {
+                request,
+                fence: if lost { None } else { fence },
+                unit_cursor: if lost {
+                    None
+                } else {
+                    result.named_request_unit_cursor.clone()
+                },
+                changes: if lost {
+                    None
+                } else {
+                    result.named_request_changes.clone()
+                },
+                reset: lost,
+            });
+            session.wake.notify_one();
+        }
     }
 
     fn supersede_with_resync(session: &mut Session) {
@@ -957,8 +1078,8 @@ mod tests {
         let hub = Hub::new();
         let (a, _) = hub.register().unwrap();
         let (b, _) = hub.register().unwrap();
-        hub.watch(&a, vec!["t1".into()], false).unwrap();
-        hub.watch(&b, vec![], true).unwrap();
+        hub.watch(&a, vec!["t1".into()], false, None).unwrap();
+        hub.watch(&b, vec![], true, None).unwrap();
         for _ in 0..1000 {
             hub.hint(["t1", "t2"]);
         }
@@ -976,7 +1097,7 @@ mod tests {
     fn list_watchers_receive_changed_ids_even_when_thread_is_unwatched() {
         let hub = Hub::new();
         let (list_tab, _) = hub.register().unwrap();
-        hub.watch(&list_tab, vec![], true).unwrap();
+        hub.watch(&list_tab, vec![], true, None).unwrap();
         hub.apply_events(
             None,
             ["unwatched"],
@@ -993,7 +1114,7 @@ mod tests {
         use shellboy_protocol::event_reply::EventChange;
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec![], true).unwrap();
+        hub.watch(&tab, vec![], true, None).unwrap();
         let image = |id: &str, seq: u64| -> EventChange {
             serde_json::from_value(serde_json::json!({"thread_id":id,"seq":seq,"summary":{
                 "thread_id":id,"detail_revision":1,"title":"Committed","state":"running","activity":"running",
@@ -1068,7 +1189,7 @@ mod tests {
     fn changed_id_overflow_supersedes_with_resync() {
         let hub = Hub::new();
         let (list_tab, _) = hub.register().unwrap();
-        hub.watch(&list_tab, vec![], true).unwrap();
+        hub.watch(&list_tab, vec![], true, None).unwrap();
         let ids = (0..=MAX_PENDING_THREADS)
             .map(|i| format!("t{i}"))
             .collect::<Vec<_>>();
@@ -1089,7 +1210,7 @@ mod tests {
         let hub = Hub::new();
         let (a, start) = hub.register().unwrap();
         assert_eq!(start, OwnerState::Unreachable);
-        hub.watch(&a, vec!["t1".into()], true).unwrap();
+        hub.watch(&a, vec!["t1".into()], true, None).unwrap();
         hub.hint(["t1"]);
         hub.apply_events(
             Some((
@@ -1124,7 +1245,7 @@ mod tests {
         use shellboy_protocol::event_reply::{EventAttemptEnd, EventAttemptOutcome};
         let hub = Hub::new();
         let (tab, _) = hub.register().unwrap();
-        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        hub.watch(&tab, vec!["t1".into()], false, None).unwrap();
         let entry = |id: &str| Entry {
             thread_id: "t1".into(),
             attempt_id: id.into(),
@@ -1173,6 +1294,48 @@ mod tests {
     }
 
     #[test]
+    fn named_offer_is_demand_scoped_and_lag_is_a_gap() {
+        use crate::envelope::NamedWatch;
+        use shellboy_protocol::{command_args::NamedRequestFence, event_reply::EventsWaitResult};
+        let hub = Hub::new();
+        let (inbox, _) = hub.register().unwrap();
+        let (ordinary, _) = hub.register().unwrap();
+        let requested = NamedRequestFence {
+            page_cursor: "page-fence".into(),
+            unit_cursor: None,
+        };
+        hub.watch(
+            &inbox,
+            vec![],
+            false,
+            Some(NamedWatch {
+                fence: Some(requested.clone()),
+            }),
+        )
+        .unwrap();
+        hub.watch(&ordinary, vec![], true, None).unwrap();
+        let reply: EventsWaitResult = serde_json::from_value(serde_json::json!({
+            "status": "changed", "change_cursor":"ordinary-end", "changes":[], "more":false,
+            "config_changed":false, "index_changed":false, "retention_changed":false,
+            "named_request_fence":{"position":"at","coverage":"covered"},
+            "named_request_unit_cursor":"unit-fence",
+            "named_request_changes":{"gap":false,"facts":[{"recipient":"human","message_id":"request-1","disposition":"replied"}]}
+        })).unwrap();
+        let (enabled, selected) = hub.named_watch(0);
+        assert!(enabled);
+        hub.publish_named(selected, &reply, false);
+        let offer = hub.take(&inbox).0.named.unwrap();
+        assert_eq!(offer.request, Some(requested));
+        assert_eq!(offer.changes.unwrap().facts[0].message_id, "request-1");
+        assert!(hub.take(&ordinary).0.named.is_none());
+        assert!(hub.named_watch(0).1.is_none());
+        hub.publish_named(None, &reply, false);
+        hub.publish_named(None, &reply, false);
+        let gap = hub.take(&inbox).0.named.unwrap();
+        assert!(gap.reset && gap.changes.is_none() && gap.unit_cursor.is_none());
+    }
+
+    #[test]
     fn sessions_and_watch_are_bounded_and_release_on_drop() {
         let hub = Hub::new();
         let mut guards = Vec::new();
@@ -1184,11 +1347,15 @@ mod tests {
             hub.watch(
                 &guards[0],
                 (0..=MAX_WATCH).map(|i| format!("t{i}")).collect(),
-                false
+                false,
+                None
             )
             .is_err()
         );
-        assert!(hub.watch(&guards[0], vec![String::new()], false).is_err());
+        assert!(
+            hub.watch(&guards[0], vec![String::new()], false, None)
+                .is_err()
+        );
         guards.pop();
         assert_eq!(hub.session_count(), MAX_SESSIONS - 1);
         assert!(hub.register().is_some());
@@ -1198,9 +1365,10 @@ mod tests {
     fn narrowing_the_watch_drops_stale_dirty_marks() {
         let hub = Hub::new();
         let (a, _) = hub.register().unwrap();
-        hub.watch(&a, vec!["t1".into(), "t2".into()], true).unwrap();
+        hub.watch(&a, vec!["t1".into(), "t2".into()], true, None)
+            .unwrap();
         hub.hint(["t1", "t2"]);
-        hub.watch(&a, vec!["t2".into()], false).unwrap();
+        hub.watch(&a, vec!["t2".into()], false, None).unwrap();
         let (p, _) = hub.take(&a);
         assert_eq!(p.threads, BTreeSet::from(["t2".to_owned()]));
     }
@@ -1224,8 +1392,8 @@ mod tests {
         let hub = Hub::new();
         let (a, _) = hub.register().unwrap();
         let (b, _) = hub.register().unwrap();
-        hub.watch(&a, vec!["t1".into()], false).unwrap();
-        hub.watch(&b, vec!["t2".into()], false).unwrap();
+        hub.watch(&a, vec!["t1".into()], false, None).unwrap();
+        hub.watch(&b, vec!["t2".into()], false, None).unwrap();
         for i in 0..1000 {
             hub.live_apply(vec![entry("x", i)], i == 0);
         }
@@ -1236,7 +1404,7 @@ mod tests {
         };
         assert_eq!(deltas.len(), 1000);
         assert!(hub.take_live(&b).is_empty(), "not watching t1");
-        hub.watch(&b, vec!["t1".into()], false).unwrap();
+        hub.watch(&b, vec!["t1".into()], false, None).unwrap();
         assert_eq!(hub.take_live(&b).len(), 1, "late tab: what is held");
         hub.live_apply(vec![], false);
         assert_eq!(

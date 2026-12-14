@@ -1,8 +1,9 @@
+import type { NamedWatch } from "./named-request-cut";
 // Transport adapter: the only module that knows about WebSocket. The Tauri IPC adapter
 // of the desktop app implements the same `Transport` interface.
 import { parseServerFrame, type ClientFrame, type ServerFrame } from "./protocol";
 
-export type EnrolledChanges = { baseline: boolean; reset: boolean; reconcile: boolean; threadIds: readonly string[] };
+export type EnrolledChanges = { baseline: boolean; reset: boolean; reconcile: boolean; threadIds: readonly string[]; named?: { request: NamedWatch; result: unknown } };
 
 export interface TransportHandlers {
   onEnrolledChanges?(changes: EnrolledChanges): void;

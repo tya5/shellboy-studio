@@ -129,6 +129,8 @@ async fn observe<O, F, Read>(
     let mut execution_cut = None;
     let mut baseline_needed = false;
     let mut baseline: Option<BaselineRead> = None;
+    let mut named_changed = hub.named_watch_changed();
+    let mut last_named = 0;
     loop {
         let mut args =
             seam::events_args(cursor.clone(), if more { 0 } else { config.long_poll_ms });
@@ -175,6 +177,13 @@ async fn observe<O, F, Read>(
                 (result.execution.thread_id == thread_id).then_some(result)
             }));
         }
+        named_changed.borrow_and_update();
+        let (named, selected_named) = hub.named_watch(last_named);
+        let selected_named = cursor.as_ref().and(selected_named);
+        if named {
+            args.named_request_recipient = Some("human".into());
+            args.named_request_fence = selected_named.as_ref().map(|(_, fence)| fence.clone());
+        }
         let wait = owner.call_with_welcome(Command::EventsWait(args), None, None);
         tokio::pin!(wait);
         let outcome = loop {
@@ -195,6 +204,7 @@ async fn observe<O, F, Read>(
                     }
                 }
                 _ = history_demand.changed(), if cfg!(feature = "next-shellboy") => break None,
+                _ = named_changed.changed() => break None,
                 (instance, epoch, locations, newer) = async {
                     let LocationPublication::Reading { read, newer_demand } = &mut publication else { unreachable!() };
                     let (instance, epoch, locations) = read.await;
@@ -316,6 +326,13 @@ async fn observe<O, F, Read>(
                     {
                         info.capabilities.push("events.thread_execution".into());
                     }
+                    if welcome
+                        .capabilities
+                        .iter()
+                        .any(|cap| cap == "events.named_request_fence")
+                    {
+                        info.capabilities.push("events.named_request_fence".into());
+                    }
                     if cfg!(feature = "next-shellboy") {
                         info.capabilities
                             .extend(welcome.capabilities.into_iter().filter(|capability| {
@@ -380,6 +397,12 @@ async fn observe<O, F, Read>(
             }
         }
 
+        if let Some((session, _)) = &selected_named {
+            last_named = *session;
+        }
+        if named || owner_changed || reset {
+            hub.publish_named(selected_named, &result, owner_changed || reset);
+        }
         let ends = result.attempt_ends.unwrap_or_default();
         let history_changes = if history_capable && !owner_changed && !reset {
             changes

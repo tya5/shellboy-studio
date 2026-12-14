@@ -1250,6 +1250,8 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
       thread: computed(() => projectInspectorThread(model, handle)),
     };
   }, [model, context, handle]);
+  const local = !!context && model.data.ownerContext === context.owner;
+  useEffect(() => local ? model.pending.observe?.() : undefined, [model, local]);
   return signals && { decisions: signals.decisions.value, activity: signals.activity.value, thread: signals.thread.value };
 }
 

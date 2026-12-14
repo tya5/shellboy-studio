@@ -1,10 +1,11 @@
+import { applyNamedUnit, decodeNamedWait, namedFenceOf, NamedPageJoin, type NamedRow, type NamedUnit } from "./named-request-cut";
 import type { AnswerSchema, ReplyInput } from "./typed-answer";
 // Human inbox: the shared PageRun over `message.list {to: human}`. Show more appends a
 // page; a list hint re-reads the loaded pages (#105). Owned by AppModel; close cancels
 // reads/subscriptions. No polling.
-import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { batch, computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import type { ThreadContext } from "./owner-context";
-import { Cancel, messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
+import { Cancel, decodeNamedHumanRow, messageCancelFailure, REPLY_PAGE_SIZE } from "./operations";
 import { PageRun } from "./page-run";
 import { REPLY_RETENTION } from "./replies";
 import type { OwnerState, PendingReply } from "./protocol";
@@ -97,6 +98,8 @@ export interface PendingAdapter {
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
+  /** A mounted Inbox or Decisions consumer; the release ends its demand. */
+  observe?(): () => void;
   readonly exact?: ReadonlySignal<ExactQuestion | undefined>;
   handoff?(id: string, source?: { context: ThreadContext; row: PendingReply }): void;
   keepHandoff?(id: string | undefined): void;
@@ -117,8 +120,16 @@ function humanQuestion(row: PendingReply): PendingItem | undefined {
 
 type Connected = Extract<OwnerState, { state: "connected" }>;
 
+type HumanRow = PendingReply & Partial<NamedRow>;
+type ExactRow = PendingReply & NamedRow;
+
 export class HumanInbox implements PendingAdapter {
-  private readonly pages: PageRun<PendingReply>;
+  private readonly pages: PageRun<HumanRow, string>;
+  /** Named demand exists only while an Inbox or Decisions consumer is mounted. */
+  private consumers = 0;
+  /** One join per pager session; it outlives demand gaps so its latest unit can prove a rejoin. */
+  private join?: NamedPageJoin<ExactRow>;
+  private namedWatch?: ReturnType<ShellboyData["observeNamedRequests"]>;
   readonly items: ReadonlySignal<PendingItem[]>;
   readonly error: ReadonlySignal<OpError | undefined>;
   readonly hasMore: ReadonlySignal<boolean>;
@@ -144,7 +155,8 @@ export class HumanInbox implements PendingAdapter {
   // across rereads; never replace their receipt with a fresh mutation identity.
   private readonly attempts = new InboxOutcomeLedger<InboxOutcome & { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; operationId?: string | undefined; result?: Promise<Outcome<unknown>> | undefined }>();
   constructor(private readonly data: ShellboyData) {
-    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", cut => {
+    this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", (cut, firstPage) => {
+      if (firstPage && cut.header && this.namedWatch) this.join?.baseline(cut.header);
       const handoff = this.handoffSource;
       if (handoff && cut.complete && !cut.items.some(row => row.message_id === handoff.item.id)) this.clearHandoff();
     });
@@ -166,20 +178,22 @@ export class HumanInbox implements PendingAdapter {
     // Observe disconnects even if reactive subscribers coalesce an unknown -> same-owner ABA.
     this.stopSession = data.link.subscribe(event => {
       if (event.kind === "closed") { this.scope = undefined; this.resetScope(); }
-      if (event.kind === "frame" && (event.frame.t === "owner" || event.frame.t === "hello")) {
-        const restarted = event.frame.t === "owner" && event.frame.event === "restarted";
-        const scope = this.currentScope();
-        if (scope !== this.scope || restarted) { this.scope = scope; this.resetScope(); }
-        if (restarted) this.request();
+      if (event.kind !== "frame" || (event.frame.t !== "owner" && event.frame.t !== "hello")) return;
+      const scope = this.currentScope();
+      if (scope !== this.scope || (event.frame.t === "owner" && event.frame.event === "restarted")) {
+        this.scope = scope;
+        this.resetScope();
+        this.request();
       }
     });
+    this.scope = this.currentScope();
+    this.request();
+    let listHint = data.listHint.peek();
     this.stop = effect(() => {
-      data.owner.value; data.connection.value; data.listHint.value;
-      untracked(() => {
-        const scope = this.currentScope();
-        if (scope !== this.scope) { this.scope = scope; this.resetScope(); }
-        this.request();
-      });
+      const next = data.listHint.value;
+      if (next === listHint) return;
+      listHint = next;
+      untracked(() => { if (!this.namedWatch) this.request(); });
     });
     this.stopTitles = data.trackInboxTitles(function* () {
       for (const item of state.value.items) if (item.asked_by) yield item.asked_by;
@@ -258,18 +272,74 @@ export class HumanInbox implements PendingAdapter {
     return this.items.peek().find(row => row.id === id) ?? (exact?.id === id && "item" in exact ? exact.item : undefined);
   }
 
-  /** Re-read the loaded pages, or start the first one for this scope. */
+  private capable(): boolean { return this.data.capabilities.peek().includes("events.named_request_fence"); }
+
+  observe(): () => void {
+    let released = false;
+    if (++this.consumers === 1) this.attachNamed();
+    return () => {
+      if (released) return;
+      released = true;
+      if (--this.consumers === 0) this.detachNamed();
+    };
+  }
+
+  /** Join the accepted first page; a later first-page acceptance rejoins through onAccepted. */
+  private attachNamed(): void {
+    const join = this.join;
+    if (!join || this.namedWatch || !this.consumers) return;
+    this.namedWatch = this.data.observeNamedRequests({}, raw => {
+      join.receive(decodeNamedWait(raw, false, decodeNamedHumanRow), namedFenceOf((raw as { request?: unknown } | undefined)?.request));
+    });
+    const cut = this.pages.state.peek();
+    if (cut.loaded && cut.header) join.baseline(cut.header);
+  }
+
+  /** Without a consumer the pager follows ordinary list hints again; an unproven interval is reread. */
+  private detachNamed(): void {
+    const watch = this.namedWatch;
+    if (!watch || !this.join) return;
+    this.namedWatch = undefined;
+    watch.close();
+    const proven = this.join.ready;
+    this.join.suspend();
+    const cut = this.pages.state.peek();
+    if (!proven || cut.loading || cut.refreshing) this.hint?.();
+  }
+
+  /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */
+  private applyUnits(units: readonly NamedUnit<ExactRow>[]): void {
+    batch(() => {
+      const handoff = this.handoffSource?.item.id;
+      if (handoff && units.some(unit => unit.facts.some(fact => fact.message_id === handoff && fact.disposition !== "pending"))) {
+        this.handoffRead?.cancel();
+        this.handoffRead = undefined;
+        this.exactSig.value = { id: handoff, status: "unavailable" };
+      }
+      this.pages.applyExact(items => {
+        let rows = items as readonly ExactRow[];
+        for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
+        return rows;
+      });
+    });
+  }
+
   private request(): void {
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
-    if (this.hint) { this.hint(); return; }
+    if (this.hint) { if (!this.namedWatch) this.hint(); return; }
+    const exact = this.capable();
     this.pages.observe(notify => {
       this.hint = notify;
-      return { close: () => { if (this.hint === notify) this.hint = undefined; } };
+      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread()) : undefined;
+      this.attachNamed();
+      return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join = undefined; this.hint = undefined; } };
     }, async (cursor, cancel) => {
-      const page = await this.data.operations.namedReplyList("human", cursor, { cancel });
+      const page = exact ? await this.data.operations.namedHumanPage(cursor, { cancel })
+        : await this.data.operations.namedReplyList("human", cursor, { cancel });
       if (!page.ok) return page;
       if (page.value.items.some(duty => !duty.asked_by)) return { ok: false, error: { kind: "invalid_response", message: "named reply lacks its asking Thread" } };
-      return { ok: true, value: { page: page.value } };
+      const header = "changeCursor" in page.value && typeof page.value.changeCursor === "string" ? page.value.changeCursor : undefined;
+      return { ok: true, value: { page: page.value, header } };
     });
   }
   more(): Promise<void> {

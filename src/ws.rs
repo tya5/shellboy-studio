@@ -315,6 +315,7 @@ pub async fn session<O: Owner>(
                 if let Some(frame) = pending.changed() && !send(&mut socket, &frame).await { break }
                 if let Some((selection, execution)) = pending.execution
                     && !send(&mut socket, &ServerFrame::Execution { selection, execution }).await { break }
+                if let Some(offer) = pending.named && !send(&mut socket, &ServerFrame::NamedRequests { offer }).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {
                     open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
@@ -550,9 +551,13 @@ fn handle_frame<O: Owner>(
             }
             None
         }
-        ClientFrame::Watch { thread_ids, list } => state
+        ClientFrame::Watch {
+            thread_ids,
+            list,
+            named,
+        } => state
             .hub
-            .watch(guard, thread_ids, list)
+            .watch(guard, thread_ids, list, named)
             .err()
             .map(|m| error_frame("invalid_watch", &m)),
         ClientFrame::ExecutionSelect {

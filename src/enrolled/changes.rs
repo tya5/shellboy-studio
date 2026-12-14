@@ -11,11 +11,15 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use shellboy_protocol::{
-    command_args::EventsWaitArgs,
-    event_reply::{EventsWaitResult, EventsWaitStatus},
+    command_args::{EventsWaitArgs, NamedRequestFence},
+    event_reply::{
+        EventsWaitResult, EventsWaitStatus, NamedRequestDisposition, NamedRequestFenceResult,
+    },
 };
 
 pub(super) const PATH: &str = "/enrolled-read/changes";
+pub(super) const NAMED_RELAY_PATH: &str = "/enrolled-read/question-changes";
+pub(super) const NAMED_PATH: &str = "/enrolled-read/human-question-changes";
 const WAIT_MS: u64 = 8_000;
 const LIMIT: usize = 64;
 
@@ -23,6 +27,36 @@ const LIMIT: usize = 64;
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
     cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    named: Option<NamedDemand>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedDemand {
+    grant: String,
+    fence: Option<NamedRequestFence>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedChanges {
+    grant: String,
+    instance: String,
+    epoch: String,
+    fence: Option<NamedRequestFenceResult>,
+    unit_cursor: Option<String>,
+    gap: bool,
+    facts: Vec<NamedFact>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NamedFact {
+    message_id: String,
+    disposition: NamedRequestDisposition,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row: Option<super::answer::Question>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,17 +66,81 @@ struct Changes {
     reset: bool,
     reconcile: bool,
     thread_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    named: Option<NamedChanges>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadRequest {
+    cursor: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Route {
+    Read,
+    NamedIssuer,
+    NamedRelay,
 }
 
 pub(super) async fn handle<O: Owner>(
     State(state): State<AppState<O>>,
     headers: HeaderMap,
+    Json(request): Json<ReadRequest>,
+) -> Result<Response, StatusCode> {
+    handle_route(
+        state,
+        headers,
+        Request {
+            cursor: request.cursor,
+            named: None,
+        },
+        Route::Read,
+    )
+    .await
+}
+
+pub(super) async fn handle_named<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
     Json(request): Json<Request>,
 ) -> Result<Response, StatusCode> {
+    handle_route(state, headers, request, Route::NamedIssuer).await
+}
+
+pub(super) async fn handle_named_relay<O: Owner>(
+    State(state): State<AppState<O>>,
+    headers: HeaderMap,
+    Json(request): Json<Request>,
+) -> Result<Response, StatusCode> {
+    handle_route(state, headers, request, Route::NamedRelay).await
+}
+
+async fn handle_route<O: Owner>(
+    state: AppState<O>,
+    headers: HeaderMap,
+    request: Request,
+    route: Route,
+) -> Result<Response, StatusCode> {
+    if !matches!(route, Route::Read) && request.named.is_none() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let token_ok = |cursor: &str| !cursor.is_empty() && cursor.len() <= 1024;
     if request
         .cursor
-        .as_ref()
-        .is_some_and(|cursor| cursor.is_empty() || cursor.len() > 1024)
+        .as_deref()
+        .is_some_and(|cursor| !token_ok(cursor))
+        || request.named.as_ref().is_some_and(|named| {
+            !super::valid_hex(&named.grant)
+                || named.fence.as_ref().is_some_and(|fence| {
+                    request.cursor.is_none()
+                        || !token_ok(&fence.page_cursor)
+                        || fence
+                            .unit_cursor
+                            .as_deref()
+                            .is_some_and(|cursor| !token_ok(cursor))
+                })
+        })
     {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -51,10 +149,16 @@ pub(super) async fn handle<O: Owner>(
         .try_acquire()
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     tokio::time::timeout(TIMEOUT, async {
-        if headers.contains_key(header::AUTHORIZATION) && state.enrolled.issuer.is_some() {
-            return issuer(&state, &headers, request).await;
+        match route {
+            Route::NamedIssuer => issuer(&state, &headers, request).await,
+            Route::Read
+                if headers.contains_key(header::AUTHORIZATION)
+                    && state.enrolled.issuer.is_some() =>
+            {
+                issuer(&state, &headers, request).await
+            }
+            _ => relay(&state, &headers, request).await,
         }
-        relay(&state, &headers, request).await
     })
     .await
     .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
@@ -72,27 +176,43 @@ async fn issuer<O: Owner>(
         if !slot.permits(token) {
             return Err(StatusCode::UNAUTHORIZED);
         }
+        if let Some(named) = &request.named
+            && !auth::same(&slot.answer(token)?.tag, &named.grant)
+        {
+            return Err(StatusCode::CONFLICT);
+        }
         state.enrolled.revoked.subscribe()
     };
     // The existing read grant is for this owner, not for a browser-supplied list of IDs.
-    let read = state.owner.call(
-        Command::EventsWait(EventsWaitArgs {
-            change_cursor: request.cursor,
-            thread_ids: Vec::new(),
-            timeout_ms: WAIT_MS,
-            history_display: false,
-            history_thread_ids: Vec::new(),
-            execution_thread_id: None,
-            named_request_recipient: None,
-            named_request_fence: None,
-            include_text: false,
-            include_reasoning_activity: false,
-            include_output: false,
-        }),
-        None,
-        None,
-    );
-    let response = tokio::select! {
+    let command = Command::EventsWait(EventsWaitArgs {
+        execution_thread_id: None,
+        named_request_recipient: request.named.as_ref().map(|_| "human".into()),
+        named_request_fence: request.named.as_ref().and_then(|named| named.fence.clone()),
+        change_cursor: request.cursor,
+        thread_ids: Vec::new(),
+        timeout_ms: WAIT_MS,
+        history_display: false,
+        history_thread_ids: Vec::new(),
+        include_text: false,
+        include_reasoning_activity: false,
+        include_output: false,
+    });
+    let read = async {
+        if request.named.is_some() {
+            state
+                .owner
+                .call_with_welcome(command, None, None)
+                .await
+                .map(|(owner, response)| (Some(owner), response))
+        } else {
+            state
+                .owner
+                .call(command, None, None)
+                .await
+                .map(|response| (None, response))
+        }
+    };
+    let (owner, response) = tokio::select! {
         _ = state.cancel.cancelled() => return Err(StatusCode::SERVICE_UNAVAILABLE),
         _ = revoked.changed() => return Err(StatusCode::UNAUTHORIZED),
         result = read => result.map_err(|_| StatusCode::BAD_GATEWAY)?,
@@ -100,7 +220,17 @@ async fn issuer<O: Owner>(
     let events: EventsWaitResult =
         serde_json::from_value(response.result.ok_or(StatusCode::BAD_GATEWAY)?)
             .map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let changes = project(events)?;
+    let named = match (request.named, owner) {
+        (Some(named), Some(owner)) => Some(project_named(
+            &events,
+            named.grant,
+            owner.instance_id,
+            owner.operation_epoch,
+        )?),
+        _ => None,
+    };
+    let mut changes = project(events)?;
+    changes.named = named;
     let slot = issuer.lock().await;
     if !slot.permits(token) || revoked.has_changed().unwrap_or(true) {
         return Err(StatusCode::UNAUTHORIZED);
@@ -130,13 +260,70 @@ fn project(events: EventsWaitResult) -> Result<Changes, StatusCode> {
         reset: matches!(events.status, EventsWaitStatus::ResyncRequired),
         reconcile,
         thread_ids,
+        named: None,
+    })
+}
+
+fn project_named(
+    events: &EventsWaitResult,
+    grant: String,
+    instance: String,
+    epoch: String,
+) -> Result<NamedChanges, StatusCode> {
+    let invalid = StatusCode::BAD_GATEWAY;
+    let mut facts = Vec::new();
+    let mut gap = false;
+    if let Some(changes) = &events.named_request_changes {
+        gap = changes.gap;
+        if changes.facts.len() > LIMIT || (gap && !changes.facts.is_empty()) {
+            return Err(invalid);
+        }
+        for fact in &changes.facts {
+            if fact.recipient != "human"
+                || fact.message_id.is_empty()
+                || fact.message_id.len() > 128
+            {
+                return Err(invalid);
+            }
+            let row = match (&fact.disposition, &fact.row) {
+                (NamedRequestDisposition::Pending, Some(row))
+                    if row["message_id"] == fact.message_id =>
+                {
+                    Some(super::answer::question(row.clone())?)
+                }
+                (NamedRequestDisposition::Pending, _) | (_, Some(_)) => return Err(invalid),
+                (_, None) => None,
+            };
+            facts.push(NamedFact {
+                message_id: fact.message_id.clone(),
+                disposition: fact.disposition,
+                row,
+            });
+        }
+    }
+    if events
+        .named_request_unit_cursor
+        .as_ref()
+        .is_some_and(|cursor| cursor.is_empty() || cursor.len() > 1024)
+        || (events.named_request_unit_cursor.is_some() != !facts.is_empty())
+    {
+        return Err(invalid);
+    }
+    Ok(NamedChanges {
+        grant,
+        instance,
+        epoch,
+        fence: events.named_request_fence.clone(),
+        unit_cursor: events.named_request_unit_cursor.clone(),
+        gap,
+        facts,
     })
 }
 
 async fn relay<O: Owner>(
     state: &AppState<O>,
     headers: &HeaderMap,
-    request: Request,
+    mut request: Request,
 ) -> Result<Response, StatusCode> {
     let browser = person(state, headers)?;
     let upstream = state
@@ -154,10 +341,23 @@ async fn relay<O: Owner>(
         else {
             return Ok(denied());
         };
+        if request.named.as_ref().is_some_and(|named| {
+            !session
+                .answer
+                .as_ref()
+                .is_some_and(|tag| auth::same(tag, &named.grant))
+        }) {
+            request.named = None;
+        }
         session.bearer.clone()
     };
     // Never hold the one-operation session lock while waiting for a question to change.
-    let call = request_body(upstream.request(PATH).bearer_auth(&token), &request)?;
+    let route = if request.named.is_some() {
+        NAMED_PATH
+    } else {
+        PATH
+    };
+    let call = request_body(upstream.request(route).bearer_auth(&token), &request)?;
     let reply = upstream_request::<Changes>(call, &state.cancel, BODY_LIMIT).await;
     let mut slot = upstream.session.lock().await;
     if !slot.as_ref().is_some_and(|session| {
@@ -321,7 +521,7 @@ mod tests {
                 handle(
                     State(state),
                     headers,
-                    Json(Request {
+                    Json(ReadRequest {
                         cursor: Some("opaque".into()),
                     }),
                 )

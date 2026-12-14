@@ -452,7 +452,7 @@ impl<O: Owner> AppHost<O> {
             .ok_or(("busy", "Too many sessions".to_owned()))?;
         self.apps
             .hub
-            .watch(guard, thread.into_iter().collect(), list)
+            .watch(guard, thread.into_iter().collect(), list, None)
             .map_err(|e| ("invalid_args", e))?;
         let (pending, _) = self.apps.hub.take(guard);
         let list_changed = |pending: &crate::hub::Pending| {

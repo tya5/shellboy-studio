@@ -1,3 +1,4 @@
+import type { NamedWatch } from "./named-request-cut";
 import type { AnswerSchema } from "./typed-answer";
 import { startupProgress, type StartupProgressRecord } from "./startup-progress";
 import { admitInputOperationId } from "./message-provenance";
@@ -123,7 +124,7 @@ export type RescueState = {
 
 export type ClientFrame =
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string; selected_instance?: string }
-  | { t: "watch"; thread_ids: string[]; list: boolean }
+  | { t: "watch"; thread_ids: string[]; list: boolean; named?: NamedWatch }
   | { t: "execution_select"; selection: number; thread_id: string | null }
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
@@ -139,6 +140,7 @@ export type ThreadExecution = {
 };
 
 export type ServerFrame =
+  | { t: "named_requests"; offer: unknown }
   | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
@@ -235,6 +237,9 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (typeof v.id !== "number" || (!isObject(v.response) && !isObject(v.error)))
         return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
+    case "named_requests":
+      if (!isObject(v.offer) || typeof v.offer.reset !== "boolean") return bad("bad named request offer");
+      return { ok: true, frame: { t: "named_requests", offer: v.offer } };
     case "changed":
       if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
