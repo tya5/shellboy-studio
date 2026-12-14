@@ -174,6 +174,27 @@ it('refuses a stale Pending cancel without admitting a command and shows one pla
  } finally { act(() => render(null, host)); }
 });
 
+it('keeps an archived direct child question in Decisions', async () => {
+ const question = pendingReply('archived-question', 'archived-child', { kind: 'name', name: 'human' }, 'Question from the archived child');
+ const f = await setupExposedPanel({ realPending: true, configure(db) {
+  db.threads.lead = summary('lead', { has_children: false });
+  db.threads['archived-child'] = summary('archived-child', {
+   parent_thread_id: 'lead', archived_at: '2026-11-21T00:00:00Z',
+  });
+  db.replies = [question];
+ } });
+ try {
+  const t = f.model.t.value;
+  const tab = [...f.host.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+   .find(button => button.getAttribute('aria-label')?.startsWith(t('panel.tab.decisions')))!;
+  const forYou = () => namedRegion(f.host, t('panel.forYou'));
+  await act(async () => tab.click());
+  await observePublication(f.host, () => !!forYou()?.textContent?.includes(question.excerpt));
+  expect(forYou()?.textContent).toContain(question.excerpt);
+  expect(tab.getAttribute('aria-label')).toContain('1');
+ } finally { f.model.dispose(); f.data.stop(); }
+});
+
 it.each(['pending', 'replied', 'different-recipient', 'retired', 'later-complete'] as const)('qualifies a Decisions request outside the loaded human Inbox page (%s)', async outcome => {
  const target = pendingReply('outside-human', 'lead', { kind: 'name', name: 'human' }, 'The exact older question');
  const newer = Array.from({ length: 16 }, (_, i) => pendingReply(`new-${i}`, 'other', { kind: 'name', name: 'human' }, `Newer question ${i}`));
