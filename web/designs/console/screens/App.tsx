@@ -391,8 +391,8 @@ function AppSurface({ context }: { context: DesignContext }) {
   const managedDesktop = desktop && model.data.coreManagement.value;
   const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
-  const keepAccepted = !!listed?.length || !!archived?.length || pinned.length > 0
-    || !!model.longReader.value?.acceptedView.current.rows.length;
+  const keepAccepted = !!launcher?.restarted_after && (!!listed?.length || !!archived?.length || pinned.length > 0
+    || !!model.longReader.value?.acceptedView.current.rows.length);
   const statusFooter = <AppConnectionFooter view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />;
 
   const rescue = model.data.rescue.value;
