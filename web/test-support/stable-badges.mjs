@@ -126,6 +126,29 @@ try {
         await writeFile(join(out, `${name}-slots-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
       }
     }
+    for (const [tag, large, locale] of [['absent', false, 'en'], ['long', true, 'en'], ['long-ja', true, 'ja']]) {
+      const state = await evaluate(`sectionCounts(${large},${JSON.stringify(locale)})`);
+      if (!captureOnly) {
+        if (!large) {
+          assert.equal(state.storageFull, undefined);
+          assert.equal(state.capped, undefined);
+          assert(state.paged && !/\d/.test(state.paged), `${name}: unknown continuation must not invent a count`);
+        } else {
+          const compact = locale === 'ja' ? '1.2万' : '12.3K';
+          assert(state.storage.includes(compact) && state.storage.includes('256'));
+          assert.equal(state.storageFull, '12,345');
+          assert(state.paged.includes(`${compact}+`) && state.capped.includes(compact) && !state.capped.includes('+'));
+          const { nodes } = await call('Accessibility.getFullAXTree', {});
+          const names = nodes.filter(node => node.role?.value === 'button').map(node => node.name?.value?.replace(/\s/g, ''));
+          assert(names.includes(locale === 'ja' ? '残り12,345+件を表示' : 'Show12,345+more'), `${name} ${locale}: paged button must speak the full lower bound`);
+          assert(names.includes(locale === 'ja' ? '残り12,345件を表示' : 'Show12,345more'), `${name} ${locale}: drill-in button must speak the full count`);
+        }
+      }
+      if (out) {
+        const screenshot = await call('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(out, `${name}-section-counts-${tag}.png`), Buffer.from(screenshot.data, 'base64'));
+      }
+    }
   }
   if (!captureOnly) {
     assert.deepEqual([...modes].sort(), ['active', 'all', 'icons']);

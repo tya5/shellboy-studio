@@ -13,10 +13,10 @@ export function countFact(count: number, exact = true): CountFact {
 }
 
 /** Continuation needs the exact total, never the lower bound or formatted text. */
-export function hiddenCount(shown: number, known: number, fact?: CountFact): number | undefined {
+export function hiddenCount(shown: number, known: number, fact?: CountFact): CountFact | undefined {
   const value = fact?.[countPayload];
   const hidden = Math.max(known, value?.exact ? value.count : 0) - shown;
-  return hidden > 0 ? hidden : undefined;
+  return hidden > 0 ? countFact(hidden) : undefined;
 }
 
 /** Only shared renderers may turn a count fact into display text. */

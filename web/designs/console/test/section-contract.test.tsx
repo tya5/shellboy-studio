@@ -8,6 +8,7 @@ import { render } from "preact";
 import { expect, it, vi } from "vitest";
 import { activityStatusLabel } from "../../../ui-core/src";
 import { translator } from "../../../ui-core/src/i18n";
+import { SectionPages } from "../system/section/navigation";
 import { Section } from "../system/section/Section";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import type { ListRowSpec, SectionState } from "../system/section/spec";
@@ -105,5 +106,37 @@ it("takes Section language from the model signal, not the formatter fallback", (
     expect(host.querySelector("section")?.getAttribute("lang")).toBe("ja");
     act(() => { lang.value = "en"; });
     expect(host.querySelector("section")?.getAttribute("lang")).toBe("en");
+  } finally { render(null, host); }
+});
+
+const continuationRow: ListRowSpec = { family: "list", id: "visible", title: "Visible item", mark: { kind: "icon", icon: "artifact.unknown" }, target: { kind: "none" } };
+
+it("renders an explicit continuation as a compact lower bound with the full count and unchanged action", () => {
+  const host = document.createElement("div");
+  const open = vi.fn();
+  try {
+    render(<Section t={t} subject="outputs" spec={{ title: "Outputs", state: "ready", rows: [continuationRow], more: { hidden: countFact(12_345, false), open } }} />, host);
+    const button = host.querySelector<HTMLButtonElement>('[data-section-slot="continuation"]')!;
+    expect(button.textContent).toBe("Show 12.3K+ more");
+    expect(button.querySelector('[title="12,345+"]')?.getAttribute("aria-label")).toBe("12,345+");
+    button.click();
+    expect(open).toHaveBeenCalledOnce();
+  } finally { render(null, host); }
+});
+
+it("does not use a lower bound to create a numbered drill-in; an exact amount still opens the same list", () => {
+  const host = document.createElement("div");
+  const draw = (exact: boolean) => act(() => render(<SectionPages><Section t={t} subject="outputs"
+    spec={{ title: "Outputs", state: "ready", rows: [continuationRow], count: countFact(12_346, exact) }} /></SectionPages>, host));
+  try {
+    draw(false);
+    expect(host.querySelector('[data-section-slot="show-all"]')).toBeNull();
+    draw(true);
+    const button = host.querySelector<HTMLButtonElement>('[data-section-slot="show-all"]')!;
+    expect(button.textContent).toBe("Show 12.3K more");
+    expect(button.querySelector('[title="12,345"]')?.getAttribute("aria-label")).toBe("12,345");
+    act(() => button.click());
+    expect(host.querySelector('[data-section-slot="back"]')?.textContent).toBe(t("panel.listBack"));
+    expect(host.textContent).toContain(continuationRow.title);
   } finally { render(null, host); }
 });
