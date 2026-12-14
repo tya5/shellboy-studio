@@ -18,8 +18,9 @@ export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; 
   const label = lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`;
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
-  const count = page?.loaded && !answers.permission.value
-    ? `${page.items.length}${page.complete && !page.header?.capped ? "" : "+"}`
+  const fact = answers.count.value;
+  const count = fact
+    ? `${fact.value}${fact.exact ? "" : "+"}`
     : loading ? <LoadingCount /> : undefined;
   return <ThreadGroup label={label} verbatim count={count} countLoading={loading} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),

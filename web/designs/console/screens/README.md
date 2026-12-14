@@ -142,6 +142,12 @@ Recent compactions only shows empty when the accepted owner result proves it.
 An explicit Show more operation has its own pending state. Read identity, mutation
 fences, and continuation validity are not display states.
 
+PageRun (#436) can opt into folding owner-proved coverage across admitted pages.
+The fold is provisional until the cut is accepted; append starts from the
+accepted coverage and rebuild starts fresh. Continuation remains separate:
+a capped enrolled Inbox cut may have no local continuation and still publish
+only a lower bound. Callers that do not opt in keep their existing projection.
+
 Apps uses the same PageRun owner: a hint queues a rebuild without retiring an
 admitted read. Show more consumes the accepted cut before queued hints. Explicit
 Refresh requests page one; confirmed instance changes rebuild the displayed
