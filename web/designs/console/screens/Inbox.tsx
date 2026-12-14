@@ -100,13 +100,11 @@ export function Inbox({ model }: { model: AppModel }) {
       default: return runInboxAction(action, pending, () => local.peek(), next => { local.value = next; }, () => model.data.owner.peek());
     }
   };
-  return <>
-    <InboxView locale={model.lang.value} view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)} />
-    {model.enrolledAnswers && <EnrolledInbox answers={model.enrolledAnswers} lang={model.lang.value} />}
-  </>;
+  return <InboxView view={{ ...facts, local: current, ages }} onIntent={action => void intent(action)}
+    enrolledAnswers={model.enrolledAnswers} locale={model.lang.value} />;
 }
 
-export function InboxView({ view, onIntent, locale }: { locale?: string; view: InboxViewState; onIntent(action: InboxIntent): void }) {
+export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: InboxViewState; onIntent(action: InboxIntent): void; enrolledAnswers?: AppModel["enrolledAnswers"]; locale?: string }) {
   const { t, directory, human: pending, groups, held, titles, local, ages } = view;
   const human = directory.items.find(row => row.name === "human");
   const visible = [...pending.items, ...groups.flatMap(group => group.items)];
@@ -152,6 +150,7 @@ export function InboxView({ view, onIntent, locale }: { locale?: string; view: I
           {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
         </div>) : null}
         {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
+        {enrolledAnswers && <EnrolledInbox answers={enrolledAnswers} lang={locale ?? "en"} t={t} />}
       </div>
       <div class="qdetail">
         {local.targetStatus ? <p role="status" class="caption muted">{t(({

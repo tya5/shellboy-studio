@@ -4,17 +4,30 @@ import { Button } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
-import { Disclosure } from "../system/components/Disclosure";
+import { ThreadGroup } from "../system/components/ThreadGroup";
+import { LoadingCount } from "../system/components/LoadingRows";
+import type { AppModel } from "../../../ui-core/src/model";
 
-export function EnrolledInbox({ answers, lang }: { answers: EnrolledAnswers; lang: string }) {
+type Translate = AppModel["t"]["value"];
+
+export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; lang: string; t: Translate }) {
   const endpoint = answers.owner.value;
   const [open, setOpen] = useState(false);
   if (!endpoint) return null;
   const owner = new URL(endpoint).host;
-  return <Disclosure touchTarget open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`}</summary>
+  const label = lang === "ja" ? `${owner} の受信箱` : `Inbox on ${owner}`;
+  const page = answers.state.value;
+  const loading = open && !page?.loaded && !!page?.loading;
+  const count = page?.loaded && !answers.permission.value
+    ? `${page.items.length}${page.complete && !page.header?.capped ? "" : "+"}`
+    : loading ? <LoadingCount /> : undefined;
+  return <ThreadGroup label={label} verbatim count={count} countLoading={loading} fold={{ open,
+    show: t("sidebar.expand"), hide: t("sidebar.collapse"),
+    showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
+    onToggle: () => setOpen(!open),
+  }}>
     {open && <EnrolledQuestions answers={answers} owner={owner} ja={lang === "ja"} />}
-  </Disclosure>;
+  </ThreadGroup>;
 }
 
 function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; owner: string; ja: boolean }) {

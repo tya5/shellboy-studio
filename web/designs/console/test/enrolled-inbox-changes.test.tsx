@@ -1,3 +1,4 @@
+import { translator } from "../../../ui-core/src/i18n";
 // @vitest-environment happy-dom
 import "@preact/signals";
 import { act } from "preact/test-utils";
@@ -49,12 +50,14 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
   const host = document.body.appendChild(document.createElement("div"));
   const published = signalArrival(() => answers.state.value?.items.some(row => row.message_id === "question") ? true : undefined);
   try {
-    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" />, host); });
-    await act(async () => {
-      const section = host.querySelector("details")!;
-      section.open = true;
-      section.dispatchEvent(new Event("toggle"));
-    });
+    const t = translator("en");
+    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    const label = `Inbox on ${new URL(endpoint).host}`;
+    const toggle = (key: "sidebar.expandGroup" | "sidebar.collapseGroup") =>
+      [...host.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === t(key, { name: label }))!;
+    expect(toggle("sidebar.expandGroup").getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { toggle("sidebar.expandGroup").click(); });
+    expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
     const first = await firstQuestions.arrival;
     questions = baselineQuestions;
     await act(async () => {
@@ -98,21 +101,16 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
       expect(editor()).toBeUndefined();
       expect(host.textContent).not.toContain("Question from remote");
     } finally { removed.dispose(); }
-    const toggle = (open: boolean) => {
-      const section = host.querySelector("details")!;
-      section.open = open;
-      section.dispatchEvent(new Event("toggle"));
-    };
     const idleWait = await idle.arrival;
     const stopped = new Promise<void>(resolve => idleWait.signal!.addEventListener("abort", () => resolve(), { once: true }));
-    await act(async () => { toggle(false); });
+    await act(async () => { toggle("sidebar.collapseGroup").click(); });
     await stopped;
     await act(async () => { idleWait.release(undefined); });
     expect(host.textContent).not.toContain(retained.excerpt);
 
     changes.set("removed", failure);
     questions = warmQuestions;
-    await act(async () => { toggle(true); });
+    await act(async () => { toggle("sidebar.expandGroup").click(); });
     expect((await failure.arrival).signal?.aborted).toBe(false);
     expect(host.textContent).toContain(retained.excerpt);
     expect(host.textContent).not.toContain("Unavailable");
