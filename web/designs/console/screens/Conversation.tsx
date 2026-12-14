@@ -1259,8 +1259,7 @@ function useInspectorPublication(model: AppModel, context: ThreadContext | undef
 function inspectorChildren(model: AppModel, context: ThreadContext) {
   const childPage = model.data.childLists.value.get(childPageKey(context.threadId, "exclude"));
   const accepted = childPage?.parent.owner === context.owner ? childPage : undefined;
-  const children = [...(accepted?.rows ?? []), ...[...model.rowById.value.values()].map(row => row.summary)
-    .filter(row => row.archived_at && row.parent_thread_id === context.threadId)];
+  const children = accepted?.rows ?? [];
   const hasChildren = model.rowById.value.get(context.threadId)?.summary.has_children;
   const childPartial = hasChildren !== false && (!accepted || accepted.partial || !!accepted.error);
   return { childPage: accepted, children, childPartial, hasChildren };
