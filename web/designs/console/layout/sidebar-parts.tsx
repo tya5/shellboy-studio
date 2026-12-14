@@ -26,7 +26,7 @@ function OwnerSection({ owner, context, children }: { owner: OwnerContext; conte
   const name = ownerLabel(owner, context);
   const availability = local ? model.data.availability.value : undefined;
   const unavailable = availability === "ownerDown" || availability === "authNeeded" || (local && model.data.threadList.value.error);
-  const hasShownRows = local && availability !== "authNeeded" && (
+  const hasShownRows = local && (
     !!model.data.threadList.value.acceptedRows?.length || !!model.data.archivedList.value.acceptedRows?.length
     || model.data.pinnedThreads.value.length > 0);
   const fold = { open, show: t("sidebar.expand"), hide: t("sidebar.collapse"), showLabel: t("sidebar.expandGroup", { name }),

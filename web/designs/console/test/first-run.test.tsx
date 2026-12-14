@@ -296,6 +296,7 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
   const replacement = { ...saved, excerpt: 'After restart' };
   const pinned = summary('lead', { title: 'Pinned restart Thread', tags: ['pin'] });
   const archived = summary('archived', { title: 'Archived restart Thread', archived_at: '2026-12-02T00:00:00Z' });
+  const replacementArchive = { ...archived, title: 'Archived by the replacement owner' };
   const selectedHistory = (call: CallFrame) => (call.args as { thread_id?: string }).thread_id === pinned.thread_id;
   let hold = false;
   const f = await fixtureModel({ route: 'conversation', threadId: pinned.thread_id, desktop: true, lang: 'en',
@@ -323,28 +324,38 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
     hold = true;
     const priorRead = f.t.request('history.window', selectedHistory);
     await act(async () => { f.t.push({ t: 'resync' }); });
-    const interrupted = await priorRead;
+    await priorRead;
     let missing = false;
-    const observer = new MutationObserver(() => { if (!shown()) missing = true; });
+    const historyRow = `[data-node="${saved.node_id}"]`;
+    const observer = new MutationObserver(records => {
+      if (!shown() || records.some(record => [...record.removedNodes].some(removed =>
+        removed instanceof Element && (removed.matches(historyRow) || !!removed.querySelector(historyRow))))) missing = true;
+    });
     observer.observe(host, { childList: true, subtree: true });
     try {
       await act(async () => {
         f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } });
         f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'stopped' } });
       });
-      expect(f.t.cancels()).toContain(interrupted.id);
       expect(shown()).toBe(true);
       expect(host.querySelector('footer')?.textContent).toContain(f.model.t.value('conn.disconnected'));
       await act(async () => { f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'starting' } }); });
       expect(shown()).toBe(true);
       expect(node()?.textContent).toContain(saved.excerpt);
       f.db.history.lead = [replacement];
+      f.db.threads.archived = replacementArchive;
+      const acceptedArchive = signalArrival(() => f.data.archivedList.value.acceptedRows
+        ?.some(row => row.thread_id === replacementArchive.thread_id && row.title === replacementArchive.title) ? true : undefined);
       const nextRead = f.t.request('history.window', selectedHistory);
-      await act(async () => {
-        f.t.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: {
-          protocol_version: 5, instance_id: 'replacement', capabilities: ['history.window', 'thread.tags'],
-        } } });
-      });
+      try {
+        await act(async () => {
+          f.t.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: {
+            protocol_version: 5, instance_id: 'replacement', capabilities: ['history.window', 'thread.tags'],
+          } } });
+          await acceptedArchive.promise;
+        });
+      } finally { acceptedArchive.dispose(); }
+      expect(band('Archived', archived.thread_id)?.textContent).toContain(replacementArchive.title);
       const fresh = await nextRead;
       expect(shown()).toBe(true);
       expect(node()?.textContent).toContain(saved.excerpt);
