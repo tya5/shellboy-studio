@@ -26,7 +26,7 @@ export interface FamilyState {
 
 type BranchFamily = BranchFamilyPayload & { context: import("../../data/src").ThreadContext };
 
-/** One family read to its end. Also used for the marks in a conversation. */
+/** One family read to its end, for the Branches screen. */
 export async function readWholeFamily(ops: Operations, context: import("../../data/src").ThreadContext, cancel?: Cancel, budget?: RetainedBudget): Promise<{ ok: true; family: BranchFamily } | { ok: false; error: OpError }> {
   restart: for (let attempt = 0; ; attempt++) {
     const pages: Record<string, unknown>[] = [];

@@ -66,13 +66,12 @@ export function bindRouteTools(ports: Ports) {
   );
   const selectedFamily = computed(() => {
     const view = ports.route.value.view;
-    return ports.connection.value === "connected" && (view === "conversation" || view === "branches") ? ports.selectedThreadContext.value?.threadId : undefined;
+    return ports.connection.value === "connected" && view === "branches" ? ports.selectedThreadContext.value?.threadId : undefined;
   });
   disposers.push(effect(() => {
     const id = selectedFamily.value;
-    const graph = ports.route.value.view === "branches";
     const owner = ports.data.owner.value;
-    untracked(() => ports.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, graph));
+    untracked(() => ports.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, id !== undefined));
   }));
   disposers.push(ports.data.link.subscribe(event => {
     const id = selectedFamily.peek();

@@ -40,7 +40,7 @@ import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
 import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
-import { branchMarks } from "./branches";
+import { observeHistoryBranchMarks } from "./history-branch-marks";
 import { Branches, ThreadActions } from "./branching"
 import { CAPABILITY_CONFIG, ConfigEditor } from "./config";
 import { Insights } from "./insights";
@@ -471,11 +471,6 @@ export class AppModel {
     this.storageConsult = new AppRequests(this.ops, () => this.data.owner.peek(), () => this.t.peek(), thread => this.openThread(thread));
     this.appRequestState = this.appRequests.view;
     this.branches = new Branches(this.ops, this.data.retainedBudget, () => { const owner = this.data.owner.peek(); return owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined; }, () => this.selectedId.peek(), () => this.data.capabilities.peek().includes(CAPABILITY_HISTORY_WINDOW));
-    this.marks = computed(() => {
-      const family = this.branches.family.value;
-      const selected = this.selectedId.value;
-      return family && selected && family.threadId === selected ? branchMarks(family, selected) : new Map();
-    });
     this.branchCompare = new BranchCompare(this.ops, this.data.ownerContext);
     this.disposers.push(effect(() => {
       const owner = this.data.owner.value;
@@ -551,6 +546,9 @@ export class AppModel {
       const historyWindow = this.longReader.value;
       return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), this.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
     });
+    const marks = observeHistoryBranchMarks(this.data, this.ops, this.route, this.handle, this.longReader);
+    this.marks = marks.value;
+    this.disposers.push(marks.close);
     this.rowMarks = computed(() => {
       const w = this.longReader.value;
       if (!w) return branchRowMarks([], [], this.marks.value);

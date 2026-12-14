@@ -1,0 +1,67 @@
+import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
+import { Cancel, type Operations, type ShellboyData, type ThreadHandle } from "../../data/src";
+import type { Route } from "./route";
+import { WINDOW_NODES, type ConversationWindow } from "./window";
+
+const empty: ReadonlyMap<string, number> = new Map();
+
+/** Keep only the accepted visible cut and its marks. Never retain a family or prefetch a hidden cut. */
+export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, route: ReadonlySignal<Route>,
+  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>) {
+  const changed = signal(0);
+  const published = signal<{ scope: string; marks: ReadonlyMap<string, number> }>();
+  const scope = computed(() => {
+    const owner = data.owner.value;
+    const thread = handle.value;
+    return route.value.view === "conversation" && thread && owner.state === "connected" && owner.info.instance_id
+      ? JSON.stringify([owner.info.instance_id, thread.threadId]) : undefined;
+  });
+  const demand = computed(() => {
+    const win = reader.value;
+    const key = scope.value;
+    if (!win || !key || data.connection.value !== "open") return undefined;
+    const cut = win.acceptedView.current;
+    win.acceptedView.currentCapability;
+    if (!win.acceptedView.isCurrent(cut) || cut.rows.length === 0) return undefined;
+    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...new Set(cut.rows.map(row => row.node_id))]]);
+  });
+  const unsubscribe = data.link.subscribe(event => {
+    const thread = handle.peek();
+    if (!scope.peek() || !thread || event.kind !== "frame") return;
+    const frame = event.frame;
+    if (frame.t === "resync" || (frame.t === "changed" && frame.thread_ids.includes(thread.threadId))) changed.value++;
+  });
+  const stop = effect(() => {
+    const request = demand.value;
+    const thread = handle.peek(), key = scope.peek();
+    if (!key) { published.value = undefined; return; }
+    if (!request || !thread) return;
+    const [, , , , ids] = JSON.parse(request) as [string, number, number, number, string[]];
+    const prior = published.peek();
+    const keep = new Map<string, number>();
+    if (prior?.scope === key) for (const id of ids) {
+      const count = prior.marks.get(id);
+      if (count !== undefined) keep.set(id, count);
+    }
+    published.value = { scope: key, marks: keep };
+    const cancel = new Cancel();
+    untracked(async () => {
+      const marks = new Map(keep);
+      for (let at = 0; at < ids.length; at += WINDOW_NODES) {
+        const nodes = ids.slice(at, at + WINDOW_NODES);
+        const out = await ops.historyBranchMarks(thread.context, nodes, { cancel });
+        if (cancel.cancelled || demand.peek() !== request) return;
+        if (!out.ok) return;
+        for (const node of nodes) marks.delete(node);
+        for (const [node, count] of out.value) marks.set(node, count);
+      }
+      published.value = { scope: key, marks };
+    });
+    return () => cancel.cancel();
+  });
+  const value = computed(() => {
+    const cut = published.value;
+    return cut && cut.scope === scope.value ? cut.marks : empty;
+  });
+  return { value, close: () => { stop(); unsubscribe(); } };
+}

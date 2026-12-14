@@ -97,15 +97,6 @@ export function readFamily(pages: readonly Record<string, unknown>[]): BranchFam
 export const branchTitle = (i: BranchItem): string => i.title ?? i.tipRequest ?? i.threadId.slice(0, 8);
 
 /** Which nodes of this Thread's path other branches leave at: node id to the number of branches. */
-export function branchMarks(family: BranchFamily, threadId: string): Map<string, number> {
-  const marks = new Map<string, number>();
-  for (const i of family.items) {
-    if (!i.divergence) continue;
-    if (i.parentId === threadId || i.threadId === threadId) marks.set(i.divergence.nodeId, (marks.get(i.divergence.nodeId) ?? 0) + 1);
-  }
-  return marks;
-}
-
 /** What a rewind would do, from a dry run. Lists are the owner's, capped at 20 items by it. */
 export interface RewindFacts {
   threadId: string | undefined;
