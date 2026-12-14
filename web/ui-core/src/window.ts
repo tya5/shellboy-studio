@@ -57,6 +57,8 @@ export interface WindowAcceptedSnapshot {
   readonly replyRows?: readonly PlannedReplyRow[];
   /** Uncommitted Writing slots, shown in this cut or not; only planReplyRows writes them. */
   readonly heldReplies?: readonly PlannedReplyRow[];
+  /** Held replies whose saved prefix waits for the same-ID body hydration. */
+  readonly replyBodies?: readonly string[];
   readonly selectedTail?: boolean;
   readonly promotedReply?: string;
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
@@ -748,7 +750,7 @@ export class ConversationWindow {
     const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
     const membership = planReplyRows({ ...snapshot, rows }, { saved: snapshot.savedReply, live: snapshot.observedReply, admitted,
       held, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined, hydrated: this.hydrated });
-    return { ...snapshot, replyRows: membership.rows, heldReplies: membership.held, promotedReply: membership.saved ?? promoted };
+    return { ...snapshot, replyRows: membership.rows, heldReplies: membership.held, replyBodies: membership.bodies, promotedReply: membership.saved ?? promoted };
   }
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {

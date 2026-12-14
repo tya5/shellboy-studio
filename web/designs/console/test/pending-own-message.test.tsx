@@ -1734,7 +1734,7 @@ it('shows the first delta after an accepted placement with no further History re
  } finally { placed.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it('keeps a painted reply longer than its saved prefix until the same-ID body hydration completes', async () => {
+it.each(['newest', 'older'] as const)('keeps a painted reply longer than its saved prefix until the same-ID body hydration completes (%s)', async position => {
  const thread = 't', reply = 'reply';
  type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
@@ -1763,7 +1763,6 @@ it('keeps a painted reply longer than its saved prefix until the same-ID body hy
  const row = () => host.querySelector(`.conversation-row[data-node="${reply}"]`);
  const writing = () => [...(row()?.querySelectorAll('.message-sender small') ?? [])].some(node => node.textContent?.trim() === 'Writing');
  const text = () => row()?.querySelector('.message-markdown')?.textContent ?? '';
- const held = () => f.model.handle.peek()!.handoff.peek().some(record => record.replyId === reply);
  try {
    const placed = domPublication(host, () => writing() && text().includes('LIVE_TAIL'));
    try {
@@ -1785,13 +1784,26 @@ it('keeps a painted reply longer than its saved prefix until the same-ID body hy
    expect(row()).toBe(painted);
    expect(writing()).toBe(true);
    expect(text()).toContain('LIVE_TAIL');
-   expect(held()).toBe(true);
+   if (position === 'older') {
+     // A newer assistant row is accepted while the older reply's body read is in flight.
+     const newer = domPublication(host, () => !!host.querySelector('[data-node="newer"]'));
+     try {
+       await act(async () => {
+         state = { ...state, revision: 3, items: [...state.items, { node_id: 'newer', kind: 'assistant_response', selection: { ordinal: 2 },
+           items: [{ kind: 'text', item_identity: 'newer', text: 'newer answer', text_complete: true }] }] };
+         f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+       });
+       await newer.promise;
+     } finally { newer.dispose(); }
+     expect(row()).toBe(painted);
+     expect(writing()).toBe(true);
+     expect(text()).toContain('LIVE_TAIL');
+   }
    const replaced = domPublication(host, () => !writing() && text().includes('LIVE_TAIL'));
    try {
      await act(async () => { f.t.ok(call.id, { node_id: reply, kind: 'assistant_response', text: full }); });
      await replaced.promise;
    } finally { replaced.dispose(); }
    expect(row()).toBe(painted);
-   expect(held()).toBe(false);
  } finally { serving = false; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });

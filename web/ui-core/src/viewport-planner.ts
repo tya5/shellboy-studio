@@ -36,13 +36,18 @@ export type BodyHydrated = (nodeId: string) => boolean;
 
 /**
  * A reply is committed once its node is in the accepted cut with the body its row will show;
- * nothing else settles it. A saved prefix (`text_complete: false`) counts only after the
- * same-ID body hydration holds the complete text. A row whose body is unavailable, for any
+ * nothing else settles it. A prose-only saved prefix (`text_complete: false`) counts only after
+ * the same-ID body hydration holds the complete text. A row whose body is unavailable, for any
  * reason, never replaces painted text.
  */
 export function replyCommitted(rows: readonly CutRow[], nodeId: string, hydrated: BodyHydrated): boolean {
   return rows.some(row => row.node_id === nodeId && !!row.items?.some(item => item.kind === "text")
-    && (row.items.every(item => item.kind !== "text" || item.text_complete !== false) || hydrated(nodeId)));
+    && (!bodyHydrates(row) || hydrated(nodeId)));
+}
+
+/** A prose-only saved prefix: its row shows the text the same-ID body hydration reads. */
+export function bodyHydrates(row: CutRow): boolean {
+  return !!row.items?.length && row.items.every(item => item.kind === "text") && row.items.some(item => item.text_complete === false);
 }
 
 /**
@@ -67,7 +72,7 @@ export function planReplyRows(cut: {
   readonly previousNode?: string;
   readonly receiptNode?: string;
   readonly hydrated: BodyHydrated;
-}): { rows: readonly PlannedReplyRow[]; held: readonly PlannedReplyRow[]; saved?: string } {
+}): { rows: readonly PlannedReplyRow[]; held: readonly PlannedReplyRow[]; saved?: string; bodies: readonly string[] } {
   const { saved, live, admitted, held = [], previousNode, receiptNode, hydrated } = facts;
   const committed = (node: string) => replyCommitted(cut.rows, node, hydrated);
   // Core can reserve predecessors not yet in History. Admit only the reply,
@@ -93,7 +98,9 @@ export function planReplyRows(cut: {
     result.push(slot);
   }
   const promoted = [previousNode, live?.position.revision === cut.revision ? live?.reply_id : undefined].find(node => node !== undefined && committed(node));
-  return { rows: result, held: next, saved: promoted ?? receiptNode };
+  // A held slot whose saved prefix is in the cut waits for its body: that is the body read's demand.
+  const bodies = next.flatMap(slot => cut.rows.some(row => row.node_id === slot.nodeId && bodyHydrates(row)) ? [slot.nodeId] : []);
+  return { rows: result, held: next, saved: promoted ?? receiptNode, bodies };
 }
 
 export type ViewportAnchor = {
