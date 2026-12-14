@@ -41,6 +41,9 @@ export const viewportTrace = trace && {
       scrollHeight: box.scrollHeight, clientHeight: box.clientHeight, anchor, ...fields });
     native!.set(box, top);
   },
+  recordData(source: string, fields: Fields) {
+    trace.record({ t: performance.now(), source, ...fields });
+  },
   height(node: Element, after: number) {
     const before = heights!.get(node);
     heights!.set(node, after);

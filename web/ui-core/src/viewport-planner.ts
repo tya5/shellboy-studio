@@ -82,7 +82,7 @@ export type ViewportPlan = {
   readonly extent: number;
   readonly offset: number;
   readonly scrollTo: number | undefined;
-  readonly nativeTarget: number | "end" | undefined;
+  readonly nativeTarget: ViewportCorrection | undefined;
   readonly following: boolean;
   readonly anchor: "none" | "preserved" | "displaced" | "lost" | "unresolved";
   readonly offsets: readonly number[];
@@ -115,7 +115,7 @@ function plan(frame: Frame, following: boolean): ViewportPlan {
     : undefined;
   const nativeTarget = frame.correction && correctionTarget(frame.correction, following,
     anchorTarget === undefined ? undefined : Math.max(0, Math.min(end, anchorTarget)) + frame.origin);
-  const target = following ? end : typeof nativeTarget === "number" ? nativeTarget - frame.origin : anchorTarget ?? top;
+  const target = following ? end : typeof nativeTarget?.target === "number" ? nativeTarget.target - frame.origin : anchorTarget ?? top;
   const offset = Math.max(0, Math.min(end, target));
   const range = cut.windowed === false || sample.clientHeight <= 0 ? [0, cut.keys.length] as const
     : geometry.range(offset, sample.clientHeight, following);
@@ -158,8 +158,8 @@ export class ViewportPlanner {
     this.intent = recordScrollPosition(this.intent, sample);
   }
 
-  correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>) {
-    return correctionTarget(correction, this.following);
+  correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>, readingPhase?: "reading-after-spacers") {
+    return correctionTarget(correction, this.following, undefined, readingPhase);
   }
 
   gesture(gesture: import("./scroll-intent").ScrollGesture): void {
@@ -263,6 +263,17 @@ function sameCorrection(a: Frame["correction"], b: Frame["correction"]): boolean
     && a.request === b.request && a.origin === b.origin);
 }
 
-function correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>, following: boolean, keyed?: number): number | "end" | undefined {
-  return following ? "end" : correction.heading ?? correction.reading ?? keyed ?? correction.request ?? correction.origin;
+export type ViewportCorrection = {
+  readonly target: number | "end";
+  readonly source: "reveal" | "follow-tail" | "heading" | "reading-before-spacers" | "reading-after-spacers" | "keyed-anchor" | "request" | "row-origin";
+};
+
+function correctionTarget(correction: NonNullable<ViewportUpdate["correction"]>, following: boolean, keyed?: number,
+  readingPhase: "reading-before-spacers" | "reading-after-spacers" = "reading-before-spacers"): ViewportCorrection | undefined {
+  if (following) return { target: "end", source: "follow-tail" };
+  if (correction.heading !== undefined) return { target: correction.heading, source: "heading" };
+  if (correction.reading !== undefined) return { target: correction.reading, source: readingPhase };
+  if (keyed !== undefined) return { target: keyed, source: "keyed-anchor" };
+  if (correction.request !== undefined) return { target: correction.request, source: "request" };
+  if (correction.origin !== undefined) return { target: correction.origin, source: "row-origin" };
 }
