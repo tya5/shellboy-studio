@@ -79,7 +79,7 @@ export interface RecoveryFacts {
 }
 
 /** `recovery_reason` is a JSON string on the pinned revision; otherwise it is shown as text. */
-export function recoveryFacts(d: ThreadDetails | undefined): RecoveryFacts | undefined {
+export function recoveryFacts(d: ThreadDetails | import("../../data/src/protocol").ThreadExecution | undefined): RecoveryFacts | undefined {
   const reason = d?.recovery_reason;
   if (typeof reason !== "string" || reason === "") return undefined;
   try {

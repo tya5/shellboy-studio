@@ -126,6 +126,10 @@ export class Link {
     return this.transport.send({ t: "watch", thread_ids: threadIds, list });
   }
 
+  selectExecution(selection: number, threadId: string | null): boolean {
+    return this.transport.send({ t: "execution_select", selection, thread_id: threadId });
+  }
+
   rescueAction(request: import("./protocol").RescueRequest): Promise<CallReply> {
     return this.call("rescue.action", request, { mutation: true }).promise;
   }

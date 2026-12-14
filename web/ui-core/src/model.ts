@@ -261,6 +261,21 @@ export class AppModel {
     return id === undefined ? undefined : this.data.threadContext(id);
   });
   readonly selectedId = computed(() => this.selectedThreadContext.value?.threadId);
+  executionFor(threadId: string) {
+    const selection = this.data.execution.value;
+    return selection?.owned && selection.threadId === threadId ? selection : undefined;
+  }
+
+  readonly selectedExecution = computed(() => {
+    const id = this.selectedId.value;
+    return id ? this.executionFor(id) : undefined;
+  });
+
+  readonly selectedTurn = computed(() => {
+    const selection = this.selectedExecution.value;
+    return selection ? selection.execution?.turn_id : this.details.value?.turn_id;
+  });
+
   readonly handle = computed(() => this.selection.value.active?.handle);
   /** The long-thread reader, while the owner reads by position by position and the Conversation is open. */
   readonly longReader: Signal<ConversationWindow | undefined> = signal(undefined);
@@ -547,14 +562,16 @@ export class AppModel {
     // The merged attention mark is not consulted: an open question must not hide recovery.
     this.recovery = computed<RecoveryProjection | undefined>(() => {
       const row = this.selectedRow.value?.summary;
-      if (row?.state !== "recovery_wait" && !isThreadRecovery(row?.activity)) return undefined;
+      const selection = this.selectedExecution.value;
+      const retryReady = selection ? selection.execution?.recovering : isThreadRecovery(row?.activity);
+      if (selection ? !retryReady : row?.state !== "recovery_wait" && !retryReady) return undefined;
       const details = this.details.value;
-      const current = details && details.thread_id === row?.thread_id ? details : undefined;
+      const current = selection ? selection.execution : details && details.thread_id === row?.thread_id ? details : undefined;
       const owner = this.data.owner.value;
       const ownerId = this.connection.value === "connected" && owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
       const runId = current?.run_id;
       const stop = ownerId !== undefined && runId ? { ownerId, runId } : undefined;
-      const retry: RecoveryProjection["retry"] = stop && isThreadRecovery(row?.activity) ? { target: stop } : {
+      const retry: RecoveryProjection["retry"] = stop && retryReady ? { target: stop } : {
         reason: row?.activity === "stopping" ? "recovery.retryStopping"
           : ownerId === undefined ? "recovery.retryDisconnected"
           : !current ? "recovery.retryChecking" : !runId ? "action.retryNoRun" : "recovery.retryNotReady",
@@ -562,7 +579,10 @@ export class AppModel {
       return { message: undefined, hint: undefined, ...recoveryFacts(current), retry, stop,
         changeModel: ownerId !== undefined && current ? { ownerId, threadId: current.thread_id } : undefined };
     });
-    this.canStop = computed(() => this.details.value?.run_id !== undefined);
+    this.canStop = computed(() => {
+      const selection = this.selectedExecution.value;
+      return selection ? !!selection.execution?.run_id : this.details.value?.run_id !== undefined;
+    });
     this.selectedStep = computed(() => {
       const id = this.selectedStepId.value;
       if (!id) return undefined;
@@ -576,6 +596,14 @@ export class AppModel {
   start(): void {
     this.listHandle = this.data.trackThreadList();
     this.disposers.push(effect(() => this.syncOpenThread()));
+    this.disposers.push(effect(() => {
+      const id = this.route.value.view === "conversation" ? this.selectedId.value : undefined;
+      const owner = this.data.owner.value;
+      const open = this.data.connection.value === "open";
+      if (open && (id === undefined || owner.state === "connected" && owner.info.capabilities.includes("events.thread_execution"))) {
+        untracked(() => this.data.selectExecution(id));
+      }
+    }));
     this.trackSidebarRead();
     // Pending-reply detail admits the first lease; transient detail changes do not release it.
     const replyHandle = computed(() => {
@@ -1010,6 +1038,8 @@ export class AppModel {
 
   openThread(threadId: string): void {
     this.navigate({ view: "conversation", threadId });
+    if (this.selectedId.peek() === threadId && this.data.connection.peek() === "open"
+      && this.data.capabilities.peek().includes("events.thread_execution")) this.data.selectExecution(threadId, true);
   }
 
   private releaseConversationReader(): void {
@@ -1699,6 +1729,7 @@ export class AppModel {
   }
 
   async stopModel(turnId: string): Promise<void> {
+    if (this.selectedExecution.peek() && this.selectedTurn.peek() !== turnId) return;
     this.report("action.interrupt", await this.ops.turnInterrupt(turnId));
   }
 

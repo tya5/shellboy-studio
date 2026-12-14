@@ -1299,7 +1299,8 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const detail = handle?.detail.value.value;
   const modelStep = ownerReady && model.rowById.value.get(context.threadId)?.summary.activity === "awaiting_model"
     ? { model: detail?.model ?? undefined } : undefined;
-  const runId = handle?.detail.value.value?.run_id;
+  const execution = model.executionFor(context.threadId);
+  const runId = execution ? execution.execution?.run_id ?? undefined : detail?.run_id;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
   const workRead = handle?.work.value;
   const work = workRegions(workRead?.value, shells, model.acceptedSavedMessageIds(context), handle?.workBodies.value);

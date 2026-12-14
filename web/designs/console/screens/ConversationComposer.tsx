@@ -18,7 +18,7 @@ export function ConversationComposer({ model, start, context, allowStop = false,
   const target = enabled ? model.composerTarget() : undefined;
   const owner = model.data.owner.value;
   const local = owner.state === "connected" && owner.info.operation_epoch && model.data.coreManagement.value ? pathPickerOwner(model) : undefined;
-  const turn = model.details.value?.turn_id;
+  const turn = model.selectedTurn.value;
   return <ConversationComposerView t={model.t.value} turn={turn} allowStop={allowStop} canStop={model.canStop.value}
     stopModel={turnId => void model.stopModel(turnId)} send={model.sendState.value} pending={model.pendingOwnMessage.value}
     connected={model.connection.value === "connected"} ownSendBlocked={model.connection.value === "connected" && model.ownSendBlocked()}

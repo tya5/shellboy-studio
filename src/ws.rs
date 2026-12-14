@@ -308,6 +308,8 @@ pub async fn session<O: Owner>(
                     && !send(&mut socket, &ServerFrame::ExecutionSelection { selection, owned }).await { break }
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
                 if let Some(frame) = pending.changed() && !send(&mut socket, &frame).await { break }
+                if let Some((selection, execution)) = pending.execution
+                    && !send(&mut socket, &ServerFrame::Execution { selection, execution }).await { break }
                 let mut open = true;
                 for fact in pending.attempt_ends {
                     open = send(&mut socket, &ServerFrame::AttemptEnd { fact }).await;
