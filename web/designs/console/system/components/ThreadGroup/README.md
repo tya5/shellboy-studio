@@ -11,7 +11,7 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 
 - No leading mark: bands carry no icon (the earlier Pinned pin mark and All list mark are gone). Rows carry the marks.
 - No hover surface: the whole band is the accessible disclosure button (`aria-expanded`), and only its small trailing chevron (`size-icon-small`, `muted`, `fg` on hover) shows that it opens. Do not add a separate text link.
-- The chevron sits in the list's `size-row-action` column, aligned with the trailing row action. The band's left inset is `space-8`, the same as the row marks; its right inset is `space-row-inset`.
+- In the sidebar, the shared action rail aligns the chevron with row menus at every density and pointer size. The chevron is not a separate target: the full band still discloses the group.
 - Spacing: `space-8` above a band that follows another group, `space-4` between the band and its first row. The first band has no top line.
 - Pass `verbatim` when the name is owner data (a tag), and `mono` when it is machine text (a directory). Neither is uppercased.
 

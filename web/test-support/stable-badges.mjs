@@ -36,7 +36,9 @@ try {
   await call('Page.enable');
   if (out) await mkdir(out, { recursive: true });
   const modes = new Set();
-  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['phone-light', 390, 844, 'light', 'sheet']]) {
+  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['phone-fine', 390, 844, 'light', 'sheet'], ['phone-light', 390, 844, 'light', 'sheet']]) {
+    const coarse = name === 'phone-light';
+    await call('Emulation.setTouchEmulationEnabled', { enabled: coarse });
     await call('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 500 });
     const loaded = Promise.withResolvers();
     onLoad = loaded.resolve;
@@ -46,14 +48,24 @@ try {
       await loaded.promise;
     } finally { clearTimeout(watchdog); onLoad = undefined; }
     const move = (x, y) => call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    const button = async ([x, y, w, h]) => {
-      for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: x + w / 2, y: y + h / 2 });
+    const press = async (x, y) => {
+      if (coarse) {
+        await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x, y });
+      }
+    };
+    const close = async () => {
+      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
     const layout = () => evaluate('sidebarRowLayout()');
     const firstLevel = new Map();
     for (const depth of [0, 1, 3]) for (let mask = 0; mask < 16; mask++) {
       await move(vw - 1, vh - 1);
       await evaluate(`sidebarRow(false,${mask},"Studio delivery",${depth})`);
+      await evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
       const idle = await layout();
       await move(idle.row[0] + 1, idle.row[1] + 1);
       const hover = await layout();
@@ -68,15 +80,24 @@ try {
         await writeFile(join(out, `${name}-row-menu-${mask === 15 ? 'nested-all' : mask === 1 ? 'child-only' : 'absent'}-${state}.png`), Buffer.from(shot.data, 'base64'));
       };
       await rowShot('selected');
-      await button(selected.action);
+      const [actionX, actionY, actionW, actionH] = selected.action;
+      await press(actionX + 1, actionY + actionH / 2);
       const opened = await layout();
       if (!captureOnly) {
-        assert(!idle.hovered && idle.visible === (placement === 'sheet') && hover.hovered && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        assert(!idle.hovered && idle.visible === (placement === 'sheet') && (coarse || hover.hovered) && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
         if (depth === 1) firstLevel.set(mask, idle.title);
         if (depth === 3) assert.deepEqual(idle.title, firstLevel.get(mask), `${name}: deeper nesting must share the level-one inset`);
         for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
           const context = `${name} depth=${depth} facts=${mask} ${state}`;
           assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
+          assert.equal(sample.coarse, coarse, `${context}: actual pointer mode`);
+          const axis = ([x, , width]) => x + width / 2;
+          assert.equal(axis(sample.action), axis(sample.bandAction), `${context}: band and row share an action axis`);
+          if (!sample.open) {
+            assert(sample.edges.every(hit => hit === sample.visible), `${context}: hit rectangle does not match its painted box ${JSON.stringify(sample)}`);
+            assert(!sample.outside.some(Boolean), `${context}: menu steals pointer hits outside its rail`);
+          }
+          if (coarse) assert(sample.action[2] >= 44 && sample.action[3] >= 44, `${context}: touch target is smaller than 44 CSS px`);
           assert(sample.title[2] > 0, `${context}: title has no width`);
           assert(sample.ellipsis, `${context}: truncate only within the title slot`);
           if (sample.needed <= sample.title[2]) assert(sample.fits, `${context}: title clips despite available space`);
@@ -103,8 +124,21 @@ try {
         }
       }
       await rowShot('open');
-      await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await close();
+      if (!captureOnly && depth === 3 && mask === 15) {
+        assert(!(await layout()).open, `${name}: Escape closes the menu`);
+        // Chrome retargets coarse taps near controls; use the age center for
+        // the real tap and the exact slot edges for the hit-test probes above.
+        await press(coarse ? selected.age[0] + selected.age[2] / 2 : actionX - 1, actionY + actionH / 2);
+        assert(!(await layout()).open, `${name}: the edge of the age slot must not open the menu`);
+        if (!coarse) {
+          await press(actionX + actionW + 1, actionY + actionH / 2);
+          assert(!(await layout()).open, `${name}: the point after the action must not open the menu`);
+        }
+        await press(actionX + actionW - 1, actionY + actionH / 2);
+        assert((await layout()).open, `${name}: the opposite edge of the rail must open the menu`);
+        await close();
+      }
     }
     const variant = (value, width, expected) => evaluate(`badgeVariant(${JSON.stringify(value) ?? 'undefined'},${width},${JSON.stringify(placement)},"work",${JSON.stringify(expected) ?? 'undefined'})`);
     if (!captureOnly) {

@@ -206,7 +206,6 @@ describe("approved list section and status rules", () => {
     const row = componentStyleFiles["../system/components/ThreadItem/style.css"] ?? "";
     expect(row).toContain("width:100%");
     expect(row).not.toMatch(/margin-inline:|width:calc\(/);
-    expect(row).toContain("padding:0 var(--space-row-inset) 0 var(--thread-item-start,var(--space-8))");
     expect(row).toContain("border-radius:0");
     expect(row).toContain("thread-item-depth-3");
     const selectSource = systemSources["../system/components/SelectRow/index.tsx"] ?? "";
@@ -219,7 +218,6 @@ describe("approved list section and status rules", () => {
     const chip = componentStyleFiles["../system/components/ChildrenChip/style.css"] ?? "";
     expect(chip).toContain("height:var(--size-chip-height)");
     expect(chip).toContain("width:var(--size-chip-icon);height:var(--size-chip-icon)");
-    expect(chip).toContain("padding-inline:var(--thread-child-inset,var(--space-chip-inline))");
     expect(chip).toContain("font-size:var(--size-chip-text);font-variant-numeric:tabular-nums");
     expect(chip).toContain("[data-urgency=\"awaiting\"]{background:var(--wait-bg);color:var(--wait)}");
     expect(chip).toContain("[data-urgency=\"running\"]{background:var(--accent-bg);color:var(--accent)}");

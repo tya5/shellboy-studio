@@ -15,7 +15,7 @@
 .sidehead{display:flex;justify-content:space-between;align-items:center;padding-inline:var(--space-8)}
 .side-search{margin:0 var(--space-12) var(--space-12)}
 .side-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:var(--space-4)}
-.side-list{container:sidebar-thread-list / inline-size;padding:0 0 var(--space-12);display:flex;flex-direction:column;gap:var(--space-8)}
+.side-list{padding:0 0 var(--space-12);display:flex;flex-direction:column;gap:var(--space-8)}
 .side-note{padding:var(--space-8);color:var(--muted);font:var(--type-label)}
 @container app (min-width:900px){
 .shell.nav-collapsed{grid-template-columns:var(--size-shell-rail) minmax(0,1fr)}
