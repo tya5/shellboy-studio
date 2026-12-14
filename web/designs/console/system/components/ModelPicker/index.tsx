@@ -7,7 +7,7 @@ import { Notice } from "../Notice";
 import { ConnectionModelList, modelLabel, type ConnectionModel } from "./ConnectionModelList";
 import { EffortControl } from "./EffortControl";
 
-type Details = NonNullable<AppModel["details"]["value"]>;
+type Details = ConnectionModel & { effort?: string | null };
 
 /** The Conversation header's model and run-setting picker. */
 export function ModelPicker({ model, details, onThreadSettings }: { model: AppModel; details: Details; onThreadSettings: () => void }) {

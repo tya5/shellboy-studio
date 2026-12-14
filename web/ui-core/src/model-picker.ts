@@ -101,7 +101,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureDetail" | "detail" | "savedSettings">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -170,10 +170,13 @@ export class ModelPicker {
     return next;
   }
   open() {
-    this.observation = this.inputs.handle.peek()?.captureDetail();
+    const handle = this.inputs.handle.peek();
+    const saved = handle?.savedSettings.peek();
+    const detail = handle?.captureDetail();
+    this.observation = saved && detail && detail.value.detail_revision === saved.detail_revision ? detail : undefined;
     const scope = this.scope();
     if (!scope) { this.close(); return; }
-    this.advance({ type: "open", scope, connection: this.observation!.value.connection });
+    this.advance({ type: "open", scope, connection: saved!.connection });
     if (this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) this.config.ensure();
   }
   close() { this.observation = undefined; this.advance({ type: "close" }); }

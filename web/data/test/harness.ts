@@ -131,7 +131,7 @@ export function summary(id: string, extra: Record<string, unknown> = {}): import
     ...extra, ...(parent === undefined ? {} : { parent_thread_id: parent }) };
 }
 export function details(id: string, extra: Record<string, unknown> = {}): ThreadDetails {
-  return { thread_id: id, title: `t-${id}`, cwd: "/", connection: "c", model: "m", shells_count: 0, ...extra };
+  return { thread_id: id, title: `t-${id}`, cwd: "/", connection: "c", model: "m", shells_count: 0, detail_revision: 0, ...extra };
 }
 
 /** Let promise continuations run (no timers involved). */

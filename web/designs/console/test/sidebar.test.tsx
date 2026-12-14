@@ -97,7 +97,7 @@ it("updates joined header images and reads details only on a moved revision or c
   const detail = (call: ReturnType<FakeTransport["calls"]>[number]) => call.command === "thread.get"
     && (call.args as { thread_id?: string }).thread_id === before.thread_id;
   const host = document.createElement("div"); document.body.append(host);
-  const initial = details(before.thread_id, { title: before.title, cwd: before.cwd, model: "Earlier Model" });
+  const initial = details(before.thread_id, { title: before.title, cwd: before.cwd, model: "Earlier Model", effective_max_tokens: 123 });
   const f = await fixtureModel({ route: "conversation", threadId: before.thread_id, capabilities: ["events.thread_summary", "history.window"], ownerResponds: () => true, configure(db) {
     db.threads = { lead: before, settled: summary("settled", { state: "failed", activity: "failed", archived_at: "2026-01-01T00:00:00Z" }) };
     db.details.lead = initial;
@@ -164,6 +164,7 @@ it("updates joined header images and reads details only on a moved revision or c
           await effective.promise;
         });
         expect(mainTitle(renamed.title)).toBe(true);
+        expect(shown("Updated Model")).toBe(true);
       } finally { effective.dispose(); }
     } finally { changed.dispose(); }
   } finally {

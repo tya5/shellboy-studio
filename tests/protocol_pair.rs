@@ -113,6 +113,7 @@ fn thread_details_have_directional_reply_counts_and_awaiting_own_ask() {
             to: None,
             limit: 16,
             cursor: None,
+            include_change_cursor: false,
         })),
         Access::Read
     );
