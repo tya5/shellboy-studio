@@ -624,6 +624,67 @@ try {
     assert.deepEqual(rendered(live), rendered(reloaded), 'visible live conversation sequence differs from fresh reload');
     console.log(`${scenario}: fresh reload contains the saved send and answer; live matches`);
   }
+  if (toolPreviewRepro) {
+    enter('kept: stream a reply and hold it after its first delta');
+    const { call: sent, reply: keptReply } = await send('e2e kept send');
+    assert.equal(keptReply.response?.ok, true, 'Core must acknowledge the kept send');
+    await fixture('/wait-entered/kept');
+    const kept = (await waitProse('e2e kept', true)).node;
+    await capture('09-kept-writing');
+    // Sample every frame. Frames without the row between the socket drop and the new reader's
+    // first paint are counted (#489: the pane is unmounted while the owner is away); once the
+    // new reader shows the row, it must keep its text and element until the node commits.
+    await evaluate(id => {
+      const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
+      const witness = { outageFrames: 0, shownAgain: false, absentAfter: 0, replacedAfter: 0, texts: [] };
+      let element;
+      const sample = () => {
+        const row = document.querySelector(selector);
+        const text = row?.getClientRects().length ? row.querySelector('.message-markdown')?.innerText.trim() ?? '' : '';
+        if (!window.tailKept?.reconnected) {
+          if (!text) witness.outageFrames++;
+        } else if (!witness.shownAgain) {
+          if (!text) witness.outageFrames++;
+          else { witness.shownAgain = true; element = row; }
+        } else {
+          if (!text) witness.absentAfter++;
+          if (row && row !== element) { witness.replacedAfter++; element = row; }
+        }
+        if (text && witness.texts.at(-1) !== text) witness.texts.push(text);
+      };
+      const frame = () => { sample(); if (window.tailKept) requestAnimationFrame(frame); };
+      const observer = new MutationObserver(sample);
+      observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.tailKept = { witness, stop: () => { observer.disconnect(); delete window.tailKept; } };
+      requestAnimationFrame(frame);
+    }, kept);
+    enter('kept: drop and reopen the owner socket while the reply is held');
+    replacing = { previous: sent.requestId };
+    const documentStart = await evaluate(() => performance.timeOrigin);
+    await evaluate(() => window.closeTailWitnessSocket());
+    await eventValue(() => replacing.closed && replacing.hello);
+    assert.equal(await evaluate(() => performance.timeOrigin), documentStart, 'the reconnect must keep the document');
+    replacing = undefined;
+    await evaluate(() => { window.tailKept.reconnected = true; });
+    enter('kept: see the kept text in the new reader before the node commits');
+    await waitProse('e2e kept', true, kept);
+    assert.deepEqual(await fixture('/entered/kept'), { entered: true, released: false }, 'the reply must still be held by the provider');
+    assert(!(await history()).items.some(item => item.node_id === kept), 'the kept row must not be a saved node yet');
+    await capture('10-kept-after-reconnect');
+    enter('kept: release the reply and see its committed node replace the row in place');
+    await fixture('/release/kept', 'POST');
+    await waitProse('e2e kept answer', false, kept);
+    const keptWitness = await evaluate(() => { const { witness, stop } = window.tailKept; stop(); return witness; });
+    diagnostic(`kept ${JSON.stringify(keptWitness)}`);
+    assert(keptWitness.shownAgain, 'the new reader must show the kept row');
+    assert.equal(keptWitness.absentAfter, 0, `the kept row must not leave the new reader before its commit: ${JSON.stringify(keptWitness)}`);
+    assert.equal(keptWitness.replacedAfter, 0, `the committed node must replace the kept row in place: ${JSON.stringify(keptWitness)}`);
+    assert.deepEqual(keptWitness.texts, ['e2e kept', 'e2e kept answer'], 'the row shows only the kept text, then the committed text');
+    assert((await history()).items.some(item => item.node_id === kept && item.excerpt === 'e2e kept answer'),
+      'Core must commit the reply under the kept row\'s node ID');
+    await capture('11-kept-committed');
+    console.log(`KEPT_ACROSS_RECONNECT_OK: the new reader shows the kept text under node ${kept} until that node commits in place (outage frames before the new reader: ${keptWitness.outageFrames}, #489)`);
+  }
 } catch (error) {
   failed = true;
   try { atFailure = browser.status(); } catch { /* Preserve the original error. */ }

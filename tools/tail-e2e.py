@@ -23,12 +23,12 @@ def provider(deadline, tool_preview_repro=False):
     def await_gate(event):
         return monotonic() < deadline and event.wait(max(0, deadline - monotonic()))
 
-    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream', 'grow', 'reply', 'reply-grow')}
+    entered = {name: Event() for name in ('queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream', 'grow', 'reply', 'reply-grow', 'kept')}
     release = {name: Event() for name in entered}
     shell_called = Event()
     markers = {f'e2e {marker}': marker for marker in (
-        'idle send', 'scroll seed', 'stream send',
-        *(f'{name} {stage}' for name in entered if name not in ('stream', 'grow', 'reply', 'reply-grow') for stage in ('start', 'send'))
+        'idle send', 'scroll seed', 'stream send', 'kept send',
+        *(f'{name} {stage}' for name in entered if name not in ('stream', 'grow', 'reply', 'reply-grow', 'kept') for stage in ('start', 'send'))
     )}
 
     class Handler(BaseHTTPRequestHandler):
@@ -133,6 +133,10 @@ def provider(deadline, tool_preview_repro=False):
                 stages = [('stream', delta('commentary', 'e2e stream')),
                           ('grow', delta('commentary', '\n\nCommentary continues before the tool.'))]
                 self.send(sse(response), 'text/event-stream', stages=stages)
+            elif marker == 'kept send':
+                # The reply stays held after its first delta while the reader loses its socket.
+                self.send(delta('message', ' answer') + sse(response), 'text/event-stream',
+                          stages=[('kept', delta('message', 'e2e kept'))])
             elif marker == 'stream send':
                 stages = [('reply', delta('message', 'e2e stream')),
                           ('reply-grow', delta('message', ' answer'))] if tool_preview_repro else [('stream', delta('message', 'e2e stream'))]
@@ -182,7 +186,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('core', 'studio', 'chrome'):
         parser.add_argument(f'--{name}', required=True, type=Path)
-    parser.add_argument('--tool-preview-repro', action='store_true', help='witness streamed commentary, tool and reply in place')
+    parser.add_argument('--tool-preview-repro', action='store_true', help='witness streamed commentary, tool and reply in place, and a shown reply kept across a reconnect')
     parser.add_argument('--captures', type=Path)
     args = parser.parse_args()
     if args.captures and not args.tool_preview_repro:
