@@ -1187,14 +1187,6 @@ export class ShellboyData {
           }
           if (entry) void this.requestThread(id, !offer && !ends, true);
         }
-        if (f.config_changed) {
-          const keyed = new Set(f.thread_ids);
-          for (const [id, entry] of this.entries) if (!keyed.has(id)) {
-            this.reads.invalidate(id);
-            entry.transition("configChanged");
-            if (!entry.paused) void this.refresher.requestFresh(`thread:${id}`);
-          }
-        }
         const inboxIds = this.inboxThreadIdsSig.peek();
         const indexed = new Set(this.listRefs ? this.indexEntries().flatMap(target => target.state.peek().items) : []);
         const rows = f.thread_ids.filter(id => {
@@ -1408,8 +1400,9 @@ export class ShellboyData {
     return exact?.generation === this.listFactGeneration && exact.detailEpoch === this.readQualificationEpoch ? exact.detailRevision : undefined;
   }
 
-  private advanceSummaryJoins(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact: ExactReceipt): boolean {
+  private advanceSummaryJoins(facts: Iterable<readonly [string, ThreadSummary | undefined]>, exact: ExactReceipt) {
     let complete = true;
+    const joined = new Set<string>();
     for (const [id, row] of facts) {
       const prior = this.retainedRows.peek(id);
       if (!admitsRow(this.listFactGeneration, prior?.exact, exact)) continue;
@@ -1418,10 +1411,11 @@ export class ShellboyData {
         complete = false;
         continue;
       }
+      joined.add(id);
       const entry = this.entries.get(id);
       if (entry) entry.publishDetail(entry.observation.peek(), this.readQualificationEpoch, receipt.detailRevision);
     }
-    return complete;
+    return { complete, joined };
   }
 
   private rowSelection(active = this.activeThreadIdsSig.peek()): Set<string> {
@@ -1837,8 +1831,8 @@ export class ShellboyData {
         // Open headers consume the canonical exact row, independently of sidebar cuts.
         const open = [...facts].filter(([id]) => this.entries.has(id));
         this.admitThreadFacts(open.map(([id, row]) => [id, row, images.get(id)?.proof] as const), { generation, sequence: receipt.sequence });
-        this.advanceSummaryJoins(facts, receipt);
-        return { entries: accepted, joined: new Set([...facts.keys()].filter(id => this.retainedRows.peek(id)?.exact === receipt)) };
+        const { joined } = this.advanceSummaryJoins(facts, receipt);
+        return { entries: accepted, joined };
       } finally {
         for (const release of pins) release();
       }
@@ -2110,8 +2104,8 @@ export class ShellboyData {
     batch(() => {
       if (!exact.fenceOnly) this.applyExactToCuts(facts, exact, epoch);
       const rowsAdmitted = this.admitThreadFacts(display, proof);
-      const joined = this.advanceSummaryJoins(facts, exact);
-      admitted = rowsAdmitted && joined;
+      const { complete } = this.advanceSummaryJoins(facts, exact);
+      admitted = rowsAdmitted && complete;
       this.pinRows();
     });
     return admitted && out.value.next_cursor === undefined;

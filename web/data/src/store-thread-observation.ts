@@ -34,7 +34,7 @@ export function initObservation(): ObservationState {
 }
 
 type ObservationEvent = "attach" | "release" | "pause" | "resume" | "observeDefinitions" | "releaseDefinitions"
-  | "invalidateReads" | "historyNotification" | "changed" | "configChanged" | "disconnected" | "initiallyUnavailable";
+  | "invalidateReads" | "historyNotification" | "changed" | "disconnected" | "initiallyUnavailable";
 
 export function transitionObservation(s: ObservationState, event: ObservationEvent): ObservationState {
   switch (event) {
@@ -50,7 +50,6 @@ export function transitionObservation(s: ObservationState, event: ObservationEve
       } : s.definitions };
     case "invalidateReads": return { ...s, readHint: s.readHint + 1, detailHint: s.detailHint + 1 };
     case "historyNotification": return { ...s, historyTick: s.historyTick + 1 };
-    case "configChanged": return { ...s, detailHint: s.detailHint + 1, detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "changed": return { ...s, definitions: s.definitionRefs ? s.definitions : staleDefinitions(s, false), detailEpoch: undefined, detail: { ...s.detail, stale: true } };
     case "disconnected": return { ...s, detail: s.detail.value === undefined ? s.detail : { ...s.detail, stale: true },
       definitions: staleDefinitions(s, true) };
