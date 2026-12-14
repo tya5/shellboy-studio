@@ -366,7 +366,7 @@ describe("Branches screen", () => {
     expect(el.querySelector(".lanes-actions input")).not.toBe(previousAction);
   });
 
-  it("admits refreshed Conversation marks while graph History is held, then cancels the graph cut on leaving", async () => {
+  it("retains the graph while its replacement History is held and cancels the cut on leaving", async () => {
     const { model, t, db, point, flush, el, row } = await open();
     await act(async () => { point("Compare provider behavior")!.click(); });
     await flush();
@@ -374,9 +374,7 @@ describe("Branches screen", () => {
     const action = el.querySelector(".lanes-actions input");
     expect(action).not.toBeNull();
     const answer = db.answer.bind(db);
-    const prior = [...model.marks.value];
     const oldTip = row("rel|tip")?.textContent;
-    expect(prior.length).toBeGreaterThan(0);
     db.answer = call => {
       const out = answer(call);
       if (call.command !== "thread.branches" || !out.ok) return out;

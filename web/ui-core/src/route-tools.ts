@@ -90,6 +90,8 @@ export function bindRouteTools(ports: Ports) {
       const selected = ports.selectedThreadContext.value?.threadId;
       const scope = ports.branches.familyScope.value;
       if (!scope || ports.branches.family.value?.threadId !== selected) { routedNode = undefined; return; }
+      // A cached family can paint on entry, but only the new read qualifies a deep-link target.
+      if (ports.branches.state.value.loading) return;
       const key = JSON.stringify([scope, route.nodeId]);
       if (key === routedNode) return;
       routedNode = key;
