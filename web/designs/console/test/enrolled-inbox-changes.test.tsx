@@ -218,9 +218,9 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     }
     const fold = button(lowerBoundName(HUMAN_RETAINED));
     expect(fold).toBeDefined();
-    expect(fold?.textContent).toContain(`${HUMAN_RETAINED.toLocaleString("en", {
-      notation: HUMAN_RETAINED >= 1_000 ? "compact" : "standard", maximumFractionDigits: 1, roundingMode: "floor",
-    })}+`);
+    const compact = { notation: "compact", maximumFractionDigits: 1, roundingMode: "floor" } as const;
+    const numeral = HUMAN_RETAINED.toLocaleString("en", HUMAN_RETAINED >= 1_000 ? compact : undefined);
+    expect(fold?.textContent).toContain(`${numeral}+`);
     expect(button("Show more")).toBeUndefined();
   } finally {
     await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
