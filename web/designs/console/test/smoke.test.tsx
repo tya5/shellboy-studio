@@ -594,25 +594,30 @@ describe("Conversation live text", () => {
   });
 
   it("keeps the conversation loading until the owner announces whether it supports history", async () => {
-    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", initialOwner: { state: "unreachable" } });
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", initialOwner: { state: "unreachable" }, settle: false,
+      ownerResponds: call => call.command !== "history.window",
+      configure(db) { db.history.lead = [db.history.lead![0]!]; } });
     const el = draw(model);
     const unsupported = "Conversation history is unavailable";
+    const saved = "Improve history search and verify the changes.";
     expect(el.querySelector('[role="status"][aria-label="Loading conversation"]')).not.toBeNull();
     expect(el.textContent).not.toContain(unsupported);
-    expect(t.sent.some(f => f.t === "call" && ["thread.list", "history.window"].includes(f.command))).toBe(false);
 
-    await act(async () => {
-      t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } } });
-      await settle(t, db);
-    });
+    act(() => t.push({ t: "owner", event: "connected", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities: [] } } }));
     expect(el.textContent).toContain(unsupported);
 
-    await act(async () => {
-      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } });
-      await settle(t, db);
-    });
-    expect(el.textContent).not.toContain(unsupported);
-    expect(t.sent.some(f => f.t === "call" && f.command === "history.window")).toBe(true);
+    const historyRequest = t.request("history.window", call => (call.args as { thread_id?: string }).thread_id === "lead");
+    act(() => t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: ["history.window"] } } }));
+    const call = await historyRequest;
+    const answer = db.answer(call);
+    if (!answer.ok) throw Error("The selected Thread History fixture must answer its window request");
+    expect(el.textContent).not.toContain(saved);
+    const published = domPublication(el, () => text(el).includes(saved));
+    try {
+      await act(async () => t.ok(call.id, answer.result));
+      await published.promise;
+      expect(el.textContent).not.toContain(unsupported);
+    } finally { published.dispose(); }
   });
 
   it("a Thread with no held text shows no message, and an unsupported owner is explicitly unavailable and does not render partial history", async () => {
