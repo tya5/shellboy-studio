@@ -50,6 +50,7 @@ pub struct Pending {
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
+    pub execution_selection: Option<(u64, bool)>,
     pub history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     pub output: BTreeMap<(String, String), shellboy_protocol::event_reply::EventOutput>,
     pub attempt_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
@@ -132,6 +133,13 @@ pub struct EventUpdate<'a> {
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ExecutionDemand {
+    session: u64,
+    pub selection: u64,
+    pub thread_id: String,
+}
+
 struct Session {
     watch: HashSet<String>,
     list: bool,
@@ -172,6 +180,7 @@ impl Inner {
 
 pub struct Hub {
     inner: Mutex<Inner>,
+    execution_demand: tokio::sync::watch::Sender<Option<ExecutionDemand>>,
     history_demand: tokio::sync::watch::Sender<Vec<String>>,
     startup_stage: tokio::sync::watch::Sender<(
         Option<shellboy::shared::startup::StartupStage>,
@@ -190,6 +199,17 @@ impl Drop for SessionGuard {
     fn drop(&mut self) {
         let mut inner = self.hub.lock();
         inner.sessions.remove(&self.id);
+        self.hub.execution_demand.send_if_modified(|current| {
+            if current
+                .as_ref()
+                .is_some_and(|demand| demand.session == self.id)
+            {
+                *current = None;
+                true
+            } else {
+                false
+            }
+        });
         self.hub.update_history_demand(&inner);
     }
 }
@@ -199,6 +219,7 @@ impl Hub {
         Arc::new(Self {
             startup_stage: tokio::sync::watch::channel((None, None)).0,
             history_demand: tokio::sync::watch::channel(Vec::new()).0,
+            execution_demand: tokio::sync::watch::channel(None).0,
             inner: Mutex::new(Inner {
                 next: 0,
                 owner: OwnerState::Unreachable,
@@ -209,6 +230,50 @@ impl Hub {
                 live: live::Store::default(),
             }),
         })
+    }
+
+    pub(crate) fn execution_demand(&self) -> tokio::sync::watch::Receiver<Option<ExecutionDemand>> {
+        self.execution_demand.subscribe()
+    }
+
+    pub(crate) fn select_execution(
+        &self,
+        guard: &SessionGuard,
+        selection: u64,
+        thread_id: Option<String>,
+    ) -> Result<(), String> {
+        if thread_id
+            .as_ref()
+            .is_some_and(|id| id.is_empty() || id.len() > MAX_ID_BYTES)
+        {
+            return Err("execution Thread ID must be non-empty and short".into());
+        }
+        let mut inner = self.lock();
+        let current = self.execution_demand.borrow().clone();
+        let next = thread_id.map(|thread_id| ExecutionDemand {
+            session: guard.id,
+            selection,
+            thread_id,
+        });
+        if current == next
+            || (next.is_none() && current.as_ref().is_none_or(|d| d.session != guard.id))
+        {
+            return Ok(());
+        }
+        if let Some(previous) = current
+            && let Some(session) = inner.sessions.get_mut(&previous.session)
+        {
+            session.pending.execution_selection = Some((previous.selection, false));
+            session.wake.notify_one();
+        }
+        if let Some(demand) = &next
+            && let Some(session) = inner.sessions.get_mut(&demand.session)
+        {
+            session.pending.execution_selection = Some((demand.selection, true));
+            session.wake.notify_one();
+        }
+        self.execution_demand.send_replace(next);
+        Ok(())
     }
 
     pub fn history_demand(&self) -> tokio::sync::watch::Receiver<Vec<String>> {
@@ -840,6 +905,34 @@ pub fn connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newest_exact_execution_selection_does_not_replace_ordinary_watches() {
+        let hub = Hub::new();
+        let (first, _) = hub.register().unwrap();
+        let (second, _) = hub.register().unwrap();
+        let demand = hub.execution_demand();
+        hub.watch(&first, vec!["first".into()], false).unwrap();
+        hub.watch(&second, vec!["second".into()], false).unwrap();
+        hub.select_execution(&first, 1, Some("first".into()))
+            .unwrap();
+        assert_eq!(hub.take(&first).0.execution_selection, Some((1, true)));
+        hub.select_execution(&second, 1, Some("second".into()))
+            .unwrap();
+        assert_eq!(hub.take(&first).0.execution_selection, Some((1, false)));
+        assert_eq!(hub.take(&second).0.execution_selection, Some((1, true)));
+        assert_eq!(demand.borrow().as_ref().unwrap().thread_id, "second");
+        hub.select_execution(&first, 2, None).unwrap();
+        assert_eq!(demand.borrow().as_ref().unwrap().thread_id, "second");
+        hub.hint(["first", "second"]);
+        assert_eq!(hub.take(&first).0.threads, BTreeSet::from(["first".into()]));
+        assert_eq!(
+            hub.take(&second).0.threads,
+            BTreeSet::from(["second".into()])
+        );
+        drop(second);
+        assert!(demand.borrow().is_none());
+    }
 
     #[test]
     fn hints_coalesce_and_follow_the_subscription() {

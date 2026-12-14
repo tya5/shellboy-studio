@@ -304,6 +304,8 @@ pub async fn session<O: Owner>(
                     if !send(&mut socket, &frame).await { break }
                 }
                 // Replay precedes any result from this tab's ensuing history read.
+                if let Some((selection, owned)) = pending.execution_selection
+                    && !send(&mut socket, &ServerFrame::ExecutionSelection { selection, owned }).await { break }
                 if pending.resync && !send(&mut socket, &ServerFrame::Resync).await { break }
                 if let Some(frame) = pending.changed() && !send(&mut socket, &frame).await { break }
                 let mut open = true;
@@ -517,6 +519,14 @@ fn handle_frame<O: Owner>(
             .watch(guard, thread_ids, list)
             .err()
             .map(|m| error_frame("invalid_watch", &m)),
+        ClientFrame::ExecutionSelect {
+            selection,
+            thread_id,
+        } => state
+            .hub
+            .select_execution(guard, selection, thread_id)
+            .err()
+            .map(|message| error_frame("invalid_execution_selection", &message)),
         ClientFrame::Cancel { id } => {
             measures.remove(&id);
             if let Some(handle) = handles.remove(&id) {

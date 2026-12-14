@@ -313,6 +313,16 @@ Views below are data-layer view models; their layout belongs to presentation.
   without overwriting the exact placement and terminal fields. A placement hint or
   action acknowledgment is not saved state. Elapsed time ticks
   client-side from saved `started_at`; it is a display tick, not a data poll.
+- **Selected Thread execution (#486)**: the latest tab selection owns the one
+  exact execution demand on the existing shared `events.wait`. Other tabs keep
+  the existing selected-Thread detail refresh until they make a new selection
+  and acquire the demand. The selected owner takes one exact `thread.get`
+  execution baseline, correlated with the already-armed wait. Only a scoped
+  execution gap, ordinary resync, or owner change permits one exact repair;
+  ordinary Thread hints never trigger an execution reread. The shared wait
+  cursor is never replaced by the Thread baseline cursor. Stop, recovery, and
+  Inspector use the admitted execution image; saved Settings continue to use
+  the ordinary detail reply and its existing revision admission.
 - **Composer**: Send uses `message.send` with default delivery. The recovery Notice above the composer shows the accepted recovery state and saved reason, with applicable actions. A new human instruction in recovery wait sets `resume_recovery` on that send; Stop model uses `turn.interrupt` for the current Turn and never stops shells. Stop everything (`run.stop`) requires confirmation, whether opened from the Activity panel or through Stop in the recovery Notice.
   Held/queued input shows the owner's delivery state from `message.get`.
 

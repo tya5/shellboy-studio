@@ -25,6 +25,11 @@ pub enum ClientFrame {
         #[serde(default)]
         list: bool,
     },
+    /// Select the exact execution demand independently of ordinary watches.
+    ExecutionSelect {
+        selection: u64,
+        thread_id: Option<String>,
+    },
     /// Drop a pending call.
     Cancel { id: u64 },
     Launcher {
@@ -161,6 +166,11 @@ pub enum ServerFrame {
         history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
+    },
+    /// The demand belongs to this selection until it is replaced or released.
+    ExecutionSelection {
+        selection: u64,
+        owned: bool,
     },
     /// Unsaved model text since the tab was last told (events-and-external-protocol 2.5, rule 3):
     /// a gap qualifies the held text, not whether the attempt was adopted.
