@@ -93,7 +93,7 @@ pub fn unreachable_owner() -> EventReply {
     ))
 }
 
-type Handler = dyn Fn(&Command) -> Option<Reply> + Send + Sync;
+type Handler = dyn Fn(&Request) -> Option<Reply> + Send + Sync;
 
 pub struct MockOwner {
     local_ipc: bool,
@@ -120,6 +120,13 @@ pub fn mock_replies(
 pub fn mock_transport(
     local_ipc: bool,
     handler: impl Fn(&Command) -> Option<Reply> + Send + Sync + 'static,
+) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
+    mock_requests(local_ipc, move |request| handler(&request.command))
+}
+
+pub fn mock_requests(
+    local_ipc: bool,
+    handler: impl Fn(&Request) -> Option<Reply> + Send + Sync + 'static,
 ) -> (Arc<MockOwner>, mpsc::UnboundedSender<EventReply>) {
     let (tx, rx) = mpsc::unbounded_channel();
     (
@@ -242,8 +249,8 @@ impl Owner for MockOwner {
             self.operation_epoch.load(Ordering::SeqCst),
         )
         .await?;
-        let command = request.command;
-        if let Command::HistoryWindow(args) = &command
+        let command = &request.command;
+        if let Command::HistoryWindow(args) = command
             && args.include_observation
             && u64::from(args.before) + u64::from(args.after) + 1 > 128
         {
@@ -258,7 +265,7 @@ impl Owner for MockOwner {
             return Ok(response);
         }
         self.other_calls.lock().unwrap().push(command.clone());
-        let response = match (self.handler)(&command) {
+        let response = match (self.handler)(&request) {
             Some(reply) => reply?,
             None => return pending().await,
         };

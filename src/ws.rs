@@ -16,12 +16,12 @@ use crate::{
 };
 use axum::extract::ws::{Message, WebSocket};
 use serde_json::{Value, json};
-use shellboy::protocol::Command;
+use shellboy::protocol::{Command, ErrorCode, Response};
 use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 use tokio::{
@@ -429,12 +429,14 @@ struct MeasurementCall {
     instance: String,
     operation: String,
     owner_operation: String,
-    cancel_sent: bool,
+    cancel_sent: Arc<AtomicBool>,
 }
 
 impl MeasurementCall {
     fn admits_cancel(&self, instance: Option<&str>, operation: &str) -> bool {
-        !self.cancel_sent && instance == Some(self.instance.as_str()) && operation == self.operation
+        !self.cancel_sent.load(Ordering::Relaxed)
+            && instance == Some(self.instance.as_str())
+            && operation == self.operation
     }
 }
 
@@ -675,7 +677,7 @@ fn handle_frame<O: Owner>(
                         operation.split_once(':').unwrap().0,
                         uuid::Uuid::new_v4()
                     ),
-                    cancel_sent: false,
+                    cancel_sent: Arc::new(AtomicBool::new(false)),
                 })
             } else {
                 None
@@ -991,7 +993,7 @@ fn handle_frame<O: Owner>(
                         call.admits_cancel(selected_instance.as_deref(), &target.operation_id)
                     })
                 {
-                    active.cancel_sent = true;
+                    active.cancel_sent.store(true, Ordering::Relaxed);
                     target.operation_id.clone_from(&active.owner_operation);
                     let instance = active.instance.clone();
                     let owner = state.owner.clone();
@@ -1112,6 +1114,7 @@ fn handle_frame<O: Owner>(
                     BridgeError::new("busy", "too many calls in flight; retry on user action"),
                 ));
             }
+            let measurement_cancel = measurement.as_ref().map(|call| call.cancel_sent.clone());
             if let Some(measurement) = measurement {
                 operation_id = Some(measurement.owner_operation.clone());
                 measures.insert(id, measurement);
@@ -1124,6 +1127,7 @@ fn handle_frame<O: Owner>(
                 in_flight.clone(),
                 results_tx.clone(),
             );
+            let hub = state.hub.clone();
             let handle = tasks.spawn(async move {
                 let _slot = slot;
                 let (Ok(_session_permit), Ok(_global_permit)) =
@@ -1157,20 +1161,59 @@ fn handle_frame<O: Owner>(
                         });
                     }
                 };
-                let outcome = if let Some(instance) = transfer_instance.or(selected_instance) {
+                let selected = transfer_instance.or(selected_instance);
+                let initial = if let Some(instance) = &selected {
                     owner
                         .call_selected(
-                            &instance,
-                            command,
+                            instance,
+                            command.clone(),
                             operation_id,
                             announce_id.then_some(&mut announce as &mut (dyn FnMut(&str) + Send)),
                         )
                         .await
                 } else if announce_id {
-                    owner.call_announcing(command, None, &mut announce).await
+                    owner
+                        .call_announcing(command.clone(), None, &mut announce)
+                        .await
                 } else {
-                    owner.call(command, operation_id, None).await
+                    owner.call(command.clone(), operation_id, None).await
                 };
+                let outcome = async {
+                    let mut response = initial?;
+                    while let Some(delay) = admission_retry_delay(&response) {
+                        let Some(instance) = retry_instance(
+                            &hub.owner_state(),
+                            selected.as_deref(),
+                            &response.operation_id,
+                        ) else {
+                            break;
+                        };
+                        // This is still the same bounded, abortable WebSocket call.
+                        tokio::time::sleep(delay).await;
+                        if measurement_cancel
+                            .as_ref()
+                            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+                            || retry_instance(
+                                &hub.owner_state(),
+                                Some(&instance),
+                                &response.operation_id,
+                            )
+                            .is_none()
+                        {
+                            break;
+                        }
+                        response = owner
+                            .call_selected(
+                                &instance,
+                                command.clone(),
+                                Some(response.operation_id),
+                                None,
+                            )
+                            .await?;
+                    }
+                    Ok::<_, shellboy::protocol::ApiError>(response)
+                }
+                .await;
                 let frame = match outcome {
                     Ok(response) => ServerFrame::Result {
                         id,
@@ -1192,6 +1235,32 @@ fn handle_frame<O: Owner>(
             None
         }
     }
+}
+
+fn admission_retry_delay(response: &Response<Value>) -> Option<std::time::Duration> {
+    let error = response.error.as_ref()?;
+    let details = error.details.as_ref()?;
+    if response.ok
+        || error.code != ErrorCode::InvalidState
+        || details["phase"] != "admission"
+        || details["request_may_have_been_applied"] != false
+    {
+        return None;
+    }
+    details["retry_after_ms"]
+        .as_u64()
+        .filter(|delay| (1..=1000).contains(delay))
+        .map(std::time::Duration::from_millis)
+}
+
+fn retry_instance(owner: &OwnerState, selected: Option<&str>, operation: &str) -> Option<String> {
+    let OwnerState::Connected { info } = owner else {
+        return None;
+    };
+    let instance = info.instance_id.as_ref()?;
+    let (epoch, _) = operation.split_once(':')?;
+    (selected.is_none_or(|id| id == instance) && info.operation_epoch.as_deref() == Some(epoch))
+        .then(|| instance.clone())
 }
 
 #[derive(Debug)]
@@ -1314,6 +1383,30 @@ fn apps_call<O: Owner>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_definite_pre_admission_refusals_supply_a_retry_delay() {
+        let delay = |code, phase, ambiguous, hint| {
+            admission_retry_delay(&Response::failure(
+                "epoch:request".into(),
+                shellboy::protocol::ApiError::new(code, "refused").details(json!({
+                    "phase": phase,
+                    "request_may_have_been_applied": ambiguous,
+                    "retry_after_ms": hint,
+                })),
+            ))
+        };
+        let invalid = ErrorCode::InvalidState;
+        assert_eq!(
+            delay(invalid, "admission", false, json!(250)),
+            Some(std::time::Duration::from_millis(250)),
+        );
+        assert_eq!(delay(invalid, "admission", true, json!(250)), None);
+        assert_eq!(delay(invalid, "execution", false, json!(250)), None);
+        for hint in [json!(null), json!("250"), json!(0), json!(1001)] {
+            assert_eq!(delay(invalid, "admission", false, hint), None);
+        }
+    }
 
     #[test]
     fn app_open_ingress_cannot_turn_malformed_focus_into_open() {
