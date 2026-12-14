@@ -96,6 +96,12 @@ type CanonicalAnchor = { key: string; offset: number; epoch: number; capability:
 
 export class ReadingAnchor {
   private canonical: CanonicalAnchor | undefined;
+  diagnosticAnchor() {
+    const anchor = this.canonical;
+    if (!anchor) return;
+    return { row: anchor.key, offset: anchor.offset, paragraphOffset: anchor.kind === 'saved' ? anchor.paragraph?.offset : undefined };
+  }
+
   capture(box: HTMLElement, context: ReadingContext, preserveReadingPoint = false): void {
     const anchor = this.canonical;
     // A layout clamp or a programmatic scroll echo is not a new reading position.

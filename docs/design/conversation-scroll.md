@@ -29,6 +29,23 @@ and `../development/scroll-verification.md` for reproducible evidence and limits
   even when already visible. `check-viewport-writer.mjs` enforces the writer
   boundary across the view source trees.
 
+## Opt-in viewport trace (#467)
+
+Reload the Studio page with `?trace-scroll` before the route fragment (for
+example, `/?trace-scroll#/conversation/...`). Reproduce the motion, then run
+`studioScrollTrace()` in the browser console to get JSON. The trace retains the
+last 4,096 entries and reports how many were overwritten. Share only the JSON
+from the affected session; it includes row identifiers and geometry, but not
+conversation text. Remove the URL marker and reload to stop tracing.
+
+`write` is the native setter with its actual before and after offsets and
+correction path. `native-scroll` is a browser observation and does not imply a
+Studio write. Input, measured row heights, spacer changes, and commit/resize
+snapshots share the same monotonic clock. Snapshots include the loaded range,
+row origin, older-edge control and computed native scroll-anchoring policy.
+The visible row and captured reading anchor are separate because they can differ.
+The recorder neither schedules work nor participates in scroll decisions.
+
 ## Reading and following
 
 While detached, retain the first visible rendered node (or inner tool execution)
