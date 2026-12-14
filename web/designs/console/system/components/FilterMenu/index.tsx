@@ -1,4 +1,5 @@
-import { CountBadge, fullCount, type CountFact } from "../StableValue";
+import { CountBadge, type CountFact } from "../StableValue";
+import { fullCount } from "../StableValue/spelling";
 import "./style.css";
 import { effect } from "@preact/signals-core";
 import type { ShellboyData } from "../../../../../data/src";

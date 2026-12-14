@@ -1,4 +1,5 @@
-import { CountBadge, fullCount, type CountFact } from "../StableValue";
+import { CountBadge, type CountFact } from "../StableValue";
+import { fullCount } from "../StableValue/spelling";
 import { useShellExtent } from "../../shell-extent";
 import { isImeKeydown, translator, type Lang } from "../../../../../ui-core/src";
 import type { StatusKey } from "../../../../../ui-core/src";

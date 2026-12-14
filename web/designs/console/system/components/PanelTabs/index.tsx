@@ -1,4 +1,5 @@
-import { cappedBadgeCount, fullCount, type CountFact } from "../StableValue";
+import { type CountFact } from "../StableValue";
+import { cappedBadgeCount, fullCount } from "../StableValue/spelling";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
