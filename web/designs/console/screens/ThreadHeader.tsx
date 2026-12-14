@@ -27,6 +27,10 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   const id = row?.thread_id;
   const title = row?.title ?? "";
   const cwd = row?.cwd;
+  // The selected Thread keys this header. Keep only its rendered text, never a row or action target.
+  const shown = useRef<{ title: string; folder?: string }>();
+  const display = row ? { title, folder: folderName(cwd) } : shown.current;
+  useLayoutEffect(() => { if (row) shown.current = { title, folder: folderName(cwd) }; }, [row, title, cwd]);
   const status = selected?.status;
   const trimInstance = trimModel?.guideSources.owner();
   const [trim, setTrim] = useState<{ threadId: string; instance: string; scope: number; opener: HTMLElement | null }>();
@@ -64,8 +68,8 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
   ] : [];
   if (phone) entries.push({ key: "settings", icon: "settings.applicationPanel", label: t("settings.open"), onSelect: onSettings });
   return <>
-    <ConversationHeader folder={folderName(cwd)} label={t("thread.rowMenu")} entries={entries}
-      title={<b>{title}</b>}
+    <ConversationHeader folder={display?.folder} label={t("thread.rowMenu")} entries={entries}
+      title={<b>{display?.title ?? ""}</b>}
       status={status ? <StatusMark status={status} label={statusLabel(t, status)} word={!phone} /> : undefined}
       phonePanelToggle={phonePanelToggle}
       actions={<Button variant="ghost" icon label={t(settings ? "settings.close" : "settings.open")} aria-expanded={settings} data-settings-toggle onClick={onSettings}><Icon role="settings.applicationPanel" /></Button>}>
