@@ -14,7 +14,7 @@
 }
 
 /* Five wide slots (81px each) and four 2px gaps need 413px of bank space. */
-@container work-counts (width < 413px){
+@container work-counts (width < 34.5em){
   .work-heading-bank{--size-work-heading-count:calc(2 * var(--size-icon-small) + var(--space-12))}
   .work-heading-count [data-count-wide]{display:none}
   .work-heading-count [data-count-narrow]{display:inline}
