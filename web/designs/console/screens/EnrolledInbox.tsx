@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
-import { Button } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
@@ -48,8 +48,8 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
   const retiredOwner = retired && new URL(retired).host;
   const refresh = ja ? "更新" : "Refresh";
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
-    <Button variant="ghost" disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()}>{refresh}</Button>
-    {permission === "read_only" && <Notice title={ja ? "読み取り専用" : "Read only"}>{ja ? "接続先で回答を許可してください" : `Allow answering on ${owner} to see its human requests here.`}</Notice>}
+    <IconButton glyph="action.refresh" compactIcon label={refresh} disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()} />
+    {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
     {!permission && page?.unavailable && <Notice title={ja ? "利用できません" : "Unavailable"} />}
     {!permission && page?.emptyAllowed && <p role="status">{ja ? "待機中の質問はありません" : "No questions awaiting an answer"}</p>}

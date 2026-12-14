@@ -18,6 +18,7 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `work.backgroundPlacement` | A running execution's committed background placement. Display only; use `action.shellBackground` for the move action. | Dedicated placement glyph |
 | `action.shellBackground` | Move a running shell to background execution. | Lucide `arrowRight` (`icons/arrow-right.svg`) |
 | `action.refresh` | Request a fresh read of the displayed section for its owner. | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
+| `status.readOnly` | Mark a read-only access state alongside its label. | Lucide `lock` (`icons/lock.svg`) |
 | `action.retry` | Retry a recoverable Run; recovery and Analytics controls. | Lucide `refreshCw` (`icons/refresh-cw.svg`) |
 | `action.delete` | Delete a Thread after its exact preview is confirmed, or remove a schedule after confirmation; destructive last row-menu item. | Lucide `trash` (`icons/trash.svg`) |
 | `action.power` | Turn a schedule on or off. | `power` |
