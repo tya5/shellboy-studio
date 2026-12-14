@@ -40,4 +40,7 @@ The count lanes use the shared non-badge numeral width so localized compact coun
 
 For tree rows, pass localized captions so the chip can compose full count facts into the button and tooltip without a second screen formatter.
 
-A narrow ThreadItem container gives all three numeral lanes the same fixed width and caps visible values at `99+`. The chip name and tooltips retain full localized facts.
+A narrow ThreadItem container gives all three numeral lanes the same fixed width
+and caps visible values at `99+`. Compact chip gaps and insets leave room for the
+row title without moving the numeral lanes as counts arrive. The chip name and
+tooltips retain full localized facts.
