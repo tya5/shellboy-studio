@@ -65,7 +65,7 @@ type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | C
   | { readonly kind: "missing" };
 export const INDEX_CONTENT = ["user", "summary", "assistant_response", "tool_result", "spill", "event"] as const;
 
-export type PropertyValue = NumberValue | Path | Code | Scope | ShortValue
+export type PropertyValue = NumberValue | Path | Code | Scope | { readonly kind: "count-phrase"; readonly pattern: string; readonly facts: Readonly<Record<string, CountFact>> } | ShortValue
   | { readonly kind: "expiry"; readonly ms: number }
   | { readonly kind: "unreported-resource"; readonly reason?: string }
   | { readonly kind: "agent-reply"; readonly outcome: "received" | "failed" | "uncertain" }
