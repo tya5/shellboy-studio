@@ -29,8 +29,9 @@ function tokenPixels(name: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null }: {
+export function Popover({ open, anchor, returnFocusTo, onClose, children, className = "", pointerPosition = null, focusOnOpen = false }: {
   open: boolean;
+  focusOnOpen?: boolean;
   anchor: HTMLElement | null;
   returnFocusTo?: HTMLElement | null;
   onClose: () => void;
@@ -66,14 +67,25 @@ export function Popover({ open, anchor, returnFocusTo, onClose, children, classN
     return () => { removeEventListener("resize", place); document.removeEventListener("scroll", place, true); };
   }, [open, slot, anchor, pointerPosition?.x, pointerPosition?.y]);
 
+  const placed = point !== undefined;
+  useLayoutEffect(() => {
+    if (open && placed && focusOnOpen) (panel.current?.querySelector<HTMLElement>("a[href],button:not([disabled])") ?? panel.current)?.focus();
+  }, [open, placed, focusOnOpen]);
+
   useEffect(() => {
     if (!open) return;
-    const tab = (event: KeyboardEvent) => { if (event.key === "Tab") onClose(); };
+    const tab = (event: KeyboardEvent) => { if (event.key !== "Tab") return;
+      if (focusOnOpen && panel.current?.contains(document.activeElement)) {
+        const actions = [...panel.current.querySelectorAll("a[href],button:not([disabled])")];
+        if (document.activeElement !== (event.shiftKey ? actions[0] : actions.at(-1))) return;
+        if (anchor) { event.preventDefault(); anchor.focus(); }
+      }
+      onClose(); };
     document.addEventListener("keydown", tab);
     return () => {
       document.removeEventListener("keydown", tab);
     };
-  }, [open, onClose]);
+  }, [open, onClose, focusOnOpen, anchor]);
 
   const consumeOutsidePointerDown = (event: JSX.TargetedPointerEvent<HTMLDivElement>) => {
     event.preventDefault();

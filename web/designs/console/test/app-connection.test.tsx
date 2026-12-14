@@ -8,6 +8,7 @@ import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { translator } from "../../../ui-core/src/i18n";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "../screens/AppConnection";
 import { projectAppConnection, transitionAppConnection, type AppConnectionFacts, type AppConnectionState } from "../screens/app-connection-state";
+import { OverlayHost } from "../system/components/OverlayHost";
 import { StartupTroubleshooting } from "../screens/StartupTroubleshooting";
 
 const t = translator("en");
@@ -55,6 +56,37 @@ it("renders connection states from typed facts and gives the launcher refusal pr
   draw({ ...mismatch, connection: "connected" });
   expect(el.textContent).toContain(t("conn.connected"));
   expect(el.querySelector("a")).toBeNull();
+});
+
+it("keeps one phone connection trigger and discloses existing guidance only on demand", () => {
+  document.body.append(el);
+  const draw = (connection: AppConnectionFacts["connection"]) => act(() => render(
+    <OverlayHost><AppConnectionFooter phone view={projectAppConnection({ wasConnected: true }, { ...desktop, connection })} t={t} /></OverlayHost>, el));
+  draw("connected");
+  const footer = el.querySelector("footer")!;
+  const trigger = footer.querySelector("button")!;
+  expect(trigger.textContent).toBe(t("conn.connected"));
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  draw("ownerDown");
+  expect(footer.querySelector("button")).toBe(trigger);
+  expect(trigger.textContent).toBe(t("conn.disconnected"));
+  expect(el.textContent).not.toContain(t("conn.guidance.disconnected"));
+  act(() => trigger.click());
+  const content = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+  expect(footer.contains(content)).toBe(false);
+  expect(content.textContent).toContain(t("conn.guidance.disconnected"));
+  const link = content.querySelector("a")!;
+  expect(link.textContent).toBe(t("setup.openConnection"));
+  expect(link.getAttribute("href")).toBe("#/setup");
+  expect(document.activeElement).toBe(link);
+  draw("connected");
+  expect(content.querySelector("a")).toBe(link);
+  expect(content.textContent).toContain(t("conn.live"));
+  expect(document.activeElement).toBe(link);
+  act(() => { link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(content.isConnected).toBe(false);
+  expect(document.activeElement).toBe(trigger);
 });
 
 it("keeps startup progress until connected and reserves troubleshooting for startup failure", () => {
