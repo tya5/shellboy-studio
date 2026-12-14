@@ -142,7 +142,11 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     const recovered = domPublication(host, () => warmedButton()?.disabled === false);
     try {
       await act(async () => {
-        namedButton("Refresh")!.click();
+        const refresh = namedButton("Refresh")!;
+        expect(refresh.closest("header")).toBe(toggle("sidebar.collapseGroup").closest("header"));
+        expect(toggle("sidebar.collapseGroup").contains(refresh)).toBe(false);
+        refresh.click();
+        expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
         (await recoveryQuestions.arrival).release(reply([warmedQuestion]));
       });
       await recovered.promise;

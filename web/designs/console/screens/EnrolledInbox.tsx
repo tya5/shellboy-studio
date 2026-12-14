@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { EnrolledAnswers } from "../../../data/src/enrolled-answers";
-import { Button, IconButton } from "../system/components/Button";
+import { Button } from "../system/components/Button";
 import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
@@ -21,7 +21,8 @@ export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; 
   const fact = answers.count.value;
   return <ThreadGroup label={label} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
     countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
-    countLoading={loading} fold={{ open,
+    countLoading={loading} refresh={{ label: lang === "ja" ? "更新" : "Refresh", busy: page?.refreshing,
+      disabled: answers.busy.value || page?.loading || page?.refreshing, run: () => answers.refresh() }} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
     onToggle: () => setOpen(!open),
@@ -46,9 +47,7 @@ function EnrolledQuestions({ answers, owner, ja }: { answers: EnrolledAnswers; o
   const reference = (excerpt: string) => excerpt.trim() || (ja ? "本文のない質問" : "Question with no text");
   const retired = answers.retiredOwner.value;
   const retiredOwner = retired && new URL(retired).host;
-  const refresh = ja ? "更新" : "Refresh";
   return <section aria-label={ja ? `${owner} の質問と回答` : `Questions and answers on ${owner}`}>
-    <IconButton glyph="action.refresh" compactIcon label={refresh} disabled={busy || page?.loading || page?.refreshing} onClick={() => answers.refresh()} />
     {permission === "read_only" && <Notice icon="status.readOnly" title={ja ? "読み取り専用" : "Read only"} />}
     {permission === "sign_in_needed" && <Notice title={ja ? "サインインが必要" : "Sign-in needed"} />}
     {!permission && page?.unavailable && <Notice title={ja ? "利用できません" : "Unavailable"} />}

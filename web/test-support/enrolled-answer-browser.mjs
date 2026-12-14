@@ -121,7 +121,7 @@ try {
     await post(b.origin, "/enrolled-read/revoke", {}, cookie);
     const answerCode = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(answerCode), 204);
-    await button("Refresh");
+    await click("button", "Refresh", nodes => within(nodes, find(nodes, "region", `Inbox on ${endpoint}`)));
     const first = "Saved question B", second = "Saved question other B";
     await button(question(first));
     assert.equal(find(inbox(await tree()), "button", question("Saved question A")), undefined);
@@ -189,7 +189,7 @@ try {
     assert.equal(find(inbox(revoked), "button", "Check answer"), undefined);
     const replacement = await (await post(b.origin, "/enrolled-read/issue-answer", {}, cookie)).json();
     assert.equal(await connect(replacement), 204);
-    await button("Refresh");
+    await click("button", "Refresh", nodes => within(nodes, find(nodes, "region", `Inbox on ${endpoint}`)));
     await button(question("Saved question third B"));
     await enter("Draft for the new enrollment");
     await status(verify, retired);

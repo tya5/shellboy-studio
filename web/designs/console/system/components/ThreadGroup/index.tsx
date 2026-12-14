@@ -4,10 +4,10 @@ import { describeCount } from "../StableValue/spelling";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
-import { Button } from "../Button";
+import { Button, IconButton } from "../Button";
 
 /** A heading over rows that belong together, with one checkbox for all of them. */
-export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: boolean; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; showLabel: string; hideLabel: string; onToggle: () => void } | undefined; children?: ComponentChildren }) {
+export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerBoundLabel, locale, countLoading, countPartial, all, some, selectLabel, onSelect, fold, refresh, children }: { label: string; mono?: boolean; verbatim?: boolean; count?: CountFact; countCaption?: (numeral: string) => string; lowerBoundLabel?: (caption: string) => string; locale?: string; countLoading?: boolean; countPartial?: boolean; all?: boolean; some?: boolean; selectLabel?: string; onSelect?: ((on: boolean) => void) | undefined; fold?: { open: boolean; show: string; hide: string; showLabel: string; hideLabel: string; onToggle: () => void } | undefined; refresh?: { label: string; disabled?: boolean; busy?: boolean; run(): void }; children?: ComponentChildren }) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = !!some && !all;
@@ -32,6 +32,9 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
         {fold ? (
           <Button class="tgroup-toggle" aria-busy={countLoading || undefined} aria-expanded={fold.open} label={foldName} onClick={fold.onToggle}>{content}</Button>
         ) : content}
+        {fold?.open && refresh && <span class="tgroup-refresh">
+          <IconButton glyph="action.refresh" compactIcon label={refresh.label} disabled={refresh.disabled} aria-busy={refresh.busy || undefined} onClick={refresh.run} />
+        </span>}
       </header>
       {children}
     </section>
