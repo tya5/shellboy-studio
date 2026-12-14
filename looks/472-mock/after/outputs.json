@@ -1,0 +1,21 @@
+{
+  "sheet": [
+    0,
+    168.8125,
+    390,
+    675.1875
+  ],
+  "active": "Outputs",
+  "scroll": [],
+  "sections": [
+    null,
+    null,
+    null,
+    "Artifacts",
+    "Attachments",
+    null
+  ],
+  "tooltip": [],
+  "focus": "Close",
+  "keyboardRing": false
+}

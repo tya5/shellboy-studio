@@ -1,0 +1,32 @@
+{
+  "sheet": [
+    0,
+    84.40625,
+    390,
+    675.1875
+  ],
+  "active": "Thread",
+  "scroll": [
+    [
+      "work-sheet-body-P0-68",
+      349,
+      1804,
+      597
+    ]
+  ],
+  "sections": [
+    null,
+    null,
+    null,
+    null,
+    "Usage",
+    "Settings",
+    "Instructions",
+    "Services",
+    "Schedules",
+    "Context commands"
+  ],
+  "tooltip": [],
+  "focus": "Close",
+  "keyboardRing": false
+}

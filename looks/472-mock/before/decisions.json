@@ -1,0 +1,22 @@
+{
+  "sheet": [
+    0,
+    105.96875,
+    390,
+    632.0625
+  ],
+  "active": "2Decisions2",
+  "scroll": [],
+  "sections": [
+    null,
+    "For you",
+    "Requests received",
+    "Requests sent",
+    null,
+    null,
+    null
+  ],
+  "tooltip": [],
+  "focus": "Close",
+  "keyboardRing": false
+}

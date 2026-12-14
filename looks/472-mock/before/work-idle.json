@@ -1,0 +1,21 @@
+{
+  "sheet": [
+    0,
+    115.5,
+    390,
+    613
+  ],
+  "active": "Work",
+  "scroll": [],
+  "sections": [
+    null,
+    null,
+    "Running",
+    "Direct children",
+    null,
+    null
+  ],
+  "tooltip": [],
+  "focus": "Close",
+  "keyboardRing": false
+}
