@@ -204,11 +204,15 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
   };
   try {
     await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    const ownerName = new URL(endpoint).host;
     for (const [cursor, page] of pages) {
       const trigger = button(cursor === undefined ? t("sidebar.expandGroup", { name: label }) : "Show more");
       expect(trigger).toBeDefined();
       const publication = domPublication(host, () => [...host.querySelectorAll("button")]
-        .some(row => buttonAccessibleName(row).endsWith(` ${page.witness}`)));
+        .some(row => {
+          const name = buttonAccessibleName(row);
+          return name.startsWith(ownerName) && name.slice(ownerName.length).trim() === page.witness;
+        }));
       try {
         await act(async () => { trigger!.click(); });
         await page.admitted;
