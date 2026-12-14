@@ -222,3 +222,55 @@ it("shows a lower-bound question count after the owner reply exhausts local rete
     host.remove();
   }
 });
+
+
+it("withdraws the retained Inbox count when the enrolled owner changes while folded", async () => {
+  const endpoint = "https://remote.example";
+  const replacement = "https://next.example";
+  const reply = { owner: endpoint, state: "ready", result: {
+    grant: "a".repeat(64), instance: "remote-instance", epoch: "remote-instance.1", next_cursor: null,
+    items: [{ thread_id: "remote-thread", message_id: "remote-question", excerpt: "Remote question", text_answer: true }],
+  } };
+  let admit!: () => void;
+  const admitted = new Promise<void>(resolve => { admit = resolve; });
+  let release!: (value: typeof reply) => void;
+  const response = new Promise<typeof reply>(resolve => { release = resolve; });
+  const request: EnrolledRequest = async (path, body, signal) => {
+    if (path === "owner") return { owner: endpoint };
+    if (path === "changes") return new Promise(resolve => signal?.addEventListener("abort", () => resolve(undefined), { once: true }));
+    if (path !== "questions" || (body as { cursor?: string }).cursor !== undefined) throw new Error("Unexpected enrolled read");
+    admit();
+    return response;
+  };
+  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  await owners.discover();
+  const answers = new EnrolledAnswers(() => owners.remote.value?.endpoint, () => owners.session.value?.data,
+    () => { const owner = owners.remote.peek(); if (owner) owners.enableAwaiting(owner); }, request, () => {}, () => "");
+  const host = document.body.appendChild(document.createElement("div"));
+  const t = translator("en");
+  const label = (owner: string) => `Inbox on ${new URL(owner).host}`;
+  const expand = (owner: string) => t("sidebar.expandGroup", { name: label(owner) });
+  const collapse = t("sidebar.collapseGroup", { name: label(endpoint) });
+  const count = t("sidebar.ownQuestions", { n: "1" });
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => buttonAccessibleName(node) === name);
+  try {
+    await act(async () => { render(<EnrolledInbox answers={answers} lang="en" t={t} />, host); });
+    const publication = domPublication(host, () => !!button(`${collapse}, ${count}`));
+    try {
+      await act(async () => { button(expand(endpoint))!.click(); });
+      await admitted;
+      await act(async () => { release(reply); });
+      await publication.promise;
+    } finally { publication.dispose(); }
+    await act(async () => { button(`${collapse}, ${count}`)!.click(); });
+    expect(button(`${expand(endpoint)}, ${count}`)?.getAttribute("aria-expanded")).toBe("false");
+
+    // The old session still holds its cooled cut while the live owner changes.
+    await act(async () => { owners.remote.value = Object.freeze({ endpoint: replacement }); });
+    expect(button(expand(replacement))?.getAttribute("aria-expanded")).toBe("false");
+    expect(button(`${expand(replacement)}, ${count}`)).toBeUndefined();
+  } finally {
+    await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); });
+    host.remove();
+  }
+});
