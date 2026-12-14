@@ -31,3 +31,8 @@ Styles are colocated in `system/components/Popover/style.css`.
 Styles: style.css in this directory
 
 Console menus mount to OverlayHost, or to the modal slot containing their anchor. Do not use for inline disclosures.
+
+For short guidance with native links (App connection footer), opt into
+`focusOnOpen`: focus enters the first action after positioning. Tab traverses
+any other actions; leaving an edge closes the popup and returns focus to its
+trigger. This is not a menu and does not replace its keyboard model.
