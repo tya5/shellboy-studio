@@ -32,11 +32,11 @@ connection. Keeping the link available in the phone disclosure is a deliberate
 design choice for approval; the desktop footer currently shows that link only
 when disconnected. A disclosure opens or closes only through user interaction;
 Escape returns focus and setup is a native link, following the existing
-[MoreMenu](../../../web/designs/console/system/components/MoreMenu/README.md)
+[MoreMenu](https://github.com/tya5/shellboy-studio/blob/61cb8f0ab0368919714a8ed8eaea71b8f3a43bdf/web/designs/console/system/components/MoreMenu/README.md)
 and [APG disclosure navigation](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/examples/disclosure-navigation/).
 Retain the existing App connection projection and feedback mark, as distinguished
-from Thread/Run state in the [AppConnection footer contract](../../../web/designs/console/screens/AppConnection.README.md)
-and [StatusMark](../../../web/designs/console/system/components/StatusMark/README.md).
+from Thread/Run state in the [AppConnection footer contract](https://github.com/tya5/shellboy-studio/blob/61cb8f0ab0368919714a8ed8eaea71b8f3a43bdf/web/designs/console/screens/AppConnection.README.md)
+and [StatusMark](https://github.com/tya5/shellboy-studio/blob/61cb8f0ab0368919714a8ed8eaea71b8f3a43bdf/web/designs/console/system/components/StatusMark/README.md).
 Use the system's 44 CSS px touch minimum and keep focus visible without relying on color alone.
 
 Neither option adds a row in the conversation, new copy, a toast, a lifecycle
