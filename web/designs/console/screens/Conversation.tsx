@@ -1200,12 +1200,12 @@ function PublishedInspectorParts({ context, sections, runtime }: {
   const bound = { ...runtime, definitions, removal: removal.controls, attachmentHeading: removal.attachmentHeading,
     requestRunStop: (target: RunStopTarget) => setConfirmation({ context, target }),
   };
-  const details = runtime.publication?.thread.settings.details;
+  const settings = runtime.publication?.thread.settings;
   const owner = model.data.owner.value;
   const instance = owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined;
   return <>
-    {sections.includes("settings") && details ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
-      context={context} sections={sections} runtime={bound} details={details} instance={instance} />
+    {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
+      context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
     {removal.overlay}
     {service.overlay}{schedule.overlay}
@@ -1330,11 +1330,13 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
     const supported = caps.includes(capability);
     return supported || !readable && page?.loaded ? { supported, page } : undefined;
   }
+  // Exact summary publication may change write eligibility without replacing detail.
+  handle?.savedSettingsRevision.value;
   return { outputs: {
     attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.attachments.state.value),
     artifacts: subject(CAPABILITY_ARTIFACTS, readers?.artifacts.list.state.value),
   },
-    settings: { details: handle?.detail.value.value, saved: handle?.savedSettings.value },
+    settings: { details: handle?.detail.value.value, saved: handle?.savedSettings.value, action: handle?.captureSavedSettings(), error: handle?.detail.value.error },
     automation: { commands: readers?.commands.state.value,
       service: handle?.definitions.service.value, schedule: handle?.definitions.schedule.value },
   } as const;
@@ -1507,16 +1509,18 @@ function useInspectorUsage(context: ThreadContext) {
   return useThreadAnalytics(model, context, demanded);
 }
 
-function InspectorSettingsScope({ context, sections, runtime, details, instance }: {
+function InspectorSettingsScope({ context, sections, runtime, details, saved, action, instance }: {
   context: ThreadContext; sections: readonly InspectorPart[]; runtime: InspectorRuntimeValue;
-  details: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["settings"]["details"]>; instance?: string;
+  details: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["settings"]["details"]>;
+  saved: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["settings"]["saved"]>;
+  action?: ReturnType<InspectorHandle["captureSavedSettings"]>; instance?: string;
 }) {
   const { model, onChangeOwner } = runtime;
   const live = runtime.actions === context;
   const destination = live ? runtime.destination : undefined;
-  const settings = useThreadSettingsPanel({ model, details, cwdSupported: model.config.agentCwdSupported(details.connection ?? ""),
+  const settings = useThreadSettingsPanel({ model, details, saved, action, cwdSupported: model.config.agentCwdSupported(saved.connection ?? ""),
     destination: destination?.field === "instructions" ? undefined : destination, onChangeOwner: live ? onChangeOwner : undefined, readOnly: !live });
-  const instructions = useThreadInstructions({ model, thread: details.thread_id, turn: details.turn_id, enabled: live });
+  const instructions = useThreadInstructions({ model, thread: details.thread_id, revision: saved.detail_revision, enabled: live, canWrite: () => action?.isCurrent() === true });
   useLayoutEffect(() => {
     if (destination?.field !== "instructions" || destination.thread !== details.thread_id || destination.instance !== instance) return;
     const heading = instructions.heading.current;
@@ -1535,7 +1539,7 @@ function useInspectorSettings(): ReturnType<ThreadPart> {
   const runtime = useContext(InspectorRuntime);
   if (!runtime) return null;
   return runtime.settings ?? { t: runtime.model.t.value, subject: "thread-settings", spec: {
-    title: runtime.model.t.value("threadSettings.tab"), state: runtime.model.data.owner.value.state === "connected" ? "loading" : "failed", rows: [],
+    title: runtime.model.t.value("threadSettings.tab"), state: runtime.model.data.owner.value.state === "connected" && !runtime.publication?.thread.settings.error ? "loading" : "failed", rows: [],
   } };
 }
 

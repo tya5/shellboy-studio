@@ -164,14 +164,19 @@ function outputLimit(v: unknown): OutputLimitReadback {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? { kind: "value", value: v } : { kind: "unknown" };
 }
 
-export function readThreadSettings(d: Record<string, unknown>, saved: Partial<import("../../data/src").SavedThreadSettings> = d): ThreadSettings {
+/** Insights has a one-shot resource, not an observed Thread entry. */
+export function readThreadSettingsSnapshot(snapshot: Record<string, unknown>): ThreadSettings {
+  return readThreadSettings(snapshot, snapshot);
+}
+
+export function readThreadSettings(d: Record<string, unknown>, saved: Partial<import("../../data/src").SavedThreadSettings>): ThreadSettings {
   const own = outputLimit(saved.max_tokens);
   const effective = outputLimit(d.effective_max_tokens);
   return {
     connection: str(saved.connection),
     model: str(saved.model),
     effort: str(saved.effort),
-    cwd: str(d.cwd),
+    cwd: str(saved.cwd),
     agentsPath: str(saved.agents_path),
     autoCompactAt: num(saved.auto_compact_at),
     effectiveAutoCompactAt: num(d.effective_auto_compact_at),

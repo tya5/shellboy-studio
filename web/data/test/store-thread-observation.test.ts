@@ -41,16 +41,16 @@ describe("Thread observation transitions", () => {
   });
 
   it("does not label the execution reply with the summary revision or adopt its settings before that revision is authorized", () => {
-    const initial = settleDetail(opened(), scope, scope, detail, 0)!.state;
+    const initial = qualifyObservedSettings(settleDetail(opened(), scope, scope, detail)!.state, scope.ownerEpoch, 0);
     const moved = { ok: true, value: details("a", { detail_revision: 2, model: "successor", run_id: "run-b", effective_max_tokens: 200 }) } as const;
-    const mismatch = settleDetail(initial, scope, scope, moved, 1)!.state;
+    const mismatch = qualifyObservedSettings(settleDetail(initial, scope, scope, moved)!.state, scope.ownerEpoch, 1);
     expect(mismatch.detail.value).toBe(moved.value);
-    expect(mismatch.savedSettings?.value).toMatchObject({ model: detail.value.model, detail_revision: 0 });
+    expect(mismatch.savedSettings?.source).toMatchObject({ model: detail.value.model, detail_revision: 0 });
     expect(qualifyObservedSettings(mismatch, scope.ownerEpoch, 1)).toBe(mismatch);
-    expect(qualifyObservedSettings(mismatch, scope.ownerEpoch, 2).savedSettings?.value).toMatchObject({ model: "successor", detail_revision: 2 });
+    expect(qualifyObservedSettings(mismatch, scope.ownerEpoch, 2).savedSettings?.source).toMatchObject({ model: "successor", detail_revision: 2 });
     expect(settleDetail(initial, scope, scope, moved)?.state.savedSettings).toBe(initial.savedSettings);
     const missing = { ok: true, value: { ...moved.value, detail_revision: undefined } } as const;
-    expect(settleDetail(initial, scope, scope, missing, 2)?.state.savedSettings).toBe(initial.savedSettings);
+    expect(qualifyObservedSettings(settleDetail(initial, scope, scope, missing)!.state, scope.ownerEpoch, 2).savedSettings).toBe(initial.savedSettings);
   });
 
   it("cannot settle a successor's pending definition with the retired demand's success or refusal", () => {

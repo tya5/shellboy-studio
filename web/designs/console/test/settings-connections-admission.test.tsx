@@ -20,7 +20,7 @@ const facts = (revision: string, source = "stored", command?: string, definition
 const changed = { t: "changed", config_changed: true, thread_ids: [], list: false } as const;
 
 async function mount(lang: "en" | "ja" = "en", command?: string) {
-  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", lang, capabilities: ["config.edit", "thread.settings"], desktop: !!command, operationEpoch: "a", ownerResponds: call => call.command === "thread.get", configure(db) { Object.assign(db.details.lead!, { connection: "shared" }); } });
+  const { model, t, data } = await fixtureModel({ route: "settings", section: "connections", lang, capabilities: ["config.edit", "thread.settings"], desktop: !!command, operationEpoch: "a", ownerResponds: call => call.command === "thread.get" || call.command === "thread.list" && !!(call.args as { thread_ids?: string[] }).thread_ids, configure(db) { Object.assign(db.details.lead!, { connection: "shared" }); } });
   const initial = t.calls("config.get").at(-1)!;
   const accepted = signalArrival(() => model.config.read.value.value);
   t.ok(initial.id, facts("A", "stored", command));

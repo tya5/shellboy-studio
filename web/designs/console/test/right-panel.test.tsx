@@ -77,7 +77,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
   db.threads={lead:summary('lead',{cwd:'/fixture/panel'})};
   db.details.child=details("child",{title:"Child review Thread"});
   db.details.remote=details("remote",{title:"Remote review Thread"});
-  db.details.lead=details('lead',{run_id:'run-1',model:'model-a',effort:'high',connection:'test-connection',cwd:'/fixture/panel',pending_replies:{owed_by:{count:1,exact:true},asked_by:{count:1,exact:true}}});
+  db.details.lead=details('lead',{detail_revision:1,run_id:'run-1',model:'model-a',effort:'high',connection:'test-connection',cwd:'/fixture/panel',pending_replies:{owed_by:{count:1,exact:true},asked_by:{count:1,exact:true}}});
   db.replies = [pendingReply("owed-human", "lead", {kind:"name",name:"human"}, "Need an answer from this conversation"),
     pendingReply("asked-child", "child", {kind:"thread",thread_id:"lead"}, "Waiting for the child Thread"),
     pendingReply("asked-remote", "lead", {kind:"thread",thread_id:"remote"}, "Waiting for the remote Thread")];
