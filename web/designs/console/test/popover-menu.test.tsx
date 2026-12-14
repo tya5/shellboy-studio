@@ -63,7 +63,7 @@ it("hands focus to the surviving action after the focused popup action is remove
   </Popover>, host);
   act(() => draw(true));
   const setup = host.querySelector('a[href="#/setup"]')!;
-  const notes = host.querySelector('a[href="#/releases"]')!;
+  const notes = host.querySelector<HTMLAnchorElement>('a[href="#/releases"]')!;
   notes.focus();
   expect(document.activeElement).toBe(notes);
   act(() => draw(false));
