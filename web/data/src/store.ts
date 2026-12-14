@@ -461,7 +461,6 @@ export class ShellboyData {
     holds: Map<string, ReadCharge>; disqualified: boolean;
   }>();
   private listFactGeneration = 0;
-  private replacingIndexOwner = false;
   private indexOwnerEpoch = 0;
   private readonly inboxThreadIdsSig = signal<readonly string[]>([]);
   private readonly filterSig = signal<ListFilter>({});
@@ -540,15 +539,6 @@ export class ShellboyData {
       const next = new Map(this.threadRowsSig.peek());
       next.delete(id);
       this.threadRowsSig.value = next;
-      if (this.replacingIndexOwner) return;
-      // Pins and children are displayed from leased query cuts, not this summary cache.
-      for (const pages of [this.listPages, this.archivePages]) {
-        const current = pages.state.peek();
-        if (current.items.includes(id)) {
-          pages.machine.dispatch({ type: "revise", incomplete: true,
-            revise: value => settleDisplayedObservation(value, id, { kind: "absent" }), edits: new Map([[id, undefined]]) });
-        }
-      }
     }, true);
     this.link = new Link(transport);
     this.schedule = options.schedule ?? microtaskSchedule;
@@ -1399,9 +1389,7 @@ export class ShellboyData {
     delete this.bandDemand.pinned;
     // The leased list cuts remain displayable; the instance's exact-row
     // ownership and continuation receipts are not transferable.
-    this.replacingIndexOwner = true;
-    try { this.retainedRows.clear(); }
-    finally { this.replacingIndexOwner = false; }
+    this.retainedRows.clear();
     this.threadRowsSig.value = new Map();
     this.inboxIdHold?.release(); this.inboxIdHold = undefined;
     this.inboxThreadIdsSig.value = [];
