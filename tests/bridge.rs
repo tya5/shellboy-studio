@@ -624,6 +624,51 @@ async fn rejected_requests_do_not_echo_input_in_decode_errors() {
 }
 
 #[tokio::test]
+async fn admission_refusal_retries_the_identical_host_request() {
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
+    use std::sync::{Arc, Mutex};
+
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let observed = requests.clone();
+    let (owner, events_tx) = mock_requests(false, move |request| {
+        let Command::ThreadList(args) = &request.command else {
+            return None;
+        };
+        if args.limit != Some(3) {
+            return None;
+        }
+        let mut seen = observed.lock().unwrap();
+        seen.push((request.operation_id.clone(), args.limit));
+        let id = request.operation_id.clone();
+        if seen.len() == 1 {
+            Some(Ok(Response::failure(id, ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
+                "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 50,
+            })))))
+        } else {
+            Some(Ok(Response::success(id, json!({"items":[]}))))
+        }
+    });
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    events_tx
+        .send(events("inst1", "baseline", 1, &[], false))
+        .unwrap();
+    next_t(&mut ws, "owner").await;
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"limit":3},"operation_id":"inst1.0:retry-fixture"})).await;
+    let result = next_t(&mut ws, "result").await;
+    assert_eq!(result["id"], 1);
+    assert_eq!(result["response"]["result"]["items"], json!([]));
+    let seen = requests.lock().unwrap();
+    let expected = ("inst1.0:retry-fixture".to_owned(), Some(3));
+    assert_eq!(seen.as_slice(), &[expected.clone(), expected]);
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn per_session_bound_replies_busy_and_cancel_frees_a_call() {
     use shellboy_studio::ws_limits::{SESSION_IN_FLIGHT, SESSION_QUEUE};
     let (owner, _tx) = mock(list_handler);
