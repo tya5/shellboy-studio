@@ -178,8 +178,6 @@
   --size-stable-count: 36px;
   /* Non-badge count lane, including the widest supported localized compact numeral and lower-bound suffix. */
   --size-stable-numeral: 64px;
-  /* Fixed three-character child count lane in compact sidebar rows. */
-  --size-sidebar-child-numeral: 23px;
   /* Reserved width for a short status caption. */
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */
@@ -192,13 +190,21 @@
   --size-chip-text: 11px;
   /* Equal inline padding inside a compact children chip. */
   --space-chip-inline: 7px;
-  /* Shared compact sidebar Thread anatomy. */
+  /* Fixed three-character child count lane in compact sidebar rows. */
+  --size-sidebar-child-numeral: 23px;
+  /* Symmetric inset for the compact sidebar child chip. */
   --space-sidebar-child-chip-inline: 2px;
+  /* Gap between compact sidebar child chip facts. */
   --space-sidebar-child-chip-gap: 1px;
+  /* One nesting step shared by compact rows, loading rows, and continuations. */
   --space-sidebar-thread-depth: 2px;
+  /* Leading inset for the compact Thread sidebar. */
   --space-sidebar-thread-start: 2px;
+  /* Fixed own-pending badge lane on compact sidebar rows. */
   --size-sidebar-thread-pending: 22px;
+  /* Fixed inline caption lane for age on compact sidebar rows. */
   --size-sidebar-thread-age: 30px;
+  /* Minimum readable title width on compact sidebar rows. */
   --size-sidebar-thread-title-min: 6ch;
   /* Shared right inset between row/band content and the trailing action column. */
   --space-row-inset: 12px;

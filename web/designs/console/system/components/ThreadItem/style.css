@@ -1,8 +1,8 @@
 .thread-item-root{container:thread-row / inline-size;box-sizing:border-box;width:100%;content-visibility:auto;contain-intrinsic-size:auto var(--size-control);gap:var(--space-8);min-height:var(--size-control);padding:0 var(--space-row-inset) 0 var(--thread-item-start,var(--space-8));border-radius:0;color:var(--fg);text-decoration:none;font:var(--type-label)}
-.thread-item-depth-1{--thread-item-depth:1}
-.thread-item-depth-2{--thread-item-depth:2}
-.thread-item-depth-3{--thread-item-depth:3}
-:is(.thread-item-root,.thread-tree-continuation,.thread-loading-skeleton){--thread-item-indent:calc(min(var(--thread-item-depth, 0), var(--thread-item-depth-cap, 3)) * var(--thread-item-depth-step, var(--space-16)))}
+.thread-item-depth-1{--thread-item-depth:1;}
+.thread-item-depth-2{--thread-item-depth:2;}
+.thread-item-depth-3{--thread-item-depth:3;}
+:is(.thread-item-root,.thread-tree-continuation,.thread-loading-skeleton){--thread-item-indent:calc(min(var(--thread-item-depth, 0), var(--thread-item-depth-cap, 3)) * var(--thread-item-depth-step, var(--space-16)));}
 .thread-item-root.thread-item-child{padding-left:calc(var(--thread-item-start,var(--space-8)) + var(--thread-item-indent))}
 .thread-tree-continuation{margin-inline-start:var(--thread-item-indent)}
 .thread-item-root .thread-item-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -24,12 +24,12 @@
 
 /* 16.25rem is the default 260px sidebar at the default font size. Phones use the same density. */
 @container sidebar-thread-list (inline-size <= 16.25rem){
-  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start)}
-  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline)}
+  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start);}
+  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
 }
 @container app (max-width:899px){
-  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start)}
-  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline)}
+  :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start);}
+  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
 }
 
 .thread-item-age{flex:none;color:var(--muted);font:var(--type-caption);white-space:nowrap;inline-size:var(--thread-item-age-width,auto);overflow:hidden;text-overflow:ellipsis;text-align:end}
