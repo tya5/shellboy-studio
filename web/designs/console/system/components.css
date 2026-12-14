@@ -79,6 +79,7 @@
 
 @import "./components/PanelTabs/style.css";
 @import "./components/ListRow/style.css";
+@import "./shared/sidebar-thread-list.css";
 
 @import "./components/ListDivider/style.css";
 @import "./components/Inspector/style.css";

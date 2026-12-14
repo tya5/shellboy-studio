@@ -36,7 +36,7 @@ In the sidebar only, unread completion is shown by a bold title, not a badge or 
 The sidebar supplies the unread presentation from `AppModel`; clicking the link does not mark it read until the conversation route and its detail are available. Read/unread menu actions are unavailable when the list row has no answer ID.
 
 
-List containers have no inline padding. Row hover and selected backgrounds fill their container width, with square ends; rows own their shared-token insets and nested title indentation does not narrow the highlight. Align trailing row action icons with the shared 24px `size-row-action` column, except in compact desktop rows as described below. On phones and non-hover devices, the 44px action column uses part of the sidebar row end inset to keep the icon centered on that same axis. References: shadcn/ui SidebarMenuItem/SidebarMenuAction (`showOnHover`), Orca sidebar rows, and approved Studio sidebar mock v8, section 1a B1.
+List containers have no inline padding. Row hover and selected backgrounds fill their container width, with square ends; rows own their shared-token insets and nested title indentation does not narrow the highlight. The shared sidebar rail centers the menu icon on the band chevron axis and owns its full hit area; no hit expansion is painted over other slots. References: shadcn/ui SidebarMenuItem/SidebarMenuAction (`showOnHover`), Orca sidebar rows, and approved Studio sidebar mock v8, section 1a B1.
 
 In sidebar selection mode (#36), place the shared RowCheckbox before the link.
 The checkbox toggles inclusion without navigating; pinned and ordinary copies
@@ -84,9 +84,10 @@ continuations. Compact nesting caps the visual inset at one step; tree semantics
 retain the actual depth. Wider desktop sidebars retain the standard step. The compact
 Child chip and fixed own-pending badge lane leave the title enough room to show
 at least the first word even when the running mark, menu and all count lanes
-are present alongside the fixed inline age lane. Only compact desktop rows
-with a menu put the button in the end inset (12 CSS px farther out); phone hit
-geometry and wider desktop rows are unchanged. Status, title, pending badge,
+are present alongside the fixed inline age lane. The sidebar selects this profile once for rows, bands, loading rows and
+continuations. The compact fine-pointer rail reclaims the end inset for both
+row and band; phone and coarse-pointer menus keep a 44 CSS px target on
+their shared axis. Status, title, pending badge,
 child chip, age, and menu occupy separate slots. The title takes the remaining
 link width and ellipsizes within that slot. The own-pending badge keeps its
 separate `9+` cap. Do not opt into compact density from individual screens.

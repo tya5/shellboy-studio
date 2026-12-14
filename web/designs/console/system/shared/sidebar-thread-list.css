@@ -1,0 +1,44 @@
+.side-list{container:sidebar-thread-list / inline-size}
+@container app (max-width:899px){.side-list{--sidebar-phone:1;}}
+/* Select the density once at the list boundary; descendants share the profile. */
+@container sidebar-thread-list (inline-size <= 16.25rem) or style(--sidebar-phone){
+  .side-list > *{
+    --thread-item-depth-step:var(--space-sidebar-thread-depth);
+    --thread-item-depth-cap:1;
+    --thread-item-start:var(--space-sidebar-thread-start);
+    --thread-item-age-width:var(--size-sidebar-thread-age);
+    --thread-item-row-gap:0;
+    --thread-item-link-gap:0;
+    --thread-item-pending-inset:var(--space-2);
+    --thread-item-pending-width:var(--size-sidebar-thread-pending);
+    --thread-child-numeral:var(--size-sidebar-child-numeral);
+    --thread-child-gap:var(--space-sidebar-child-chip-gap);
+    --thread-child-inset:var(--space-sidebar-child-chip-inline);
+    --sidebar-rail-fine-width:var(--size-row-action);
+    --sidebar-rail-fine-end:0;
+  }
+}
+
+/* Sidebar bands and menu rows use the same trailing rectangle. The button owns
+   that whole rectangle; its visual icon is centered without a hit-area overlay. */
+:is([data-sidebar-row],.side-list .tgroup-toggle){
+  --sidebar-rail-width:var(--sidebar-rail-fine-width,calc(var(--size-row-action) + 2 * var(--space-8)));
+  --sidebar-rail-end:var(--sidebar-rail-fine-end,calc(var(--space-row-inset) - var(--space-8)));
+}
+@media (any-pointer:coarse){
+  :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+}
+@container app (max-width:899px){
+  :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+}
+:is([data-sidebar-row]:has(> [data-row-action]),.side-list .tgroup-toggle){padding-inline-end:var(--sidebar-rail-end)}
+:is([data-sidebar-row] > [data-row-action],.side-list .tgroup-toggle > .tgroup-chevron){inline-size:var(--sidebar-rail-width);min-inline-size:var(--sidebar-rail-width)}
+[data-sidebar-row] .row-menu-trigger > .btn{width:var(--sidebar-rail-width);height:min(var(--sidebar-rail-width),var(--size-control));min-width:0;min-height:0}
+[data-sidebar-row] .row-menu-trigger > .btn::after{content:none}
+@media (any-pointer:coarse){
+  [data-sidebar-row].thread-item-root{min-height:var(--size-touch);contain-intrinsic-size:auto var(--size-touch)}
+  [data-sidebar-row] .row-menu-trigger > .btn{height:var(--size-touch)}
+}
+@container app (max-width:899px){
+  [data-sidebar-row] .row-menu-trigger > .btn{height:var(--size-touch)}
+}
