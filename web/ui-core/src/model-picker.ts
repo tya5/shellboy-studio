@@ -101,7 +101,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "detail" | "savedSettings" | "savedSettingsRevision">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "detail" | "savedSettings">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -153,7 +153,7 @@ export class ModelPicker {
       this.session.value;
       this.inputs.handle.value?.detail.value;
       this.inputs.handle.value?.savedSettings.value;
-      this.inputs.handle.value?.savedSettingsRevision.value;
+      this.inputs.handle.value?.captureSavedSettings();
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });

@@ -136,6 +136,11 @@ export class ReadCache {
     };
   }
 
+  invalidateKey(scope: ReadScope, key: string): void {
+    const slot = this.scopes.get(scope)?.slots.get(key);
+    if (slot) this.unlink(slot);
+  }
+
   invalidate(scope: ReadScope): void {
     const group = this.scopes.get(scope);
     if (!group) return;

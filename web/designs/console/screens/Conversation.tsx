@@ -1330,8 +1330,6 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
     const supported = caps.includes(capability);
     return supported || !readable && page?.loaded ? { supported, page } : undefined;
   }
-  // Exact summary publication may change write eligibility without replacing detail.
-  handle?.savedSettingsRevision.value;
   return { outputs: {
     attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.attachments.state.value),
     artifacts: subject(CAPABILITY_ARTIFACTS, readers?.artifacts.list.state.value),

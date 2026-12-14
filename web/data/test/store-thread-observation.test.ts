@@ -101,7 +101,7 @@ describe("Thread observation transitions", () => {
 
   it("preserves the typed History result until the handle, owner, live epoch or hint retires it", () => {
     const state = opened();
-    const receipt = { ownerEpoch: 2, liveEpoch: 4, hint: state.readHint };
+    const receipt = { ownerEpoch: 2, liveEpoch: 4, hint: state.detailHint };
     const now = { ownerEpoch: 2, liveEpoch: 4, handleOpen: true, attached: true, cancelled: false, readable: true };
     const response = { ...HistoryWindowInput.decode({ thread_id: "a", revision: 1, total: 0, items: [] }), source: { ...fixtureSource, thread: fixtureThread("a") } };
     expect(response.ok).toBe(true);
