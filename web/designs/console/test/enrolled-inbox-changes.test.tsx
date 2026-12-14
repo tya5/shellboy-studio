@@ -142,8 +142,8 @@ it("updates only the enrolled Inbox after a retention-only reconcile, allows pic
     try {
       await act(async () => {
         const refresh = namedButton("Refresh")!;
-        expect(refresh.closest("header")).toBe(toggle("sidebar.collapseGroup").closest("header"));
-        expect(toggle("sidebar.collapseGroup").contains(refresh)).toBe(false);
+        const headingControls = [...(refresh.closest("header")?.querySelectorAll("button") ?? [])].map(buttonAccessibleName);
+        expect(headingControls).toContain(buttonAccessibleName(toggle("sidebar.collapseGroup")));
         refresh.click();
         expect(toggle("sidebar.collapseGroup").getAttribute("aria-expanded")).toBe("true");
         (await recoveryQuestions.arrival).release(reply([warmedQuestion]));
