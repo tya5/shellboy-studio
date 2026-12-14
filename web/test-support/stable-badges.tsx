@@ -72,8 +72,8 @@ Object.assign(window, {
   enrolledRetention: HUMAN_RETAINED,
   sidebarRow(selected: boolean, mask: number, title = "Studio delivery", depth = 0) {
     const fact = countFact(Number.MAX_SAFE_INTEGER, false);
-    render(<OverlayHost key={`${depth}:${mask}`}><main style={{ container: "app / inline-size" }}><div style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><ThreadItem
-      sidebar current={selected} href="#thread" title={title} depth={depth} status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
+    render(<OverlayHost key={`${depth}:${mask}`}><main style={{ container: "app / inline-size" }}><div class="side-list" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><ThreadItem
+      sidebar current={selected} href="#thread" title={title} depth={depth} age="12m" status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
       pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
       menu={{ label: "Thread actions", entries: [{ key: "archive", label: "Archive", icon: "action.archive", onSelect: noop }] }} /></div></main></OverlayHost>, root);
   },
@@ -81,13 +81,14 @@ Object.assign(window, {
     const row = root.querySelector('[data-sidebar-row]')!;
     const title = row.querySelector('.thread-item-name')!;
     const action = row.querySelector('[aria-label="Thread actions"]')!;
+    const age = row.querySelector('.thread-item-age')!;
     const range = document.createRange();
     range.selectNodeContents(title);
     const text = range.getBoundingClientRect();
-    const font = document.createElement('canvas').getContext('2d')!;
-    font.font = getComputedStyle(title).font;
-    const firstGlyphAndEllipsis = font.measureText(`${title.textContent![0]}\u2026`).width;
-    return { firstGlyphAndEllipsis, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+    const firstWord = title.textContent!.split(/\s/, 1)[0];
+    range.setEnd(title.firstChild!, firstWord.length);
+    const titleRoom = box(title)[2] - range.getBoundingClientRect().width;
+    return { titleRoom, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
       action: box(action), visible: getComputedStyle(action).visibility === 'visible',
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
       counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };

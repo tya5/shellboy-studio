@@ -50,7 +50,8 @@ try {
       for (const type of ['mousePressed', 'mouseReleased']) await call('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, x: x + w / 2, y: y + h / 2 });
     };
     const layout = () => evaluate('sidebarRowLayout()');
-    for (const depth of [0, 3]) for (let mask = 0; mask < 16; mask++) {
+    const firstLevel = new Map();
+    for (const depth of [0, 1, 3]) for (let mask = 0; mask < 16; mask++) {
       await move(vw - 1, vh - 1);
       await evaluate(`sidebarRow(false,${mask},"Studio delivery",${depth})`);
       const idle = await layout();
@@ -59,26 +60,30 @@ try {
       await evaluate(`sidebarRow(true,${mask},"Studio delivery",${depth})`);
       await move(vw - 1, vh - 1);
       const selected = await layout();
-      const capture = out && depth === 0 && [0, 15].includes(mask);
+      const capture = out && ((depth === 0 && [0, 1].includes(mask)) || (depth === 3 && mask === 15));
       const rowShot = async state => {
         if (!capture) return;
         const clip = { x: 0, y: 0, width: selected.row[2], height: selected.row[3] * 3, scale: 1 };
         const shot = await call('Page.captureScreenshot', { format: 'png', clip });
-        await writeFile(join(out, `${name}-row-menu-${mask ? 'populated' : 'absent'}-${state}.png`), Buffer.from(shot.data, 'base64'));
+        await writeFile(join(out, `${name}-row-menu-${mask === 15 ? 'nested-all' : mask === 1 ? 'child-only' : 'absent'}-${state}.png`), Buffer.from(shot.data, 'base64'));
       };
       await rowShot('selected');
       await button(selected.action);
       const opened = await layout();
       if (!captureOnly) {
         assert(!idle.hovered && idle.visible === (placement === 'sheet') && hover.hovered && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        if (depth === 1) firstLevel.set(mask, idle.title);
+        if (depth === 3) assert.deepEqual(idle.title, firstLevel.get(mask), `${name}: deeper nesting must share the level-one inset`);
         for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
           const context = `${name} depth=${depth} facts=${mask} ${state}`;
           assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
           assert(sample.title[2] > 0, `${context}: title has no width ${JSON.stringify(sample)}`);
           if (sample.needed <= sample.title[2]) assert(sample.fits, `${context}: title clips despite available space`);
-          else assert(sample.title[2] >= sample.firstGlyphAndEllipsis, `${context}: only the ellipsis fits (${sample.title[2]} px)`);
+          assert(sample.titleRoom > 0, `${context}: the title must fit at least its first word (${sample.title[2]} px available; ${sample.titleRoom} px left)`);
           assert.deepEqual(sample.title, idle.title, `${context}: menu state changed the title box`);
-          assert(sample.title[0] + sample.title[2] <= sample.action[0], `${context}: action and title overlap`);
+          assert(sample.title[0] + sample.title[2] <= sample.age[0] && sample.age[0] + sample.age[2] <= sample.action[0], `${context}: title, age and menu must not overlap`);
+          assert(sample.ageFits, `${context}: inline age must fit ${JSON.stringify(sample)}`);
+          assert.deepEqual(sample.age, idle.age, `${context}: menu state changed the age lane`);
           assert(sample.counts.every(count => count.fits && count.text.length <= 3), `${context}: compact counts must fit ${JSON.stringify(sample)}`);
         }
       }
