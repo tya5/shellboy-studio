@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coversSelectedTail, orderTailEntries, planReplyRows } from '../src/viewport-planner';
+import { coversSelectedTail, orderTailEntries, planReplyRows, replyCommitted } from '../src/viewport-planner';
 
 const admitted = new Set(['reply']);
 
@@ -8,8 +8,8 @@ it.each([0, 1])('orders the exact attempt without making rows for %i reserved pr
   const cut = { rows: [{ node_id: 'input' }], range: { first: 0, last: 0 }, total: 1, revision: 4, selectedTail: true };
   const slots = planReplyRows(cut, { live: permit, admitted }).rows;
   expect(orderTailEntries(['input'], slots.map(slot => ({ entry: slot.nodeId, ordinal: slot.ordinal })), () => 0)).toEqual(['input', 'reply']);
-  const rows = [...cut.rows, ...(gap ? [{ node_id: 'notice' }] : []), { node_id: 'reply' }];
-  expect(planReplyRows({ ...cut, rows, total: rows.length, range: { first: 0, last: rows.length - 1 } }, { live: permit, admitted }))
+  const rows = [...cut.rows, ...(gap ? [{ node_id: 'notice' }] : []), { node_id: 'reply', items: [{ kind: 'text' }] }];
+  expect(planReplyRows({ ...cut, rows, range: { first: 0, last: rows.length - 1 } }, { live: permit, admitted }))
     .toEqual({ rows: [], held: [], saved: "reply" });
   expect(planReplyRows({ ...cut, revision: 5 }, { live: permit, admitted })).toEqual({ rows: [], held: [], saved: undefined });
 });
@@ -21,16 +21,26 @@ it('admits a Writing slot only for published text and removes it only for its co
   const { held } = planReplyRows(cut, { live, admitted });
   const slot = { nodeId: 'reply', ordinal: 1, writing: true };
   expect(held).toEqual([slot]);
-  // A newer revision, a receipt for the same reply, the next attempt or a cut that does not
-  // cover the tail neither removes nor replaces the slot.
+  // A newer revision, a receipt for the same reply, the next attempt or a range that no longer
+  // reaches the tail neither removes nor replaces the slot.
   const tool = { ...cut, rows: [...cut.rows, { node_id: 'other' }], range: { first: 0, last: 1 }, total: 2, revision: 5 };
   const next = { reply_id: 'next', position: { ordinal: 2, revision: 5 } };
   expect(planReplyRows(tool, { live: next, saved: live, admitted, held }).rows).toEqual([slot]);
-  expect(planReplyRows({ ...cut, selectedTail: false }, { admitted, held })).toMatchObject({ rows: [], held: [slot] });
-  const downgraded = { ...cut, rows: [...cut.rows, { node_id: 'reply', items: null, items_unavailable_reason: 'response_budget' }], range: { first: 0, last: 1 }, total: 2 };
-  expect(planReplyRows(downgraded, { admitted, held })).toMatchObject({ rows: [slot], held: [slot] });
-  const committed = { ...cut, rows: [...cut.rows, { node_id: 'reply' }], range: { first: 0, last: 1 }, total: 2 };
+  const older = { ...cut, rows: [{ node_id: 'older' }], range: { first: 0, last: 0 }, total: 40 };
+  expect(planReplyRows(older, { admitted, held })).toMatchObject({ rows: [slot], held: [slot] });
+  const committed = { ...cut, rows: [...cut.rows, { node_id: 'reply', items: [{ kind: 'text' }] }], range: { first: 0, last: 1 }, total: 2 };
   expect(planReplyRows(committed, { admitted, held })).toMatchObject({ rows: [], held: [] });
+});
+
+it.each([
+  { items: null, items_unavailable_reason: 'response_budget' },
+  { items: null, items_unavailable_reason: 'legacy' },
+  { items: [{ kind: 'unavailable' }] },
+])('keeps the Writing slot when its node arrives without a body: %o', body => {
+  const slot = { nodeId: 'reply', ordinal: 1, writing: true };
+  const cut = { rows: [{ node_id: 'input' }, { node_id: 'reply', ...body }], range: { first: 0, last: 1 }, total: 2, revision: 4 };
+  expect(replyCommitted(cut.rows, 'reply')).toBe(false);
+  expect(planReplyRows(cut, { admitted, held: [slot] })).toMatchObject({ rows: [slot], held: [slot] });
 });
 
 it.each([
@@ -44,7 +54,7 @@ it.each([
 });
 
 it('promotes only exact selected identities, or an exact saved receipt before hydration', () => {
-  const cut = { rows: [{ node_id: 'r' }], range: { first: 0, last: 0 }, total: 1, revision: 5, selectedTail: true };
+  const cut = { rows: [{ node_id: 'r', items: [{ kind: 'text' }] }], range: { first: 0, last: 0 }, total: 1, revision: 5 };
   const none = new Set<string>();
   expect(planReplyRows(cut, { admitted: none, previousNode: 'r' }).saved).toBe('r');
   expect(planReplyRows(cut, { admitted: none, previousNode: 'stale' }).saved).toBeUndefined();

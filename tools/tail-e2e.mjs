@@ -563,20 +563,22 @@ try {
         'Core must commit the displayed commentary under its reserved node ID');
       await capture('03-commentary-committed');
       enter('stream: scroll up so the reply arrives below a detached reading anchor');
-      const wheel = await scrollDom(() => {
+      const { target, ...wheel } = await scrollDom(() => {
         const view = document.querySelector('.convo .scroll');
         if (!view || view.scrollTop < view.clientHeight) return false;
         const box = view.getBoundingClientRect();
         const x = box.left + box.width / 2, y = box.top + box.height / 2;
-        return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -Math.round(view.clientHeight / 2) };
+        const deltaY = -Math.round(view.clientHeight / 2);
+        return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY, target: view.scrollTop + deltaY };
       });
       await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
+      // Settled means observable state, not elapsed frames: the reader is detached (Jump shown)
+      // and the wheel's whole delta has been applied, so the named anchor row is where the gesture put it.
       await scrollDom(hitTarget, 'Jump to the newest');
-      await scrollDom(() => new Promise(resolve => {
-        const view = document.querySelector('.convo .scroll'), before = view.scrollTop;
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve(view.scrollTop === before
-          && view.scrollHeight - view.clientHeight - view.scrollTop > 1)));
-      }));
+      await scrollDom(end => {
+        const view = document.querySelector('.convo .scroll');
+        return !!view && Math.abs(view.scrollTop - end) <= 1 && view.scrollHeight - view.clientHeight - view.scrollTop > 1;
+      }, target);
       const anchor = await watchAnchor();
       diagnostic(`anchor ${JSON.stringify(anchor)}`);
       await capture('04-detached');
@@ -636,11 +638,19 @@ try {
     // new reader shows the row, it must keep its text and element until the node commits.
     await evaluate(id => {
       const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
-      const witness = { outageFrames: 0, shownAgain: false, absentAfter: 0, replacedAfter: 0, texts: [] };
+      const witness = { outageFrames: 0, shownAgain: false, absentAfter: 0, replacedAfter: 0, texts: [], writingHeight: 0, committedMinHeight: Infinity, committedInView: false };
       let element;
       const sample = () => {
         const row = document.querySelector(selector);
         const text = row?.getClientRects().length ? row.querySelector('.message-markdown')?.innerText.trim() ?? '' : '';
+        if (witness.shownAgain && text) {
+          const box = row.getBoundingClientRect(), port = document.querySelector('.convo .scroll').getBoundingClientRect();
+          if (text === 'e2e kept') witness.writingHeight = box.height;
+          else {
+            witness.committedMinHeight = Math.min(witness.committedMinHeight, box.height);
+            witness.committedInView ||= box.top >= port.top && box.bottom <= port.bottom;
+          }
+        }
         if (!window.tailKept?.reconnected) {
           if (!text) witness.outageFrames++;
         } else if (!witness.shownAgain) {
@@ -680,6 +690,8 @@ try {
     assert.equal(keptWitness.absentAfter, 0, `the kept row must not leave the new reader before its commit: ${JSON.stringify(keptWitness)}`);
     assert.equal(keptWitness.replacedAfter, 0, `the committed node must replace the kept row in place: ${JSON.stringify(keptWitness)}`);
     assert.deepEqual(keptWitness.texts, ['e2e kept', 'e2e kept answer'], 'the row shows only the kept text, then the committed text');
+    assert(keptWitness.committedInView, `the final reply must commit in view: ${JSON.stringify(keptWitness)}`);
+    assert(keptWitness.committedMinHeight + 1 >= keptWitness.writingHeight, `committing the final reply in view must not shrink its row: ${JSON.stringify(keptWitness)}`);
     assert((await history()).items.some(item => item.node_id === kept && item.excerpt === 'e2e kept answer'),
       'Core must commit the reply under the kept row\'s node ID');
     await capture('11-kept-committed');
