@@ -22,7 +22,7 @@
 .tgroup[data-group-heading="section"] .tgroup-count{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .tgroup-chevron{display:grid;place-items:center;flex:none;width:var(--size-row-action);min-width:var(--size-row-action);height:var(--size-control);margin-left:auto;color:var(--muted)}
 .tgroup-toggle:hover .tgroup-chevron{color:var(--fg)}
-.tgroup-refresh{flex:none;margin-inline-end:var(--space-row-inset)}
+.tgroup-refresh{display:flex;flex:none;margin-inline-end:var(--space-row-inset)}
 @container app (max-width:899px){
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){grid-template-columns:var(--size-touch) minmax(0,1fr)}
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){min-height:var(--size-touch)}
