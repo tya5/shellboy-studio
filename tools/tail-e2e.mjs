@@ -761,7 +761,6 @@ try {
     console.log(`LONG_REPLY_HYDRATED_OK: the reply longer than its saved prefix stays one row with no shrink and shows committed only with the hydrated body (node ${long})`);
 
     enter('mixed: stream commentary longer than its saved prefix beside a tool call and hold it');
-    const groupsBefore = await evaluate(() => [...document.querySelectorAll('[data-work-group]')].map(group => group.dataset.workGroup));
     const { reply: mixedSent } = await send('e2e mixed send');
     assert.equal(mixedSent.response?.ok, true, 'Core must acknowledge the mixed send');
     await fixture('/wait-entered/mixed');
@@ -769,28 +768,36 @@ try {
       && row.text.startsWith('e2e mixed ') && row.text.endsWith('MIXED_END'))?.node)`, true);
     await watchCommit(mixed, 'MIXED_END');
     await capture('14-mixed-writing');
-    enter('mixed: release the response and see the commentary committed in place beside its tool');
+    enter('mixed: release the response and see the commentary committed in place with its tool mounted after it');
     await fixture('/release/mixed', 'POST');
-    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.node === ${JSON.stringify(mixed)}
-      && !/\\bWriting\\b/.test(row.header ?? '') && row.text.endsWith('MIXED_END')))`, true);
-    await capture('15-mixed-committed');
-    // The response's tool is mounted as a new work group directly after the named commentary row.
-    const toolAfter = `(() => {
+    // One mounted outcome: the named row is committed with its whole text, and the next row is a
+    // visible one-tool work group; its member key names the tool's execution.
+    const mixedExecution = await browserValue(`(${observeDom})(() => {
       const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
       const at = rows.findIndex(row => row.dataset.node === ${JSON.stringify(mixed)});
-      const group = at < 0 ? undefined : rows[at + 1]?.querySelector('[data-work-group]');
-      return group && !${JSON.stringify(groupsBefore)}.includes(group.dataset.workGroup) ? group.dataset.workGroup : undefined;
-    })()`;
-    const mixedTool = await browserValue(`(${observeDom})(() => ${toolAfter})`, true);
-    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.text === 'e2e mixed answer'))`, true);
+      const row = rows[at];
+      if (!row || /\\bWriting\\b/.test(row.querySelector('.message-sender')?.innerText ?? '')
+        || !row.querySelector('.message-markdown')?.innerText.trim().endsWith('MIXED_END')) return undefined;
+      const group = rows[at + 1]?.querySelector('[data-work-group]');
+      const heading = group?.querySelector('summary');
+      if (!heading?.getClientRects().length || heading.innerText.trim() !== '1 tool') return undefined;
+      const members = JSON.parse(group.dataset.headingMemberKeys ?? '[]').map(key => JSON.parse(key));
+      const [tool] = members;
+      return members.length === 1 && tool[0] === 'tool' && tool[2] === 'execution' && tool[3]?.length === 1 ? tool[3][0] : undefined;
+    })`, true);
+    await capture('15-mixed-committed');
     const mixedWitness = await commitWitness();
-    diagnostic(`mixed ${JSON.stringify({ ...mixedWitness, tool: mixedTool, savedItems: savedItems.get(mixed)?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })) })}`);
+    // The tool is this response's: its execution ran the fixture's command.
+    const mixedShells = await owner('shell', 'list', '--thread', thread, '--command-contains', 'e2e-mixed-tool');
+    diagnostic(`mixed ${JSON.stringify({ ...mixedWitness, execution: mixedExecution, savedItems: savedItems.get(mixed)?.items?.map(item => ({ kind: item.kind, chars: item.text?.length, complete: item.text_complete })) })}`);
+    assert((mixedShells.items ?? []).some(item => item.execution_id === mixedExecution),
+      `the tool mounted after the commentary must be the response's own: ${JSON.stringify(mixedShells)}`);
     assert.equal(mixedWitness.absent, 0, `the commentary row must stay shown: ${JSON.stringify(mixedWitness)}`);
     assert.equal(mixedWitness.replaced, 0, `the committed node must replace the commentary row in place: ${JSON.stringify(mixedWitness)}`);
     assert.equal(mixedWitness.committedPrefixFrames, 0, `the committed row must not show the saved prefix: ${JSON.stringify(mixedWitness)}`);
     assert(mixedWitness.committed && mixedWitness.inView, `the commentary must commit in view: ${JSON.stringify(mixedWitness)}`);
-    assert(mixedWitness.minHeight + 1 >= mixedWitness.writingHeight, `committing the commentary and mounting its tool must not shrink the row: ${JSON.stringify(mixedWitness)}`);
-    console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink, commits with its whole text, and its tool mounts directly after it (node ${mixed}, work group ${mixedTool})`);
+    assert(mixedWitness.minHeight + 1 >= mixedWitness.writingHeight, `committing the commentary must not shrink its row: ${JSON.stringify(mixedWitness)}`);
+    console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink and commits with its whole text, with its own tool mounted directly after it (node ${mixed}, execution ${mixedExecution})`);
   }
 } catch (error) {
   failed = true;

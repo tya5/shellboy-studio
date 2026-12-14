@@ -126,7 +126,7 @@ def provider(deadline, tool_preview_repro=False):
                 output = [dict(id='commentary', type='message', role='assistant', status='completed', phase='commentary',
                                content=[dict(type='output_text', text=MIXED_TEXT)]),
                           dict(type='function_call', status='completed', call_id='tail-e2e-mixed', name='shell',
-                               arguments=json.dumps({'command': 'true'}))]
+                               arguments=json.dumps({'command': 'echo e2e-mixed-tool'}))]
             else:
                 text = 'e2e ' + marker.replace(' send', ' answer').replace(' start', ' finished')
                 if marker == 'scroll seed':
