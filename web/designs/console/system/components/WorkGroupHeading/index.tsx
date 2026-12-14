@@ -1,7 +1,8 @@
 import type { JSX, Ref } from "preact";
 import type { Translate } from "../../../../../ui-core/src";
 import { Icon, type IconRole } from "../Icon";
-import { CountValue, describeCount, type CountFact } from "../StableValue";
+import { CountValue, type CountFact } from "../StableValue";
+import { describeCount } from "../StableValue/spelling";
 import { StatusMark } from "../StatusMark";
 import "./style.css";
 

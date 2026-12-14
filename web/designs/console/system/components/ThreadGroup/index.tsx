@@ -1,5 +1,6 @@
 import { LoadingCount } from "../LoadingRows";
-import { CountValue, describeCount, type CountFact } from "../StableValue";
+import { CountValue, type CountFact } from "../StableValue";
+import { describeCount } from "../StableValue/spelling";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "../Icon";

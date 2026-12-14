@@ -1,4 +1,5 @@
-import { CountValue, describeCount, fullCount, type CountFact } from "../StableValue";
+import { CountValue, type CountFact } from "../StableValue";
+import { describeCount, fullCount } from "../StableValue/spelling";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
 import { Tooltip } from "../Tooltip";

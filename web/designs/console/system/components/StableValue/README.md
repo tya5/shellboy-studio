@@ -43,3 +43,5 @@ Use `numeralOnly` for a slot that already labels its count with a semantic icon.
 The Work heading may enable a `narrowCap` in a container with fixed icon-and-numeral slots. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
 
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
+
+`spelling.ts` is private to the shared presentation owners that render counts or compose accessible names. Other modules use the public fact constructors and renderers; the boundary check covers both `.ts` and `.tsx` import edges.

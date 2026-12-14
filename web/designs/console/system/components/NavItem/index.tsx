@@ -1,4 +1,5 @@
-import { CountBadge, fullCount, type CountFact } from "../StableValue";
+import { CountBadge, type CountFact } from "../StableValue";
+import { fullCount } from "../StableValue/spelling";
 import { Icon, type IconRole } from "../Icon";
 
 export function NavItem({ href, role, label, current, count, onSelect }: { href: string; role: IconRole; label: string; current: boolean; count?: CountFact; onSelect?: () => void }) {
