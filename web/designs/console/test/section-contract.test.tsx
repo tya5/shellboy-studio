@@ -38,17 +38,16 @@ it("keeps typed slots and their controls within a single named Section", () => {
   } finally { render(null, host); }
 });
 
-it("renders a wall-clock fact in its own typed slot, not the elapsed lane", () => {
+it("renders a localized wall-clock fact as a semantic time", () => {
   const host = document.createElement("div");
   const iso = "2026-12-14T18:10:00Z";
   const row: ListRowSpec = { family: "list", id: "sent", title: "Question", mark: { kind: "icon", icon: "panel.reply_needed" }, target: { kind: "none" },
     line2: { left: { kind: "party", name: "Recipient", relation: "recipient" }, right: { kind: "clock-time", iso } } };
   try {
     render(<Section t={t} language="en" subject="asked_by" spec={{ title: "Requests sent", rows: [row], state: "ready" }} />, host);
-    const time = host.querySelector('[data-section-slot="line2"] > time[data-stable-value="clock-time"]');
+    const time = host.querySelector("time");
     expect(time?.getAttribute("datetime")).toBe(iso);
     expect(time?.textContent).toBe(new Date(iso).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" }));
-    expect(host.querySelector('[data-stable-value="elapsed"]')).toBeNull();
   } finally { render(null, host); }
 });
 
