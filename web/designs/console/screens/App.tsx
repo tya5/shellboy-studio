@@ -386,13 +386,13 @@ function AppSurface({ context }: { context: DesignContext }) {
   const title = route.view === "conversation" ? (row?.summary.title ?? details?.title) : t(`view.${route.view}`);
 
   const [connection, setConnection] = useState<AppConnectionState>({ wasConnected: false });
-  useEffect(() => { setConnection(state => transitionAppConnection(state, { type: "connection", connection: conn }).state); }, [conn]);
   const launcher = model.data.launcher.value;
   const managedDesktop = desktop && model.data.coreManagement.value;
+  useLayoutEffect(() => {
+    setConnection(state => transitionAppConnection(state, { type: "connection", connection: conn, managedShellShown: managedDesktop && !remote }).state);
+  }, [conn, managedDesktop, remote]);
   const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
-  const keepAccepted = !!launcher?.restarted_after && (!!listed?.length || !!archived?.length || pinned.length > 0
-    || !!model.longReader.value?.acceptedView.current.rows.length);
   const statusFooter = <AppConnectionFooter view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />;
 
   const rescue = model.data.rescue.value;
@@ -527,7 +527,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   return <div class="app" ref={appRef}>
     {layoutNotice}
     <ThreadInstructionsBinding scope={instructionsScope}>
-      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage && !keepAccepted} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={normal} />
+      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={normal} />
     </ThreadInstructionsBinding>
   </div>;
 }

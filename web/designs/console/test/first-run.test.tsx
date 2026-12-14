@@ -4,6 +4,8 @@ import { signal } from '@preact/signals-core';
 import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { expect, it, vi } from 'vitest';
+import { signalArrival } from '../../../test-support/signal-arrival';
+import { summary, type CallFrame } from '../../../data/test/harness';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
 import { App } from '../screens/App';
@@ -287,4 +289,75 @@ it('keeps startup and Quit available when the transport refuses Exit', async () 
     expect(host.querySelector('main.startup-troubleshooting')).toBeNull();
     expect(f.t.isOpen).toBe(true);
   });
+});
+
+it('keeps mounted History, Pinned and Archived rows until a managed restart replaces them', async () => {
+  const saved = { node_id: 'restart-input', kind: 'user', selection: { ordinal: 0 }, excerpt: 'Before restart' };
+  const replacement = { ...saved, excerpt: 'After restart' };
+  const pinned = summary('lead', { title: 'Pinned restart Thread', tags: ['pin'] });
+  const archived = summary('archived', { title: 'Archived restart Thread', archived_at: '2026-12-02T00:00:00Z' });
+  const selectedHistory = (call: CallFrame) => (call.args as { thread_id?: string }).thread_id === pinned.thread_id;
+  let hold = false;
+  const f = await fixtureModel({ route: 'conversation', threadId: pinned.thread_id, desktop: true, lang: 'en',
+    capabilities: ['history.window', 'thread.tags'], ownerResponds: call => !(hold && call.command === 'history.window' && selectedHistory(call)), configure(db) {
+      db.threads = { lead: pinned, archived };
+      db.history.lead = [saved];
+    } });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, [{ name: 'console', themes: [{ name: 'light' }] }]), sidebarClosedBands: [] as string[] });
+  const context = { model: f.model, prefs, designs: [], setPrefs: () => {}, submitToken: async () => false };
+  const node = () => host.querySelector(`.convo [data-node="${saved.node_id}"]`);
+  const band = (label: string, id: string) => host.querySelector(`section[aria-label="${label}"] a[href="#/conversation/${id}"]`);
+  const shown = () => !!node() && !!band('Pinned', pinned.thread_id) && !!band('Archived', archived.thread_id);
+  const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
+  const accepted = signalArrival(() => f.data.pinnedThreadIds.value.includes(pinned.thread_id)
+    && f.data.archivedList.value.acceptedRows?.some(row => row.thread_id === archived.thread_id)
+    && f.model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === saved.node_id) ? true : undefined);
+  try {
+    await act(async () => { render(<App context={context} />, host); await accepted.promise; });
+    expect(node()).not.toBeNull();
+    expect(band('Pinned', pinned.thread_id)).not.toBeNull();
+    expect(band('Archived', archived.thread_id)).not.toBeNull();
+    expect(node()?.textContent).toContain(saved.excerpt);
+    hold = true;
+    const priorRead = f.t.request('history.window', selectedHistory);
+    await act(async () => { f.t.push({ t: 'resync' }); });
+    const interrupted = await priorRead;
+    let missing = false;
+    const observer = new MutationObserver(() => { if (!shown()) missing = true; });
+    observer.observe(host, { childList: true, subtree: true });
+    try {
+      await act(async () => {
+        f.t.push({ t: 'owner', event: 'unreachable', owner: { state: 'unreachable' } });
+        f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'stopped' } });
+      });
+      expect(f.t.cancels()).toContain(interrupted.id);
+      expect(shown()).toBe(true);
+      expect(host.querySelector('footer')?.textContent).toContain(f.model.t.value('conn.disconnected'));
+      await act(async () => { f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'starting' } }); });
+      expect(shown()).toBe(true);
+      expect(node()?.textContent).toContain(saved.excerpt);
+      f.db.history.lead = [replacement];
+      const nextRead = f.t.request('history.window', selectedHistory);
+      await act(async () => {
+        f.t.push({ t: 'owner', event: 'restarted', owner: { state: 'connected', info: {
+          protocol_version: 5, instance_id: 'replacement', capabilities: ['history.window', 'thread.tags'],
+        } } });
+      });
+      const fresh = await nextRead;
+      expect(shown()).toBe(true);
+      expect(node()?.textContent).toContain(saved.excerpt);
+      const reply = f.db.answer(fresh);
+      if (!reply.ok) throw new Error(reply.code);
+      const acceptedReplacement = signalArrival(() => f.model.longReader.value?.acceptedView.current.rows
+        .some(row => row.node_id === replacement.node_id && row.excerpt === replacement.excerpt) ? true : undefined);
+      try {
+        await act(async () => { f.t.ok(fresh.id, reply.result); await acceptedReplacement.promise; });
+      } finally { acceptedReplacement.dispose(); }
+      expect(shown()).toBe(true);
+      expect(node()?.textContent).toContain(replacement.excerpt);
+      expect(missing).toBe(false);
+    } finally { observer.disconnect(); }
+  } finally { accepted.dispose(); await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
