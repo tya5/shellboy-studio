@@ -28,11 +28,11 @@
 .tgroup-header-refresh .tgroup-chevron{margin-inline-start:calc(var(--tgroup-refresh-size) + var(--space-8))}
 .tgroup-refresh{position:relative;display:flex;grid-area:1/2}
 @container app (max-width:899px){
-  .tgroup>header.tgroup-header-refresh{--tgroup-refresh-size:var(--size-touch)}
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){grid-template-columns:var(--size-touch) minmax(0,1fr)}
   .tgroup[data-group-heading="section"]>header:has(> .tcheck){min-height:var(--size-touch)}
   .tgroup-toggle{min-height:var(--size-touch)}
   .tgroup-chevron{height:var(--size-touch)}
+  .tgroup>header.tgroup-header-refresh{--tgroup-refresh-size:var(--size-touch)}
 }
 
 .tgroup-count{position:relative;display:grid;grid-template-columns:calc(2 * var(--size-stable-numeral) + var(--space-16)) var(--size-icon-small);align-items:center}
