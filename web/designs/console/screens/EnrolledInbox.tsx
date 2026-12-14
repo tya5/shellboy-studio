@@ -5,7 +5,7 @@ import { QuestionCard } from "../system/components/QuestionCard";
 import { Notice } from "../system/components/Notice";
 import { QuestionItem } from "../system/components/QuestionItem";
 import { ThreadGroup } from "../system/components/ThreadGroup";
-import { LoadingCount } from "../system/components/LoadingRows";
+import { countFact } from "../system/components/StableValue";
 import type { AppModel } from "../../../ui-core/src/model";
 
 type Translate = AppModel["t"]["value"];
@@ -19,10 +19,9 @@ export function EnrolledInbox({ answers, lang, t }: { answers: EnrolledAnswers; 
   const page = answers.state.value;
   const loading = open && !page?.loaded && !!page?.loading;
   const fact = answers.count.value;
-  const count = fact
-    ? `${fact.value}${fact.exact ? "" : "+"}`
-    : loading ? <LoadingCount /> : undefined;
-  return <ThreadGroup label={label} verbatim count={count} countLoading={loading} fold={{ open,
+  return <ThreadGroup label={label} verbatim locale={lang} count={fact && countFact(fact.value, fact.exact)}
+    countCaption={n => t("sidebar.ownQuestions", { n })} lowerBoundLabel={value => t("org.bandCountMinimum", { value })}
+    countLoading={loading} fold={{ open,
     show: t("sidebar.expand"), hide: t("sidebar.collapse"),
     showLabel: t("sidebar.expandGroup", { name: label }), hideLabel: t("sidebar.collapseGroup", { name: label }),
     onToggle: () => setOpen(!open),

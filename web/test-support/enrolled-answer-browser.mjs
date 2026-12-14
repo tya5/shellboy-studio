@@ -58,7 +58,7 @@ try {
         childList: true, characterData: true, subtree: true, attributes: true,
       });
     }`);
-    const find = (nodes, role, name) => nodes.find(node => !node.ignored && node.role?.value === role && node.name?.value === name);
+    const find = (nodes, role, name) => nodes.find(node => !node.ignored && node.role?.value === role && (typeof name === "string" ? node.name?.value === name : name.test(node.name?.value ?? "")));
     const within = (nodes, root) => {
       const byId = new Map(nodes.map(node => [node.nodeId, node]));
       const children = node => node ? [node, ...(node.childIds ?? []).flatMap(id => children(byId.get(id)))] : [];
@@ -154,7 +154,10 @@ try {
     await status("Answer not confirmed", nodes => outcome(nodes, first));
     await button(question(second));
     await enter("Second answer from laptop");
-    const toggleInbox = open => click("button", `${open ? "Expand" : "Collapse"} Inbox on ${endpoint}`, nodes => nodes);
+    const toggleInbox = open => {
+      const action = `${open ? "Expand" : "Collapse"} Inbox on ${endpoint}`;
+      return click("button", new RegExp(`^${action.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:,|$)`), nodes => nodes);
+    };
     await toggleInbox(false);
     await wait("Inbox closes", nodes => inbox(nodes).length === 0);
     await toggleInbox(true);
