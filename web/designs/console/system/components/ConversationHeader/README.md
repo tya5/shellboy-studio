@@ -12,3 +12,7 @@ Only the phone Conversation header overflow overrides the shared row-action size
 Styles: style.css in this directory.
 
 Status uses a reserved caption lane on desktop and a mark-width lane on phone; it does not size the adjacent title or actions.
+
+The selected Thread header keeps its last displayed title and folder while the
+owner has not supplied a replacement row. The retained text does not qualify
+menus or edits; those still need a current row and live action scope.
