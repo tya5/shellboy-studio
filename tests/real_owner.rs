@@ -3322,7 +3322,7 @@ async fn streaming_provider(gate: Arc<tokio::sync::Notify>) -> String {
                 let _ = socket.write_all(head.as_bytes()).await;
                 let _ = socket
                     .write_all(
-                        sse(json!({"type":"response.output_text.delta","delta":"Hello "}))
+                        sse(json!({"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":"Hello "}))
                             .as_bytes(),
                     )
                     .await;
@@ -3330,7 +3330,7 @@ async fn streaming_provider(gate: Arc<tokio::sync::Notify>) -> String {
                 gate.notified().await;
                 let _ = socket
                     .write_all(
-                        sse(json!({"type":"response.output_text.delta","delta":"world"}))
+                        sse(json!({"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":"world"}))
                             .as_bytes(),
                     )
                     .await;
@@ -3400,6 +3400,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
     // Frames in order, with everything else skipped, until the first text is seen.
     let mut text = String::new();
     let mut attempt: Option<String> = None;
+    let mut reply: Option<String> = None;
     while !text.contains("Hello ") {
         let frame = next_t(&mut c.ws, "live").await;
         assert_eq!(frame["thread_id"], thread.as_str());
@@ -3416,6 +3417,9 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
         } else {
             attempt = Some(frame_attempt.to_owned());
         }
+        if let Some(id) = frame["reply_id"].as_str() {
+            assert_eq!(*reply.get_or_insert_with(|| id.to_owned()), id, "{frame}");
+        }
         for d in frame["deltas"].as_array().unwrap() {
             if d["reasoning"] == false {
                 text.push_str(d["text"].as_str().unwrap());
@@ -3423,6 +3427,8 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
         }
     }
     let attempt = attempt.expect("initial live attempt");
+    // Published reply text names the node it is saved as.
+    let reply = reply.expect("live text names its reply node");
     // Still being written: nothing is saved yet.
     let before = c
         .ok("history.list", json!({"thread_id":thread,"limit":50}))
@@ -3521,10 +3527,7 @@ async fn live_text_reaches_a_watching_tab_and_the_saved_message_follows() {
         1,
         "saved assistant witness must be unique: {after}"
     );
-    assert_eq!(
-        saved_matches[0]["provenance"]["attempt_id"],
-        attempt.as_str()
-    );
+    assert_eq!(saved_matches[0]["node_id"], reply.as_str(), "{after}");
     // Separate plain Stop phase on the same gated owner stream.
     let stop_thread = c
         .ok("thread.create", json!({"cwd": root.to_str().unwrap()}))
