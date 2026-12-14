@@ -503,10 +503,10 @@ it('settles Working from the same accepted History cut without a fresh Thread en
       });
     };
     await observe(['previous']);
-    expect(host.querySelector('[data-tail-progress]')).not.toBeNull();
+    expect(win.acceptedView.peek().displayPlan?.tailProgressTurn).toBe('current');
     expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
     await observe(['previous', 'current']);
-    expect(host.querySelector('[data-tail-progress]')).toBeNull();
+    expect(win.acceptedView.peek().displayPlan?.tailProgressTurn).toBeUndefined();
     expect(host.querySelector('[data-node="answer"]')?.textContent).toContain('Saved reply');
     const mark = f.t.calls('history.window').length;
     f.db.historyEndedTurns.lead = [];
@@ -514,7 +514,7 @@ it('settles Working from the same accepted History cut without a fresh Thread en
     const shared = f.t.calls('history.window').slice(mark);
     expect(shared.length).toBeGreaterThan(0);
     for (const call of shared) expect(call.args).not.toHaveProperty('include_observation');
-    expect(host.querySelector('[data-tail-progress]')).toBeNull();
+    expect(win.acceptedView.peek().displayPlan?.tailProgressTurn).toBeUndefined();
     const tailMark = f.t.calls('history.window').length;
     const oldTail = f.db.history.lead!.at(-1)!.node_id;
     f.db.history.lead!.push(...Array.from({length: 150}, (_, i) => ({node_id: `newer-${i}`, kind: 'user' as const, excerpt: `Newer ${i}`})));
@@ -530,7 +530,7 @@ it('settles Working from the same accepted History cut without a fresh Thread en
       expect(before + after + 1).toBeLessThanOrEqual(128);
     }
     expect(win.acceptedView.peek().rows.some(row => row.node_id === 'answer')).toBe(false);
-    expect(host.querySelector('[data-tail-progress]')).toBeNull();
+    expect(win.acceptedView.peek().displayPlan?.tailProgressTurn).toBeUndefined();
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -574,6 +574,6 @@ it.each([
     if (!page.ok) throw new Error('expected a Work page');
     await act(async () => { f.t.ok(pending[0]!.id, page.result); await settle(f.t, f.db); });
     expect(f.t.calls('history.window')).toHaveLength(historyReads);
-    expect(host.querySelector('[data-tail-progress]') !== null).toBe(working);
+    expect(f.model.longReader.peek()!.acceptedView.peek().displayPlan?.tailProgressTurn !== undefined).toBe(working);
   } finally { render(null, host); host.remove(); f.model.dispose(); f.data.stop(); }
 });

@@ -27,32 +27,67 @@ export function orderTailEntries<T>(saved: readonly T[], additions: readonly { r
 }
 
 type ReplyFact = NonNullable<import("../../data/src/protocol").HistoryWindowPlacement["live"]>;
-export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean; edge: boolean }>;
+export type PlannedReplyRow = Readonly<{ nodeId: string; ordinal: number; writing: boolean }>;
 
-/** Select reply slots within this owner-qualified cut, before building any rows. */
+type CutRow = { readonly node_id?: string; readonly items?: readonly unknown[] | null; readonly items_unavailable_reason?: string };
+
+/**
+ * A reply is committed once its node is in the accepted cut with its content; nothing else
+ * settles it. A response-budget omission is a transport downgrade that the retry read fills.
+ */
+export function replyCommitted(rows: readonly CutRow[], nodeId: string): boolean {
+  return rows.some(row => row.node_id === nodeId && !(row.items == null && row.items_unavailable_reason === "response_budget"));
+}
+
+/**
+ * The single owner of reply slots in an owner-qualified cut, decided before any row is built.
+ * The tail is append / replaceInPlace only: a Writing slot enters when Core places a reply whose
+ * text has been published, and it leaves only when the same node is committed in the cut, whose
+ * row then takes the same key. Newer placements, receipts and the reader's scroll position
+ * neither remove nor hide it. `held` carries every uncommitted Writing slot, shown or not, into
+ * the next cut; `rows` are the slots this cut covers.
+ */
 export function planReplyRows(cut: {
-  readonly rows: readonly { readonly node_id?: string }[];
+  readonly rows: readonly CutRow[];
   readonly range: Readonly<{ first: number; last: number }> | undefined;
   readonly total: number;
   readonly selectedTail: boolean;
   readonly revision: number | undefined;
-}, saved: ReplyFact | undefined, live: ReplyFact | undefined, previousNode?: string, receiptNode?: string): { rows: readonly PlannedReplyRow[]; saved?: string } {
+}, facts: {
+  readonly saved?: ReplyFact;
+  readonly live?: ReplyFact;
+  /** Reply ids whose published text is held for display. */
+  readonly admitted: ReadonlySet<string>;
+  /** The Writing slots this owner held after the previous accepted cut. */
+  readonly held?: readonly PlannedReplyRow[];
+  readonly previousNode?: string;
+  readonly receiptNode?: string;
+}): { rows: readonly PlannedReplyRow[]; held: readonly PlannedReplyRow[]; saved?: string } {
+  const { saved, live, admitted, held = [], previousNode, receiptNode } = facts;
+  const committed = (node: string) => replyCommitted(cut.rows, node);
+  // Core can reserve predecessors not yet in History. Admit only the reply,
+  // not the positions between the saved tail and the reserved ordinal.
+  const covered = (ordinal: number, writing: boolean) => !!cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last
+    || writing && cut.selectedTail && ordinal >= cut.total;
+  const writing = new Map<string, number>();
+  for (const row of held) writing.set(row.nodeId, row.ordinal);
+  if (live?.reply_id && live.position.revision === cut.revision && (writing.has(live.reply_id) || admitted.has(live.reply_id))) {
+    writing.set(live.reply_id, live.position.ordinal);
+  }
   const result: PlannedReplyRow[] = [];
-  const hasSaved = (node: string) => cut.rows.some(row => row.node_id === node);
-  const include = (fact: ReplyFact | undefined, writing: boolean) => {
-    if (!fact?.reply_id || fact.position.revision !== cut.revision || hasSaved(fact.reply_id)) return;
-    const { ordinal } = fact.position;
-    const inside = cut.range && ordinal >= cut.range.first && ordinal <= cut.range.last;
-    // Core can reserve predecessors not yet in History. Admit only the reply,
-    // not the positions between the saved tail and the reserved ordinal.
-    const edge = writing && ordinal >= cut.total
-      && cut.selectedTail;
-    if (inside || edge) result.push({ nodeId: fact.reply_id, ordinal, writing, edge });
-  };
-  include(saved, false);
-  if (live?.reply_id !== saved?.reply_id) include(live, true);
-  const promoted = [previousNode, live?.position.revision === cut.revision ? live?.reply_id : undefined].find(node => node !== undefined && hasSaved(node));
-  return { rows: result, saved: promoted ?? receiptNode };
+  if (saved?.reply_id && saved.position.revision === cut.revision && !writing.has(saved.reply_id)
+    && !committed(saved.reply_id) && covered(saved.position.ordinal, false)) {
+    result.push({ nodeId: saved.reply_id, ordinal: saved.position.ordinal, writing: false });
+  }
+  const next: PlannedReplyRow[] = [];
+  for (const [nodeId, ordinal] of writing) {
+    if (committed(nodeId)) continue;
+    const slot = { nodeId, ordinal, writing: true };
+    next.push(slot);
+    if (covered(ordinal, true)) result.push(slot);
+  }
+  const promoted = [previousNode, live?.position.revision === cut.revision ? live?.reply_id : undefined].find(node => node !== undefined && committed(node));
+  return { rows: result, held: next, saved: promoted ?? receiptNode };
 }
 
 export type ViewportAnchor = {

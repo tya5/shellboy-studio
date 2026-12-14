@@ -1,6 +1,6 @@
 import type { HistoryOffer } from "../../data/src/history-image";
 import { mayFollowEdge } from "./scroll-intent";
-import { coversSelectedTail, planReplyRows, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
+import { coversSelectedTail, planReplyRows, replyCommitted, ViewportPlanner, type PlannedReplyRow } from "./viewport-planner";
 import type { ReadCache, ReadRef } from "../../data/src/read-cache";
 import type { RetainedBudget } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies } from "./history-bodies";
@@ -51,6 +51,8 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly observedReply?: NonNullable<NonNullable<HistoryWindowResult["placement"]>["live"]>;
   readonly savedReply?: WindowAcceptedSnapshot["observedReply"];
   readonly replyRows?: readonly PlannedReplyRow[];
+  /** Uncommitted Writing slots, shown in this cut or not; only planReplyRows writes them. */
+  readonly heldReplies?: readonly PlannedReplyRow[];
   readonly selectedTail?: boolean;
   readonly promotedReply?: string;
   readonly canonicalInput?: import("./conversation-input").CanonicalHistoryInput;
@@ -58,11 +60,6 @@ export interface WindowAcceptedSnapshot extends TailProof {
   readonly rows: readonly HistoryItem[]; readonly range: Readonly<{ first: number; last: number }> | undefined;
   readonly total: number; readonly revision: number | undefined; readonly pending: boolean;
 }
-function isCommittedReply(row: HistoryItem, replyId: string | undefined): boolean {
-  return replyId !== undefined && row.node_id === replyId && row.kind === "assistant_response"
-    && !!row.items?.some(item => item.kind === "text" && item.text);
-}
-
 export interface WindowScrollRequest { readonly id: object; readonly target: number }
 export type WindowStatus = "loading" | "ready" | "error";
 export interface Anchor {
@@ -622,7 +619,7 @@ export class ConversationWindow {
 
   private prepareCaptured(snapshot: WindowAcceptedSnapshot, capability: AcceptedCapability, input: ConversationSemanticInput, reason: PublicationReason, replacement = false, retained?: ConversationDisplayPlan): PreparedConversationPublication | undefined {
     const exactReply = snapshot.ownerPlacement ? Object.freeze({
-      arriving: snapshot.replyRows?.find(row => row.writing && input.identity.records?.some(record => record.replyId === row.nodeId && record.text))?.nodeId,
+      arriving: snapshot.replyRows?.find(row => row.writing)?.nodeId,
       saved: snapshot.promotedReply,
     }) : undefined;
     const displayPlan = composeConversationDisplayPlan({ generation: snapshot.generation, revision: snapshot.revision,
@@ -664,7 +661,7 @@ export class ConversationWindow {
         if (replacement) binding.handle.commitHandoffReplacement();
         if (snapshot.ownerPlacement) {
           for (const record of binding.handle.handoff.peek()) {
-            if (record.replyId && snapshot.rows.some(row => isCommittedReply(row, record.replyId))) {
+            if (record.replyId && replyCommitted(snapshot.rows, record.replyId)) {
               binding.handle.releaseAcceptedHandoff(record.attemptId);
             }
           }
@@ -723,31 +720,17 @@ export class ConversationWindow {
     const outstanding = sameOwner ? prior.outstandingReplyId : undefined;
     const outstandingReplyId = outstanding && terminal?.reply_id !== outstanding
       ? outstanding : live && live.reply_id !== terminal?.reply_id ? live.reply_id : undefined;
-    const showEdge = !!placement && this.following.peek();
     const selectedTail = coversSelectedTail(selection);
     const receipt = placement?.terminal;
     // The terminal query can still name an older reply than the one presented.
     const presented = sameOwner ? prior.replyRows?.find(row => row.writing)?.nodeId : undefined;
-    const membership = planReplyRows({ ...selection, selectedTail }, savedReply, observedReply,
-      presented, receipt?.state === 'saved' ? receipt.reply_id : undefined);
-    const replyRows = membership.rows.filter(row => !row.edge || showEdge);
-    // A newer placement (including a terminal receipt) is not a rendered
-    // successor. Carry the previously offered position while the tail is admitted.
-    if (sameOwner && selectedTail) {
-      const records = this.currentThread?.handle.handoff.peek();
-      for (const row of prior.replyRows ?? []) {
-        if (!row.writing || !records?.some(record => record.replyId === row.nodeId && record.text)
-          || selection.rows.some(saved => isCommittedReply(saved, row.nodeId))) continue;
-        const index = replyRows.findIndex(next => next.nodeId === row.nodeId);
-        if (index === -1) replyRows.push(row);
-        else if (!replyRows[index]!.writing) replyRows[index] = row;
-      }
-    }
-
+    const admitted = new Set(this.currentThread?.handle.handoff.peek().flatMap(record => record.replyId && record.text ? [record.replyId] : []));
+    const membership = planReplyRows({ ...selection, selectedTail }, { saved: savedReply, live: observedReply, admitted,
+      held: prior.heldReplies, previousNode: presented, receiptNode: receipt?.state === 'saved' ? receipt.reply_id : undefined });
     const changeCursor = page?.change_cursor ?? (sameSelection ? prior.changeCursor : undefined);
     const promotedReply = membership.saved ?? (sameSelection && selection.rows.some(row => row.node_id === prior.promotedReply)
       ? prior.promotedReply : undefined);
-    return { ...selection, changeCursor, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows, selectedTail, promotedReply, disposed: false };
+    return { ...selection, changeCursor, rows: canonicalInput?.rows ?? selection.rows, canonicalInput, ownerPlacement: this.ownerPlacement?.(), placement, outstandingReplyId, observedReply, savedReply, replyRows: membership.rows, heldReplies: membership.held, selectedTail, promotedReply, disposed: false };
   }
 
   private tailEvidence(snapshot: WindowAcceptedSnapshot, observed?: TailProof): TailProof {

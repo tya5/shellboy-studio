@@ -1,16 +1,37 @@
 import { expect, it } from 'vitest';
 import { coversSelectedTail, orderTailEntries, planReplyRows } from '../src/viewport-planner';
 
+const admitted = new Set(['reply']);
+
 it.each([0, 1])('orders the exact attempt without making rows for %i reserved predecessors', gap => {
   const permit = { reply_id: 'reply', position: { ordinal: 1 + gap, revision: 4 } };
   const cut = { rows: [{ node_id: 'input' }], range: { first: 0, last: 0 }, total: 1, revision: 4, selectedTail: true };
-  const slots = planReplyRows(cut, undefined, permit).rows;
+  const slots = planReplyRows(cut, { live: permit, admitted }).rows;
   expect(orderTailEntries(['input'], slots.map(slot => ({ entry: slot.nodeId, ordinal: slot.ordinal })), () => 0)).toEqual(['input', 'reply']);
   const rows = [...cut.rows, ...(gap ? [{ node_id: 'notice' }] : []), { node_id: 'reply' }];
-  expect(planReplyRows({ ...cut, rows, total: rows.length, range: { first: 0, last: rows.length - 1 } }, undefined, permit)).toEqual({ rows: [], saved: "reply" });
-  expect(planReplyRows({ ...cut, revision: 5 }, undefined, permit)).toEqual({ rows: [], saved: undefined });
+  expect(planReplyRows({ ...cut, rows, total: rows.length, range: { first: 0, last: rows.length - 1 } }, { live: permit, admitted }))
+    .toEqual({ rows: [], held: [], saved: "reply" });
+  expect(planReplyRows({ ...cut, revision: 5 }, { live: permit, admitted })).toEqual({ rows: [], held: [], saved: undefined });
 });
 
+it('admits a Writing slot only for published text and removes it only for its committed node', () => {
+  const live = { reply_id: 'reply', position: { ordinal: 1, revision: 4 } };
+  const cut = { rows: [{ node_id: 'input' }], range: { first: 0, last: 0 }, total: 1, revision: 4, selectedTail: true };
+  expect(planReplyRows(cut, { live, admitted: new Set() }).rows).toEqual([]);
+  const { held } = planReplyRows(cut, { live, admitted });
+  const slot = { nodeId: 'reply', ordinal: 1, writing: true };
+  expect(held).toEqual([slot]);
+  // A newer revision, a receipt for the same reply, the next attempt or a cut that does not
+  // cover the tail neither removes nor replaces the slot.
+  const tool = { ...cut, rows: [...cut.rows, { node_id: 'other' }], range: { first: 0, last: 1 }, total: 2, revision: 5 };
+  const next = { reply_id: 'next', position: { ordinal: 2, revision: 5 } };
+  expect(planReplyRows(tool, { live: next, saved: live, admitted, held }).rows).toEqual([slot]);
+  expect(planReplyRows({ ...cut, selectedTail: false }, { admitted, held })).toMatchObject({ rows: [], held: [slot] });
+  const downgraded = { ...cut, rows: [...cut.rows, { node_id: 'reply', items: null, items_unavailable_reason: 'response_budget' }], range: { first: 0, last: 1 }, total: 2 };
+  expect(planReplyRows(downgraded, { admitted, held })).toMatchObject({ rows: [slot], held: [slot] });
+  const committed = { ...cut, rows: [...cut.rows, { node_id: 'reply' }], range: { first: 0, last: 1 }, total: 2 };
+  expect(planReplyRows(committed, { admitted, held })).toMatchObject({ rows: [], held: [] });
+});
 
 it.each([
   { pending: true, revision: undefined, total: 0, tail: false },
@@ -24,9 +45,10 @@ it.each([
 
 it('promotes only exact selected identities, or an exact saved receipt before hydration', () => {
   const cut = { rows: [{ node_id: 'r' }], range: { first: 0, last: 0 }, total: 1, revision: 5, selectedTail: true };
-  expect(planReplyRows(cut, undefined, undefined, 'r').saved).toBe('r');
-  expect(planReplyRows(cut, undefined, undefined, 'stale').saved).toBeUndefined();
-  expect(planReplyRows(cut, undefined, undefined).saved).toBeUndefined(); // reconnect without a qualified permit
-  expect(planReplyRows(cut, undefined, { reply_id: 'r', position: { revision: 4, ordinal: 0 } }).saved).toBeUndefined();
-  expect(planReplyRows(cut, undefined, undefined, undefined, 'unhydrated').saved).toBe('unhydrated');
+  const none = new Set<string>();
+  expect(planReplyRows(cut, { admitted: none, previousNode: 'r' }).saved).toBe('r');
+  expect(planReplyRows(cut, { admitted: none, previousNode: 'stale' }).saved).toBeUndefined();
+  expect(planReplyRows(cut, { admitted: none }).saved).toBeUndefined(); // reconnect without a qualified permit
+  expect(planReplyRows(cut, { admitted: none, live: { reply_id: 'r', position: { revision: 4, ordinal: 0 } } }).saved).toBeUndefined();
+  expect(planReplyRows(cut, { admitted: none, receiptNode: 'unhydrated' }).saved).toBe('unhydrated');
 });
