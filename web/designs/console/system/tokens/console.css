@@ -197,15 +197,13 @@
   /* Gap between compact sidebar child chip facts. */
   --space-sidebar-child-chip-gap: 1px;
   /* One nesting step shared by compact rows, loading rows, and continuations. */
-  --space-sidebar-thread-depth: 2px;
+  --space-sidebar-thread-depth: 1px;
   /* Leading inset for the compact Thread sidebar. */
-  --space-sidebar-thread-start: 2px;
+  --space-sidebar-thread-start: 0px;
   /* Fixed own-pending badge lane on compact sidebar rows. */
   --size-sidebar-thread-pending: 22px;
   /* Fixed inline caption lane for age on compact sidebar rows. */
   --size-sidebar-thread-age: 30px;
-  /* Minimum readable title width on compact sidebar rows. */
-  --size-sidebar-thread-title-min: 6ch;
   /* Shared right inset between row/band content and the trailing action column. */
   --space-row-inset: 12px;
   /* Fixed index and timestamp column in Branches message rows. */

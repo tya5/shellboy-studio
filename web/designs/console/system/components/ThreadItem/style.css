@@ -17,7 +17,8 @@
 }
 .thread-item-root .tree-link{display:flex;align-items:center;flex:1;min-width:0;gap:var(--space-8);color:inherit;text-decoration:none}
 /* The menu lives in a permanent trailing rail; revealing it never reflows the link. */
-.thread-item-root[data-sidebar-row] .thread-item-name{flex:1 1 0%;min-inline-size:var(--thread-item-title-min,0);text-overflow:var(--thread-item-title-overflow,ellipsis)}
+.thread-item-root[data-sidebar-row] .thread-item-name{flex:1 1 0%;min-inline-size:0}
+.thread-item-root[data-sidebar-row] .tree-link > .st{flex:none}
 .thread-item-root[data-sidebar-row]{column-gap:var(--thread-item-row-gap,var(--space-8))}
 .thread-item-root[data-sidebar-row] .tree-link{gap:var(--thread-item-link-gap,var(--space-8))}
 .thread-item-root[data-sidebar-row] .thread-item-pending{inline-size:var(--thread-item-pending-width,var(--size-stable-count))}
@@ -25,11 +26,19 @@
 /* 16.25rem is the default 260px sidebar at the default font size. Phones use the same density. */
 @container sidebar-thread-list (inline-size <= 16.25rem){
   :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start);}
-  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
+  .thread-item-root[data-sidebar-row]{--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
+}
+/* Compact desktop rows put the action in the end inset instead of charging both to the title. */
+@container sidebar-thread-list (inline-size <= 16.25rem){
+  @container app (min-width:900px){
+    @media (not (any-pointer:coarse)){
+      .thread-item-root[data-thread-row][data-sidebar-row]:has(> [data-row-action]){padding-inline-end:0}
+    }
+  }
 }
 @container app (max-width:899px){
   :is(.thread-item-root[data-sidebar-row],.thread-tree-continuation,.thread-loading-skeleton){--thread-item-depth-step:var(--space-sidebar-thread-depth);--thread-item-depth-cap:1;--thread-item-start:var(--space-sidebar-thread-start);}
-  .thread-item-root[data-sidebar-row]{--thread-item-title-overflow:clip;--thread-item-title-min:var(--size-sidebar-thread-title-min);--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
+  .thread-item-root[data-sidebar-row]{--thread-item-age-width:var(--size-sidebar-thread-age);--thread-item-row-gap:0;--thread-item-link-gap:0;--thread-item-pending-inset:var(--space-2);--thread-item-pending-width:var(--size-sidebar-thread-pending);--thread-child-numeral:var(--size-sidebar-child-numeral);--thread-child-gap:var(--space-sidebar-child-chip-gap);--thread-child-inset:var(--space-sidebar-child-chip-inline);}
 }
 
 .thread-item-age{flex:none;color:var(--muted);font:var(--type-caption);white-space:nowrap;inline-size:var(--thread-item-age-width,auto);overflow:hidden;text-overflow:ellipsis;text-align:end}

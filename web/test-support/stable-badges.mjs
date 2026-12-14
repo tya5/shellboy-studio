@@ -77,11 +77,26 @@ try {
         for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
           const context = `${name} depth=${depth} facts=${mask} ${state}`;
           assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
-          assert(sample.title[2] > 0, `${context}: title has no width ${JSON.stringify(sample)}`);
+          assert(sample.title[2] > 0, `${context}: title has no width`);
+          assert(sample.ellipsis, `${context}: truncate only within the title slot`);
           if (sample.needed <= sample.title[2]) assert(sample.fits, `${context}: title clips despite available space`);
-          assert(sample.titleRoom > 0, `${context}: the title must fit at least its first word (${sample.title[2]} px available; ${sample.titleRoom} px left)`);
-          assert.deepEqual(sample.title, idle.title, `${context}: menu state changed the title box`);
-          assert(sample.title[0] + sample.title[2] <= sample.age[0] && sample.age[0] + sample.age[2] <= sample.action[0], `${context}: title, age and menu must not overlap`);
+          assert.deepEqual(sample.slots, idle.slots, `${context}: menu state moved one or more slots`);
+          for (let i = 0; i < sample.slots.length; i++) {
+            const [left, top, width, height] = sample.slots[i];
+            const [rowX, rowY, rowW, rowH] = sample.row;
+            assert(left >= rowX && left + width <= rowX + rowW && top >= rowY && top + height <= rowY + rowH, `${context}: a slot extends outside the row`);
+            if (i > 0) {
+              const [prevLeft, , prevWidth] = sample.slots[i - 1];
+              assert(prevLeft + prevWidth <= left + 0.05, `${context}: adjacent slots overlap ${JSON.stringify(sample)}`);
+            }
+          }
+          if (sample.badgeBox) {
+            const [x, , width] = sample.badgeBox;
+            const [left, , lane] = sample.pendingBox;
+            assert(x >= left && x + width <= left + lane, `${context}: badge spills out of its own slot`);
+            assert(sample.counts.some(count => count.text === '9+' && count.fits), `${context}: the pending badge must show its entire 9+`);
+          }
+          assert(sample.titleRoom > (sample.fits ? 0 : sample.ellipsisWidth), `${context}: the title must fit its first word and ellipsis (${sample.title[2]} px available; ${sample.titleRoom} px left after the word)`);
           assert(sample.ageFits, `${context}: inline age must fit ${JSON.stringify(sample)}`);
           assert.deepEqual(sample.age, idle.age, `${context}: menu state changed the age lane`);
           assert(sample.counts.every(count => count.fits && count.text.length <= 3), `${context}: compact counts must fit ${JSON.stringify(sample)}`);
