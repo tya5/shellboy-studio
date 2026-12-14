@@ -78,7 +78,6 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
   const el = useRef<HTMLDivElement>(null);
   const viewportExtent = useShellExtent<HTMLDivElement>("block");
   const range = accepted.range;
-  const tailProgress = win.acceptedView.isCurrent(accepted) ? accepted.displayPlan?.tailProgressTurn : undefined;
   const writer = useRef(new CurrentScrollSync());
   useLayoutEffect(() => () => { writer.current.dispose(); headingAnchor.current.clear(); }, []);
   const headingAnchor = useRef(new HeadingAnchor());
@@ -399,7 +398,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
       <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" />
       {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
       {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
-      {total === 0 && !tailProgress && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
+      {total === 0 && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
     </div>
       {!win.following.value ? (
         <div class="jump-newest">

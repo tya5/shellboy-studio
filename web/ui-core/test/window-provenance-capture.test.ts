@@ -6,12 +6,12 @@ import {ownedHistory} from '../../data/test/owned-history';
 import type {HistoryItem,HistoryWindowResult} from '../../data/src/protocol';
 import {flush} from '../../data/test/harness';
 import {rig as ownerRig,createBoundWindow} from './window-owner';
-import {captureConversationInput,captureCurrentWork} from '../src/conversation-input';
+import {captureConversationInput} from '../src/conversation-input';
 async function boundWindow(read:(args:unknown)=>Promise<Outcome<HistoryWindowInput>>){
  const owner=await ownerRig(0);owner.w.dispose();let win!:ConversationWindow;
  win=createBoundWindow({read},owner.handle,{state:owner.producer,capture:snapshot=>{
   const capability=win.acceptedView.currentCapability;
-  return captureConversationInput(snapshot,{scope:owner.handle.threadId,threadId:owner.handle.threadId,records:owner.handle.handoff.value,work:captureCurrentWork(owner.handle.threadId,owner.handle.work.value.value),current:()=>win.isCurrentThread(owner.handle)&&win.acceptedView.currentCapability===capability});
+  return captureConversationInput(snapshot,{scope:owner.handle.threadId,threadId:owner.handle.threadId,records:owner.handle.handoff.value,current:()=>win.isCurrentThread(owner.handle)&&win.acceptedView.currentCapability===capability});
  }});
  await flush();
  return {win,dispose:()=>{win.dispose();owner.handle.close();owner.data.stop();}};
@@ -25,7 +25,7 @@ async function rig(){
  const owner=await ownerRig(0);owner.w.dispose();
  const win=createBoundWindow({read:async()=>{reads++;return result;}},owner.handle,{state:owner.producer,capture:snapshot=>{
   const capability=win.acceptedView.currentCapability,currentThread=win.isCurrentThread(owner.handle);
-  return captureConversationInput(snapshot,{scope:'history',threadId:owner.handle.threadId,records:owner.handle.handoff.value,work:captureCurrentWork(owner.handle.threadId,owner.handle.work.value.value),current:()=>currentThread&&win.isCurrentThread(owner.handle)&&win.acceptedView.currentCapability===capability&&semanticCurrent()});
+  return captureConversationInput(snapshot,{scope:'history',threadId:owner.handle.threadId,records:owner.handle.handoff.value,current:()=>currentThread&&win.isCurrentThread(owner.handle)&&win.acceptedView.currentCapability===capability&&semanticCurrent()});
  }});
  await flush();
   return{rows,win,producer:owner.producer,rebind:()=>win.bindCurrentThread(owner.handle),live:()=>owner.handle.handoff.value,reads:()=>reads,raw:()=>({thread_id:'t',revision:2,total:rows.length,items:rows}),setSemanticCurrent:(current:()=>boolean)=>{semanticCurrent=current},

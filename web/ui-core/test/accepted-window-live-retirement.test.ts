@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flush } from "../../data/test/harness";
 import { createBoundWindow, rig } from "./window-owner";
 import { canonicalAttemptId } from "../../data/test/work-fixture";
-import { captureConversationInput, captureCurrentWork } from "../src/conversation-input";
+import { captureConversationInput } from "../src/conversation-input";
 
 describe("production accepted window live retirement", () => {
   it("consumes the captured public history window for the original live attempt", async () => {
@@ -307,7 +307,7 @@ describe("production accepted window live retirement", () => {
       expect(f.handle.handoff.value.filter(record => record.attemptId === unmatchedAttempt)).toHaveLength(1);
       const call = f.calls().find(item => item.command === "history.window" && !f.owner.answered.has(item.id));
       expect(call).toBeDefined();
-      expect(call!.args).toEqual({ ...captured.request, include_observation: true });
+      expect(call!.args).toEqual(captured.request);
       f.t.push({ t: "live", thread_id: captured.result.thread_id, attempt_id: attempt, gap: false, deltas: [{ offset: 0, reasoning: false, text: "captured live" }] });
       await flush(8);
       expect(f.handle.handoff.value.filter(record => record.attemptId === attempt)).toHaveLength(1);
@@ -352,7 +352,7 @@ describe("production accepted window live retirement", () => {
     f.w.bindCurrentThread(f.handle);
     f.w.bindConversationInput(snapshot => captureConversationInput(snapshot, {
       scope: "history", threadId: "t", records: f.handle.handoff.value,
-      work: captureCurrentWork("t", undefined), current: () => true,
+      current: () => true,
     }));
     f.t.push({ t: "live", thread_id: "t", attempt_id: attempt, gap: false, deltas: [{ offset: 0, reasoning: false, text: "live answer" }] });
     await flush();
@@ -403,7 +403,7 @@ it("semantic lease cancellation rejects publication and preserves accepted ref/l
  const attempt=canonicalAttemptId(1),f=await rig(2);let w!:typeof f.w;try{
  f.t.push({t:"live",thread_id:f.handle.threadId,attempt_id:attempt,gap:false,deltas:[{offset:0,reasoning:false,text:"live"}]});await flush();f.w.dispose();
  let armed=false,phase="idle";
- const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,work:captureCurrentWork(f.handle.threadId,f.handle.work.value.value),current:()=>{
+ const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,current:()=>{
   if(!armed)return w.isCurrentThread(f.handle);
   if(phase==="capture"){phase="lease";return w.isCurrentThread(f.handle);}
   f.handle.cancelReads();return true;
@@ -419,14 +419,14 @@ it("semantic lease cancellation rejects publication and preserves accepted ref/l
 it("semantic callback rebind rejection preserves accepted ref/rows/live identity", async () => {
  const attempt=canonicalAttemptId(1),f=await rig(2),foreign=await rig(2);let w!:typeof f.w;try{
  f.t.push({t:"live",thread_id:f.handle.threadId,attempt_id:attempt,gap:false,deltas:[{offset:0,reasoning:false,text:"live"}]});await flush();f.w.dispose();let armed=false,phase="idle",callbackHits=0;
- const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,work:captureCurrentWork(f.handle.threadId,f.handle.work.value.value),current:()=>{callbackHits++;if(!armed)return w.isCurrentThread(f.handle);if(phase==="capture"){phase="lease";return w.isCurrentThread(f.handle);}expect(w.bindCurrentThread(foreign.handle)).toBe(false);return true;}})};
+ const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,current:()=>{callbackHits++;if(!armed)return w.isCurrentThread(f.handle);if(phase==="capture"){phase="lease";return w.isCurrentThread(f.handle);}expect(w.bindCurrentThread(foreign.handle)).toBe(false);return true;}})};
  w=createBoundWindow({read:(args,cancel)=>f.handle.readWindow(args,cancel)},f.handle,input);await f.settle();f.producer.advance(canonicalAttemptId(2));await flush();expect(w.bindCurrentThread(f.handle)).toBe(true);const beforeRef=w.acceptedView.peek(),beforeRows=beforeRef.rows,before=f.handle.handoff.value[0]!;expect(beforeRows.length).toBeGreaterThan(0);armed=true;phase="capture";expect(w.refreshConversationInput(beforeRef)).toBe(false);expect(w.acceptedView.peek()).toBe(beforeRef);expect(w.acceptedView.peek().rows).toBe(beforeRows);expect(f.handle.handoff.value.some(record=>record===before)).toBe(true);expect(callbackHits).toBeGreaterThanOrEqual(2);
  }finally{w?.dispose();f.data.stop();foreign.w.dispose();foreign.data.stop();}
 });
 
 it("semantic false rejects publication with seeded accepted ref/live identity", async () => {
  const attempt=canonicalAttemptId(1),f=await rig(2);let w!:typeof f.w;try{f.t.push({t:"live",thread_id:f.handle.threadId,attempt_id:attempt,gap:false,deltas:[{offset:0,reasoning:false,text:"live"}]});await flush();f.w.dispose();let armed=false;
- const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,work:captureCurrentWork(f.handle.threadId,f.handle.work.value.value),current:()=>armed?false:w.isCurrentThread(f.handle)})};
+ const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records:f.handle.handoff.value,current:()=>armed?false:w.isCurrentThread(f.handle)})};
  w=createBoundWindow({read:(args,cancel)=>f.handle.readWindow(args,cancel)},f.handle,input);await f.settle();
  const beforeRef=w.acceptedView.peek(),before=f.handle.handoff.value[0]!;armed=true;expect(w.refreshConversationInput(beforeRef)).toBe(false);expect(w.acceptedView.peek()).toBe(beforeRef);expect(f.handle.handoff.value.some(record=>record===before)).toBe(true);}finally{w?.dispose();f.data.stop();}
 });
@@ -461,7 +461,7 @@ it("observes actual batch visibility across a live delta and fresh same-window c
  const a=canonicalAttemptId(1),f=await liveCase(a);let w!:typeof f.w;
  try {
   f.w.dispose();let armed=false,phase=0,leaseChecks=0;const trace:string[]=[];
-  const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>{const records=f.handle.handoff.value;trace.push(`capture:${records.length}`);return captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records,work:captureCurrentWork(f.handle.threadId,f.handle.work.value.value),current:()=>{const current=w.isCurrentThread(f.handle)&&f.handle.handoff.peek()===records;if(!armed)return current;if(phase===0){phase=1;trace.push("capture-current");return current;}if(phase===1){phase=2;leaseChecks++;trace.push(`lease-current:${records.length}`);return current;}return current;}})}};
+  const input={state:f.producer,capture:(snapshot:import("../src/window").WindowAcceptedSnapshot)=>{const records=f.handle.handoff.value;trace.push(`capture:${records.length}`);return captureConversationInput(snapshot,{scope:f.handle.threadId,threadId:f.handle.threadId,records,current:()=>{const current=w.isCurrentThread(f.handle)&&f.handle.handoff.peek()===records;if(!armed)return current;if(phase===0){phase=1;trace.push("capture-current");return current;}if(phase===1){phase=2;leaseChecks++;trace.push(`lease-current:${records.length}`);return current;}return current;}})}};
   w=createBoundWindow({read:(args,cancel)=>f.handle.readWindow(args,cancel)},f.handle,input);await f.settle();
   const beforeRef=w.acceptedView.peek(),beforeRecords=f.handle.handoff.value,beforeRecord=beforeRecords.find(record=>record.attemptId===a)!;const beforeEpoch=f.handle.liveEpoch(),beforeCapability=w.acceptedView.currentCapability;expect(beforeRef.rows.length).toBeGreaterThan(0);expect(beforeRecords.length).toBeGreaterThan(0);expect(beforeRecord.text).toBe(a);armed=true;f.producer.emitLive(a,Array.from(beforeRecord.text).length,`-delta`);trace.push("delta-event");
   const committed=w.refreshConversationInput(beforeRef);trace.push(`commit:${committed}`);expect(committed).toBe(true);expect(phase).toBe(2);expect(leaseChecks).toBe(1);const duringRef=w.acceptedView.peek(),duringRecords=f.handle.handoff.value;expect(duringRef).not.toBe(beforeRef);expect(w.acceptedView.isCurrent(beforeRef)).toBe(false);expect(f.handle.liveEpoch()).toBe(beforeEpoch);expect(w.acceptedView.currentCapability).toBe(beforeCapability);

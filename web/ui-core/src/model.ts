@@ -21,7 +21,7 @@ import { localDateKey } from "./format";
 import { observeThreadAnalytics } from "./thread-analytics";
 import { bindRouteTools } from "./route-tools";
 import { seedUnreadMarkers, isUnread, markUnread, type UnreadRecord } from "./sidebar-unread";
-import { captureConversationInput, createConversationIdentity, captureCurrentWork, EMPTY_WORK_SOURCE, type ConversationSemanticInput } from "./conversation-input";
+import { captureConversationInput, createConversationIdentity, type ConversationSemanticInput } from "./conversation-input";
 import {localSendAdmission} from "./local-send-admission";
 import { ownSendPresentation } from "./own-send-presentation";
 import { SenderTitles } from "./sender-titles";
@@ -1109,7 +1109,6 @@ export class AppModel {
     const scope = this.ownMutationScope();
     const capability = reader.acceptedView.currentCapability;
     const lifetime = handle.liveEpoch();
-    const workValue = handle.work.value.value;
     const current = () => this.handle.peek() === handle
       && handle.liveEpoch() === lifetime && reader.acceptedView.currentCapability === capability;
     const records = replacement ?? handle.handoff.value;
@@ -1117,24 +1116,21 @@ export class AppModel {
     const pending = this.pendingOwnMessage.value;
     const sendCurrent = this.ownSendCurrent;
     const eligible = !!sendCurrent?.();
-    const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records,
-      work: { source: workValue ?? EMPTY_WORK_SOURCE, endedTurnIds: workValue ? snapshot.heldEnds : undefined }, current: current() },
+    const identity = createConversationIdentity({ scope, rows: snapshot.rows, revision: snapshot.revision, records, current: current() },
       { accepted, pending, sendCurrent, eligible });
-    return { scope, workValue, current, records, accepted, pending, eligible, identity };
+    return { scope, current, records, accepted, pending, eligible, identity };
   }
 
   private captureWindowConversation(reader: ConversationWindow, handle: ThreadHandle, snapshot: WindowAcceptedSnapshot, replacement?: readonly import("../../data/src/handoff").HandoffRecord[], retiring?: ReadonlySet<string>) {
-    const { scope, workValue, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
-    const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records,
-      work: captureCurrentWork(handle.threadId, workValue, snapshot.heldEnds), current, retiring });
+    const { scope, current, records, accepted, pending, eligible, identity } = this.windowConversationSource(reader, handle, snapshot, replacement);
+    const input = captureConversationInput(snapshot, { scope, threadId: handle.threadId, records, current, retiring });
     const cohortAccepted = eligible ? accepted.filter(row => row.scope === scope && row.threadId === handle.threadId) : [];
     const cohortPending = eligible && pending?.scope === scope && pending.threadId === handle.threadId ? pending : undefined;
     const localRows = [...cohortAccepted, ...(cohortPending ? [cohortPending] : [])];
     const decision = ownSendPresentation(scope, current() ? localRows : [], snapshot.rows, input.liveTail ?? [], input.projection, snapshot.placement, snapshot.ownerPlacement);
-    return { ...input, identity: { ...identity, work: input.identity.work },
+    return { ...input, identity,
       decision: { cohortVersion: { accepted: cohortAccepted, pending: cohortPending }, localRegion: decision },
-      isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records)
-        && (handle.work.peek().value === input.identity.work.source || handle.work.peek().value === undefined && input.identity.work.source === EMPTY_WORK_SOURCE) };
+      isCurrent: () => current() && (replacement !== undefined || handle.handoff.peek() === input.identity.records) };
   }
 
   private composeWindowDisplay(reader: ConversationWindow, handle: ThreadHandle): void {

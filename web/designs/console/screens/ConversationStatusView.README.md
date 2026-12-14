@@ -2,7 +2,8 @@
 
 Render one `ConversationStatusView` in the Conversation surface's status slot,
 outside the scrolling History window. It presents the current activity and Work
-facts as a visible status and one polite live announcement. An informational
+facts as a visible status and one polite live announcement. It is the only
+owner of the Working cue (Turn progress); the History window renders none. An informational
 Stop settlement notice is not a Stop action.
 
 Do not mount another instance in an accepted row, compose the announcement into
