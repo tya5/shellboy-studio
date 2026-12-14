@@ -398,7 +398,6 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
       <div ref={viewportExtent} class="conversation-viewport-minimum" aria-hidden="true" />
       <div ref={fallbackProbe} class="conversation-height-token" aria-hidden="true" />
       {range && range.last + 1 < total ? <LoadingRows label={t("convo.loading")} rows={1} /> : null}
-      {tailProgress ? <div key={tailProgress} data-tail-progress={tailProgress} class="caption muted" role="status">{t("convo.turnWorking")}</div> : null}
       {total === 0 && status === "loading" ? <LoadingRows label={t("convo.loading")} rows={5} /> : null}
       {total === 0 && !tailProgress && !accepted?.replyRows?.length && status === "ready" ? <EmptyState role="empty.conversation" title={t("convo.empty")} body={t("convo.emptyBody")} /> : null}
     </div>

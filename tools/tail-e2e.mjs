@@ -231,14 +231,33 @@ try {
   const waitProse = (text, writing, node) => browserValue(`(${observeDom})(() =>
     (${readState})().find(row => row.node && (!${JSON.stringify(node ?? null)} || row.node === ${JSON.stringify(node ?? null)})
       && row.text === ${JSON.stringify(text)} && /\\bWriting\\b/.test(row.header ?? '') === ${writing}))`, true);
+  // A row may leave the DOM only while it is outside the scrollport (windowed rows below a
+  // detached reader); inside it, the same element must stay mounted with nonzero height.
   const watchProse = node => evaluate(id => {
     const selector = `.conversation-row[data-node="${CSS.escape(id)}"]`;
+    const view = () => document.querySelector('.convo .scroll');
     const read = () => {
       const row = document.querySelector(selector);
       return row?.getClientRects().length ? row.getBoundingClientRect().height : 0;
     };
-    const witness = { initial: read(), absent: false };
-    const observer = new MutationObserver(() => { if (!read()) witness.absent = true; });
+    let element = document.querySelector(selector), shown = false;
+    const visible = () => {
+      const box = element.getBoundingClientRect(), port = view().getBoundingClientRect();
+      return box.bottom > port.top && box.top < port.bottom;
+    };
+    shown = visible();
+    const witness = { initial: read(), absent: false, replaced: false, remountedOffscreen: 0 };
+    const observer = new MutationObserver(() => {
+      const now = document.querySelector(selector);
+      if (now === element && element?.isConnected) {
+        if (!read() && shown) witness.absent = true;
+        shown = visible();
+        return;
+      }
+      if (shown) { witness.absent ||= !now; witness.replaced = true; } else witness.remountedOffscreen++;
+      element = now;
+      if (element) shown = visible();
+    });
     observer.observe(document.querySelector('.convo'), { subtree: true, childList: true, attributes: true, characterData: true });
     (window.tailWitness ??= {})[id] = { witness, observer, read };
     return witness.initial;
@@ -248,6 +267,38 @@ try {
     if (done) { observer.disconnect(); delete window.tailWitness[id]; }
     return { ...witness, height: read() };
   }, node, finish);
+  const atNewest = () => {
+    const view = document.querySelector('.convo .scroll');
+    return !!view && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
+  };
+  // The first row intersecting the scrollport is the reading anchor; record its largest drift.
+  const watchAnchor = () => evaluate(() => {
+    const view = document.querySelector('.convo .scroll');
+    const top = () => view.getBoundingClientRect().top;
+    const row = [...view.querySelectorAll('.conversation-row')].find(candidate => {
+      const box = candidate.getBoundingClientRect();
+      return box.bottom > top() + 1 && box.top < top() + view.clientHeight;
+    });
+    const offset = () => row.isConnected ? row.getBoundingClientRect().top - top() : NaN;
+    const witness = { node: row.dataset.node, initial: offset(), drift: 0, lost: false };
+    const sample = () => {
+      const now = offset();
+      if (Number.isNaN(now)) witness.lost = true;
+      else witness.drift = Math.max(witness.drift, Math.abs(now - witness.initial));
+    };
+    const observer = new MutationObserver(sample);
+    observer.observe(view, { subtree: true, childList: true, attributes: true, characterData: true });
+    view.addEventListener('scroll', sample);
+    const frame = () => { sample(); if (window.tailAnchor) requestAnimationFrame(frame); };
+    window.tailAnchor = { witness, stop: () => { observer.disconnect(); view.removeEventListener('scroll', sample); delete window.tailAnchor; } };
+    requestAnimationFrame(frame);
+    return { node: witness.node, initial: witness.initial };
+  });
+  const checkAnchor = (finish = false) => evaluate(done => {
+    const { witness, stop } = window.tailAnchor;
+    if (done) stop();
+    return witness;
+  }, finish);
 
   // CDP sends a real pointer click at a point currently owned by the target.
   const hitTarget = (kind, text) => {
@@ -384,6 +435,14 @@ try {
   }
   let idleAnswer;
   const toolPreviewRepro = mode === '--tool-preview-repro';
+  if (toolPreviewRepro) {
+    enter('stream: seed enough saved History to scroll');
+    const seed = await send('e2e scroll seed', node => node.excerpt?.includes('Scroll fixture paragraph'));
+    assert.equal(seed.reply.response?.ok, true, 'Core must acknowledge the scroll seed');
+    const saved = await savedPath(seed.receipt);
+    await browserValue(`(${observeDom})(() => (${readState})().some(row => row.node === ${JSON.stringify(saved.answer)}
+      && row.text.includes('Scroll fixture paragraph')) && (${atNewest})())`, true);
+  }
   for (const scenario of toolPreviewRepro ? ['stream'] : ['idle', 'queued', 'shell', 'reconnect', 'compact', 'scroll', 'stream']) {
     enter(`${scenario}: prepare and send`);
     const message = `e2e ${scenario} send`;
@@ -479,6 +538,7 @@ try {
     if (toolPreviewRepro) {
       commentary = (await waitProse('e2e stream', true)).node;
       assert(await watchProse(commentary) > 0);
+      assert(await evaluate(atNewest), 'commentary must stream into the bottom-pinned view');
       await capture('01-commentary-writing');
     }
     const readsBeforeRelease = historyReadCount;
@@ -491,34 +551,62 @@ try {
       await fixture('/wait-entered/grow');
       await waitProse(grownCommentary, true, commentary);
       const growth = await checkProse(commentary);
-      assert(!growth.absent && growth.height > growth.initial, 'the same Writing row must grow');
+      assert(!growth.absent && !growth.replaced && growth.height > growth.initial, 'the same Writing row must grow');
       await capture('02-commentary-grown');
       await fixture('/release/grow', 'POST');
       enter('stream: see committed commentary in place alongside the tool');
       await fixture('/wait-entered/shell');
       await waitProse(grownCommentary, false, commentary);
       const saved = await checkProse(commentary);
-      assert(!saved.absent && saved.height + 1 >= growth.height, 'committing commentary must not remove or shrink its row');
+      assert(!saved.absent && !saved.replaced && saved.height + 1 >= growth.height, 'committing commentary must not remove or shrink its row');
       assert((await history()).items.some(item => item.node_id === commentary && item.excerpt === grownCommentary),
         'Core must commit the displayed commentary under its reserved node ID');
       await capture('03-commentary-committed');
+      enter('stream: scroll up so the reply arrives below a detached reading anchor');
+      const wheel = await scrollDom(() => {
+        const view = document.querySelector('.convo .scroll');
+        if (!view || view.scrollTop < view.clientHeight) return false;
+        const box = view.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        return view.contains(document.elementFromPoint(x, y)) && { x, y, deltaX: 0, deltaY: -Math.round(view.clientHeight / 2) };
+      });
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...wheel });
+      await scrollDom(hitTarget, 'Jump to the newest');
+      await scrollDom(() => new Promise(resolve => {
+        const view = document.querySelector('.convo .scroll'), before = view.scrollTop;
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(view.scrollTop === before
+          && view.scrollHeight - view.clientHeight - view.scrollTop > 1)));
+      }));
+      const anchor = await watchAnchor();
+      diagnostic(`anchor ${JSON.stringify(anchor)}`);
+      await capture('04-detached');
       await fixture('/release/shell', 'POST');
-      enter('stream: see the next attempt stream into a separate reply row');
+      enter('stream: see the next attempt stream into a separate reply row while detached');
       await fixture('/wait-entered/reply');
       const reply = (await waitProse('e2e stream', true)).node;
       assert.notEqual(reply, commentary);
       assert(await watchProse(reply) > 0);
-      await capture('04-reply-writing');
+      await capture('05-reply-writing-detached');
       await fixture('/release/reply', 'POST');
       await fixture('/wait-entered/reply-grow');
       await waitProse(answer, true, reply);
-      await capture('05-reply-grown');
+      await capture('06-reply-grown-detached');
       await fixture('/release/reply-grow', 'POST');
       await waitProse(answer, false, reply);
-      assert(!(await checkProse(reply, true)).absent, 'the reply slot must have no absence frame');
-      assert(!(await checkProse(commentary, true)).absent, 'commentary must stay when the reply commits');
-      await capture('06-reply-committed');
-      console.log('TAIL_IN_PLACE_OK: commentary grows and survives the tool, then the reply commits in its own row');
+      const held = await checkAnchor(true);
+      assert(!held.lost && held.drift <= 1, `the detached reading anchor must not move: ${JSON.stringify(held)}`);
+      assert(!(await evaluate(atNewest)) && await evaluate(hitTarget, 'Jump to the newest'), 'the reader must stay detached');
+      await capture('07-reply-committed-detached');
+      enter('stream: return to the newest');
+      await click(await scrollDom(hitTarget, 'Jump to the newest'));
+      await scrollDom(atNewest);
+      await waitProse(answer, false, reply);
+      const replySlot = await checkProse(reply, true), commentarySlot = await checkProse(commentary, true);
+      diagnostic(`slots reply ${JSON.stringify(replySlot)} commentary ${JSON.stringify(commentarySlot)} anchor ${JSON.stringify(held)}`);
+      assert(!replySlot.absent && !replySlot.replaced, `the reply row must stay one DOM element with no absence frame while in view: ${JSON.stringify(replySlot)}`);
+      assert(!commentarySlot.absent && !commentarySlot.replaced, `commentary must stay one DOM element through tool and reply while in view: ${JSON.stringify(commentarySlot)}`);
+      await capture('08-newest');
+      console.log('TAIL_IN_PLACE_OK: commentary grows and commits in one DOM element through the tool; the reply grows and commits below a detached anchor that did not move; no row left or was replaced while in view');
     }
     enter(`${scenario}: receive saved History`);
     const saved = await savedPath(receipt);

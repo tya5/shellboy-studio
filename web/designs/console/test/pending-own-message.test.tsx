@@ -1582,14 +1582,14 @@ it.each([0, 1])('keeps the followed Writing row after notices with %i reserved p
  } finally { await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-it('keeps one Turn progress cue across tool work and the next positioned attempt', async () => {
+it('keeps each attempt row in place across commentary, tool work and the reply, with Turn progress only in the status bar', async () => {
  const thread = 't', turn = 'turn', firstReply = 'first-reply', nextReply = 'next-reply';
  type WindowArgs = import('../../../data/src/protocol').HistoryWindowArgs;
  const isWork = (call: { command: string; args?: unknown }) => call.command === 'status'
    && (call.args as { thread_id?: string }).thread_id === thread;
  const f = await fixtureModel({ capabilities: ['history.window', 'history.window.placement'], route: 'analytics',
    ownerResponds: call => call.command !== 'history.window' && !isWork(call), configure(db) {
-     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
+     db.threads = { [thread]: summary(thread, { state: 'running', activity: 'tools' }) }; db.details[thread] = details(thread);
    } });
  const host = document.createElement('div'); document.body.append(host);
  const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
@@ -1600,7 +1600,9 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  const streamed: Record<string, string> = { [firstReply]: 'commentary', [nextReply]: 'answer' };
  const answer: HistoryItem = { node_id: nextReply, kind: 'assistant_response', selection: { ordinal: 2 },
    items: [{ kind: 'text', item_identity: 'answer', text: 'answer', text_complete: true }] };
- const cue = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === "Working");
+ // Progress has one place outside the scroll content; the tail rows never include it.
+ const cue = () => host.querySelector('.scroll')?.textContent?.includes("Running tools") ? -1
+   : (host.querySelector('.conversation-status')?.textContent ?? '').split("Running tools").length - 1;
  const writing = (id: string) => [...host.querySelectorAll(`[data-node="${id}"] .message-sender small`)]
    .find(node => node.textContent?.trim() === "Writing");
  const savedAnswer = () => host.querySelector(`[data-node="${nextReply}"] .message-markdown`);
@@ -1630,17 +1632,18 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  const publish = async (revision: number, items: HistoryItem[], live?: string) => {
    const work = f.t.request('status', isWork);
    const settled = domPublication(host, () => {
-     if (live) return !!writing(live) && cue().length === 1 && savedNotice().length === 0;
-     if (revision === 2) return !writing(firstReply) && cue().length === 1 && !!host.querySelector(`[data-node="${firstReply}"]`) && savedNotice().length === 1;
-     return savedAnswer()?.textContent?.trim() === "answer" && !writing(nextReply) && cue().length === 0 && savedNotice().length === 1;
+     if (live) return !!writing(live) && cue() === 1 && savedNotice().length === 0;
+     if (revision === 2) return !writing(firstReply) && cue() === 1 && !!host.querySelector(`[data-node="${firstReply}"]`) && savedNotice().length === 1;
+     return savedAnswer()?.textContent?.trim() === "answer" && !writing(nextReply) && cue() === 0 && savedNotice().length === 1;
    });
    try {
      await act(async () => {
        state = { revision, items, live };
+       if (revision === 4) f.db.threads[thread] = summary(thread, { activity: 'completed' });
        if (revision === 1) {
          f.model.applyRoute({ view: 'conversation', threadId: thread }); render(<App context={context}/>, host);
        } else {
-         f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: false });
+         f.t.push({ t: 'changed', thread_ids: [thread], config_changed: false, list: revision === 4 });
        }
        f.t.ok((await work).id, { items: revision === 4 ? [] : [active], next_cursor: null });
      });
@@ -1652,62 +1655,28 @@ it('keeps one Turn progress cue across tool work and the next positioned attempt
  };
  try {
    await publish(1, [input], firstReply);
-   expect(cue()).toHaveLength(1);
+   expect(cue()).toBe(1);
    expect(writing(firstReply)).toBeDefined();
    const commentaryRow = host.querySelector(`[data-node="${firstReply}"]`);
    await publish(2, [input, savedToolCall]);
    expect(writing(firstReply)).toBeUndefined();
    expect(host.querySelector(`[data-node="${firstReply}"]`)).toBe(commentaryRow);
    expect(commentaryRow?.textContent).toContain('commentary');
-   expect(cue()).toHaveLength(1);
+   expect(cue()).toBe(1);
    expect(savedNotice()).toHaveLength(1);
    await publish(3, [input, savedToolCall], nextReply);
    // A is still the queried receipt even while B is the presented attempt.
    expect(queried.at(-1)).toBe(firstReply);
    expect(writing(nextReply)).toBeDefined();
    const replyRow = host.querySelector(`[data-node="${nextReply}"]`);
-   expect(cue()).toHaveLength(1);
+   expect(cue()).toBe(1);
    await publish(4, [input, savedToolCall, answer]);
    expect(writing(nextReply)).toBeUndefined();
    expect(host.querySelector(`[data-node="${nextReply}"]`)).toBe(replyRow);
    expect(savedAnswer()?.textContent?.trim()).toBe("answer");
    expect(host.querySelector(`[data-node="${firstReply}"]`)!.compareDocumentPosition(savedAnswer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
    expect(savedNotice()).toHaveLength(1);
-   expect(cue()).toHaveLength(0);
+   expect(cue()).toBe(0);
  } finally { serving = false; await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 
-
-it('shows active Turn progress at the selected tail without exact attempt placement', async () => {
- const thread = 't', turn = 'working-turn';
- const isWork = (call: { command: string; args?: unknown }) => call.command === 'status'
-   && (call.args as { thread_id?: string }).thread_id === thread;
- const f = await fixtureModel({ capabilities: ['history.window'], route: 'analytics',
-   ownerResponds: call => call.command !== 'history.window' && !isWork(call), configure(db) {
-     db.threads = { [thread]: summary(thread) }; db.details[thread] = details(thread);
-   } });
- const host = document.createElement('div'); document.body.append(host);
- const context: DesignContext = { model: f.model, prefs: signal(loadPrefs({ read: () => null, write: () => {} }, DESIGNS)), setPrefs: () => {}, designs: DESIGNS, submitToken: async () => false };
- const cues = () => [...host.querySelectorAll('[role="status"]')].filter(node => node.textContent?.trim() === "Working");
- const visible = () => cues()[0];
- const published = domPublication(host, () => !!visible() && !!host.querySelector('[data-node="selected-tail"]'));
- const work = f.t.request('status', isWork);
- const tail = f.t.request('history.window', call => {
-   const args = call.args as import('../../../data/src/protocol').HistoryWindowArgs;
-   return args.thread_id === thread && args.items === true && args.include_placement !== true && args.node_id === undefined;
- });
- try {
-   await act(async () => {
-     f.model.applyRoute({ view: 'conversation', threadId: thread });
-     render(<App context={context}/>, host);
-     f.t.ok((await work).id, { items: [{ kind: 'turn', id: turn, turn_id: turn, thread_id: thread, state: 'running' }], next_cursor: null });
-     f.t.ok((await tail).id, { thread_id: thread, revision: 1, total: 1, items: [{ node_id: 'selected-tail', kind: 'user', selection: { ordinal: 0 }, items: [{ kind: 'text', item_identity: 'body', text: 'input', text_complete: true }] }] });
-   });
-   await published.promise;
-   expect(cues()).toHaveLength(1);
-   expect(host.querySelector('[data-node="selected-tail"]')!.compareDocumentPosition(visible()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-   expect([...host.querySelectorAll('.message-sender small')].some(node => node.textContent?.trim() === 'Writing')).toBe(false);
- } finally {
-   published.dispose(); await act(async () => render(null, host)); host.remove(); f.model.dispose(); f.data.stop();
- }
-});

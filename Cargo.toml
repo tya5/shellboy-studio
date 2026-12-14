@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core #651 accepted tip (IPC 118).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "70040e1946e41ad86dbf6929bef4b910920bd0b3" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "70040e1946e41ad86dbf6929bef4b910920bd0b3" }
+# Core main with #651 (IPC 118).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "ad64a62f331159f7e33dc3dffeaf5c248e99c914" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "ad64a62f331159f7e33dc3dffeaf5c248e99c914" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
