@@ -21,11 +21,11 @@ use std::{
     collections::HashMap,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
 };
 use tokio::{
-    sync::{Semaphore, mpsc},
+    sync::{Semaphore, mpsc, oneshot},
     task::{AbortHandle, JoinSet},
 };
 
@@ -429,12 +429,13 @@ struct MeasurementCall {
     instance: String,
     operation: String,
     owner_operation: String,
-    cancel_sent: Arc<AtomicBool>,
+    stop: Option<oneshot::Sender<(u64, String)>>,
+    stop_id: Option<u64>,
 }
 
 impl MeasurementCall {
     fn admits_cancel(&self, instance: Option<&str>, operation: &str) -> bool {
-        !self.cancel_sent.load(Ordering::Relaxed)
+        self.stop.is_some()
             && instance == Some(self.instance.as_str())
             && operation == self.operation
     }
@@ -658,6 +659,7 @@ fn handle_frame<O: Owner>(
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
             let thread_size = command == "thread.size";
             let cancel_size = command == "operation.cancel";
+            let mut measurement_stop = None;
             let measurement = if thread_size {
                 let pair = selected_instance.as_deref().zip(operation_id.as_deref());
                 let Some((instance, operation)) = pair.filter(|(instance, operation)| matches!(state.hub.owner_state(), OwnerState::Connected { info } if info.instance_id.as_deref() == Some(*instance) && operation.split_once(':').is_some_and(|(epoch, nonce)| info.operation_epoch.as_deref() == Some(epoch) && uuid::Uuid::parse_str(nonce).is_ok()))) else {
@@ -669,6 +671,8 @@ fn handle_frame<O: Owner>(
                         BridgeError::new("busy", "A Thread size request is already in flight"),
                     ));
                 }
+                let (stop, stopped) = oneshot::channel();
+                measurement_stop = Some(stopped);
                 Some(MeasurementCall {
                     instance: instance.to_owned(),
                     operation: operation.to_owned(),
@@ -677,7 +681,8 @@ fn handle_frame<O: Owner>(
                         operation.split_once(':').unwrap().0,
                         uuid::Uuid::new_v4()
                     ),
-                    cancel_sent: Arc::new(AtomicBool::new(false)),
+                    stop: Some(stop),
+                    stop_id: None,
                 })
             } else {
                 None
@@ -782,7 +787,7 @@ fn handle_frame<O: Owner>(
                     ),
                 ));
             }
-            if handles.contains_key(&id) {
+            if handles.contains_key(&id) || measures.values().any(|call| call.stop_id == Some(id)) {
                 return Some(result_error(
                     id,
                     BridgeError::new("invalid_call", "call id already in flight"),
@@ -988,38 +993,14 @@ fn handle_frame<O: Owner>(
                 let target = args.and_then(|args| {
                     serde_json::from_value::<shellboy::protocol::OperationTarget>(args).ok()
                 });
-                if let Some(mut target) = target
+                if let Some(target) = target
                     && let Some(active) = measures.values_mut().find(|call| {
                         call.admits_cancel(selected_instance.as_deref(), &target.operation_id)
                     })
+                    && let Some(stop) = active.stop.take()
+                    && stop.send((id, target.operation_id)).is_ok()
                 {
-                    active.cancel_sent.store(true, Ordering::Relaxed);
-                    target.operation_id.clone_from(&active.owner_operation);
-                    let instance = active.instance.clone();
-                    let owner = state.owner.clone();
-                    let tx = results_tx.clone();
-                    let handle = tasks.spawn(async move {
-                        let outcome = owner
-                            .call_selected(&instance, Command::OperationCancel(target), None, None)
-                            .await;
-                        let frame = match outcome {
-                            Ok(response) => ServerFrame::Result {
-                                id,
-                                response: serde_json::to_value(response).ok(),
-                                error: None,
-                            },
-                            Err(api) => result_error(
-                                id,
-                                BridgeError {
-                                    code: "owner_call_failed",
-                                    message: api.message.clone(),
-                                    owner_error: Some(Box::new(api)),
-                                },
-                            ),
-                        };
-                        let _ = tx.send(frame).await;
-                    });
-                    handles.insert(id, handle);
+                    active.stop_id = Some(id);
                     return None;
                 }
                 return Some(result_error(
@@ -1114,7 +1095,6 @@ fn handle_frame<O: Owner>(
                     BridgeError::new("busy", "too many calls in flight; retry on user action"),
                 ));
             }
-            let measurement_cancel = measurement.as_ref().map(|call| call.cancel_sent.clone());
             if let Some(measurement) = measurement {
                 operation_id = Some(measurement.owner_operation.clone());
                 measures.insert(id, measurement);
@@ -1130,11 +1110,6 @@ fn handle_frame<O: Owner>(
             let hub = state.hub.clone();
             let handle = tasks.spawn(async move {
                 let _slot = slot;
-                let (Ok(_session_permit), Ok(_global_permit)) =
-                    (in_flight.acquire().await, global.acquire().await)
-                else {
-                    return;
-                };
                 #[cfg(feature = "next-shellboy")]
                 let transfer_instance = match &command {
                     Command::DraftImage(args) => Some(args.instance_id.clone()),
@@ -1162,58 +1137,63 @@ fn handle_frame<O: Owner>(
                     }
                 };
                 let selected = transfer_instance.or(selected_instance);
-                let initial = if let Some(instance) = &selected {
-                    owner
-                        .call_selected(
-                            instance,
-                            command.clone(),
-                            operation_id,
-                            announce_id.then_some(&mut announce as &mut (dyn FnMut(&str) + Send)),
-                        )
-                        .await
-                } else if announce_id {
-                    owner
-                        .call_announcing(command.clone(), None, &mut announce)
-                        .await
-                } else {
-                    owner.call(command.clone(), operation_id, None).await
+                let attempt = async {
+                    let (_session, _global) = (in_flight.acquire().await.ok()?, global.acquire().await.ok()?);
+                    Some(if let Some(instance) = &selected {
+                        owner.call_selected(instance, command.clone(), operation_id,
+                            announce_id.then_some(&mut announce as &mut (dyn FnMut(&str) + Send))).await
+                    } else if announce_id {
+                        owner.call_announcing(command.clone(), None, &mut announce).await
+                    } else {
+                        owner.call(command.clone(), operation_id, None).await
+                    })
                 };
-                let outcome = async {
-                    let mut response = initial?;
+                let call = async {
+                    let mut response = match attempt.await? {
+                        Ok(response) => response,
+                        Err(error) => return Some(Err(error)),
+                    };
                     while let Some(delay) = admission_retry_delay(&response) {
-                        let Some(instance) = retry_instance(
-                            &hub.owner_state(),
-                            selected.as_deref(),
-                            &response.operation_id,
-                        ) else {
-                            break;
-                        };
-                        // This is still the same bounded, abortable WebSocket call.
+                        let Some(instance) = retry_instance(&hub.owner_state(), selected.as_deref(), &response.operation_id) else { break };
+                        // Retain the outstanding call, not an execution permit, during the hint.
                         tokio::time::sleep(delay).await;
-                        if measurement_cancel
-                            .as_ref()
-                            .is_some_and(|flag| flag.load(Ordering::Relaxed))
-                            || retry_instance(
-                                &hub.owner_state(),
-                                Some(&instance),
-                                &response.operation_id,
-                            )
-                            .is_none()
-                        {
+                        let (_session, _global) = (in_flight.acquire().await.ok()?, global.acquire().await.ok()?);
+                        if retry_instance(&hub.owner_state(), Some(&instance), &response.operation_id).is_none() {
                             break;
                         }
-                        response = owner
-                            .call_selected(
-                                &instance,
-                                command.clone(),
-                                Some(response.operation_id),
-                                None,
-                            )
-                            .await?;
+                        response = match owner.call_selected(&instance, command.clone(), Some(response.operation_id), None).await {
+                            Ok(response) => response,
+                            Err(error) => return Some(Err(error)),
+                        };
                     }
-                    Ok::<_, shellboy::protocol::ApiError>(response)
-                }
-                .await;
+                    Some(Ok(response))
+                };
+                let stopped = async {
+                    if let Some(stop) = measurement_stop
+                        && let Ok(id) = stop.await
+                    {
+                        return id;
+                    }
+                    std::future::pending().await
+                };
+                let outcome = tokio::select! {
+                    biased;
+                    (stop_id, operation_id) = stopped => {
+                        // The other branch is dropped before replying. An admitted ThreadSize
+                        // observes IPC disconnect; a pending attempt never reaches Core.
+                        if let Command::ThreadSize(args) = &command {
+                            let reply = |id, value| ServerFrame::Result { id, error: None,
+                                response: Some(json!({"protocol_version": 0, "operation_id": "gateway", "ok": true, "result": value})) };
+                            let stopped = shellboy::protocol::OperationCancelResult { operation_id, cancel_requested: true };
+                            let cancelled = shellboy::protocol::ThreadSizeResult::Cancelled { thread_id: args.thread_id.clone() };
+                            let _ = tx.send(reply(stop_id, json!(stopped))).await;
+                            let _ = tx.send(reply(id, json!(cancelled))).await;
+                        }
+                        return;
+                    }
+                    result = call => result,
+                };
+                let Some(outcome) = outcome else { return };
                 let frame = match outcome {
                     Ok(response) => ServerFrame::Result {
                         id,
