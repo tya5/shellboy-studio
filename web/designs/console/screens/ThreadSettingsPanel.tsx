@@ -126,7 +126,8 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
   const inherited = row.defaultable && row.own === undefined;
   const shown = inherited ? row.inherited : row.own;
   const save = async (value: string) => {
-    if (!enabled || !action?.isCurrent() || busy || cwdReadOnly) return;
+    if (!enabled || busy || cwdReadOnly) return;
+    if (!action?.isCurrent()) { setError(t("threadSettings.saveNotReady")); return; }
     if (row.own !== unreadable && value === wireValue(shown)) { close(); return; }
     const scope = lifetime.current;
     const handle = model.handle.peek();
