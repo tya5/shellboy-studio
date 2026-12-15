@@ -1727,7 +1727,7 @@ describe("Branches", () => {
     const { model } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
       const answer = db.answer.bind(db);
       db.answer = call => call.command === "thread.branches" ? { ok: true, result: { thread_id: "lead", marks: [
-        { node_id: "n100", role: "direct_child", alternatives_count: 2 },
+        { node_id: "n100", role: "child", alternatives_count: 1 },
       ] } } : answer(call);
       // Seed the branch point before the first accepted positional snapshot is read.
       db.history.lead = [{ node_id: "n100", kind: "assistant_response", excerpt: "Here it splits", items: [{ item_identity: "split-text", kind: "text", text: "Here it splits", text_complete: true }], execution_count: 0, provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }];

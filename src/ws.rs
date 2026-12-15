@@ -1892,6 +1892,22 @@ mod tests {
     }
 
     #[test]
+    fn page_scoped_branch_mark_ids_reach_core_as_a_read() {
+        let command = build_command(
+            "thread.branches",
+            Some(json!({"thread_id":"t","node_ids":["n2","n1"]})),
+        )
+        .unwrap();
+        assert_eq!(access(&command), Access::Read);
+        let Command::ThreadBranches(args) = command else {
+            panic!("expected thread.branches");
+        };
+        assert_eq!(args.thread_id.as_deref(), Some("t"));
+        assert_eq!(args.node_ids, Some(vec!["n2".into(), "n1".into()]));
+        assert_eq!(args.cursor, None);
+    }
+
+    #[test]
     fn data_layer_mutations_are_allowed() {
         assert!(build_command("run.retry", Some(json!({"run_id":"r"}))).is_ok());
         assert!(
