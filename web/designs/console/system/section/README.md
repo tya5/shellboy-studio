@@ -26,3 +26,5 @@ Use valuePlacement: "secondary" when a list row always owns a secondary status l
 Storage line-two totals and both continuation labels use the shared count renderer inside the existing translated phrase. Supply an `ExactCountFact` for a known continuation amount and use `"unknown"` for a cursor-only continuation. For a capped list, Section still derives the hidden amount from known rows and any exact total, never from a lower bound.
 
 Use the `storageTotal` list-row anatomy for a storage count and byte size, or unavailable text. It replaces `line2` and cannot carry a separate title value or value placement. The anatomy selects the full title lane even when totals are unavailable. Let the title fill the row up to its control; on the secondary line, use a compact fixed byte-size slot alongside localized item-count or unavailable text. The size slot stays reserved when bytes are unknown.
+
+The standalone effort property uses the shared ModelPicker effort control: it keeps the chip group intact and displays a blocked reason once above it, not under individual chips.

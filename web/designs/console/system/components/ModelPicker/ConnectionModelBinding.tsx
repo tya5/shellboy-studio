@@ -57,7 +57,7 @@ export function ModelCatalogView({ state, demand, current, t, onSelect }: {
 }) {
   const catalog = modelCatalogView(state, demand, current);
   return <>
-    <ConnectionModelList choices={catalog.choices} selected={current} searchLabel={t("model.search")} emptyLabel={catalog.loading ? t("common.loading") : t("model.empty")} onSelect={onSelect} />
+    <ConnectionModelList choices={catalog.choices} selected={current} searchLabel={t("model.search")} loadingLabel={catalog.loading ? t("common.loading") : undefined} emptyLabel={t("model.empty")} onSelect={onSelect} />
     {catalog.errors.map((error, index) => <Notice key={index} tone="bad">{error}</Notice>)}
   </>;
 }

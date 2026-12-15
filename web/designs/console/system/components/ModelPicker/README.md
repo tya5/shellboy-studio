@@ -48,7 +48,7 @@ The model and effort labels beside the menu icon follow [Icon alignment](../Icon
 
 Enter in the model ID and custom effort fields does not commit during IME composition.
 
-Place reasons with the blocked chooser, model choice, or effort buttons when the operation is genuinely read-only or unqualified, or an explicit submit is pending. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.
+Place a blocked reason once in the picker notice slot, outside the choice list. Blocked choices and effort chips keep their layout and focus treatment; their accessible names include the reason, but they never render a per-item caption. Native inputs keep their normal disabled behavior. First catalogue load uses the shared [LoadingRows](../LoadingRows/README.md) placeholder when no accepted rows are available. A background config refresh retains accepted content; never put visible loading prose in the results list.
 
 For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Both agent and HTTP Threads show the effort control and accepted effort label. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through Core `model.list`, preserves their order, and never fabricates models.
 
