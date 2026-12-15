@@ -17,15 +17,16 @@ type Listing = { receipt: ListReceipt; outcome?: ListingOutcome; provisional?: b
 type Settings = NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
 type Discovery = { receipt: ListReceipt; settings: Settings };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
-type View = { open: boolean; thread: string; choices: Choice[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
+type SubmitError = { kind: "changed" | "unavailable" } | { kind: "owner"; message: string };
+type View = { open: boolean; thread: string; choices: Choice[]; catalogErrors: CatalogueError[]; loading: boolean; error?: SubmitError | undefined };
 export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; discovery?: Discovery | undefined; selectedConnection?: string | null | undefined; write?: Receipt | undefined; view: View };
-export const closedPicker: PickerState = { view: { open: false, thread: "", choices: [], catalogErrors: [], loading: false, saving: false } };
+export const closedPicker: PickerState = { view: { open: false, thread: "", choices: [], catalogErrors: [], loading: false } };
 type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand; settings?: Settings | undefined }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: ListingOutcome; settings?: Settings | undefined }
   | { type: "discovered"; scope: PickerScope | undefined; demand: Demand; discovery: Discovery; outcome: ListingOutcome; settings: Settings | undefined }
   | { type: "write"; scope: PickerScope | undefined; permitted: boolean; connection?: string | null | undefined; demand: Demand; choice: { kind: "catalog"; choice: Choice } | { kind: "typed"; id: string; connection?: string | undefined } | { kind: "effort"; effort: string } }
-  | { type: "written"; scope: PickerScope | undefined; receipt: Receipt; error?: string | undefined };
+  | { type: "written"; scope: PickerScope | undefined; receipt: Receipt; error?: SubmitError | undefined };
 
 function sameScope(a: PickerScope, b: PickerScope | undefined) {
   return b && a.owner === b.owner && a.handle === b.handle && a.route === b.route;
@@ -123,14 +124,14 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         changes = { effort: choice.effort };
       }
       const receipt = { scope: session.scope };
-      return { state: { ...previous, write: receipt, view: { ...view, saving: true, error: undefined } }, write: { receipt, thread: view.thread, changes } };
+      return { state: { ...previous, write: receipt, view: { ...view, error: undefined } }, write: { receipt, thread: view.thread, changes } };
     }
     case "written": return { state: previous.write === event.receipt ? { ...previous, write: undefined,
-      view: { ...view, saving: false, error: event.error } } : previous };
+      view: { ...view, error: event.error } } : previous };
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "savedSettings" | "settleSavedSettings">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -161,9 +162,7 @@ export class ModelPicker {
     return { owner, qualified: configStatus === "ready", configStatus, definitions, kinds };
   });
   private readonly settings = computed(() => this.currentSettings());
-  private readonly submitBlocked = computed(() => this.state.value.view.saving ? "activity.actionPending" as const
-    : !this.data.capabilities.value.includes("thread.settings") ? "thread.readOnly" as const
-    : this.session.value && !this.settings.value ? "model.submitSettingsPending" as const : undefined);
+  private readonly submitBlocked = computed(() => !this.data.capabilities.value.includes("thread.settings") ? "thread.readOnly" as const : undefined);
   readonly view = computed(() => {
     const state = this.state.value, demand = this.demand.value;
     const choices = !demand.qualified ? state.view.choices : state.view.choices.filter(row =>
@@ -270,17 +269,29 @@ export class ModelPicker {
   }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
     const demand = this.demand.peek();
-    const settings = this.currentSettings();
-    if (!settings) return;
+    const scope = this.scope();
+    const handle = this.inputs.handle.peek();
+    const shown = handle?.savedSettings.peek();
+    if (!scope || !handle || !shown) return;
     const permitted = () => this.data.capabilities.peek().includes("thread.settings");
-    const { write } = this.advance({ type: "write", scope: this.scope(), demand, permitted: permitted(), connection: settings.connection, choice });
+    const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown.connection, choice });
     if (!write) return;
+    const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
+    const current = () => active() && this.demand.peek() === demand && permitted();
+    const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
+    const settings = this.currentSettings() ?? await handle.settleSavedSettings();
+    if (!active()) return;
+    if (!current()) { finish({ kind: "changed" }); return; }
+    if (!settings) { finish({ kind: "unavailable" }); return; }
+    if (settings.connection !== shown.connection || settings.model !== shown.model || settings.effort !== shown.effort) {
+      finish({ kind: "changed" });
+      return;
+    }
+    let sent = false;
     const out = await this.data.operations.setThreadModel(write.thread, write.changes, {
-      canSend: () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true
-        && settings.isCurrent() && this.demand.peek() === demand && permitted(),
-      onSent() {},
+      canSend: () => current() && settings.isCurrent(),
+      onSent: () => { sent = true; },
     });
-    const error = out.ok ? undefined : out.error.message;
-    this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
+    finish(out.ok ? undefined : !sent && (!current() || !settings.isCurrent()) ? { kind: "changed" } : { kind: "owner", message: out.error.message });
   }
 }

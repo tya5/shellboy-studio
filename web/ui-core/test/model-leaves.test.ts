@@ -44,8 +44,8 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const save = picker(listed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
-  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: "Rejected" }).state;
-  expect(refusal.view).toMatchObject({ choices: [{ connection: "provider", model: "listed" }], saving: false, error: "Rejected" });
+  const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", message: "Rejected" } }).state;
+  expect(refusal.view).toMatchObject({ choices: [{ connection: "provider", model: "listed" }], error: { kind: "owner", message: "Rejected" } });
   const again = picker(refusal, { type: "list", scope, demand: httpDemand }).state;
   const failed = picker(again, { type: "listed", demand: httpDemand, receipt, scope, outcome: { error: "provider: unavailable" } }).state;
   expect(failed.view.catalogErrors).toEqual(["provider: unavailable"]);
@@ -76,7 +76,7 @@ it("keeps a later catalog and picker session safe from late results and owner AB
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const reopened = picker(retired, { type: "open", scope }).state;
-  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: "old refusal" }).state.view).toEqual(reopened.view);
+  expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: { kind: "owner", message: "old refusal" } }).state.view).toEqual(reopened.view);
 });
 
 it("keeps independent pairing hosts and rejects stale results for the same host", () => {
@@ -143,7 +143,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: false, error: { kind: "owner", code: "io_failed", message: "Write refused" } }));
   const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
-      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true }) }) });
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, model: details.model, isCurrent: () => true }), settleSavedSettings: async () => undefined }) });
   const manual = { kind: "typed", id: "typed/id", connection: "provider" } as const;
   const effort = { kind: "effort", effort: "high" } as const;
   const accepted = { kind: "catalog", choice: { connection: "accepted", model: "keep" } } as const;
@@ -224,7 +224,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
   const setThreadModel = vi.fn<Operations["setThreadModel"]>(async () => ({ ok: true, value: details }));
   const picker = new ModelPicker({ owner, connection: signal("open"), capabilities: signal(["thread.settings", "config.edit"]), operations: { modelList, setThreadModel, agentConnectionTest: vi.fn(async () => ({ ok: false as const, error: { kind: "cancelled" as const, message: "Cancelled" } })) } }, config,
     { route: signal({ view: "conversation", threadId: "lead" }), selected: signal("lead"),
-      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true }) }) });
+      handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, model: details.model, isCurrent: () => true }), settleSavedSettings: async () => undefined }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
   try {
     const catalogue = await publication(picker.view, view => view.choices.length === 2, () => picker.open());

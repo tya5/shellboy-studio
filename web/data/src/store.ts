@@ -90,12 +90,15 @@ export interface ThreadDetailObservation {
 export interface SavedSettingsAction {
   readonly threadId: string;
   readonly connection?: string | null;
+  readonly model?: string | null;
+  readonly effort?: string | null;
   isCurrent(): boolean;
 }
 
 export interface ThreadHandle extends Handle {
   readonly context: ThreadContext;
   captureSavedSettings(): SavedSettingsAction | undefined;
+  settleSavedSettings(): Promise<SavedSettingsAction | undefined>;
   captureDetail(): ThreadDetailObservation | undefined;
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
@@ -926,23 +929,30 @@ export class ShellboyData {
       if (demand.request) void this.refresher.requestFresh(`work:${threadId}`);
     };
     const readable = () => canObserve(e.observation.peek(), this.entryScope(e), !closed);
+    const captureSavedSettings = () => {
+      const receipt = this.entryScope(e);
+      const { savedSettings: saved, savedSettingsCurrent } = e.observation.value;
+      if (!savedSettingsCurrent) return undefined;
+      if (!saved) return undefined;
+      const { detail_revision: revision, connection, model, effort } = saved.source;
+      const qualified = saved.token;
+      const isCurrent = () => {
+        const state = e.observation.peek();
+        return currentDetail(state, receipt, this.entryScope(e), !closed)
+          && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
+          && this.savedSettingsRevision(threadId) === revision;
+      };
+      return isCurrent() ? { threadId, connection, model, effort, isCurrent } : undefined;
+    };
     const handle: ThreadHandle = {
       context,
       get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
-      captureSavedSettings: () => {
-        const receipt = this.entryScope(e);
-        const { savedSettings: saved, savedSettingsCurrent } = e.observation.value;
-        if (!savedSettingsCurrent) return undefined;
-        if (!saved) return undefined;
-        const { detail_revision: revision, connection } = saved.source;
-        const qualified = saved.token;
-        const isCurrent = () => {
-          const state = e.observation.peek();
-          return currentDetail(state, receipt, this.entryScope(e), !closed)
-            && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
-            && this.savedSettingsRevision(threadId) === revision;
-        };
-        return isCurrent() ? { threadId, connection, isCurrent } : undefined;
+      captureSavedSettings,
+      settleSavedSettings: async () => {
+        const current = captureSavedSettings();
+        if (current || !readable()) return current;
+        await this.refresher.join(`thread:${threadId}`);
+        return captureSavedSettings();
       },
       captureDetail: () => {
         const receipt = this.entryScope(e);
