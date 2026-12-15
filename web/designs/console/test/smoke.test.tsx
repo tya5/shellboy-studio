@@ -2976,14 +2976,10 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
       await admitted.promise;
     });
     expect(badge(el)).toMatch(/Inbox, 1/);
-    await act(async () => {
-      t.push({ t: "named_requests", offer: { request: { page_cursor: "badge-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } });
-      t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "badge-unit", changes: { gap: false, facts: [
-        { recipient: "human", message_id: second.message_id, disposition: "pending", row: second },
-      ] } } });
-      model.data.retainedBudget.setLimit(0);
-    });
-    expect(badge(el)).toMatch(/Inbox, 2/);
+    // Keep the first-page fence outstanding so release has an unproven cut to cool.
+    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "badge-fence" } });
+    await act(async () => { model.data.retainedBudget.setLimit(0); });
+    expect(badge(el)).toMatch(/Inbox, 1/);
     const reads = t.calls("message.list").filter(human).length;
     expect(reads).toBe(1);
     await act(async () => { expect(owners.open(session.data.threadContext(remoteId))).toBe(true); });
@@ -2992,15 +2988,17 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
     expect(t.watches().at(-1)?.named).toBeUndefined();
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], index_changed: true, list: false, config_changed: false }); });
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);
-    const baseline = t.request("message.list", human);
+    const baseline = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
     await act(async () => { owners.selectLocal(); });
-    expect(badge(el)).not.toMatch(/Inbox, 2/);
+    expect(badge(el)).toBe("Inbox");
     await act(async () => {
       const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === second.message_id) || undefined);
-      publish((await baseline).id, [second], "returned-fence");
+      publish((await baseline).id, [first, second], "returned-fence");
       await admitted.promise;
     });
-    expect(badge(el)).toMatch(/Inbox, 1/);
+    expect(badge(el)).toMatch(/Inbox, 2/);
+    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "returned-fence" } });
+    expect(t.calls("message.list").filter(human)).toHaveLength(reads + 1);
   } finally { list.close(); owners.selectLocal(); session.data.retireReadOwner(); model.dispose(); }
 });
 
