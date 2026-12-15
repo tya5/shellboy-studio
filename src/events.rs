@@ -367,6 +367,13 @@ async fn observe<O, F, Read>(
         }
         let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
 
+        if let Some((session, _)) = &selected_named {
+            last_named = *session;
+        }
+        if named || owner_changed || reset {
+            hub.publish_named(selected_named, &result, owner_changed || reset);
+        }
+
         if let Some(demand) = &selected {
             if owner_changed || reset {
                 baseline = None;
@@ -397,12 +404,6 @@ async fn observe<O, F, Read>(
             }
         }
 
-        if let Some((session, _)) = &selected_named {
-            last_named = *session;
-        }
-        if named || owner_changed || reset {
-            hub.publish_named(selected_named, &result, owner_changed || reset);
-        }
         let ends = result.attempt_ends.unwrap_or_default();
         let history_changes = if history_capable && !owner_changed && !reset {
             changes
