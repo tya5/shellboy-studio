@@ -1431,15 +1431,15 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   for (const row of card?.work.running ?? []) {
     const foreground = card?.shells.get(row.id)?.foreground;
     const menu = live && model.canActOnShell(row.id) ? { label: t("action.shellMenu"), items: shellActionEntries(model, row.id, row.command ?? row.label, requestStop).map(({ key, ...entry }) => ({ id: key, ...entry })) } : undefined;
-    rows.push({ family: "list", id: row.id, title: row.label, menu,
-      mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command !== row.label ? row.command : undefined,
+    rows.push({ family: "list", id: row.id, title: row.label || t("output.shellSummary"), menu,
+      mark: { kind: "execution", icon: "work.terminal", status: "running", command: row.command?.trim() !== row.label ? row.command : undefined,
         time: row.startedAt ? { kind: "elapsed", start: row.startedAt } : undefined,
         placement: foreground === undefined ? undefined : foreground ? "foreground" : "background" },
       target: live ? { kind: "open", open: opener => open(row.id, opener) } : { kind: "none" } });
   }
   for (const row of card?.work.pending ?? []) {
     const holder = live ? model.panelMessageHolder(context, row.id) : undefined;
-    const name = holder && (card?.work.running.find(item => item.id === holder)?.label ?? holder);
+    const name = holder && (card?.work.running.find(item => item.id === holder)?.label || t("output.shellSummary"));
     rows.push({ family: "list", id: row.id, title: row.label || t("work.pending"), mark: { kind: "thread-status", state: "waiting" },
       line2: { left: name ? { kind: "party", name, relation: "holder" } : { kind: "delivery", state: row.state },
         right: row.startedAt ? { kind: "clock-time", iso: row.startedAt } : undefined },
