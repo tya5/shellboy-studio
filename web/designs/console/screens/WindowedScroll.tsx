@@ -1,3 +1,4 @@
+import { visibleHistorySpans, type HistoryViewportSpan } from "./historyViewportSpans";
 import { useShellExtent } from "../system/shell-extent";
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
 import { batch } from "@preact/signals-core";
@@ -62,7 +63,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void }) {
+export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistorySpans, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistorySpans?: (snapshot: WindowAcceptedSnapshot, spans: readonly HistoryViewportSpan[]) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = win;
   const t = model.t.value;
@@ -119,12 +120,18 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     const ordinal = index === undefined ? undefined : current?.ordinals[index];
     win.view(top, box.clientHeight, following, previousFollowing === undefined ? undefined : { ordinal, totalHeight: plan?.extent ?? Math.max(0, box.scrollHeight - start), range: accepted?.range, previousFollowing });
     setFallback(fallbackProbe.current?.getBoundingClientRect().height ?? 0);
-    if (onVisibleNodes && accepted && win.acceptedView.isCurrent(accepted)) {
-      const ids = current && plan?.cut === current.cut ? plan.visibleMeasuredKeys.flatMap(key => {
-        const id = current.nodeIds[current.cut.keys.indexOf(key)];
-        return id === undefined || !byKey.current.has(key) ? [] : [id];
-      }) : [];
-      onVisibleNodes(accepted, ids);
+    if ((onVisibleNodes || onVisibleHistorySpans) && accepted && win.acceptedView.isCurrent(accepted)) {
+      const measured = current && plan?.cut === current.cut ? plan.visibleMeasuredKeys.filter(key => byKey.current.has(key)) : [];
+      if (onVisibleNodes) {
+        const ids = current ? measured.flatMap(key => {
+          const id = current.nodeIds[current.cut.keys.indexOf(key)];
+          return id === undefined ? [] : [id];
+        }) : [];
+        onVisibleNodes(accepted, ids);
+      }
+      if (onVisibleHistorySpans) onVisibleHistorySpans(accepted, current && accepted.range ? visibleHistorySpans({
+        keys: current.cut.keys, starts: current.historySpanStarts, path: accepted.rows, firstOrdinal: accepted.range.first,
+      }, measured) : []);
     }
   };
   const readingIndex = useMemo(() => ({
