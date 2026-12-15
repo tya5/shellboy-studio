@@ -38,8 +38,7 @@
 .thread-item-root[data-sidebar-row] > .thread-item-age{margin-inline-start:var(--space-4)}
 .thread-item-disclosure{position:relative;display:inline-flex;align-self:stretch;align-items:center;justify-content:center;flex:0 0 var(--size-row-action)}
 .thread-item-status-placeholder{flex:0 0 var(--size-icon-small)}
-@media (any-pointer:coarse){
- .thread-item-disclosure .children-chip{justify-content:flex-start}
+
 
  .thread-item-disclosure > .tooltip-anchor{position:absolute;inset-inline-start:0;z-index:1}
  .thread-item-disclosure .children-chip > .btn{

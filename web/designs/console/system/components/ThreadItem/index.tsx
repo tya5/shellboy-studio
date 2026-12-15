@@ -30,7 +30,7 @@ export function ThreadItem(props: { href: string; linkId?: string; shellLeading?
     ? [props.title, props.status ? props.statusLabel : undefined, translator(lang)("sidebar.ownQuestions", { n: pendingNumeral })].filter(Boolean).join(lang === "ja" ? "、" : ", ")
     : undefined;
   const depthClass = props.sidebar && props.depth > 0 ? ` ${threadItemDepthClass(props.depth)}` : "";
-  const link = <ThreadListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}{props.sidebar && <span class="thread-item-disclosure">{props.childrenFold ? <ChildrenChip {...props.childrenFold} /> : null}</span>}<a id={props.linkId} class="tree-link" ref={extent} href={props.href} tabIndex={props.treePosition ? -1 : undefined}
+  const link = <ThreadListRow rowProps={{ class: `thread-item-root${props.depth > 0 ? " thread-item-child" : ""}${props.current ? " current" : ""}${depthClass}` }} sidebar={props.sidebar} selected={props.current} menu={props.menu}>{props.beforeLink}{props.sidebar && <span class="thread-item-disclosure">{props.childrenFold ? <ChildrenChip {...props.childrenFold} leading /> : null}</span>}<a id={props.linkId} class="tree-link" ref={extent} href={props.href} tabIndex={props.treePosition ? -1 : undefined}
     aria-label={linkLabel} aria-current={props.current ? "true" : undefined} onClick={props.onSelect} onKeyDown={event => {
     if (!props.treePosition && props.childrenFold?.onToggle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault(); props.childrenFold.onToggle(event.key === "ArrowRight");

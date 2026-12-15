@@ -18,3 +18,5 @@ widening the track. A static summary has no hit area. On the first child-page
 read, keep the same button and replace only its glyph with the loading spinner;
 no spinner for pagination or background refresh. Reads, settlements and focus
 handoff otherwise remain the tree owner's responsibility.
+
+Styles: style.css in this directory
