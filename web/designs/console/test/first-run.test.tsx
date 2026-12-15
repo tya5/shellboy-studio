@@ -311,6 +311,21 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
   const node = () => host.querySelector(`.convo [data-node="${saved.node_id}"]`);
   const band = (label: string, id: string) => host.querySelector(`section[aria-label="${label}"] a[href="#/conversation/${id}"]`);
   const shown = () => !!node() && !!band('Pinned', pinned.thread_id) && !!band('Archived', archived.thread_id);
+  const visibleNoticeTextBeforeHistory = () => {
+    const notices = host.querySelector('.alerts');
+    const history = node();
+    if (!notices || !history) throw new Error('Expected App notices and mounted History');
+    expect(notices.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const text = document.createTreeWalker(notices, NodeFilter.SHOW_TEXT);
+    const visible: string[] = [];
+    for (let fragment = text.nextNode(); fragment; fragment = text.nextNode()) {
+      const content = fragment.textContent?.trim();
+      if (content && fragment.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+        visible.push(content);
+      }
+    }
+    return visible.join(' ');
+  };
   const launcher = { instance_id: null, ready_at_ms: null, automatic_restart_available: false, restarted_after: null, failure: null };
   const accepted = signalArrival(() => f.data.pinnedThreadIds.value.includes(pinned.thread_id)
     && f.data.archivedList.value.acceptedRows?.some(row => row.thread_id === archived.thread_id)
@@ -321,6 +336,7 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
     expect(band('Pinned', pinned.thread_id)).not.toBeNull();
     expect(band('Archived', archived.thread_id)).not.toBeNull();
     expect(node()?.textContent).toContain(saved.excerpt);
+    const connectedNoticeText = visibleNoticeTextBeforeHistory();
     hold = true;
     const priorRead = f.t.request('history.window', selectedHistory);
     await act(async () => { f.t.push({ t: 'resync' }); });
@@ -339,11 +355,11 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
       });
       expect(shown()).toBe(true);
       expect(host.querySelector('footer')?.textContent).toContain(f.model.t.value('conn.disconnected'));
-      expect(host.querySelector('.alerts > .notice-banner')).toBeNull();
+      expect(visibleNoticeTextBeforeHistory()).toBe(connectedNoticeText);
       await act(async () => { f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'starting' } }); });
       expect(shown()).toBe(true);
       expect(node()?.textContent).toContain(saved.excerpt);
-      expect(host.querySelector('.alerts > .notice-banner')).toBeNull();
+      expect(visibleNoticeTextBeforeHistory()).toBe(connectedNoticeText);
       f.db.history.lead = [replacement];
       f.db.threads.archived = replacementArchive;
       const acceptedArchive = signalArrival(() => f.data.archivedList.value.acceptedRows
