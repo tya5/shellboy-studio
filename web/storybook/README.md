@@ -23,11 +23,12 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" \
 npm run storybook:compare -- <before-commit> <after-commit> <new-output-directory>
 ```
 
-The runner uses the current checkout's catalogue and installed lockfile tools on
-both revisions. It archives each commit into scratch, builds each independently,
-and serves the previews on loopback only. This supports revisions predating the
-catalogue, provided they expose the APIs its stories use. It does not compare
-historical versions of the stories or dependencies. It discovers every story
+The runner archives each commit into scratch, builds its own archived catalogue
+with the same installed lockfile tools, and serves the previews on loopback only.
+For commits predating the catalogue, pass `--bootstrap <catalogue-commit>` to
+supply archived fixtures from that revision. The report records the actual
+catalogue SHA used on each side. Historical source must expose the APIs its
+stories use. It discovers every story
 from the generated Storybook index and captures each at 1280x900 and touch-
 emulated 390x900 CSS pixels, in both themes, with a shared pinned headless
 Chromium, DPR 1, reduced motion, hidden caret and overlay scrollbars, en-US
@@ -35,8 +36,11 @@ locale, and UTC. Use the same host fonts/OS for comparisons; the report records
 browser and host facts. Off-origin requests and service workers are blocked.
 
 The output directory must be new and outside the checkout. It contains both sets
-of screenshot PNGs and `comparison.json`, which records differing pixel counts
-(or differing dimensions) and selected ModelPicker row widths. Differences are
+of full-page screenshot PNGs, per-side `geometry.json`, and `comparison.json`.
+Open visible dialogs must fit in the viewport. Geometry records the viewport
+`x`, `y`, `width`, and `height` of every element with a class in the story root.
+The comparison lists changed boxes by root-relative CSS selector, including
+added/removed selectors, even when no pixel changes. Differences are
 printed and reported, not treated as command failures; rendering/build errors
 fail the command. No screenshots are uploaded and no landing-batch or CI hook
 is installed in this slice.

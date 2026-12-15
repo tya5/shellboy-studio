@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile, cp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
@@ -8,10 +8,20 @@ import { PNG } from 'pngjs';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const repo = dirname(web.slice(0, -1));
-const [first, second, output, ...extra] = process.argv.slice(2);
-if (!first || !second || !output || extra.length) throw Error('Usage: npm run storybook:compare -- <before> <after> <new-output-directory>');
+const [first, second, output, flag, fallback, ...extra] = process.argv.slice(2);
+if (!first || !second || !output || extra.length || (flag !== undefined && (flag !== '--bootstrap' || !fallback))) {
+  throw Error('Usage: npm run storybook:compare -- <before> <after> <new-output-directory> [--bootstrap <catalogue-commit>]');
+}
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
-const commits = [first, second].map(ref => git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`));
+const resolveCommit = ref => git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`);
+const commits = [first, second].map(resolveCommit);
+const bootstrap = fallback && resolveCommit(fallback);
+const hasCatalogue = commit => git('ls-tree', commit, '--', 'web/.storybook') !== '';
+const catalogues = commits.map(commit => {
+  if (hasCatalogue(commit)) return commit;
+  if (!bootstrap || !hasCatalogue(bootstrap)) throw Error(`${commit} has no catalogue; supply a catalogue commit with --bootstrap`);
+  return bootstrap;
+});
 const out = resolve(output);
 if (out === repo || out.startsWith(repo + sep)) throw Error('Keep screenshot evidence outside the checkout.');
 await mkdir(out);
@@ -22,19 +32,17 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !ke
 const cli = join(web, 'node_modules/.bin/storybook');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 let browser;
-async function build(commit, side) {
+async function build(commit, catalogue, side) {
   const target = join(scratch, side);
   await mkdir(target);
   const archive = join(scratch, `${side}.tar`);
   execFileSync('git', ['-C', repo, 'archive', '-o', archive, commit, 'web']);
   execFileSync('tar', ['-xf', archive, '-C', target]);
   const source = join(target, 'web');
-  // Both sides intentionally use the same catalogue and toolchain, including for pre-catalogue commits.
-  for (const name of ['.storybook', 'storybook']) {
-    await rm(join(source, name), { recursive: true, force: true });
-    await cp(join(web, name), join(source, name), { recursive: true });
+  if (catalogue !== commit) {
+    execFileSync('git', ['-C', repo, 'archive', '-o', archive, catalogue, 'web/.storybook', 'web/storybook']);
+    execFileSync('tar', ['-xf', archive, '-C', target]);
   }
-  await cp(join(web, 'package.json'), join(source, 'package.json'));
   await symlink(join(web, 'node_modules'), join(source, 'node_modules'), 'dir');
   const dist = join(target, 'dist');
   execFileSync(process.execPath, [cli, 'build', '--disable-telemetry', '-o', dist], { cwd: source, env, stdio: 'inherit', timeout: 120_000 });
@@ -69,29 +77,52 @@ async function capture(dist, side) {
           page.on('pageerror', onError);
           const response = await page.goto(`${origin}/iframe.html?id=${encodeURIComponent(id)}&viewMode=story&globals=theme:${theme}`);
           if (!response?.ok()) throw Error(`Could not open ${id}`);
-          await page.locator(`[data-catalogue-story="${id}"]`).waitFor({ state: 'visible' });
+          const root = page.locator(`[data-catalogue-story="${id}"]`);
+          await root.waitFor({ state: 'visible' });
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
-          const selection = await page.locator('.model-picker-list').evaluateAll(lists => lists.map(list => ({
-            listWidth: list.getBoundingClientRect().width,
-            selected: [...list.querySelectorAll('[aria-pressed=true]')].map(button => ({ label: button.textContent, width: button.getBoundingClientRect().width })),
-          })));
+          const boxes = await root.evaluate((story, id) => {
+            const selector = element => {
+              if (element === story) return '[data-catalogue-story]';
+              const tag = element.localName;
+              const position = [...element.parentElement.children].filter(child => child.localName === tag).indexOf(element) + 1;
+              const classes = [...element.classList].sort().map(name => `.${CSS.escape(name)}`).join('');
+              const pressed = element.matches('[aria-pressed="true"]') ? '[aria-pressed="true"]' : '';
+              return `${selector(element.parentElement)} > ${CSS.escape(tag)}${classes}${pressed}:nth-of-type(${position})`;
+            };
+            // Full-page capture cannot recover paint outside the page, or a clipped overlay.
+            for (const dialog of document.querySelectorAll('[role="dialog"], dialog[open], :popover-open')) {
+              const { left, top, right, bottom, width, height } = dialog.getBoundingClientRect();
+              if (!width || !height || getComputedStyle(dialog).visibility === 'hidden') continue;
+              const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+              if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight || !dialog.contains(hit)) {
+                throw Error(`${id}: open surface is outside the capture viewport or obscured (${dialog.getAttribute('aria-label') ?? dialog.className})`);
+              }
+            }
+            const elements = [...story.querySelectorAll('[class]')];
+            if (story.hasAttribute('class')) elements.unshift(story);
+            return Object.fromEntries(elements.map(element => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return [selector(element), { x, y, width, height }];
+            }));
+          }, id);
           const key = `${id}-${size}-${theme}`;
           const file = join(out, side, `${key}.png`);
           await page.screenshot({ path: file, animations: 'disabled', caret: 'hide', fullPage: true });
           page.off('pageerror', onError);
           if (errors.length) throw Error(`${id}: ${errors.join('; ')}`);
-          files.set(key, { file, selection });
+          files.set(key, { file, boxes });
         }
       } finally { await context.close(); }
     }
   } finally { await new Promise(done => server.close(done)); }
+  await writeFile(join(out, side, 'geometry.json'), JSON.stringify(Object.fromEntries([...files].map(([id, { boxes }]) => [id, boxes])), null, 2) + '\n');
   return files;
 }
 try {
   browser = await chromium.launch({ args: ['--disable-gpu', '--hide-scrollbars'] });
   const browserVersion = browser.version();
-  const before = await capture(await build(commits[0], 'before'), 'before');
-  const after = await capture(await build(commits[1], 'after'), 'after');
+  const before = await capture(await build(commits[0], catalogues[0], 'before'), 'before');
+  const after = await capture(await build(commits[1], catalogues[1], 'after'), 'after');
   const differences = [];
   for (const id of [...new Set([...before.keys(), ...after.keys()])].sort()) {
     const left = before.get(id), right = after.get(id);
@@ -102,11 +133,18 @@ try {
     if (!dimensionsChanged && !a.data.equals(b.data)) {
       for (let i = 0; i < a.data.length; i += 4) if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) changedPixels++;
     }
-    if (dimensionsChanged || changedPixels || JSON.stringify(left.selection) !== JSON.stringify(right.selection)) {
-      differences.push({ id, changedPixels, beforeSize: [a.width, a.height], afterSize: [b.width, b.height], beforeSelection: left.selection, afterSelection: right.selection });
+    const geometry = [];
+    for (const selector of [...new Set([...Object.keys(left.boxes), ...Object.keys(right.boxes)])].sort()) {
+      const before = left.boxes[selector] ?? null, after = right.boxes[selector] ?? null;
+      if (!before || !after || before.x !== after.x || before.y !== after.y || before.width !== after.width || before.height !== after.height) {
+        geometry.push({ selector, before, after });
+      }
+    }
+    if (dimensionsChanged || changedPixels || geometry.length) {
+      differences.push({ id, changedPixels, beforeSize: [a.width, a.height], afterSize: [b.width, b.height], geometry });
     }
   }
-  const report = { before: commits[0], after: commits[1], environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion }, capturesPerSide: [before.size, after.size], differences };
+  const report = { before: commits[0], after: commits[1], catalogues, environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion }, capturesPerSide: [before.size, after.size], differences };
   await writeFile(join(out, 'comparison.json'), JSON.stringify(report, null, 2) + '\n');
   for (const difference of differences) console.log(JSON.stringify(difference));
   console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences. ${join(out, 'comparison.json')}`);

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/preact-vite';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Button, IconButton } from '../designs/console/system/components/Button';
 import { Icon } from '../designs/console/system/components/Icon';
 
@@ -16,3 +17,10 @@ export const PickerValue: Story = { render: () => <Button variant="picker-value"
 export const Icons: Story = { render: () => <div class="band"><IconButton glyph="action.retry" label="Refresh catalogue" /><IconButton glyph="action.archive" label="Archive selected thread" compactIcon /></div> };
 export const Blocked: Story = { render: () => <div class="band"><Button variant="primary" reasonSlot disabled disabledReason="Wait for the owner to confirm the connection.">Save connection settings</Button><Button disabled>Cancel</Button><IconButton glyph="action.retry" label="Refresh catalogue" disabled disabledReason="The owner is still refreshing." /></div> };
 export const Busy: Story = { render: () => <div class="stack"><Button variant="primary" reasonSlot disabled>Save connection settings</Button><span role="status">Saving connection settings</span></div> };
+
+function FocusedBlockedIcon() {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { button.current?.focus(); }, []);
+  return <IconButton glyph="action.retry" label="Refresh catalogue" disabled disabledReason="The owner is still refreshing." buttonRef={button} />;
+}
+export const BlockedIconTooltip: Story = { render: () => <FocusedBlockedIcon /> };
