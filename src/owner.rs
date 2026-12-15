@@ -60,6 +60,15 @@ pub trait Owner: Send + Sync + 'static {
         }
     }
 
+    /// Wait inside the Host call, after a definite refusal released the IPC permits.
+    fn wait_admission_retry(
+        &self,
+        _operation: &str,
+        delay: std::time::Duration,
+    ) -> impl Future<Output = ()> + Send {
+        tokio::time::sleep(delay)
+    }
+
     /// One request on one owner connection. Dropping the future closes the connection,
     /// which cancels a read on the owner side.
     fn call(

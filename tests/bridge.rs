@@ -642,12 +642,14 @@ async fn admission_refusal_retries_the_identical_host_request() {
         let id = request.operation_id.clone();
         if seen.len() == 1 {
             Some(Ok(Response::failure(id, ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
-                "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 50,
+                "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 1250,
             })))))
         } else {
             Some(Ok(Response::success(id, json!({"items":[]}))))
         }
     });
+    let (armed, mut wait) = tokio::sync::mpsc::unbounded_channel();
+    *owner.retry_wait.lock().unwrap() = Some(armed);
     let (addr, state, cancel) = start(owner, false).await;
     let cookie = login(addr, &state).await;
     let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
@@ -659,6 +661,10 @@ async fn admission_refusal_retries_the_identical_host_request() {
         .unwrap();
     next_t(&mut ws, "owner").await;
     put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"limit":3},"operation_id":"inst1.0:retry-fixture"})).await;
+    let (operation, delay, release) = wait.recv().await.unwrap();
+    assert_eq!(operation, "inst1.0:retry-fixture");
+    assert_eq!(delay, Duration::from_millis(1250));
+    release.send(()).unwrap();
     let result = next_t(&mut ws, "result").await;
     assert_eq!(result["id"], 1);
     assert_eq!(result["response"]["result"]["items"], json!([]));
@@ -671,11 +677,6 @@ async fn admission_refusal_retries_the_identical_host_request() {
 #[tokio::test]
 async fn admission_refusal_is_retired_by_websocket_cancel() {
     use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
-    use std::sync::Arc;
-    use tokio::sync::Notify;
-
-    let refused = Arc::new(Notify::new());
-    let witness = refused.clone();
     let (owner, events_tx) = mock_requests(false, move |request| {
         let Command::ThreadList(args) = &request.command else {
             return None;
@@ -683,7 +684,6 @@ async fn admission_refusal_is_retired_by_websocket_cancel() {
         let operation = request.operation_id.clone();
         if args.query.as_deref() == Some("superseded") {
             assert_eq!(operation, "inst1.0:superseded");
-            witness.notify_one();
             Some(Ok(Response::failure(operation, ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
                 "phase": "admission", "request_may_have_been_applied": false, "retry_after_ms": 1000,
             })))))
@@ -691,6 +691,8 @@ async fn admission_refusal_is_retired_by_websocket_cancel() {
             Some(Ok(Response::success(operation, json!({"items":[]}))))
         }
     });
+    let (armed, mut wait) = tokio::sync::mpsc::unbounded_channel();
+    *owner.retry_wait.lock().unwrap() = Some(armed);
     let (addr, state, cancel) = start(owner.clone(), false).await;
     let cookie = login(addr, &state).await;
     let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
@@ -702,7 +704,9 @@ async fn admission_refusal_is_retired_by_websocket_cancel() {
         .unwrap();
     next_t(&mut ws, "owner").await;
     put(&mut ws, json!({"t":"call","id":1,"command":"thread.list","args":{"query":"superseded"},"operation_id":"inst1.0:superseded"})).await;
-    refused.notified().await;
+    let (operation, delay, release) = wait.recv().await.unwrap();
+    assert_eq!(operation, "inst1.0:superseded");
+    assert_eq!(delay, std::time::Duration::from_millis(1000));
     put(&mut ws, json!({"t":"cancel","id":1})).await;
     // The replacement uses the same frame ID: success proves Cancel retired the
     // superseded call at the WebSocket boundary, rather than leaving it pending.
@@ -713,8 +717,129 @@ async fn admission_refusal_is_retired_by_websocket_cancel() {
         "inst1.0:replacement"
     );
     assert_eq!(replacement["response"]["ok"], true);
+    let mut release = release;
+    release.closed().await; // The retired call no longer owns the armed wait.
+    assert!(release.send(()).is_err());
     let calls = owner.other_calls.lock().unwrap();
     assert_eq!(calls.iter().filter(|call| matches!(call, Command::ThreadList(args) if args.query.as_deref() == Some("superseded"))).count(), 1);
+    cancel.cancel();
+}
+
+const MEASUREMENT_OPERATION: &str = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09180";
+
+async fn measurement_socket(
+    owner: std::sync::Arc<MockOwner>,
+    events_tx: tokio::sync::mpsc::UnboundedSender<EventReply>,
+) -> (Ws, tokio_util::sync::CancellationToken) {
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+    events_tx
+        .send(events("inst1", "baseline", 1, &[], false))
+        .unwrap();
+    next_t(&mut ws, "owner").await;
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.size","selected_instance":"inst1","operation_id":MEASUREMENT_OPERATION,"args":{"thread_id":"measure"}})).await;
+    (ws, cancel)
+}
+
+async fn stop_measurement(ws: &mut Ws) {
+    put(ws, json!({"t":"call","id":2,"command":"operation.cancel","selected_instance":"inst1","args":{"operation_id":MEASUREMENT_OPERATION}})).await;
+}
+
+#[tokio::test]
+async fn stop_in_hint_wait_retires_size_without_a_core_receipt() {
+    use shellboy::protocol::{ApiError, Command, ErrorCode, Response};
+    let (owner, events_tx) = mock_requests(false, |request| {
+        assert!(
+            matches!(&request.command, Command::ThreadSize(args) if args.thread_id == "measure")
+        );
+        Some(Ok(Response::failure(
+            request.operation_id.clone(),
+            ApiError::new(ErrorCode::InvalidState, "busy").details(json!({
+                "phase":"admission","request_may_have_been_applied":false,"retry_after_ms":250,
+            })),
+        )))
+    });
+    let (armed, mut waits) = tokio::sync::mpsc::unbounded_channel();
+    *owner.retry_wait.lock().unwrap() = Some(armed);
+    let (mut ws, cancel) = measurement_socket(owner.clone(), events_tx).await;
+    let (operation, delay, release) = waits.recv().await.unwrap();
+    assert!(operation.starts_with("inst1.0:") && operation != MEASUREMENT_OPERATION);
+    assert_eq!(delay, Duration::from_millis(250));
+    stop_measurement(&mut ws).await;
+    for id in [2, 1] {
+        let result = next_t(&mut ws, "result").await;
+        assert_eq!(result["id"], id);
+        assert_eq!(result["error"]["code"], "cancelled");
+        assert!(result.get("response").is_none());
+    }
+    assert!(release.send(()).is_err());
+    assert_eq!(
+        owner
+            .other_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| matches!(call, Command::ThreadSize(_) | Command::OperationCancel(_)))
+            .count(),
+        1
+    );
+    cancel.cancel();
+}
+
+#[tokio::test]
+async fn retirement_with_a_sent_stop_preserves_core_settlement_and_completed_size() {
+    use shellboy::protocol::{
+        Command, OperationCancelResult, Response, ThreadSizeBytes, ThreadSizeResult,
+    };
+    let (owner, events_tx) = mock_requests(false, |_| None);
+    let (hold, mut held) = tokio::sync::mpsc::unbounded_channel();
+    *owner.held_measurement.lock().unwrap() = Some(hold);
+    let (mut ws, cancel) = measurement_socket(owner, events_tx).await;
+    let (size, size_reply) = held.recv().await.unwrap();
+    assert!(matches!(&size.command, Command::ThreadSize(args) if args.thread_id == "measure"));
+    stop_measurement(&mut ws).await;
+    let (stop, stop_reply) = held.recv().await.unwrap();
+    assert!(
+        matches!(&stop.command, Command::OperationCancel(args) if args.operation_id == size.operation_id)
+    );
+    put(&mut ws, json!({"t":"cancel","id":1})).await;
+    // An invalid call returns within the socket loop, after it accepts the retirement.
+    put(
+        &mut ws,
+        json!({"t":"call","id":3,"command":"fixture.barrier"}),
+    )
+    .await;
+    assert_eq!(next_t(&mut ws, "result").await["id"], 3);
+    let stop_result = OperationCancelResult {
+        operation_id: size.operation_id.clone(),
+        cancel_requested: false,
+    };
+    let bytes = || ThreadSizeBytes {
+        own_bytes: 42,
+        shared_bytes: 7,
+    };
+    let size_result = ThreadSizeResult::Measured {
+        thread_id: "measure".into(),
+        measured_at: "2026-12-15T00:00:00Z".into(),
+        history: bytes(),
+        raw: bytes(),
+        managed: bytes(),
+    };
+    stop_reply
+        .send(Ok(Response::success(stop.operation_id, json!(stop_result))))
+        .unwrap();
+    size_reply
+        .send(Ok(Response::success(size.operation_id, json!(size_result))))
+        .unwrap();
+    for (id, expected) in [(2, json!(stop_result)), (1, json!(size_result))] {
+        let result = next_t(&mut ws, "result").await;
+        assert_eq!(result["id"], id);
+        assert_eq!(result["response"]["result"], expected);
+    }
     cancel.cancel();
 }
 
