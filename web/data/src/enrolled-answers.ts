@@ -9,7 +9,6 @@ import { HUMAN_PAGE_LIMIT, HUMAN_RETAINED, InboxOutcomeLedger, type InboxOutcome
 import type { ShellboyData } from "./store";
 
 const TEXT_LIMIT = 64 * 1024;
-const SCOPE = Symbol("enrolled human questions");
 const unavailable = (kind: "cancelled" | "invalid_response" = "invalid_response"): Outcome<never> => ({ ok: false, error: {
   kind: kind === "cancelled" ? "cancelled" : "invalid_response", message: "Enrolled Inbox unavailable",
 } });
@@ -139,7 +138,7 @@ export class EnrolledAnswers {
           const focus = this.focus.peek();
           if (focus && cut.coverage === "complete" && !visible(focus)) this.clearEditor();
         });
-      });
+      }, undefined, {});
       const binding = { data, pages };
       this.binding.value = binding;
       pages.observeOwner(notify => {
@@ -157,8 +156,7 @@ export class EnrolledAnswers {
           });
           const focus = this.focus.peek();
           if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
-          return applied;
-        }, () => pages.reread(), data.retainedBudget);
+        }, () => pages.reread());
         startJoin = header => {
           if (!header.fence) return;
           identity = header;
@@ -175,7 +173,7 @@ export class EnrolledAnswers {
           join.baseline(header.fence);
         };
         return { close: () => { startJoin = undefined; watch?.close(); join.close(); legacy.close(); } };
-      }, (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
+      }, async (cursor, cancel) => {
         const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
         const controller = new AbortController();
         const off = cancel.add(() => controller.abort());
@@ -192,7 +190,7 @@ export class EnrolledAnswers {
           this.access.value = undefined;
           return { ok: true, value: loaded };
         } finally { off(); }
-      }));
+      });
     });
     return () => {
       this.observing = false;
