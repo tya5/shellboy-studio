@@ -16,8 +16,11 @@ explicitly approved crates that declare MIT and ship no license text can
 use the standard MIT template with a missing-copyright disclosure; the
 template supplies no holder.
 
-The web notice covers every package entry in `web/package-lock.json`,
-including development dependencies and optional packages for other platforms.
+The web notice covers the production dependency tree in `web/package-lock.json`.
+It omits only entries marked `dev: true` by npm: those dependencies are solely
+for development and are not part of the shipped web bundle. Shared and optional
+production dependencies remain covered, including packages for other platforms
+and entries marked `devOptional` without `dev: true`.
 It verifies each published tarball against locked integrity, its package
 identity, and the digest of each reviewed notice source. License exceptions
 are exact-version approvals, not additions to the allow-list. The approved

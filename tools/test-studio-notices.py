@@ -92,13 +92,15 @@ class NoticeFixtures(unittest.TestCase):
         web_grants = {
             'web-runtime': b'Fixture copyright and runtime grant',
             'web-dev': b'Fixture copyright and development grant',
+            'web-shared-optional': b'Fixture shared optional grant',
         }
         web_lock, web_sources, web_archives = {}, {}, {}
         for name, web_grant in web_grants.items():
-            flags = {'dev': True} if name == 'web-dev' else {}
+            flags = {'dev': True} if name == 'web-dev' else {'devOptional': True} if name == 'web-shared-optional' else {}
             row, source, archive = self.npm_fixture(name, web_grant, **flags)
             web_lock[f'node_modules/{name}'] = row
-            web_sources[f'{name} 1.0.0'] = source
+            if name != 'web-dev':
+                web_sources[f'{name} 1.0.0'] = source
             web_archives[name] = archive
         (web_root / 'package-lock.json').write_text(json.dumps({'packages': web_lock}))
         write('web.json', web_sources)
@@ -124,26 +126,27 @@ class NoticeFixtures(unittest.TestCase):
         notice = output.read_bytes()
         self.assertIn(grant, notice)
         for name, web_grant in web_grants.items():
-            self.assertIn(f'{name} 1.0.0'.encode(), notice)
-            self.assertIn(web_grant, notice)
+            check = self.assertNotIn if name == 'web-dev' else self.assertIn
+            check(f'{name} 1.0.0'.encode(), notice)
+            check(web_grant, notice)
         output.unlink()
         for report in cases:
             with self.subTest(report=report):
                 self.assertNotEqual(generate(report).returncode, 0)
                 self.assertFalse(output.exists())
-        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(b'wrong grant').hexdigest()
+        web_sources['web-runtime 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(b'wrong grant').hexdigest()
         write('web.json', web_sources)
         self.assertNotEqual(generate(full).returncode, 0)
         self.assertFalse(output.exists())
-        web_sources['web-dev 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(web_grants['web-dev']).hexdigest()
+        web_sources['web-runtime 1.0.0']['package_files']['LICENSE'] = hashlib.sha256(web_grants['web-runtime']).hexdigest()
         write('web.json', web_sources)
-        archive = web_archives['web-dev']
+        archive = web_archives['web-shared-optional']
         original_archive = archive.read_bytes()
         archive.write_bytes(original_archive + b'changed')
         self.assertNotEqual(generate(full).returncode, 0)
         self.assertFalse(output.exists())
         archive.write_bytes(original_archive)
-        row, source, _ = self.npm_fixture('web-off-policy', b'Unapproved grant', license='MPL-2.0', dev=True)
+        row, source, _ = self.npm_fixture('web-off-policy', b'Unapproved grant', license='MPL-2.0', optional=True)
         lock_path = web_root / 'package-lock.json'
         lock_path.write_text(json.dumps({'packages': web_lock | {'node_modules/web-off-policy': row}}))
         write('web.json', web_sources | {'web-off-policy 1.0.0': source})
