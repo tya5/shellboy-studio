@@ -64,7 +64,7 @@ export function Button(props: ActionProps | LinkProps) {
       {treatment === "picker-value" ? <><span class="btn-picker-value-text">{children}</span><span class="btn-picker-value-cue" aria-hidden="true"><Icon role="settings.picker" size="small" /></span></> : children}
     </button>
   );
-  if (showTooltip) return <Tooltip label={reason ?? actionTooltip ?? label} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;
+  if (showTooltip) return <Tooltip label={reason ?? actionTooltip} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;
   return reasonSlot || reason ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
 }
 
