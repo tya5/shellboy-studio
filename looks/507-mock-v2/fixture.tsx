@@ -64,12 +64,13 @@ function owningSurface(button: HTMLButtonElement) {
  const host=button.closest<HTMLElement>('[data-remote-list],[role="region"][aria-label="'+CSS.escape(t('setup.embed.step.on'))+'"]');
  return host ?? button.closest<HTMLElement>('section[data-section]');
 }
-function measure(){
+function measure(planned?:Map<HTMLButtonElement,{key:string; owner:HTMLElement}>){
  return {
   buttons:buttons().map(b=>{
-   const host=owningSurface(b) ?? b.closest('[data-case]');
+   const target=planned?.get(b);
+   const host=target?.owner ?? owningSurface(b) ?? b.closest('[data-case]');
    const box=b.getBoundingClientRect(), origin=host?.getBoundingClientRect();
-   return {key:key(b), blocked:b.getAttribute('aria-disabled')==='true', busy:b.getAttribute('aria-busy'),
+   return {key:target?.key ?? key(b), blocked:b.getAttribute('aria-disabled')==='true', busy:b.getAttribute('aria-busy'),
     caption:b.parentElement?.matches('.btn-with-reason')?b.parentElement.querySelector('.caption')?.textContent:undefined,
     viewportBox:[box.x,box.y,box.width,box.height], origin:[origin?.x??0,origin?.y??0],
     box:[box.x-(origin?.x??0),box.y-(origin?.y??0),box.width,box.height]};
@@ -85,51 +86,72 @@ const mockStyle=document.createElement('style');mockStyle.textContent=`
 .mock-blocked { opacity:.5; }
 `;
 document.head.append(mockStyle);
-const changed = new Map<HTMLButtonElement,{description:string|null;busy:string|null}>();
-function clearNotice(){
- for(const [button, old] of changed){
-  button.removeAttribute('aria-disabled');
-  if(old.description===null) button.removeAttribute('aria-describedby');
-  else button.setAttribute('aria-describedby',old.description);
-  if(old.busy===null) button.removeAttribute('aria-busy');
-  else button.setAttribute('aria-busy',old.busy);
-  button.classList.remove('mock-blocked');
- }
- changed.clear();
- document.querySelectorAll('.mock-notice').forEach(node=>node.remove());
- document.querySelectorAll('.mock-announcement').forEach(node=>node.textContent='');
-}
+const changed = new Set<HTMLButtonElement>();
 root.addEventListener('click',event=>{
  const button=(event.target as Element).closest<HTMLButtonElement>('button');
  if(button && changed.has(button)){event.preventDefault();event.stopImmediatePropagation();}
 },true);
-function propose(facts:Facts, keys:string[]){
- const notices=[];
- for(const [index,host] of surfaces().entries()){
-  const name=host.dataset.case!;
-  const targets=buttons().filter(b=>b.closest('[data-case]')===host && keys.includes(key(b)));
-  if(!targets.length)continue;
-  const reasons=new Set(targets.map(b=>facts.buttons.find(f=>f.key===key(b))?.caption));
-  if(reasons.size!==1 || reasons.has(undefined))throw Error(`Expected one shared reason for ${name}`);
-  const notice=document.createElement('p');
-  notice.id=`mock-notice-${index}`;
-  notice.className='mock-notice muted caption';
-  notice.textContent=[...reasons][0]!;
-  const surface=owningSurface(targets[0]!);
-  if(!surface || targets.some(button=>owningSurface(button)!==surface)) throw Error(`No single production owner for ${name}`);
-  surface.append(notice);
-  // Keep Section's distinct pending-read announcement, without inserting a row above the controls.
-  const status=facts.statuses.find(s=>s.surface===name);
-  if(status) surface.querySelector('.mock-announcement')!.textContent=status.text;
-  for(const button of targets){
-   const old=button.getAttribute('aria-describedby');
-   changed.set(button,{description:old,busy:button.getAttribute('aria-busy')});
-   const busy=facts.buttons.find(f=>f.key===key(button))!.busy;
-   if(busy!==null) button.setAttribute('aria-busy',busy);
-   button.setAttribute('aria-disabled','true');
-   button.setAttribute('aria-describedby',[old,notice.id].filter(Boolean).join(' '));
-   button.classList.add('mock-blocked');
+function planNotice(facts:Facts,keys:string[]){
+ const baseline=new Map(facts.buttons.map(f=>[f.key,f]));
+ const statuses=new Map(facts.statuses.map(s=>[s.surface,s.text]));
+ const groups=new Map<HTMLElement,{
+  name:string; reason:string; notice:HTMLParagraphElement; status?:string; announcement?:HTMLSpanElement;
+  targets:{key:string; button:HTMLButtonElement; busy:string|null; priorBusy:string|null; description:string|null}[];
+ }>();
+ const unmatched=new Set(keys);
+ for(const button of buttons()){
+  const id=key(button);
+  if(!keys.includes(id)) continue;
+  if(!unmatched.delete(id)) throw Error(`Duplicate target ${id}`);
+  const surface=owningSurface(button), fact=baseline.get(id);
+  if(!surface || !fact?.caption) throw Error(`Missing owner or reason for ${id}`);
+  const name=button.closest<HTMLElement>('[data-case]')!.dataset.case!;
+  let group=groups.get(surface);
+  if(!group){
+   const notice=document.createElement('p');
+   notice.id=`mock-notice-${groups.size}`;
+   notice.className='mock-notice muted caption';
+   notice.textContent=fact.caption;
+   const status=statuses.get(name);
+   const announcement=status ? document.createElement('span') : undefined;
+   if(announcement){
+    announcement.className='mock-announcement';
+    announcement.setAttribute('role','status');
+    surface.append(announcement);
+   }
+   group={name,reason:fact.caption,notice,status,announcement,targets:[]};
+   groups.set(surface,group);
   }
+  if(group.reason!==fact.caption || group.status!==statuses.get(name)) throw Error(`Conflicting facts for ${name}`);
+  group.targets.push({key:id,button,busy:fact.busy,priorBusy:button.getAttribute('aria-busy'),description:button.getAttribute('aria-describedby')});
+ }
+ if(unmatched.size) throw Error(`Missing controls: ${[...unmatched].join(', ')}`);
+ return groups;
+}
+type NoticePlan=ReturnType<typeof planNotice>;
+function attribute(button:HTMLButtonElement,name:string,value:string|null){
+ if(value===null) button.removeAttribute(name);
+ else button.setAttribute(name,value);
+}
+function projectNotice(plan:NoticePlan,blocked:boolean){
+ for(const [surface,{notice,announcement,status,targets}] of plan){
+  if(blocked) surface.append(notice);
+  else notice.remove();
+  if(announcement) announcement.textContent=blocked?status!:'';
+  for(const target of targets){
+   const {button,description,busy,priorBusy}=target;
+   if(blocked) changed.add(button);
+   else changed.delete(button);
+   attribute(button,'aria-busy',blocked?busy:priorBusy);
+   attribute(button,'aria-disabled',blocked?'true':null);
+   attribute(button,'aria-describedby',blocked?[description,notice.id].filter(Boolean).join(' '):description);
+   button.classList.toggle('mock-blocked',blocked);
+  }
+ }
+}
+function measureNotices(plan:NoticePlan){
+ const notices=[];
+ for(const [surface,{notice,name,announcement,targets}] of plan){
   const range=document.createRange();
   range.selectNodeContents(notice);
   const bounds=notice.getBoundingClientRect();
@@ -139,7 +161,7 @@ function propose(facts:Facts, keys:string[]){
   const innerWidth=surfaceBox.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
   notices.push({surface:name,text:notice.textContent,width:bounds.width,lines:lines.length,
    fits:Math.abs(bounds.width-innerWidth)<=.03 && lines.every(r=>r.left>=bounds.left && r.right<=bounds.right),
-   announced:status?.text,actions:targets.map(key)});
+   announced:announcement?.textContent,actions:targets.map(target=>target.key)});
  }
  return notices;
 }
@@ -175,28 +197,23 @@ function observed<T>(read:()=>T|undefined):Promise<T>{
   });
  },
  project(facts:Facts,keys:string[]){
-  for(const host of surfaces().filter(h=>facts.statuses.some(s=>s.surface===h.dataset.case))){
-   const announcement=document.createElement('span');
-   announcement.className='mock-announcement';
-   announcement.setAttribute('role','status');
-   const button=buttons().find(b=>b.closest('[data-case]')===host&&keys.includes(key(b)))!;
-   owningSurface(button)!.append(announcement);
-  }
-  const focus=keys.map(k=>{
-   const button=buttons().find(b=>key(b)===k)!;
+  const plan=planNotice(facts,keys);
+  const focus=[...plan.values()].flatMap(group=>group.targets.map(({key,button})=>{
    button.focus({preventScroll:true});
    const focusedBefore=document.activeElement===button;
-   propose(facts,keys);
-   const descriptions=(button.getAttribute('aria-describedby')??'').split(/\s+/).map(id=>document.getElementById(id));
-   const reason=descriptions.find(el=>el?.classList.contains('mock-notice'))?.textContent;
+   projectNotice(plan,true);
+   const described=(button.getAttribute('aria-describedby')??'').split(/\s+/).includes(group.notice.id);
+   const reason=described?group.notice.textContent:undefined;
    const focusedBlocked=document.activeElement===button;
    const busyBlocked=button.getAttribute('aria-busy');
-   clearNotice();
+   projectNotice(plan,false);
    const focusedRecovered=document.activeElement===button;
    button.blur();
-   return {key:k,focusedBefore,focusedBlocked,focusedRecovered,reason,busyBlocked,busyRecovered:button.getAttribute('aria-busy')};
-  });
-  const notices=propose(facts,keys);
-  return {...measure(),focus,notices};
+   return {key,focusedBefore,focusedBlocked,focusedRecovered,reason,busyBlocked,busyRecovered:button.getAttribute('aria-busy')};
+  }));
+  projectNotice(plan,true);
+  const notices=measureNotices(plan);
+  const measured=new Map([...plan].flatMap(([owner,group])=>group.targets.map(target=>[target.button,{key:target.key,owner}] as const)));
+  return {...measure(measured),focus,notices};
  },
 };

@@ -1,44 +1,67 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { launchChrome } from '../../tools/chrome-pipe.mjs';
 const require = createRequire(resolve('web/package.json'));
 const { build, preview } = await import(pathToFileURL(require.resolve('vite')));
-const temp = await mkdtemp(join(tmpdir(),'studio-507-'));
 if(process.argv.length!==3) throw Error('Pass a new evidence directory outside the checkout');
-const out=resolve(process.argv[2]);
-if(out===process.cwd() || out.startsWith(process.cwd()+sep)) throw Error('Keep captures outside Git');
+const requested=resolve(process.argv[2]);
+const out=join(await realpath(dirname(requested)),basename(requested));
+const checkout=await realpath(process.cwd());
+if(out===checkout || out.startsWith(checkout+sep)) throw Error('Keep captures outside Git');
 await mkdir(out);
+const temp=await mkdtemp(join(tmpdir(),'studio-507-'));
 const deadline=AbortSignal.timeout(180000);
-let server,browser,onload;
-function pageLoad(){
- return new Promise((done,reject)=>{
-  deadline.throwIfAborted();
-  const abort=()=>{onload=undefined;reject(deadline.reason);};
-  deadline.addEventListener('abort',abort,{once:true});
-  onload=()=>{onload=undefined;deadline.removeEventListener('abort',abort);done();};
+let server,browser,onLifecycle,onBrowserFailure;
+async function navigate(call,url){
+ deadline.throwIfAborted();
+ let loader,frame;
+ const loaded=new Map();
+ const complete=new Promise((resolve,reject)=>{
+  onBrowserFailure=reject;
+  onLifecycle=event=>{
+   if(event.name!=='load') return;
+   loaded.set(event.loaderId,event.frameId);
+   if(event.loaderId===loader && event.frameId===frame) resolve();
+  };
  });
+ const abort=()=>onBrowserFailure(deadline.reason);
+ deadline.addEventListener('abort',abort,{once:true});
+ try {
+  await Promise.all([complete,(async()=>{
+   const result=await call('Page.navigate',{url});
+   if(result.errorText || !result.loaderId) throw Error(result.errorText ?? 'Navigation did not start a new document');
+   ({loaderId:loader,frameId:frame}=result);
+   if(loaded.get(loader)===frame) onLifecycle({name:'load',loaderId:loader,frameId:frame});
+  })()]);
+ } finally {
+  deadline.removeEventListener('abort',abort);
+  onLifecycle=onBrowserFailure=undefined;
+ }
 }
 try {
  const options={outDir:join(temp,'dist'),rolldownOptions:{input:'looks/507-mock-v2/index.html'}};
  await build({configFile:false,oxc:{jsx:{runtime:'automatic',importSource:'preact'}},build:options,logLevel:'warn'});
  server=await preview({configFile:false,build:options,preview:{host:'127.0.0.1',port:0}});
- browser=launchChrome(process.env.STUDIO_MOCK_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{if(e.method==='Page.loadEventFired')onload?.(); if(e.method==='Runtime.exceptionThrown')console.error(JSON.stringify(e.params));},deadline);
- const {sessionId}=await browser.attachStartupPage();
+ let sessionId;
+ browser=launchChrome(process.env.STUDIO_MOCK_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{
+  if(e.sessionId!==sessionId) return;
+  if(e.method==='Page.lifecycleEvent') onLifecycle?.(e.params);
+  if(e.method==='Runtime.exceptionThrown') console.error(JSON.stringify(e.params));
+ },deadline,error=>onBrowserFailure?.(error));
+ ({sessionId}=await browser.attachStartupPage());
  const call=(method,params)=>browser.call(method,params,sessionId);
- await call('Page.enable'); await call('Runtime.enable');
+ await call('Page.enable'); await call('Page.setLifecycleEventsEnabled',{enabled:true}); await call('Runtime.enable');
  const ev=async(expression)=>{const r=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));return r.result.value;};
  for(const width of [1280,390]) for(const scene of ['paging','settings','instruction-heading','instruction-save','instruction-remove','embedding']){
   await call('Emulation.setDeviceMetricsOverride',{width,height:1100,deviceScaleFactor:1,mobile:width===390});
   await call('Emulation.setTouchEmulationEnabled',{enabled:width===390});
   const data={};
   async function open(){
-   const loaded=new Promise(r=>onload=r);
-   await call('Page.navigate',{url:`${server.resolvedUrls.local[0]}looks/507-mock-v2/index.html?scene=${scene}`});
-   await loaded;
+   await navigate(call,`${server.resolvedUrls.local[0]}looks/507-mock-v2/index.html?scene=${scene}`);
    await ev('document.fonts.ready.then(()=>true)');
    return ev('window.study.open()');
   }
@@ -76,6 +99,9 @@ try {
   }
   assert(after.notices.every(n=>n.fits && n.lines===1),JSON.stringify(after.notices));
   assert.equal(after.notices.flatMap(n=>n.actions).length,keys.length);
+  for(const notice of after.notices){
+   assert.equal(notice.announced,blocked.statuses.find(s=>s.surface===notice.surface)?.text);
+  }
   for(const f of after.focus){
    assert(f.focusedBefore&&f.focusedBlocked&&f.focusedRecovered&&f.reason,f.key);
    assert.equal(f.busyBlocked,blocked.buttons.find(b=>b.key===f.key).busy,f.key);
@@ -84,4 +110,10 @@ try {
   await capture('after-blocked');
   await writeFile(join(out,`${scene}-${width}.json`),JSON.stringify(data,null,2));console.log('CAPTURED',scene,width);
  }
-}catch(error){console.error(error);process.exitCode=1;}finally{if(browser)await browser.close();if(server)await new Promise(r=>server.httpServer.close(r));await rm(temp,{recursive:true,force:true});}
+}catch(error){console.error(error);process.exitCode=1;}finally{
+ try { if(browser) await browser.close(); }
+ finally {
+  try { if(server) await new Promise(r=>server.httpServer.close(r)); }
+  finally { await rm(temp,{recursive:true,force:true}); }
+ }
+}

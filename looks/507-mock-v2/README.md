@@ -21,6 +21,8 @@ The table distinguishes what the public sources show from what they only describ
 
 **Pattern chosen:** GitHub's merge box is the most concrete precedent for a visible explanation owned by the affected region. In Studio, [ModelPicker](../../web/designs/console/system/components/ModelPicker/README.md) already keeps one refusal notice outside the results. Those precedents fit a blocker shared by multiple buttons better than duplicating narrow captions or hiding the explanation on hover. The sources do not favor a second variant for these shared blockers. They also do not establish a rule for unrelated, simultaneous reasons; this mock deliberately rejects that case rather than hiding one reason.
 
+**Paging look decision for approval:** Replace the visible `Reading` line and per-button reasons with one visible, full-width `Loading` notice per affected surface. Where Section provides `Reading`, keep it mounted as a visually hidden `role=status`; preserve `aria-busy` on the pending controls. This changes the visible pending presentation in the mock only.
+
 ## Plates and limits
 
 - Same populated synthetic screens and families as `a6551bfc13d70b184264332f02e087b54a47b607`; see [inventory](inventory.md). Settings uses the actual Section renderer for Thread, Core, and Connection examples. Paging covers eight sections; remote refresh and continuation share a blocker. Setup Embeddings and the Instructions heading remain in scope. Instructions Save/Remove are unchanged negative controls, not mockable footer buttons on this base.
