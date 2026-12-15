@@ -1112,23 +1112,17 @@ export class Operations {
   historyBranchMarks(context: ThreadContext, nodeIds: readonly string[], read?: ReadOptions): Promise<ThreadReadOutcome<ReadonlyMap<string, number>>> {
     const wanted = new Set(nodeIds);
     return this.read("thread.branches", { thread_id: context.threadId, node_ids: nodeIds }, outcomeDecoder(raw => {
-      if (!isObject(raw) || raw.thread_id !== context.threadId || !Array.isArray(raw.marks) || raw.marks.length > wanted.size * 2) {
+      if (!isObject(raw) || raw.thread_id !== context.threadId || !Array.isArray(raw.marks) || raw.marks.length > wanted.size) {
         return { ok: false, reason: "invalid page-scoped branch marks" };
       }
       const marks = new Map<string, number>();
-      const seen = new Set<string>();
       for (const mark of raw.marks) {
         if (!isObject(mark) || typeof mark.node_id !== "string" || !wanted.has(mark.node_id)
-          || (mark.role !== "own_fork" && mark.role !== "direct_child")
-          || typeof mark.alternatives_count !== "number" || !Number.isSafeInteger(mark.alternatives_count) || mark.alternatives_count < 2) {
+          || (mark.role !== "fork" && mark.role !== "child") || marks.has(mark.node_id)
+          || typeof mark.alternatives_count !== "number" || !Number.isSafeInteger(mark.alternatives_count) || mark.alternatives_count < 1 || mark.alternatives_count > 0xffff_ffff) {
           return { ok: false, reason: "invalid branch mark fact" };
         }
-        const key = JSON.stringify([mark.node_id, mark.role]);
-        if (seen.has(key)) return { ok: false, reason: "duplicate branch mark role" };
-        seen.add(key);
-        const count = (marks.get(mark.node_id) ?? 0) + (mark.role === "own_fork" ? 1 : mark.alternatives_count - 1);
-        if (!Number.isSafeInteger(count)) return { ok: false, reason: "invalid branch mark count" };
-        marks.set(mark.node_id, count);
+        marks.set(mark.node_id, mark.alternatives_count);
       }
       return { ok: true, value: marks };
     }), read, context);

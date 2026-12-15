@@ -22,7 +22,7 @@ async function open(thread: string, branchNode?: number, count = 1) {
           if (!args.node_ids) throw new Error("Conversation must not request a family page");
           const node = branchNode === undefined ? undefined : owner.nodeId(branchNode);
           return { ok: true, result: { thread_id: args.thread_id, marks: node && args.node_ids.includes(node)
-            ? [{ node_id: node, alternatives_count: count + 1, role: "direct_child" }] : [] } };
+            ? [{ node_id: node, alternatives_count: count, role: "fork" }] : [] } };
         }
         return base(c);
       };
@@ -72,6 +72,11 @@ describe("the reader keeps Stop, recovery, marks and steps working", () => {
 
   it("branch marks follow the windows in view", async () => {
     const { model, goTo, w, t } = await open("lead", 396, 2);
+    const opened = w.acceptedView.peek().rows.map(row => row.node_id);
+    expect(opened.length).toBeGreaterThan(0);
+    expect(t.calls("thread.branches").map(call => call.args)).toEqual([
+      { thread_id: "lead", node_ids: opened },
+    ]);
     await goTo(390);
     expect(w.isLoaded(396)).toBe(true);
     expect(model.rowMarks.value.get("n0-396")).toEqual({ nodeId: "n0-396", branches: 2 });

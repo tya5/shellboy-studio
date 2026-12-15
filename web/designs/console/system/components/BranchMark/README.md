@@ -5,7 +5,7 @@
 - **Why:** The inline mark keeps the branch's actual context; the quiet branch/rewind link stays visible on phones.
 - **Source:** [Studio Branches design](../../../../../../docs/design/branches-threads.md#branches-what-is-real)
 
-Sits on a conversation row where one or more branches leave the path, and links to that point in Branches. Show it only when the page-scoped `thread.branches` read reports a point for the accepted History cut; never infer it or read a whole family from Conversation. A divergence on a node the conversation doesn't show goes on the row before it.
+Sits on a conversation row where one or more branches leave the path, and links to that point in Branches. Show it only when the page-scoped `thread.branches` read reports a point for the accepted History cut, using the owner’s exact count for either a fork or direct children; never infer it or read a whole family from Conversation. A divergence on a node the conversation doesn't show goes on the row before it.
 
 Beside it, a quiet `Branch or rewind from here` link appears on hover or focus on a wide frame; at phone width Branch or Rewind instead lives in the shared message row menu.
 
