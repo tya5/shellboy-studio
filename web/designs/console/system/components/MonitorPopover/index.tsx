@@ -3,7 +3,11 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { Button } from "../Button";
 
-export function MonitorPopover({ label, children, className = "", preview = false, triggerVariant, disabled, disabledReason, blockedTriggerName, content, controlled }: { label: string; children: ComponentChildren; className?: string; preview?: boolean; triggerVariant?: "ghost" | "picker-value"; disabled?: boolean; disabledReason?: string; blockedTriggerName?: string | undefined; /** Trigger content when it is richer than `label`. */ content?: ComponentChildren; controlled?: { open: boolean; toggle: () => void; close: () => void; panelClass: string; panelLabel: string; focusSearch?: boolean } }) {
+type TriggerBlock =
+  | { blockedTriggerName: string; disabled?: never; disabledReason?: never }
+  | { blockedTriggerName?: never; disabled?: boolean; disabledReason?: string };
+
+export function MonitorPopover({ label, children, className = "", preview = false, triggerVariant, disabled, disabledReason, blockedTriggerName, content, controlled }: { label: string; children: ComponentChildren; className?: string; preview?: boolean; triggerVariant?: "ghost" | "picker-value"; /** Trigger content when it is richer than `label`. */ content?: ComponentChildren; controlled?: { open: boolean; toggle: () => void; close: () => void; panelClass: string; panelLabel: string; focusSearch?: boolean } } & TriggerBlock) {
   const treatment = triggerVariant === "picker-value" ? { variant: triggerVariant } as const : { variant: triggerVariant };
   const [localOpen, setOpen] = useState(false);
   const [hover, setHover] = useState(false);

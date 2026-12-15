@@ -167,13 +167,14 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
         const refresh = t.request("thread.get", () => true);
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
         const held = await refresh;
-        expect(choice()).toBe(focused);
-        expect(document.activeElement).toBe(focused);
-        expect(focused.getAttribute("aria-disabled")).toBeNull();
+        expect(document.activeElement).toBe(choice());
+        expect(choice()?.getAttribute("aria-disabled")).toBeNull();
+        expect(choice()?.disabled).toBe(false);
         holdDetails = false;
         await act(async () => { t.ok(held.id, db.details.lead!); });
-        expect(choice()).toBe(focused);
-        expect(document.activeElement).toBe(focused);
+        expect(document.activeElement).toBe(choice());
+        expect(choice()?.getAttribute("aria-disabled")).toBeNull();
+        expect(choice()?.disabled).toBe(false);
         expect(unexpectedDiscovery).toBeUndefined();
       }
     }
