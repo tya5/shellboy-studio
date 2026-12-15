@@ -2896,15 +2896,20 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     });
     const published = signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) ? true : undefined);
     await published.promise;
-    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } }); });
+    await act(async () => { model.data.retainedBudget.setLimit(0); });
     expect(el.textContent).toContain(first.excerpt);
     const reads = t.calls("message.list").filter(human).length;
     await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "next-unit", changes: { gap: false, facts: [
       { recipient: "human", message_id: first.message_id, disposition: "replied" },
       { recipient: "human", message_id: second.message_id, disposition: "pending", row: second },
     ] } } }); });
+    expect(el.textContent).toContain(first.excerpt);
+    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "first-fence", unit_cursor: "next-unit" } });
+    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence", unit_cursor: "next-unit" }, fence: { position: "before", coverage: "apply_unit" }, reset: false } }); });
     expect(el.textContent).not.toContain(first.excerpt);
     expect(el.textContent).toContain(second.excerpt);
+    expect(t.calls("message.list").filter(human)).toHaveLength(reads);
+    model.data.retainedBudget.setLimit(64 * 1024 * 1024);
     await act(async () => { model.navigate({ view: "conversation", threadId: "lead" }); model.setPanelTab("decisions"); });
     expect(el.textContent).toContain(second.excerpt);
     // Moving between consumers rejoins the same first page; Core proves the held unit is the only change.

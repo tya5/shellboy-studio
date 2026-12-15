@@ -287,7 +287,7 @@ it("withdraws the retained Inbox count when the enrolled owner changes while fol
 type Wait = { path: string; body: { cursor?: string; named?: { grant: string; fence?: { page_cursor: string; unit_cursor?: string } } }; resolve: (reply: unknown) => void };
 
 /** One enrolled owner whose wait requests and question reads the test releases one by one. */
-async function namedEnrolledOwner(seed: readonly Record<string, unknown>[]) {
+async function namedEnrolledOwner(seed: readonly Record<string, unknown>[], budget = new RetainedBudget()) {
   const endpoint = "https://remote.example";
   const grant = "b".repeat(64), instance = "issuer", epoch = "issuer.1";
   const waits: Wait[] = [];
@@ -326,7 +326,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[]) {
     if (!take()) watchers.add(take);
   });
   const ready = (cursor: string, named?: object) => ({ owner: endpoint, state: "ready", page: { cursor, reset: false, reconcile: false, thread_ids: [], named } });
-  const owners = new OwnerSwitch(new RetainedBudget(), request);
+  const owners = new OwnerSwitch(budget, request);
   await owners.discover();
   const remote = owners.remote.peek()!;
   const answers = new EnrolledAnswers(() => remote.endpoint, () => owners.session.value?.data,
@@ -374,7 +374,7 @@ it("applies an enrolled answer-grant withdrawal without rereading questions", as
 
 it("admits a newer enrolled ask into a capped cut without changing its continuation or exactness", async () => {
   const seed = Array.from({ length: HUMAN_RETAINED + HUMAN_PAGE_LIMIT }, (_, i) => namedQuestion(i));
-  const owner = await namedEnrolledOwner(seed);
+  const owner = await namedEnrolledOwner(seed, new RetainedBudget(0));
   const { button, t, label } = owner;
   const lowerBound = (n: number) => `${t("sidebar.collapseGroup", { name: label })}, ${t("org.bandCountMinimum", { value: t("sidebar.ownQuestions", { n: n.toLocaleString("en") }) })}`;
   try {

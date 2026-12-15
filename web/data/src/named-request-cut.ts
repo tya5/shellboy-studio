@@ -1,6 +1,4 @@
 import { batch } from "@preact/signals-core";
-import { ReadCharge, valueBytes } from "./read-cache";
-import type { RetainedBudget } from "./retained-budget";
 
 /** Core's named-list keyset order, distinct from the opaque event fence. */
 export type NamedOrder = readonly [createdAt: string, receiptId: string];
@@ -124,13 +122,11 @@ export class NamedPageJoin<T extends NamedRow> {
   private held?: NamedUnit<T>;
   private joined = false;
   private repaired = false;
-  private proof?: ReadCharge;
   constructor(private readonly watch: (fence: NamedWatch["fence"]) => void,
     private readonly apply: (units: readonly NamedUnit<T>[]) => void,
-    private readonly repair: () => void, private readonly budget?: RetainedBudget) {}
+    private readonly repair: () => void) {}
 
   baseline(page: string) {
-    this.proof?.warm();
     const held = this.joining?.held ?? this.held;
     this.joined = false;
     this.joining = { page, held };
@@ -139,6 +135,7 @@ export class NamedPageJoin<T extends NamedRow> {
   }
 
   get ready() { return this.joined; }
+  get retainedUnit() { return this.held; }
 
   /** Demand ended: the fence proves nothing until the next baseline, but the latest unit stays held. */
   suspend() {
@@ -146,24 +143,12 @@ export class NamedPageJoin<T extends NamedRow> {
     this.joining = undefined;
     this.joined = false;
     this.repaired = false;
-    this.proof?.cool(() => { this.held = undefined; this.proof = undefined; });
   }
 
   close() {
     this.joining = undefined;
     this.held = undefined;
     this.joined = false;
-    this.proof?.close();
-    this.proof = undefined;
-  }
-
-  private retain(unit: NamedUnit<T> | undefined): NamedUnit<T> | undefined {
-    if (unit && this.budget) {
-      const bytes = valueBytes(unit);
-      if (this.proof ? this.proof.resize(bytes) : (this.proof = ReadCharge.acquire(this.budget, bytes))) return unit;
-    } else if (unit) return unit;
-    this.proof?.close();
-    this.proof = undefined;
   }
 
   receive(wait: NamedWait<T> | undefined, request: NamedWatch["fence"]) {
@@ -177,7 +162,7 @@ export class NamedPageJoin<T extends NamedRow> {
     if (join) {
       if (request?.page_cursor !== join.page || request?.unit_cursor !== join.held?.cursor) {
         if (extension && extension !== "gap") {
-          this.joining = { page: join.page, held: this.retain(extension) };
+          this.joining = { page: join.page, held: extension };
           this.send();
         }
         return;
@@ -185,25 +170,23 @@ export class NamedPageJoin<T extends NamedRow> {
       const result = finishNamedJoin(join, wait);
       if (result.kind === "repair") { this.gap(); return; }
       if (result.kind === "continue") {
-        this.joining = { page: result.join.page, held: this.retain(result.join.held) };
+        this.joining = result.join;
         this.send();
         return;
       }
-      // Row authority comes from Core, not from keeping the optional proof copy.
-      // Apply before admitting that copy so retired row charges are available.
       if (result.units.length) this.apply(result.units);
       this.joining = undefined;
       this.joined = true;
       this.repaired = false;
-      this.held = this.retain(result.units.at(-1));
+      this.held = result.units.at(-1);
       this.watch(undefined);
     } else if (this.joined) {
       if (extension === "gap") this.gap();
       else if (extension) {
         this.apply([extension]);
-        this.held = this.retain(extension);
+        this.held = extension;
       }
-    } else if (extension && extension !== "gap") this.held = this.retain(extension);
+    } else if (extension && extension !== "gap") this.held = extension;
   }
 
   private send() {

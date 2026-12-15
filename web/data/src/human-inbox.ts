@@ -159,7 +159,7 @@ export class HumanInbox implements PendingAdapter {
       if (firstPage && cut.header && this.namedWatch) this.join?.baseline(cut.header);
       const handoff = this.handoffSource;
       if (handoff && cut.complete && !cut.items.some(row => row.message_id === handoff.item.id)) this.clearHandoff();
-    });
+    }, undefined, { extra: () => this.join?.retainedUnit, evicted: () => this.join?.close() });
     const state = this.pages.state;
     let source: readonly PendingReply[] | undefined; let mapped: PendingItem[] = [];
     // Same rows, same array: a loading flag or a failed reread does not re-render the list.
@@ -276,7 +276,11 @@ export class HumanInbox implements PendingAdapter {
 
   observe(): () => void {
     let released = false;
-    if (++this.consumers === 1) { this.pages.warmExact(); this.attachNamed(); }
+    if (++this.consumers === 1) {
+      if (!this.hint) this.request();
+      else this.pages.resume("hint", true);
+      this.attachNamed();
+    }
     return () => {
       if (released) return;
       released = true;
@@ -296,28 +300,26 @@ export class HumanInbox implements PendingAdapter {
     else if (!cut.loading && !cut.refreshing) this.hint?.();
   }
 
-  /** Without a consumer the pager follows ordinary list hints again; an unproven interval is reread. */
   private detachNamed(): void {
     const watch = this.namedWatch;
     if (!watch || !this.join) return;
     this.namedWatch = undefined;
     watch.close();
-    const proven = this.join.ready;
-    const cut = this.pages.state.peek();
-    batch(() => { this.join?.suspend(); this.pages.coolExact(); });
-    if (!proven && cut.loaded) this.hint?.();
+    this.join.suspend();
+    if (!this.pages.state.peek().loaded) this.join.close();
+    this.pages.cool();
   }
 
   /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */
-  private applyUnits(units: readonly NamedUnit<ExactRow>[]): boolean {
-    return batch(() => {
+  private applyUnits(units: readonly NamedUnit<ExactRow>[]): void {
+    batch(() => {
       const handoff = this.handoffSource?.item.id;
       if (handoff && units.some(unit => unit.facts.some(fact => fact.message_id === handoff && fact.disposition !== "pending"))) {
         this.handoffRead?.cancel();
         this.handoffRead = undefined;
         this.exactSig.value = { id: handoff, status: "unavailable" };
       }
-      return this.pages.applyExact(items => {
+      this.pages.applyExact(items => {
         let rows = items as readonly ExactRow[];
         for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
         return rows;
@@ -327,11 +329,12 @@ export class HumanInbox implements PendingAdapter {
 
   private request(): void {
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
-    if (this.hint) { if (!this.namedWatch) this.hint(); return; }
     const exact = this.capable();
+    if (exact && !this.consumers) return;
+    if (this.hint) { if (!this.namedWatch) this.hint(); return; }
     this.pages.observe(notify => {
       this.hint = notify;
-      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread(), this.data.retainedBudget) : undefined;
+      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread()) : undefined;
       this.attachNamed();
       return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join?.close(); this.join = undefined; this.hint = undefined; } };
     }, async (cursor, cancel) => {

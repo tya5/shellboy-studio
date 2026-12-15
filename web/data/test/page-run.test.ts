@@ -76,54 +76,33 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
 
-  it("reclaims the retained charges for replaced, withdrawn and rebaselined exact rows", async () => {
+  it("keeps mounted cuts outside the LRU and requalifies after released-cut eviction", async () => {
     const data = readyData();
-    const pages = new PageRun<{ id: string; text: string }>(data, row => row.id, "bad cursor");
-    pages.observe(() => ({ close() {} }), async () => ({ ok: true, value: { page: { items: [] } } }));
-    await flush();
-    const used = () => data.retainedBudget.usage.peek().used;
-    const baseline = used();
-    try {
-      expect(pages.applyExact(() => [{ id: "exact", text: "x".repeat(1000) }])).toBe(true);
-      const added = used();
-      expect(added).toBeGreaterThan(baseline);
-      expect(pages.applyExact(() => [{ id: "exact", text: "short" }])).toBe(true);
-      expect(used()).toBeLessThan(added);
-      expect(pages.applyExact(() => [])).toBe(true);
-      expect(used()).toBe(baseline);
-      const refresh = pages.refresh();
-      expect(pages.applyExact(() => [{ id: "during", text: "pending" }])).toBe(true);
-      await refresh;
-      expect(used()).toBe(baseline);
-    } finally { pages.close(); }
-  });
-
-  it("uses retirement credits and keeps over-budget active rows until cooled eviction", async () => {
-    const data = readyData();
-    const pages = new PageRun<{ id: string; text: string }>(data, row => row.id, "bad cursor");
+    const pages = new PageRun<string>(data, row => row, "bad cursor", undefined, undefined, {});
     let reads = 0;
-    pages.observe(() => ({ close() {} }), async () => { reads++; return { ok: true, value: { page: { items: [] } } }; });
+    pages.observe(() => ({ close() {} }), async () => {
+      reads++;
+      return { ok: true, value: { page: { items: ["baseline"] } } };
+    });
     await flush();
     const budget = data.retainedBudget;
     try {
-      pages.applyExact(() => [{ id: "before", text: "x".repeat(1000) }]);
+      budget.setLimit(0);
       const prior = budget.usage.peek().used;
-      budget.setLimit(prior);
-      pages.applyExact(() => [{ id: "after", text: "short" }]);
-      expect(pages.state.value.items[0]?.text).toBe("short");
-      expect(budget.usage.peek().used).toBeLessThan(prior);
-      pages.applyExact(() => [{ id: "over", text: "y".repeat(2000) }]);
-      expect(pages.state.value.items[0]?.id).toBe("over");
-      expect(budget.usage.peek().used).toBeGreaterThan(prior);
+      pages.applyExact(() => ["committed"]);
+      expect(pages.state.value.items).toEqual(["committed"]);
+      expect(budget.usage.peek().used).toBe(prior);
       expect(reads).toBe(1);
-      budget.setLimit(budget.usage.peek().used + 1024);
-      pages.coolExact();
-      expect(pages.state.value.items[0]?.id).toBe("over");
+      budget.setLimit(prior + 4096);
+      pages.cool();
+      expect(pages.state.value.items).toEqual(["committed"]);
+      expect(budget.usage.peek().used).toBeGreaterThan(prior);
       budget.setLimit(0);
       expect(pages.state.value.loaded).toBe(false);
       expect(reads).toBe(1);
-      await pages.refresh();
-      expect(pages.state.value.loaded).toBe(true);
+      expect(pages.resume()).toBe(true);
+      await flush();
+      expect(pages.state.value.items).toEqual(["baseline"]);
       expect(reads).toBe(2);
     } finally { pages.close(); }
   });
