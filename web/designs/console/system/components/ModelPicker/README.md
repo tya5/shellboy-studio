@@ -16,6 +16,9 @@ current connection if the matches are empty or ambiguous. Effort
 presets apply immediately; press Enter to commit Other. The chip and selection
 mark follow the existing changed/resync Thread detail readback. The link opens Thread Settings for advanced values; the picker does not edit them.
 
+Model choice buttons keep their intrinsic label width, capped by the list width.
+The selected frame follows the button width rather than stretching across the list.
+
 Opening the Conversation picker reads published agent models. An accepted empty
 catalogue for the Thread's selected agent may trigger one prompt-free Check for
 that opening, bound to the selected Core instance. The picker uses the loaded
