@@ -5,14 +5,13 @@ import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
-import type { CallFrame } from "../../../data/src/protocol";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ModelPicker } from "../system/components/ModelPicker";
 
 const capabilities = ["thread.settings", "config.edit"];
 const checkResult = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
-const namesConnection = (call: CallFrame, connection: string) => typeof call.args === "object" && call.args !== null
+const namesConnection = (call: { args: unknown }, connection: string) => typeof call.args === "object" && call.args !== null
   && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
