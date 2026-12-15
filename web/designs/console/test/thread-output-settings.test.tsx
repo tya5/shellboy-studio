@@ -193,16 +193,20 @@ it('retains the accepted Settings values without a support notice while the refr
   });
   expect(r.t.calls('thread.set')).toHaveLength(0);
   expect(row('max_tokens')!.querySelector('input')?.value).toBe('4096');
+  expect(row('max_tokens')?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
   act(() => named(row('max_tokens'), t('threadSettings.cancel'))!.click());
   act(() => named(row('title'), t('threadSettings.changeNamed', {field:t('threadSettings.title')}))!.click());
   const rename = host.querySelector('dialog[open]');
   expect(rename?.querySelector('input')?.value).toBe('Accepted title');
   await act(async () => { named(rename,t('header.resetTitle'))!.click(); });
+  expect(rename?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
+  expect(rename?.querySelector('input')?.value).toBe('Accepted title');
   expect(r.t.calls('thread.set')).toHaveLength(0);
   const replaced = domPublication(host, () => title()?.includes('Replacement title') === true);
   r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
   await act(async () => { r.t.ok(held.id,r.db.details.lead!); });
   await replaced.promise;
   expect(enabled(change())).toBe(true);
+  expect(r.t.calls('thread.set')).toHaveLength(0);
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });

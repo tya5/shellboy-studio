@@ -99,9 +99,12 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
   useImperativeHandle(handle, () => ({ open: (kind, threadId, value, opener, admit) => setDraft({ kind, threadId, value, opener, admit }) }), []);
   const submit = async (reset = false) => {
     if (!edit || edit.busy || edit.kind !== "title" || (!reset && !edit.value.trim())) return;
-    if (!reset && edit.value.trim() === title.trim()) { close(); return; }
     const receipt = edit.admit?.();
-    if (edit.admit && (receipt?.threadId !== edit.threadId || !receipt.isCurrent())) return;
+    if (edit.admit && (receipt?.threadId !== edit.threadId || !receipt.isCurrent())) {
+      setDraft({ ...edit, error: t("threadSettings.saveNotReady") });
+      return;
+    }
+    if (!reset && edit.value.trim() === title.trim()) { close(); return; }
     const attempt = { ...edit, busy: true, error: undefined };
     await actions.run(ops => {
       setDraft(attempt);
