@@ -11,6 +11,10 @@ Shared Work member chrome for tools, reasoning, notifications and problems.
 
 History and Inspector Work bind the same `ExecutionLine`. It owns the leading kind icon, one-line title, localized status mark, right-aligned elapsed or completed duration, and a second line for the monospace command and the background placement glyph (foreground is accessible without a glyph). Timing and placement are optional accepted facts; omit them when unknown. Only shorten a command for display when its publisher has an owner-qualified absolute home path. Details keep the raw command. Do not use a working directory, browser setting, or unrelated picker result as home evidence.
 
+Inspector shell labels come from the description and command excerpt issued on
+its Work item; neither appearance nor refresh waits for `shell.list`. Absent
+label facts show the localized shell summary. Placement and timing are independent.
+
 In Inspector Work, the accepted shell description is the title and a distinct
 command is the secondary caption. If there is no description, the command is
 the title and is not repeated. Keep the last accepted shell facts through a

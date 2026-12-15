@@ -83,7 +83,7 @@ async function setup(capabilities?: string[], configure?: Parameters<typeof fixt
     pendingReply("asked-remote", "lead", {kind:"thread",thread_id:"remote"}, "Waiting for the remote Thread")];
 
   db.replies[0]!.created_at = "2026-11-07T10:19:57.600Z";
-  db.work.lead=[{kind:'turn',id:'turn-1',thread_id:'lead',run_id:'run-1',state:'running'},{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',state:'running',started_at:'2026-11-21T00:00:00Z'}];
+  db.work.lead=[{kind:'turn',id:'turn-1',thread_id:'lead',run_id:'run-1',state:'running'},{kind:'shell',id:'shell-running',thread_id:'lead',run_id:'run-1',execution_id:'shell-running',description:'Current verification',command_excerpt:'npm test',state:'running',started_at:'2026-11-21T00:00:00Z'}];
   db.shells.lead=[{execution_id:'shell-running',state:'running',description:'Current verification',command_excerpt:'npm test'}];
   configure?.configure?.(db);
  }});
@@ -1450,20 +1450,27 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
- it('never uses the execution ID as the Work title while shell metadata is pending', async()=>{
+ it('paints WorkItem label facts and the localized fallback while shell.list is held', async()=>{
   const f=await setup(undefined,{ownerResponds:call=>call.command!=='shell.list',configure(db){
    Object.assign(db.threads.lead!,{state:'running',activity:'tools'});
+   db.work.lead!.push(
+    {kind:'shell',id:'command-only',execution_id:'command-only',thread_id:'lead',run_id:'run-1',state:'running',command_excerpt:'npm run check'},
+    {kind:'shell',id:'no-label',execution_id:'no-label',thread_id:'lead',run_id:'run-1',state:'running'},
+   );
   }});
   const status=()=>f.host.querySelector('[data-status-description]');
-  const title=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] [data-row-title]')?.textContent;
-  const shellPage=()=>({filters:{thread_id:'lead'},items:[{...f.db.shells.lead![0],thread_id:'lead'}]});
+  const row=(id:string)=>f.host.querySelector(`#panel-page-work [data-panel-row-id="${id}"]`);
+  const title=(id:string)=>row(id)?.querySelector('[data-row-title]')?.textContent;
+  const caption=(id:string)=>row(id)?.querySelector('[data-section-slot=line2] code')?.textContent;
   try {
-   const initial=f.t.calls('shell.list').at(-1) ?? await f.t.request('shell.list',()=>true);
-   await observePublication(f.host,()=>title()!==undefined && status()!==null);
-   expect(title()).toBe(f.model.t.value('output.shellSummary'));
-   expect(status()?.textContent).toBe(title());
-   act(()=>f.t.ok(initial.id,shellPage()));
-   await observePublication(f.host,()=>title()==='Current verification');
+   await (f.t.calls('shell.list').at(-1) ?? f.t.request('shell.list',()=>true));
+   await observePublication(f.host,()=>title('no-label')!==undefined && status()!==null);
+   expect(title('shell-running')).toBe('Current verification');
+   expect(caption('shell-running')).toBe('npm test');
+   expect(title('command-only')).toBe('npm run check');
+   expect(caption('command-only') ?? '').toBe('');
+   expect(title('no-label')).toBe(f.model.t.value('output.shellSummary'));
+   expect(status()?.textContent).toBe(title('shell-running'));
   }finally{f.model.dispose();f.data.stop();}
  });
 
@@ -1484,7 +1491,7 @@ describe('right panel purpose',()=>{
    expect(heading().querySelector('.mono.caption')?.textContent).toBe('npm test');
    await act(async()=>f.host.querySelector<HTMLButtonElement>('[data-panel-back]')!.click());
    execution = 'shell-without-description';
-   f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution } : item);
+   f.db.work.lead = f.db.work.lead!.map(item => item.execution_id === 'shell-running' ? { ...item, id: execution, execution_id: execution, description: undefined, command_excerpt: 'npm test' } : item);
    f.db.shells.lead=[{execution_id:execution,state:'running',command_excerpt:'npm test'}];
    await act(async()=>{f.t.push({t:'changed',thread_ids:['lead'],list:false,config_changed:false});});
    await observePublication(f.host, () => !!row()?.textContent?.includes('npm test'));

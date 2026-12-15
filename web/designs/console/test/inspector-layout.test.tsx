@@ -59,7 +59,7 @@ const publications = [
 it.each(publications)("publishes only the exact Thread facts for standalone %s", async (part, bFact, aFact) => {
   const [command, field] = {
     "for-you": ["thread.list", "parent"], "direct-children": ["thread.list", "parent"],
-    "thread-requests": ["message.list", "owed_by_thread_id"], work: ["shell.list", "thread_id"],
+    "thread-requests": ["message.list", "owed_by_thread_id"], work: ["status", "thread_id"],
     outputs: ["attachment.list", "thread_id"], usage: ["usage.get", "thread_id"],
     settings: ["thread.get", "thread_id"], automation: ["context.list", "thread_id"],
   }[part] as [string, string];
@@ -73,7 +73,7 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
       db.details[id] = details(id, { detail_revision: 1, model: `${label} saved model`, run_id: `run-${id}`, pending_replies: { owed_by: { count: 1, exact: true }, asked_by: { count: 1, exact: true } } });
       db.replies.push(pendingReply(`human-${id}`, child, { kind: "name", name: "human" }, `${label} human decision`),
         pendingReply(`peer-${id}`, child, { kind: "thread", thread_id: id }, `${label} peer request`));
-      db.work[id] = [{kind:"turn",id:`turn-${id}`,thread_id:id,run_id:`run-${id}`,state:"running"},{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running" }];
+      db.work[id] = [{kind:"turn",id:`turn-${id}`,thread_id:id,run_id:`run-${id}`,state:"running"},{ kind: "shell", id: `exec-${id}`, execution_id: `exec-${id}`, thread_id: id, run_id: `run-${id}`, state: "running", description: `${label} execution` }];
       db.shells[id] = [{ execution_id: `exec-${id}`, thread_id: id, state: "running", description: `${label} execution` }];
     }
     db.work.other!.push({ kind: "shell", id: "exec-continued", execution_id: "exec-continued", thread_id: "other", run_id: "run-other", state: "running" });
@@ -220,15 +220,15 @@ it("offers a named Requests continuation without inventing hidden rows", async (
 });
 
 
-it("publishes renewed shell metadata when accepted Work changes during a held shell page", async () => {
+it("publishes renewed Work labels independently of a held shell page", async () => {
   let hold = true;
   const isBPage = (call: { command: string; args?: unknown }) => call.command === "shell.list" && (call.args as { thread_id?: string }).thread_id === "other";
-  const work = (id: string) => [{kind:"turn",id:"turn-b",thread_id:"other",run_id:"run-b",state:"running"}, { kind: "shell", id, execution_id: id, thread_id: "other", run_id: "run-b", state: "running" }];
+  const work = (id: string, description: string) => [{kind:"turn",id:"turn-b",thread_id:"other",run_id:"run-b",state:"running"}, { kind: "shell", id, execution_id: id, thread_id: "other", run_id: "run-b", state: "running", description }];
   const shell = (id: string, description: string) => ({ execution_id: id, thread_id: "other", state: "running", description });
   const f = await fixtureModel({ ownerResponds: call => !(hold && isBPage(call)), configure(db) {
     db.threads.other = summary("other", { title: "Thread B" });
     db.details.other = details("other", { run_id: "run-b" });
-    db.work.other = work("exec-b-old");
+    db.work.other = work("exec-b-old", "Old shell label");
     db.shells.other = [shell("exec-b-old", "Old shell label")];
   } });
   const host = document.createElement("div");
@@ -238,16 +238,15 @@ it("publishes renewed shell metadata when accepted Work changes during a held sh
   try {
     act(() => render(<ConversationInspectorParts context={context} sections={["work"]} runtime={runtime} />, host));
     const old = await heldPage;
-    f.db.work.other = work("exec-b-new");
+    f.db.work.other = work("exec-b-new", "Renewed B shell label");
     f.db.shells.other = [shell("exec-b-new", "Renewed B shell label")];
     act(() => f.t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["other"] }));
     const newRow = () => host.querySelector('[data-panel-row-id="exec-b-new"] [data-row-title]');
     await domPublication(host, () => newRow() !== null).promise;
-    expect(newRow()?.textContent).toBe(f.model.t.value("output.shellSummary"));
-    expect(host.textContent).not.toContain("Renewed B shell label");
+    expect(newRow()?.textContent).toBe("Renewed B shell label");
     hold = false;
-    act(() => f.t.ok(old.id, { items: [shell("exec-b-old", "Old shell label")] }));
-    await published(host, "Renewed B shell label");
+    await act(async () => { f.t.ok(old.id, { items: [shell("exec-b-old", "Old shell label")] }); });
+    expect(newRow()?.textContent).toBe("Renewed B shell label");
     expect(host.textContent).not.toContain("Old shell label");
     expect(f.model.selectedThreadContext.value?.threadId).toBe("lead");
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
