@@ -61,7 +61,6 @@ export function runInboxAction(
 export function Inbox({ model }: { model: AppModel }) {
   const inbox = useMemo(() => new NamedInbox(model.data), [model]);
   useEffect(() => inbox.observe(), [inbox]);
-  useEffect(() => model.pending.observe?.(), [model]);
   const local = useSignal<InboxState>({});
   const owner = model.data.owner.value;
   const route = model.route.value;
