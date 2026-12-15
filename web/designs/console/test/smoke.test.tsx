@@ -1724,7 +1724,10 @@ describe("Branches", () => {
     expect(text(el.querySelector(".lanes-actions")!)).toContain("Made the new branch Forked.");
   });
   it("a conversation row carries a mark only where the read reports a point", async () => {
-    const { model } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
+    const callbacks: ResizeObserverCallback[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} unobserve() {} disconnect() {} });
+    const clock = animationClock();
+    const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
       const answer = db.answer.bind(db);
       db.answer = call => call.command === "thread.branches" ? { ok: true, result: { thread_id: "lead", marks: [
         { node_id: "n100", role: "child", alternatives_count: 1 },
@@ -1732,7 +1735,16 @@ describe("Branches", () => {
       // Seed the branch point before the first accepted positional snapshot is read.
       db.history.lead = [{ node_id: "n100", kind: "assistant_response", excerpt: "Here it splits", items: [{ item_identity: "split-text", kind: "text", text: "Here it splits", text_complete: true }], execution_count: 0, provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }];
     } });
-    const el = draw(model);
+    const el = draw(model, {}, undefined, clock.scheduler);
+    const scrollport = el.querySelector<HTMLElement>(".scroll")!;
+    const row = el.querySelector<HTMLElement>("[data-viewport-key]")!;
+    Object.defineProperty(scrollport, "clientHeight", { value: 600 });
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 36));
+    await act(async () => {
+      for (const callback of callbacks) callback([{ target: row, contentRect: row.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], {} as ResizeObserver);
+      clock.deliver();
+      await settle(t, db);
+    });
     const marks = [...el.querySelectorAll<HTMLAnchorElement>(".bmark")];
     expect(marks.length).toBeGreaterThan(0);
     expect(marks[0]!.getAttribute("href")).toBe("#/branches/lead/n100");
