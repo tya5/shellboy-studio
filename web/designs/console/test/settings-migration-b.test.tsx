@@ -76,17 +76,13 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
   const owner = signal<OwnerView>(catalogOwner);
   const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections} owner={owner}
     ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
-  draw(chooser(false, ["first"]));
-  const trigger = button(host, "first / saved");
-  const footprint = trigger.parentElement;
   for (const [saving, reason] of [[true, t("activity.actionPending")], [false, t("model.empty")]] as const) {
     draw(chooser(saving, []));
-    expect(button(host, `first / saved: ${reason}`)).toBe(trigger);
-    expect(trigger.parentElement).toBe(footprint);
-    expect(trigger.disabled).toBe(true);
-    expect(footprint?.querySelector(".btn-with-reason")).toBeNull();
-    expect(host.querySelectorAll(".notice")).toHaveLength(1);
-    expect(host.querySelector(".notice")?.textContent).toBe(reason);
+    const trigger = button(host, `first / saved: ${reason}`);
+    expect(trigger.getAttribute("aria-disabled")).toBe("true");
+    act(() => trigger.focus());
+    expect(document.activeElement).toBe(trigger);
+    expect([...host.querySelectorAll('[role="status"]')].map(status => status.textContent)).toEqual([reason]);
     click(trigger);
     expect(modelList).not.toHaveBeenCalled();
   }

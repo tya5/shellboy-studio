@@ -42,6 +42,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     await signalArrival(() => model.details.value?.connection === "local-agent" ? true : undefined).promise;
     const Picker = () => model.details.value ? <ModelPicker model={model} details={model.details.value} onThreadSettings={() => {}} /> : null;
     act(() => { render(<Picker />, host); });
+    const modelRows = `[role="group"][aria-label="${model.t.value("model.search")}"] button`;
     const search = () => host.querySelector(`[aria-label="${model.t.value("model.search")}"]`);
     let pendingSettings;
     if (scenario === "catalogue first") {
@@ -75,7 +76,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     };
     act(() => t.ok(initial.id, catalogue([])));
     if (pendingSettings) {
-      const other = domPublication(host, () => [...host.querySelectorAll(".model-picker-list button")].some(button => button.textContent === "other / Independent"));
+      const other = domPublication(host, () => [...host.querySelectorAll(modelRows)].some(button => button.textContent === "other / Independent"));
       await other.promise;
       expect(host.textContent).not.toContain("local-agent / ");
       holdDetails = false;
@@ -83,7 +84,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       await act(async () => { t.ok(pendingSettings.id, details); });
     }
     const check = await discovery;
-    const emptyAgentRow = () => [...host.querySelectorAll(".model-picker-list button")].find(button => button.textContent === "local-agent");
+    const emptyAgentRow = () => [...host.querySelectorAll(modelRows)].find(button => button.textContent === "local-agent");
     expect(emptyAgentRow()).toBeUndefined();
     if (scenario === "settings refreshed") {
       holdDetails = true;
@@ -134,7 +135,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
       expect(unexpected).toEqual([]);
       if (scenario === "config first" || scenario === "settings first") {
-        const row = [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu")!;
+        const row = [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => button.textContent === "local-agent / Zulu")!;
         holdDetails = true;
         const settingsRefresh = t.request("thread.get", () => true);
         await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
@@ -159,7 +160,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       }
       if (scenario === "ready") {
         settled = true;
-        const choice = () => [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu");
+        const choice = () => [...host.querySelectorAll<HTMLButtonElement>(modelRows)].find(button => button.textContent === "local-agent / Zulu");
         const focused = choice()!;
         act(() => focused.focus());
         holdDetails = true;

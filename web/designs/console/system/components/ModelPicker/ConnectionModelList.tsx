@@ -51,7 +51,7 @@ export function ModelChooser({ label, trigger, open, disabled, disabledReason, o
   label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string | undefined; onToggle: () => void; onClose: () => void; children: ComponentChildren;
 }) {
   return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" disabled={disabled}
-    content={<>{trigger}{disabled && disabledReason && <span class="model-picker-trigger-reason">: {disabledReason}</span>}</>}
+    blockedTriggerName={disabled && disabledReason ? `${trigger}: ${disabledReason}` : undefined}
     controlled={{ open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: label, focusSearch: true }}>
     {children}
   </MonitorPopover>;
