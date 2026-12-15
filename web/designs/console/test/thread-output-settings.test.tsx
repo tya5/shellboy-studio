@@ -82,7 +82,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
 it.each(['composer', 'panel'] as const)('browses models from the %s while settings refresh; only a fresh submit writes', async entry => {
  let holdDetails = false;
  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['config.edit', 'thread.settings'],
-  ownerResponds: call => !holdDetails || call.command !== 'thread.get',
+  ownerResponds: call => call.command !== 'thread.set' && (!holdDetails || call.command !== 'thread.get'),
   configure(db) {
    Object.assign(db.details.lead!, { connection: 'proxy', model: 'mock-large' });
    const answer = db.answer.bind(db);
@@ -97,8 +97,9 @@ it.each(['composer', 'panel'] as const)('browses models from the %s while settin
  const choice = () => [...host.querySelectorAll<HTMLButtonElement>('.model-picker-list button')].find(button => button.textContent === 'proxy / mock-small');
  const trigger = () => entry === 'composer' ? chip() : host.querySelector<HTMLButtonElement>('[data-setting-id="thread.model"] button')!;
  try {
-  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); await settle(r.t,r.db); });
-  expect(chip().textContent).toContain('mock-large');
+  const initial = domPublication(host, () => chip()?.textContent.includes('mock-large') === true && !!trigger());
+  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); });
+  await initial.promise;
   expect(trigger()).not.toBeNull();
   holdDetails = true;
   const refresh = r.t.request('thread.get', () => true);
@@ -107,14 +108,27 @@ it.each(['composer', 'panel'] as const)('browses models from the %s while settin
   const listed = domPublication(host, () => choice() !== undefined);
   await act(async () => { trigger().click(); });
   await listed.promise;
-  await act(async () => { choice()!.click(); });
-  expect(r.t.calls('thread.set')).toHaveLength(0);
+  const blocked = choice()!;
+  expect(blocked.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent).toBe(r.model.t.value('model.submitSettingsPending'));
+  await act(async () => { blocked.click(); });
   expect(chip().textContent).toContain('mock-large');
-  expect(trigger()).not.toBeNull();
   holdDetails = false;
-  await act(async () => { r.t.ok(pending.id, r.db.details.lead!); await settle(r.t,r.db); });
-  expect(r.t.calls('thread.set')).toHaveLength(0);
+  r.db.details.lead = { ...r.db.details.lead!, model: 'mock-refreshed' };
+  const refreshed = domPublication(host, () => chip()?.textContent.includes('mock-refreshed') === true && choice()?.getAttribute('aria-disabled') !== 'true');
+  await act(async () => { r.t.ok(pending.id, r.db.details.lead!); });
+  await refreshed.promise;
+  expect(r.db.details.lead!.model).toBe('mock-refreshed');
+  const changed = domPublication(host, () => chip()?.textContent.includes('mock-small') === true);
+  const submit = r.t.request('thread.set', () => true);
   await act(async () => { choice()!.click(); });
-  expect(r.t.calls('thread.set').map(call => call.args)).toEqual([{ thread_id:'lead', connection:'proxy', model:'mock-small' }]);
+  const saving = await submit;
+  expect(saving.args).toMatchObject({ thread_id: 'lead', model: 'mock-small' });
+  r.db.details.lead = { ...r.db.details.lead!, model: 'mock-small' };
+  await act(async () => {
+   r.t.ok(saving.id, r.db.details.lead!);
+   r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false });
+  });
+  await changed.promise;
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });

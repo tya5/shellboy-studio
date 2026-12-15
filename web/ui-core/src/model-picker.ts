@@ -132,11 +132,15 @@ export class ModelPicker {
     const configStatus = config?.status ?? "unavailable";
     return { owner, qualified: configStatus === "ready", configStatus, definitions, kinds };
   });
+  private readonly settings = computed(() => this.currentSettings());
+  private readonly submitBlocked = computed(() => this.state.value.view.saving ? "activity.actionPending" as const
+    : !this.data.capabilities.value.includes("thread.settings") ? "thread.readOnly" as const
+    : this.session.value && !this.settings.value ? "model.submitSettingsPending" as const : undefined);
   readonly view = computed(() => {
     const state = this.state.value, demand = this.demand.value;
     const catalogue = !demand.qualified ? state.view.catalogue : state.view.catalogue.filter(row =>
       state.listings?.get(row.connection)?.receipt.definition === demand.definitions.get(row.connection));
-    return { ...state.view, catalogue, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
+    return { ...state.view, catalogue, submitBlocked: this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
   });
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
@@ -155,7 +159,17 @@ export class ModelPicker {
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
-    this.stop = () => { stopList(); stopScope(); this.retireRequests(); };
+    const stopCheck = effect(() => {
+      const state = this.state.value, demand = this.demand.value;
+      if (!state.session || state.session === this.checkedSession || !demand.qualified) return;
+      const settings = this.settings.value;
+      if (!settings?.connection || demand.kinds.get(settings.connection) !== "agent") return;
+      const listed = state.listings?.get(settings.connection);
+      if (listed?.receipt.definition !== demand.definitions.get(settings.connection)
+        || !listed?.outcome || !("ids" in listed.outcome) || listed.outcome.ids.length) return;
+      untracked(() => this.checkSelectedAgent(state.session!, listed.receipt, settings));
+    });
+    this.stop = () => { stopList(); stopScope(); stopCheck(); this.retireRequests(); };
   }
   private scope() {
     const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();
@@ -195,47 +209,45 @@ export class ModelPicker {
     }
   }
   private async readModels(thread: string, receipt: ListReceipt, cancel: Cancel) {
-    const connection = receipt.connection;
-    const args = { thread_id: thread, connection };
-    let out = await this.data.operations.modelList(args, { cancel });
-    let refusal: CatalogueError | undefined;
-    const state = this.state.peek();
-    const session = state.session;
-    const owner = receipt.scope.owner;
-    const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-    const settings = this.currentSettings();
-    const current = () => {
-      const demand = this.demand.peek();
-      return settings?.connection === connection && settings.isCurrent() && !cancel.cancelled && sameScope(receipt.scope, this.scope()) === true
-        && this.state.peek().listings?.get(connection)?.receipt === receipt
-        && demand.qualified && demand.kinds.get(connection) === "agent"
-        && demand.definitions.get(connection) === receipt.definition;
-    };
-    if (out.ok && out.value.connection === connection && out.value.models.length === 0
-      && session && this.checkedSession !== session && instance && current()) {
-      this.checkedSession = session;
-      const check = await this.data.operations.agentConnectionTest(connection, {
-        selectedInstance: instance, canSend: current, onSent() {},
-      });
-      if (current()) {
-        if (!check.ok) refusal = `${connection}: ${check.error.message}`;
-        else if (!check.value.launchable) refusal = { connection, reason: "agentConnection.checkUnavailable" };
-        else if (!check.value.protocolSupported) refusal = { connection, reason: "agentConnection.unsupportedProtocol" };
-        else {
-          const reread = await this.data.operations.modelList(args, { cancel, selectedInstance: instance });
-          if (current()) out = reread;
-        }
-      }
-    }
+    const out = await this.data.operations.modelList({ thread_id: thread, connection: receipt.connection }, { cancel });
     this.requests.delete(receipt);
-    if (cancel.cancelled) return;
-    const outcome = refusal ? { error: refusal } : !out.ok ? { error: `${connection}: ${out.error.message}` }
+    if (!cancel.cancelled) this.publishListing(receipt, out);
+  }
+  private publishListing(receipt: ListReceipt, out: Awaited<ReturnType<Operations["modelList"]>>) {
+    const { connection } = receipt;
+    const outcome = !out.ok ? { error: `${connection}: ${out.error.message}` }
       : out.value.connection !== connection ? { error: `${connection}: invalid model catalog identity` }
       : { ids: out.value.models };
     this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
   }
+  private async checkSelectedAgent(session: Receipt, receipt: ListReceipt, settings: NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>) {
+    const { connection, scope } = receipt;
+    const instance = scope.owner.state === "connected" ? scope.owner.info.instance_id : undefined;
+    const cancel = new Cancel();
+    const current = () => {
+      const demand = this.demand.peek(), state = this.state.peek();
+      return !cancel.cancelled && settings.isCurrent() && sameScope(scope, this.scope()) === true && state.session === session
+        && state.listings?.get(connection)?.receipt === receipt && demand.qualified && demand.kinds.get(connection) === "agent"
+        && demand.definitions.get(connection) === receipt.definition;
+    };
+    if (!instance || !current()) return;
+    this.checkedSession = session;
+    this.requests.set(receipt, cancel);
+    try {
+      const check = await this.data.operations.agentConnectionTest(connection, { selectedInstance: instance, canSend: current, onSent() {} });
+      if (!current()) return;
+      const refusal: CatalogueError | undefined = !check.ok ? `${connection}: ${check.error.message}`
+        : !check.value.launchable ? { connection, reason: "agentConnection.checkUnavailable" }
+        : !check.value.protocolSupported ? { connection, reason: "agentConnection.unsupportedProtocol" } : undefined;
+      if (refusal) this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome: { error: refusal } });
+      else {
+        const out = await this.data.operations.modelList({ thread_id: scope.handle.threadId, connection }, { cancel, selectedInstance: instance });
+        if (current()) this.publishListing(receipt, out);
+      }
+    } finally { this.requests.delete(receipt); }
+  }
   private currentSettings() {
-    const handle = this.inputs.handle.peek();
+    const handle = this.inputs.handle.value;
     const receipt = handle?.captureSavedSettings();
     return receipt && receipt.threadId === handle?.threadId && receipt.isCurrent() ? receipt : undefined;
   }

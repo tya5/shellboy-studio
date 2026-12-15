@@ -13,9 +13,8 @@ type Details = ConnectionModel & { effort?: string | null };
 export function ModelPicker({ model, details, onThreadSettings }: { model: AppModel; details: Details; onThreadSettings: () => void }) {
   const t = model.t.value;
   const picker = model.modelPicker.value;
-  const canEdit = model.data.capabilities.value.includes("thread.settings");
-  const disabled = picker.saving || !canEdit;
-  const disabledReason = t(picker.saving ? "activity.actionPending" : "thread.readOnly");
+  const disabled = picker.submitBlocked !== undefined;
+  const disabledReason = picker.submitBlocked ? t(picker.submitBlocked) : "";
   return <ModelPickerView t={t} picker={picker} details={details} disabled={disabled} disabledReason={disabledReason}
     onToggle={() => picker.open ? model.closeModelPicker() : model.openModelPicker()} onClose={() => model.closeModelPicker()}
     onSelect={choice => void model.selectPickerModel(choice)} onCommitId={(id, connection) => void model.commitPickerModelId(id, connection)}
@@ -49,7 +48,7 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
     controlled={{ open: picker.open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: t("model.change"), focusSearch: true }}>
       <p class="caption muted">{t("model.note")}</p>
       {picker.configStatus === "unavailable" && <Notice tone="bad">{configReason}</Notice>}
-      <ConnectionModelList choices={choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} emptyLabel={picker.configStatus === "pending" || (picker.qualified && picker.loading) ? t("common.loading") : t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} disabled={locked} filterOnly={!disabled && !picker.qualified} disabledReason={lockReason} onSelect={onSelect}
+      <ConnectionModelList choices={choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} emptyLabel={picker.configStatus === "pending" || (picker.qualified && picker.loading) ? t("common.loading") : t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} disabled={locked} filterOnly={!disabled || picker.qualified} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }} />
       {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
       {takesEffort && <EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} />}
