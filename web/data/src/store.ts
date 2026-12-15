@@ -90,8 +90,6 @@ export interface ThreadDetailObservation {
 export interface SavedSettingsAction {
   readonly threadId: string;
   readonly connection?: string | null;
-  readonly model?: string | null;
-  readonly effort?: string | null;
   isCurrent(): boolean;
 }
 
@@ -934,7 +932,7 @@ export class ShellboyData {
       const { savedSettings: saved, savedSettingsCurrent } = e.observation.value;
       if (!savedSettingsCurrent) return undefined;
       if (!saved) return undefined;
-      const { detail_revision: revision, connection, model, effort } = saved.source;
+      const { detail_revision: revision, connection } = saved.source;
       const qualified = saved.token;
       const isCurrent = () => {
         const state = e.observation.peek();
@@ -942,16 +940,16 @@ export class ShellboyData {
           && state.savedSettings?.token === qualified && state.detail.value?.detail_revision === revision
           && this.savedSettingsRevision(threadId) === revision;
       };
-      return isCurrent() ? { threadId, connection, model, effort, isCurrent } : undefined;
+      return isCurrent() ? { threadId, connection, isCurrent } : undefined;
     };
     const handle: ThreadHandle = {
       context,
       get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
       captureSavedSettings,
       settleSavedSettings: async () => {
-        const current = captureSavedSettings();
-        if (current || !readable()) return current;
-        await this.refresher.join(`thread:${threadId}`);
+        const pending = readable() && this.refresher.inFlight(`thread:${threadId}`);
+        if (!pending) return;
+        await pending;
         return captureSavedSettings();
       },
       captureDetail: () => {

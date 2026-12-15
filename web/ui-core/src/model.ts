@@ -207,7 +207,7 @@ export class AppModel {
   closeModelPicker(): void { this.picker.close(); }
   selectPickerModel(choice: { connection: string; model: string }): Promise<void> { return this.picker.write({ kind: "catalog", choice }); }
   commitPickerModelId(id: string, filteredConnection?: string): Promise<void> {
-    return this.picker.write({ kind: "typed", id, connection: filteredConnection ?? this.handle.peek()?.savedSettings.peek()?.connection });
+    return this.picker.write({ kind: "typed", id, connection: filteredConnection });
   }
   selectPickerEffort(effort: string): Promise<void> { return this.picker.write({ kind: "effort", effort }); }
   readonly coreActivityThread = signal<string>();
