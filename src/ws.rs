@@ -1892,10 +1892,10 @@ mod tests {
     }
 
     #[test]
-    fn page_scoped_branch_mark_ids_reach_core_as_a_read() {
+    fn page_scoped_branch_mark_spans_reach_core_as_a_read() {
         let command = build_command(
             "thread.branches",
-            Some(json!({"thread_id":"t","node_ids":["n2","n1"]})),
+            Some(json!({"thread_id":"t","revision":7,"spans":[{"first_ordinal":100,"last_ordinal":353},{"first_ordinal":354,"last_ordinal":354}]})),
         )
         .unwrap();
         assert_eq!(access(&command), Access::Read);
@@ -1903,7 +1903,11 @@ mod tests {
             panic!("expected thread.branches");
         };
         assert_eq!(args.thread_id.as_deref(), Some("t"));
-        assert_eq!(args.node_ids, Some(vec!["n2".into(), "n1".into()]));
+        assert_eq!(args.revision, Some(7));
+        let spans = args.spans.expect("viewport spans");
+        assert_eq!(spans.len(), 2);
+        assert_eq!((spans[0].first_ordinal, spans[0].last_ordinal), (100, 353));
+        assert_eq!((spans[1].first_ordinal, spans[1].last_ordinal), (354, 354));
         assert_eq!(args.cursor, None);
     }
 
