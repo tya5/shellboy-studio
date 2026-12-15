@@ -4,7 +4,7 @@ import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { launchChrome } from './chrome.mjs';
+import { launchChrome } from '../../tools/chrome-pipe.mjs';
 const require = createRequire(resolve('web/package.json'));
 const { build, preview } = await import(pathToFileURL(require.resolve('vite')));
 const temp = await mkdtemp(join(tmpdir(),'studio-507-'));
@@ -12,12 +12,21 @@ if(process.argv.length!==3) throw Error('Pass a new evidence directory outside t
 const out=resolve(process.argv[2]);
 if(out===process.cwd() || out.startsWith(process.cwd()+sep)) throw Error('Keep captures outside Git');
 await mkdir(out);
+const deadline=AbortSignal.timeout(180000);
 let server,browser,onload;
+function pageLoad(){
+ return new Promise((done,reject)=>{
+  deadline.throwIfAborted();
+  const abort=()=>{onload=undefined;reject(deadline.reason);};
+  deadline.addEventListener('abort',abort,{once:true});
+  onload=()=>{onload=undefined;deadline.removeEventListener('abort',abort);done();};
+ });
+}
 try {
  const options={outDir:join(temp,'dist'),rolldownOptions:{input:'looks/507-mock-v2/index.html'}};
  await build({configFile:false,oxc:{jsx:{runtime:'automatic',importSource:'preact'}},build:options,logLevel:'warn'});
  server=await preview({configFile:false,build:options,preview:{host:'127.0.0.1',port:0}});
- browser=launchChrome('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{if(e.method==='Page.loadEventFired')onload?.(); if(e.method==='Runtime.exceptionThrown')console.error(JSON.stringify(e.params));},AbortSignal.timeout(180000));
+ browser=launchChrome('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{if(e.method==='Page.loadEventFired')onload?.(); if(e.method==='Runtime.exceptionThrown')console.error(JSON.stringify(e.params));},deadline);
  const {sessionId}=await browser.attachStartupPage();
  const call=(method,params)=>browser.call(method,params,sessionId);
  await call('Page.enable'); await call('Runtime.enable');
@@ -61,11 +70,17 @@ try {
   for(const b of after.buttons){
    const old=enabled.buttons.find(e=>e.key===b.key);
    assert(old, b.key);
-   assert(b.box.every((v,i)=>Math.abs(v-old.box[i])<=.03),`button shifted: ${b.key}`);
+   assert(b.box.every((v,i)=>Math.abs(v-old.box[i])<=.03),`button shifted inside its owner: ${b.key}`);
+   b.viewportDelta=b.viewportBox.slice(0,2).map((v,i)=>v-old.viewportBox[i]);
+   b.ownerDelta=b.origin.map((v,i)=>v-old.origin[i]);
   }
   assert(after.notices.every(n=>n.fits && n.lines===1),JSON.stringify(after.notices));
   assert.equal(after.notices.flatMap(n=>n.actions).length,keys.length);
-  assert(after.focus.every(f=>f.focusedBefore&&f.focusedBlocked&&f.focusedRecovered&&f.reason));
+  for(const f of after.focus){
+   assert(f.focusedBefore&&f.focusedBlocked&&f.focusedRecovered&&f.reason,f.key);
+   assert.equal(f.busyBlocked,blocked.buttons.find(b=>b.key===f.key).busy,f.key);
+   assert.equal(f.busyRecovered,enabled.buttons.find(b=>b.key===f.key).busy,f.key);
+  }
   await capture('after-blocked');
   await writeFile(join(out,`${scene}-${width}.json`),JSON.stringify(data,null,2));console.log('CAPTURED',scene,width);
  }

@@ -60,13 +60,18 @@ const buttons=()=>[...document.querySelectorAll<HTMLButtonElement>('button.btn')
 function named(text:string, selector='button'){const target=[...document.querySelectorAll<HTMLElement>(selector)].find(e=>e.textContent?.trim()===text && e.getBoundingClientRect().width>0); if(!target)throw Error(`Missing ${text}; ${document.body.innerText}`);return target;}
 const key=(b:HTMLButtonElement)=>`${b.closest('[data-case]')?.getAttribute('data-case')??'dialog'}|${b.closest('[data-setting-id]')?.getAttribute('data-setting-id')??b.closest('.section-value-row')?.querySelector('dt')?.textContent??''}|${b.getAttribute('aria-label')??b.innerText.trim()}`;
 const surfaces=()=>[...document.querySelectorAll<HTMLElement>('[data-case]')];
+function owningSurface(button: HTMLButtonElement) {
+ const host=button.closest<HTMLElement>('[data-remote-list],[role="region"][aria-label="'+CSS.escape(t('setup.embed.step.on'))+'"]');
+ return host ?? button.closest<HTMLElement>('section[data-section]');
+}
 function measure(){
  return {
   buttons:buttons().map(b=>{
-   const host=b.closest('[data-case]');
+   const host=owningSurface(b) ?? b.closest('[data-case]');
    const box=b.getBoundingClientRect(), origin=host?.getBoundingClientRect();
-   return {key:key(b), blocked:b.getAttribute('aria-disabled')==='true',
+   return {key:key(b), blocked:b.getAttribute('aria-disabled')==='true', busy:b.getAttribute('aria-busy'),
     caption:b.parentElement?.matches('.btn-with-reason')?b.parentElement.querySelector('.caption')?.textContent:undefined,
+    viewportBox:[box.x,box.y,box.width,box.height], origin:[origin?.x??0,origin?.y??0],
     box:[box.x-(origin?.x??0),box.y-(origin?.y??0),box.width,box.height]};
   }),
   statuses:surfaces().flatMap(host=>[...host.querySelectorAll('[data-section-slot="status"]')]
@@ -80,12 +85,14 @@ const mockStyle=document.createElement('style');mockStyle.textContent=`
 .mock-blocked { opacity:.5; }
 `;
 document.head.append(mockStyle);
-const changed = new Map<HTMLButtonElement,string|null>();
+const changed = new Map<HTMLButtonElement,{description:string|null;busy:string|null}>();
 function clearNotice(){
- for(const [button, descriptions] of changed){
+ for(const [button, old] of changed){
   button.removeAttribute('aria-disabled');
-  if(descriptions===null) button.removeAttribute('aria-describedby');
-  else button.setAttribute('aria-describedby',descriptions);
+  if(old.description===null) button.removeAttribute('aria-describedby');
+  else button.setAttribute('aria-describedby',old.description);
+  if(old.busy===null) button.removeAttribute('aria-busy');
+  else button.setAttribute('aria-busy',old.busy);
   button.classList.remove('mock-blocked');
  }
  changed.clear();
@@ -108,13 +115,17 @@ function propose(facts:Facts, keys:string[]){
   notice.id=`mock-notice-${index}`;
   notice.className='mock-notice muted caption';
   notice.textContent=[...reasons][0]!;
-  host.append(notice);
+  const surface=owningSurface(targets[0]!);
+  if(!surface || targets.some(button=>owningSurface(button)!==surface)) throw Error(`No single production owner for ${name}`);
+  surface.append(notice);
   // Keep Section's distinct pending-read announcement, without inserting a row above the controls.
   const status=facts.statuses.find(s=>s.surface===name);
-  if(status) host.querySelector('.mock-announcement')!.textContent=status.text;
+  if(status) surface.querySelector('.mock-announcement')!.textContent=status.text;
   for(const button of targets){
    const old=button.getAttribute('aria-describedby');
-   changed.set(button,old);
+   changed.set(button,{description:old,busy:button.getAttribute('aria-busy')});
+   const busy=facts.buttons.find(f=>f.key===key(button))!.busy;
+   if(busy!==null) button.setAttribute('aria-busy',busy);
    button.setAttribute('aria-disabled','true');
    button.setAttribute('aria-describedby',[old,notice.id].filter(Boolean).join(' '));
    button.classList.add('mock-blocked');
@@ -123,8 +134,11 @@ function propose(facts:Facts, keys:string[]){
   range.selectNodeContents(notice);
   const bounds=notice.getBoundingClientRect();
   const lines=[...range.getClientRects()];
+  const surfaceBox=surface.getBoundingClientRect();
+  const style=getComputedStyle(surface);
+  const innerWidth=surfaceBox.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
   notices.push({surface:name,text:notice.textContent,width:bounds.width,lines:lines.length,
-   fits:bounds.width===host.getBoundingClientRect().width && lines.every(r=>r.left>=bounds.left && r.right<=bounds.right),
+   fits:Math.abs(bounds.width-innerWidth)<=.03 && lines.every(r=>r.left>=bounds.left && r.right<=bounds.right),
    announced:status?.text,actions:targets.map(key)});
  }
  return notices;
@@ -165,7 +179,8 @@ function observed<T>(read:()=>T|undefined):Promise<T>{
    const announcement=document.createElement('span');
    announcement.className='mock-announcement';
    announcement.setAttribute('role','status');
-   host.append(announcement);
+   const button=buttons().find(b=>b.closest('[data-case]')===host&&keys.includes(key(b)))!;
+   owningSurface(button)!.append(announcement);
   }
   const focus=keys.map(k=>{
    const button=buttons().find(b=>key(b)===k)!;
@@ -175,10 +190,11 @@ function observed<T>(read:()=>T|undefined):Promise<T>{
    const descriptions=(button.getAttribute('aria-describedby')??'').split(/\s+/).map(id=>document.getElementById(id));
    const reason=descriptions.find(el=>el?.classList.contains('mock-notice'))?.textContent;
    const focusedBlocked=document.activeElement===button;
+   const busyBlocked=button.getAttribute('aria-busy');
    clearNotice();
    const focusedRecovered=document.activeElement===button;
    button.blur();
-   return {key:k,focusedBefore,focusedBlocked,focusedRecovered,reason};
+   return {key:k,focusedBefore,focusedBlocked,focusedRecovered,reason,busyBlocked,busyRecovered:button.getAttribute('aria-busy')};
   });
   const notices=propose(facts,keys);
   return {...measure(),focus,notices};
