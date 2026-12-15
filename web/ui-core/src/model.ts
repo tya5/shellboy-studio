@@ -541,7 +541,7 @@ export class AppModel {
     this.details = computed(() => this.handle.value?.detail.value.value);
     this.work = computed(() => {
       const handle = this.handle.value;
-      return workRegions(handle?.work.value.value, this.shells.value, handle && this.acceptedSavedMessageIds(handle.context), handle?.workBodies.value);
+      return workRegions(handle?.work.value.value, this.shells.value, this.t.value("output.shellSummary"), handle && this.acceptedSavedMessageIds(handle.context), handle?.workBodies.value);
     });
     this.selectedRow = computed(() => {
       const id = this.selectedId.value;
