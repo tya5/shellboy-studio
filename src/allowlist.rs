@@ -101,6 +101,8 @@ pub fn access(command: &Command) -> Access {
         // The long-thread reader (#268): a positional window of the selected path. Read only.
         #[cfg(feature = "next-shellboy")]
         Command::HistoryWindow(..) => Access::Read,
+        // Studio has no pending-cohort reader until #466.
+        Command::HistoryPendingCohort(..) => Access::Denied,
         #[cfg(feature = "next-shellboy")]
         Command::ConfigSet(..) => Access::Mutation,
         // First-run connection setup (#269). One model-list GET, no state change on the owner.
