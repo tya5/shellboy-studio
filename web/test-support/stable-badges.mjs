@@ -198,8 +198,6 @@ try {
           const state = await evaluate(`otherSlots(${JSON.stringify(value)},${longStatus},${JSON.stringify(locale)})`);
           const largest = value === `${Number.MAX_SAFE_INTEGER}+`;
           for (const [component, expected] of Object.entries(baseline.boxes)) {
-            // The historical band's unbounded caption can exhaust all title room.
-            if (component === 'band' && largest) continue;
             assert.deepEqual(state.boxes[component], expected, `${name} ${component} ${value} (${longStatus}) moved sibling boxes`);
           }
           for (const [component, count] of Object.entries(state.badges)) {

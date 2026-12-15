@@ -46,7 +46,7 @@ const countText = (node: Element) => {
   const bounds = node.getBoundingClientRect();
   const style = getComputedStyle(node);
   const fits = text.left >= bounds.left && text.right <= bounds.right && node.scrollWidth <= node.clientWidth;
-  return { text: node.querySelector("[data-count-narrow]") ? (node as HTMLElement).innerText : node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
+  return { text: node.textContent, fits, ellipsis: style.textOverflow === "ellipsis" };
 };
 const t = translator("en");
 const noop = () => {};
@@ -236,7 +236,7 @@ Object.assign(window, {
     </main>, root);
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
-      band: ['.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
+      nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
@@ -253,7 +253,7 @@ Object.assign(window, {
     firstWord.setStart(threadTitle.firstChild!, 0);
     firstWord.setEnd(threadTitle.firstChild!, threadTitle.textContent!.indexOf(" "));
     const titleRoom = threadTitle.getBoundingClientRect().width - firstWord.getBoundingClientRect().width;
-    const threadCounts = Array.from(root.querySelectorAll<HTMLElement>('.children-chip [data-stable-value="count"][title]'), node => ({ text: [...node.querySelectorAll("[data-count-narrow], [data-count-wide]")].find(part => getComputedStyle(part).display !== "none")?.textContent ?? node.textContent, title: node.title }));
+    const threadCounts = Array.from(root.querySelectorAll<HTMLElement>('.children-chip [data-stable-value="count"][title]'), node => ({ text: node.textContent, title: node.title }));
     const bandLabel = root.querySelector('[data-case="band"] .tgroup-name')!;
     const bandCount = root.querySelector('[data-case="band"] .tgroup-count')!;
     const band = { width: root.querySelector('[data-case="band"]')!.getBoundingClientRect().width,
