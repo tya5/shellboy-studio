@@ -11,6 +11,12 @@ Shared Work member chrome for tools, reasoning, notifications and problems.
 
 History and Inspector Work bind the same `ExecutionLine`. It owns the leading kind icon, one-line title, localized status mark, right-aligned elapsed or completed duration, and a second line for the monospace command and the background placement glyph (foreground is accessible without a glyph). Timing and placement are optional accepted facts; omit them when unknown. Only shorten a command for display when its publisher has an owner-qualified absolute home path. Details keep the raw command. Do not use a working directory, browser setting, or unrelated picker result as home evidence.
 
+In Inspector Work, the accepted shell description is the title and a distinct
+command is the secondary caption. If there is no description, the command is
+the title and is not repeated. Keep the last accepted shell facts through a
+refresh. When neither fact has been accepted, use the existing shell summary;
+never use an execution ID as visible content. See [Studio #84](https://github.com/tya5/shellboy-studio/issues/84).
+
 - **History disclosure:** `HistoryWork` uses the line as the disclosure summary with the localized status word. Use it when an already-admitted History execution owns a detail body; keep disclosure state, output and focus return with the History binding.
 - **Inspector row:** Publish the typed `execution` List mark via Section. ListRow gives the whole line the available trigger width; the line owns the status mark and title tracks. The status mark leads with an accessible label and no visible word; the title uses body text. Time aligns at the end of line two beside the command and placement badge. The row itself opens details; if it has overflow, the trailing lane contains only that menu. The binding owns open and stop actions, not display formatting.
 

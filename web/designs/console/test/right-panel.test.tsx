@@ -1450,6 +1450,19 @@ describe('right panel purpose',()=>{
   }finally{f.model.dispose();f.data.stop();}
  });
 
+ it('never uses the execution ID as the Work title while shell metadata is pending', async()=>{
+  const f=await setup(undefined,{ownerResponds:call=>call.command!=='shell.list'});
+  const title=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] [data-row-title]')?.textContent;
+  const shellPage=()=>({filters:{thread_id:'lead'},items:[{...f.db.shells.lead![0],thread_id:'lead'}]});
+  try {
+   const initial=f.t.calls('shell.list').at(-1) ?? await f.t.request('shell.list',()=>true);
+   await observePublication(f.host,()=>title()!==undefined);
+   expect(title()).toBe(f.model.t.value('output.shellSummary'));
+   act(()=>f.t.ok(initial.id,shellPage()));
+   await observePublication(f.host,()=>title()==='Current verification');
+  }finally{f.model.dispose();f.data.stop();}
+ });
+
  it('puts the issued description before the command and falls back to command alone',async()=>{
   const f=await setup();
   try {
