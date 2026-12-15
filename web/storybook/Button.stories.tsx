@@ -1,0 +1,18 @@
+import type { Meta, StoryObj } from '@storybook/preact-vite';
+import { Button, IconButton } from '../designs/console/system/components/Button';
+import { Icon } from '../designs/console/system/components/Icon';
+
+const meta = { title: 'Console/Button', component: Button } satisfies Meta<typeof Button>;
+export default meta;
+type Story = StoryObj;
+
+export const PrimaryAndSecondary: Story = { render: () => <div class="band"><Button variant="primary">Save connection settings</Button><Button>Cancel</Button></div> };
+export const GhostPressed: Story = { render: () => <div class="band"><Button variant="ghost" aria-pressed>Wrap shell output</Button><Button variant="ghost" aria-pressed={false}>Show timestamps</Button></div> };
+export const ListContinuation: Story = { render: () => <div class="stack"><p>Two earlier shell executions are listed.</p><Button variant="list-action"><Icon role="work.command" size="small" />Show more executions</Button></div> };
+export const WarnAndStop: Story = { render: () => <div class="band"><Button variant="warn">Retry refused request</Button><Button variant="stop">Stop running command</Button></div> };
+export const StopConfirmation: Story = { render: () => <div class="band"><Button variant="stop-confirm">Stop this Core process</Button><Button>Cancel</Button></div> };
+export const Links: Story = { render: () => <div class="band"><Button variant="primary" href="#connection">Open connection guide</Button><Button panelLink>Inspect thread settings</Button></div> };
+export const PickerValue: Story = { render: () => <Button variant="picker-value" aria-haspopup="dialog" aria-expanded={false}>Local connection / a longer saved model identifier</Button> };
+export const Icons: Story = { render: () => <div class="band"><IconButton glyph="action.retry" label="Refresh catalogue" /><IconButton glyph="action.archive" label="Archive selected thread" compactIcon /></div> };
+export const Blocked: Story = { render: () => <div class="band"><Button variant="primary" reasonSlot disabled disabledReason="Wait for the owner to confirm the connection.">Save connection settings</Button><Button disabled>Cancel</Button><IconButton glyph="action.retry" label="Refresh catalogue" disabled disabledReason="The owner is still refreshing." /></div> };
+export const Busy: Story = { render: () => <div class="stack"><Button variant="primary" reasonSlot disabled>Save connection settings</Button><span role="status">Saving connection settings</span></div> };
