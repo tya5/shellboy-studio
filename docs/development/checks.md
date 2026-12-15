@@ -8,11 +8,30 @@ for readiness. Wait for observable DOM or owner state instead.
 Chores runs `gh workflow run Checks --ref BRANCH` for review rounds. This runs
 both Checks and exact-pair owner acceptance on Ubuntu only.
 
-For the integration batch, use `gh workflow run Checks --ref land/batch -f all_oses=true`.
-Verify the exact batch SHA and success of both jobs on each of the three OSes
-before moving `main`. A Linux review run is not batch qualification. A main push
-reuses a successful exact-SHA Checks run only if all six jobs actually passed;
-otherwise it runs all three OSes. A skip-only run is not reusable evidence.
+For the integration batch, dispatch exactly one Checks run on `land/batch`:
+
+```sh
+gh workflow run Checks --ref land/batch -f all_oses=true -f look_base="$batch_base"
+```
+
+`batch_base` is the exact main SHA used to assemble the batch. Before moving
+`main`, verify the run's head is the exact batch tip, and require Checks and
+exact-pair owner acceptance on all three OSes. A Linux review run is not batch
+qualification. A main push reuses a successful exact-SHA Checks run only if all
+six jobs actually passed; otherwise it runs all three OSes. A skip-only run is
+not reusable evidence.
+
+Also require the Storybook visual job to succeed on that exact batch or be
+fully covered by the landing owner's `look_ok` records. The job itself always
+fails for changed pixels, dimensions, or added or removed story captures;
+geometry is diagnostic only. For a visual failure, the landing owner verifies
+the artifact's `before` and `after` against the exact base and batch tip and
+matches every `blockingCaptureIds` entry to a `look_ok` record for a task SHA in
+that batch. Each record holds the repository, Issue, exact task SHA, capture
+IDs, and `user_ok` or reasoned same-look provenance. A different SHA (including
+a rebase) or capture ID needs its own decision. Checkout, build, capture,
+artifact, or other job errors are not approvable visual failures. Do not
+redispatch the batch to apply a decision.
 
 ## Exact-pair owner binary cache (#119)
 
