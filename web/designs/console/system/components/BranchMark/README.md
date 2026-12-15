@@ -5,7 +5,7 @@
 - **Why:** The inline mark keeps the branch's actual context; the quiet branch/rewind link stays visible on phones.
 - **Source:** [Studio Branches design](../../../../../../docs/design/branches-threads.md#branches-what-is-real)
 
-Sits on a conversation row where one or more branches leave the path, and links to that point in Branches. Show it only when the page-scoped `thread.branches` read reports a point for the accepted History cut, using the owner’s exact count for either a fork or direct children; never infer it or read a whole family from Conversation. A row may represent rowless anchors that follow it. The visible-row read sends the represented ordinal span and the accepted History revision. Sum the owner-reported counts within the span and link to its last divergence, not the preceding row. A stale reply does not paint a mark.
+Sits on a conversation row where one or more branches leave the path, and links to that point in Branches. Show it only when the page-scoped `thread.branches` read reports a point for the accepted History cut, using the owner’s exact count for either a fork or direct children; never infer it or read a whole family from Conversation. A row may represent rowless anchors that follow it. The viewport read sends one inclusive ordinal range and the accepted History revision. Work headings and other rows that do not draw a mark are not paint owners. Sum the owner-reported counts assigned to each paint owner and link to the last divergence by ordinal, not to the node of the row carrying the mark. A stale reply does not paint a mark.
 
 Beside it, a quiet `Branch or rewind from here` link appears on hover or focus on a wide frame; at phone width Branch or Rewind instead lives in the shared message row menu.
 

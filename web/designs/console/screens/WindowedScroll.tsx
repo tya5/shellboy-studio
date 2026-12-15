@@ -1,5 +1,5 @@
-import { historySpanDemand } from "./historyViewportSpans";
-import type { HistorySpanDemand } from "../../../ui-core/src/history-branch-marks";
+import { historyViewportRange } from "./historyViewportRange";
+import type { HistoryViewportRange } from "../../../ui-core/src/history-branch-marks";
 import { useShellExtent } from "../system/shell-extent";
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
 import { batch } from "@preact/signals-core";
@@ -64,7 +64,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistorySpans, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistorySpans?: (snapshot: WindowAcceptedSnapshot, demand: HistorySpanDemand | undefined) => void }) {
+export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = win;
   const t = model.t.value;
@@ -121,7 +121,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     const ordinal = index === undefined ? undefined : current?.ordinals[index];
     win.view(top, box.clientHeight, following, previousFollowing === undefined ? undefined : { ordinal, totalHeight: plan?.extent ?? Math.max(0, box.scrollHeight - start), range: accepted?.range, previousFollowing });
     setFallback(fallbackProbe.current?.getBoundingClientRect().height ?? 0);
-    if ((onVisibleNodes || onVisibleHistorySpans) && accepted && win.acceptedView.isCurrent(accepted)) {
+    if ((onVisibleNodes || onVisibleHistoryRange) && accepted && win.acceptedView.isCurrent(accepted)) {
       const measured = current && plan?.cut === current.cut ? plan.visibleMeasuredKeys.filter(key => byKey.current.has(key)) : [];
       if (onVisibleNodes) {
         const ids = current ? measured.flatMap(key => {
@@ -130,9 +130,8 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
         }) : [];
         onVisibleNodes(accepted, ids);
       }
-      if (onVisibleHistorySpans) onVisibleHistorySpans(accepted, current && accepted.range ? historySpanDemand(accepted.revision, {
-        keys: current.cut.keys, starts: current.historySpanStarts, firstOrdinal: accepted.range.first, lastOrdinal: accepted.range.last,
-      }, measured) : undefined);
+      if (onVisibleHistoryRange) onVisibleHistoryRange(accepted, current && accepted.range ? historyViewportRange(accepted.revision, accepted.range,
+        current.branchBoundaries, measured.map(key => current.historyStarts[current.cut.keys.indexOf(key)])) : undefined);
     }
   };
   const readingIndex = useMemo(() => ({

@@ -155,7 +155,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
 }) {
   const { entries, workGroups, sequence } = displayPlan;
   const { planByKey, planItems } = useMemo(() => acceptedHistoryItems(entries), [entries]);
-  const ordinalByNode = useMemo(() => new Map(nodes?.flatMap(row => row.node_id && row.selection?.ordinal !== undefined ? [[row.node_id, row.selection.ordinal] as const] : [])), [nodes]);
+  const savedById = useMemo(() => new Map(nodes.flatMap(row => row.node_id ? [[row.node_id, row] as const] : [])), [nodes]);
   const t = model.t.value;
   const shells = model.shells.value;
   const savedSteps = useMemo(() => collectExecutionSteps(nodes ?? [], shells), [nodes, shells]);
@@ -233,7 +233,13 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     if(bundle.detailPolicy!=="none"&&bundle.detailPolicy!=="unavailable")return null;
     return <HistoryWork display={display} anchorKey={item.key} detailPolicy={bundle.detailPolicy}/>;
   };
-  return <ConversationItems items={planItems} ordinalByNode={ordinalByNode} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups}
+  const markOwner = (item: ConversationItem, node = savedById.get(item.source.nodeId ?? "")) => {
+    if (!node || item.placedReply?.user || planByKey.get(item.key)?.membership === "content-unavailable"
+      || !["text", "user", "summary"].includes(item.source.kind)) return false;
+    return !allProseNode(node) || model.bodyState(node.node_id!)?.text === undefined
+      || item.source.itemIdentity === node.items?.find(part => part.kind === "text")?.item_identity;
+  };
+  return <ConversationItems items={planItems} savedById={savedById} groupOpen={groupOpen} sequence={sequence} workGroups={workGroups} paintsBranchMark={markOwner}
     isItemAbsent={item => {
       const planned = planByKey.get(item.key);
       return planned?.membership === "empty-saved";
@@ -244,9 +250,9 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       const displayEntry = presentation?.entry;
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
       if (item.placedReply?.user) return <div class="caption muted">{t("work.textUnavailable")}</div>;
-      const sharedNode = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
+      const sharedNode = savedById.get(item.source.nodeId ?? "");
       if (item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") {
-        const node = item.source.nodeId ? nodes?.find(node => node.node_id === item.source.nodeId) : undefined;
+        const node = sharedNode;
         if(presentation?.membership === "content-unavailable" && node)return <BodyReadMessage model={model} node={node} displayText={displayText} />;
         if (!node && "domain" in item.source) {
           const source = item.source;
@@ -270,7 +276,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
           ? node.items?.length === 1 && displayEntry?.body.kind === "typed-canonical" ? "inline" : "read"
           : undefined;
         const body = nodeAuthoritative ? model.bodyState(node.node_id!) : undefined;
-        if (nodeAuthoritative && body?.text !== undefined && !primaryProse) return null;
+        if (!markOwner(item, node)) return null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
         return <><ProjectedMessage model={model} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
@@ -1556,7 +1562,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings, reve
     kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
       onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
-      onVisibleHistorySpans={(snapshot, demand) => win.setVisibleBranchSpans(snapshot, demand)} /></>,
+      onVisibleHistoryRange={(snapshot, demand) => win.setVisibleBranchRange(snapshot, demand)} /></>,
   }} />;
 }
 

@@ -1723,13 +1723,20 @@ describe("Branches", () => {
     });
     expect(text(el.querySelector(".lanes-actions")!)).toContain("Made the new branch Forked.");
   });
-  it("shows a rowless divergence on its preceding visible message and clears it on the owner hint", async () => {
+  it("paints collapsed Work and rowless-tail divergences on their preceding messages", async () => {
     const callbacks: ResizeObserverCallback[] = [];
     vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} unobserve() {} disconnect() {} });
     const clock = animationClock();
     const { model, t, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
-      // Seed the branch point before the first accepted positional snapshot is read.
-      db.history.lead = [{ node_id: "n100", kind: "assistant_response", excerpt: "Here it splits", items: [{ item_identity: "split-text", kind: "text", text: "Here it splits", text_complete: true }], execution_count: 0, provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }, { node_id: "n101", kind: "model_context", items: [], selection: { ordinal: 1 } }];
+      const saved = db.history.lead!.slice(4, 6) as import("../../../data/src/protocol").HistoryItem[];
+      const message = (node_id: string, body: string): import("../../../data/src/protocol").HistoryItem => ({
+        node_id, kind: "assistant_response", excerpt: body, execution_count: 0,
+        items: [{ item_identity: node_id, kind: "text", text: body, text_complete: true }],
+        provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } },
+      });
+      db.history.lead = [message("n100", "Before the tools"), ...saved.map((row, index) => ({ ...row, node_id: `n${101 + index}`,
+        executions: row.executions?.map(execution => ({ ...execution, exit_code: 0 })),
+      })), message("n103", "After the tools"), { node_id: "n104", kind: "model_context", items: [] }];
     } });
     try {
       respondAsOwner(t, db, call => call.command !== "thread.branches");
@@ -1741,35 +1748,52 @@ describe("Branches", () => {
       const page = nextPage();
       const el = draw(model, {}, undefined, clock.scheduler);
       const scrollport = el.querySelector<HTMLElement>(".scroll")!;
-      const row = el.querySelector<HTMLElement>("[data-viewport-key]")!;
       Object.defineProperty(scrollport, "clientHeight", { value: 600 });
-      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 36));
-      const link = () => el.querySelector('a[href="#/branches/lead/n101"]');
-      const published = domPublication(el, () => !!link());
-      await act(async () => {
-        for (const callback of callbacks) callback([{ target: row, contentRect: row.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], {} as ResizeObserver);
-        clock.deliver();
-        const request = await page;
-        const spans = [{ first_ordinal: 0, last_ordinal: 1 }];
-        expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans });
-        t.okRaw(request.id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...spans[0], marks: [
-          { node_id: "n100", role: "child", alternatives_count: 1 },
-          { node_id: "n101", role: "fork", alternatives_count: 2 },
-        ] }] });
-      });
-      await published.promise;
-      expect(row.textContent).toContain("Here it splits");
-      expect(link()?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 3 }));
-      // #690 names the surviving child, even when its selection revision is unchanged.
+      const work = el.querySelector<HTMLDetailsElement>("[data-work-group]")!;
+      expect(work.open).toBe(false);
+      const slots = [...scrollport.querySelectorAll<HTMLElement>("[data-viewport-key]")];
+      const message = (id: string) => scrollport.querySelector(`[data-node="${id}"]`);
+      expect(message("n100")?.textContent).toContain("Before the tools");
+      expect(message("n103")?.textContent).toContain("After the tools");
+      const mark = (row: string, anchor: string) => message(row)?.querySelector(`a[href="#/branches/lead/${anchor}"]`);
+      const published = domPublication(el, () => !!mark("n100", "n102") && !!mark("n103", "n104"));
+      const span = { first_ordinal: 0, last_ordinal: 4 };
+      const reply = (id: number, before: boolean) => t.okRaw(id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...span, marks: [
+        ...(before ? [{ node_id: "n100", role: "child", alternatives_count: 1 },
+          { node_id: "n102", role: "fork", alternatives_count: 2 }] : []),
+        { node_id: "n103", role: "child", alternatives_count: 1 },
+        { node_id: "n104", role: "child", alternatives_count: 1 },
+      ] }] });
+      try {
+        await act(async () => {
+          for (const [index, target] of slots.entries()) vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 36, 600, 36));
+          for (const callback of callbacks) callback(slots.map(target => ({ target, contentRect: target.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] })), {} as ResizeObserver);
+          clock.deliver();
+          const request = await page;
+          expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans: [span] });
+          reply(request.id, true);
+        });
+        await published.promise;
+      } finally { published.dispose(); }
+      expect(mark("n100", "n102")?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 3 }));
+      expect(mark("n103", "n104")?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 2 }));
+      expect(work.querySelector('a[href^="#/branches/"]')).toBeNull();
+      // #690 names the surviving child even when its selection revision is unchanged.
       const revisedPage = nextPage();
       await act(async () => { t.push({ t: "changed", thread_ids: ["deleted-parent", "lead"], config_changed: false, list: true }); });
-      const revised = await revisedPage;
-      expect(link()).not.toBeNull();
-      const removed = domPublication(el, () => !link());
-      await act(async () => t.okRaw(revised.id, { thread_id: "lead", revision: 1, status: "current",
-        spans: [{ first_ordinal: 0, last_ordinal: 1, marks: [] }] }));
-      await removed.promise;
-      expect(el.textContent).toContain("Here it splits");
+      const superseded = await revisedPage;
+      // The owner refresh republishes History; answer the read for the remeasured cut.
+      const remeasuredPage = nextPage();
+      await act(async () => clock.deliver());
+      const revised = await remeasuredPage;
+      expect(revised.id).not.toBe(superseded.id);
+      expect(revised.args).toEqual({ thread_id: "lead", revision: 1, spans: [span] });
+      const removed = domPublication(el, () => mark("n100", "n102") == null && !!mark("n103", "n104"));
+      try {
+        await act(async () => reply(revised.id, false));
+        await removed.promise;
+        expect(message("n100")?.textContent).toContain("Before the tools");
+      } finally { removed.dispose(); }
     } finally { model.dispose(); data.stop(); }
   });
   it("speaks Japanese", async () => {

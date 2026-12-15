@@ -1,3 +1,4 @@
+import { historyBoundaries } from "./historyViewportRange";
 import { useContext, useLayoutEffect, useMemo } from "preact/hooks";
 import { conversationViewport } from "./conversationViewport";
 import type { ViewportCut } from "../../../ui-core/src/viewport-planner";
@@ -24,7 +25,7 @@ export interface WindowedWorkGroup {
   readonly headingRef?: RefCallback<HTMLElement>;
 }
 interface Props<Group extends WorkGroup> {
-  ordinalByNode?: ReadonlyMap<string, number>;
+  savedById?: ReadonlyMap<string, import("../../../data/src/protocol").HistoryItem>;
   sequence?: readonly ({ kind: "conversation"; itemKey: string } | { kind: "work"; groupKey: string })[];
   workGroups?: readonly Group[];
   renderWorkGroup?: (group: Group, children: ComponentChildren, window?: WindowedWorkGroup) => ComponentChildren;
@@ -36,6 +37,7 @@ interface Props<Group extends WorkGroup> {
   renderBefore?: (item: ConversationItem) => ComponentChildren;
   trailing?: ComponentChildren;
   localRegion?: { readonly kind: "unqualified"; readonly tailRows: readonly PositionedOwnSendRow[]; readonly renderRow: (row: PendingOwnMessage | Extract<PositionedOwnSendRow, { kind: "live" }>) => ComponentChildren };
+  paintsBranchMark?: (item: ConversationItem) => boolean;
   isItemAbsent?: (item: ConversationItem) => boolean;
   isItemHidden?: (item: ConversationItem) => boolean;
   renderHeading?: (summary: ConversationToolSummary) => ComponentChildren;
@@ -48,7 +50,7 @@ function localKey(tail: PositionedOwnSendRow): string {
 }
 
 /** Projection owns classification and membership; presentation only follows its sequence. */
-export function ConversationItems<Group extends WorkGroup>({ items, toolSummaries = [], renderItem, renderHeading, renderBefore, trailing, isItemAbsent, isItemHidden, sequence, workGroups, renderWorkGroup,localRegion, ordinalByNode, groupOpen }: Props<Group>) {
+export function ConversationItems<Group extends WorkGroup>({ items, toolSummaries = [], renderItem, renderHeading, renderBefore, trailing, paintsBranchMark, isItemAbsent, isItemHidden, sequence, workGroups, renderWorkGroup,localRegion, savedById, groupOpen }: Props<Group>) {
   const normalizedSequence = sequence ?? (localRegion ? items.map(item => ({ kind: "conversation" as const, itemKey: item.key })) : undefined);
   const normalizedGroups = workGroups ?? [];
   const normalizedRenderWorkGroup = renderWorkGroup ?? ((_group: Group, children: ComponentChildren) => children);
@@ -135,7 +137,7 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
     }
     return result;
   }, [indexed, normalizedSequence, grouped, groupOpen, localByPosition, standalone, isItemAbsent]);
-  const acceptedCount = Math.max(items.length, ordinalByNode?.size ?? 0);
+  const acceptedCount = Math.max(items.length, savedById?.size ?? 0);
   const cut = useMemo<ViewportCut | undefined>(() => !viewport || !indexed ? undefined : ({
     keys: slots.map(slot => slot.key), scope: viewport.scope, measurementContext: viewport.measurementContext ?? viewport.scope,
     estimate: viewport.fallback, windowed: acceptedCount > 8,
@@ -143,13 +145,15 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
   const anchor = cut?.windowed ? viewport?.anchor?.() : undefined;
   const plan = cut && viewport?.planner.project(cut, anchor);
   const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : (slot.item?.placedReply?.nodeId ?? slot.item?.source.nodeId)), [slots]);
-  const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
-  const historySpanStarts = useMemo(() => slots.map((slot, index) => {
-    // An expanded Work heading is chrome; a collapsed heading represents its saved members.
+  const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? savedById?.get(slot.item?.source.nodeId ?? "")?.selection?.ordinal), [slots, savedById]);
+  const historyStarts = useMemo(() => slots.map((slot, index) => {
     if (!slot.heading) return slot.item?.source.nodeId === undefined ? undefined : ordinals[index];
     if (slot.group && groupOpen?.get(slot.group.key)) return undefined;
-    return ordinalByNode?.get(slot.item?.source.nodeId ?? "");
-  }), [slots, ordinals, groupOpen, ordinalByNode]);
+    return savedById?.get(slot.item?.source.nodeId ?? "")?.selection?.ordinal;
+  }), [slots, ordinals, groupOpen, savedById]);
+  const branchBoundaries = useMemo(() => historyBoundaries(slots.map((slot, index) => ({
+    key: slot.key, ordinal: historyStarts[index], paintsMark: !slot.heading && slot.item !== undefined && paintsBranchMark?.(slot.item) === true,
+  }))), [slots, historyStarts, paintsBranchMark]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
@@ -161,7 +165,7 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
     // A keyed DOM move can blur its control in a browser. Never override real focus elsewhere.
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     if (!cut || !viewport) return;
-    viewport.commit({ cut, anchor, ordinals, nodeIds, historySpanStarts, spacers });
+    viewport.commit({ cut, anchor, ordinals, nodeIds, historyStarts, branchBoundaries, spacers });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {

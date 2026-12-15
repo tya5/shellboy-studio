@@ -5,7 +5,8 @@ export interface MountedViewport {
   readonly cut: ViewportCut;
   readonly anchor: ViewportAnchor | undefined;
   readonly nodeIds: readonly (string | undefined)[];
-  readonly historySpanStarts: readonly (number | undefined)[];
+  readonly branchBoundaries: readonly (readonly [number, string | undefined])[];
+  readonly historyStarts: readonly (number | undefined)[];
   readonly ordinals: readonly (number | undefined)[];
   readonly spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
 }
