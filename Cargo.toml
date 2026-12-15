@@ -42,7 +42,7 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main with #654 (IPC 119).
+# Core main with #697 (IPC 123).
 shellboy = { git = "https://github.com/tya5/shellboy", rev = "6baa5028f87ec0ba48e5f452316c24e813c0c057" }
 shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "6baa5028f87ec0ba48e5f452316c24e813c0c057" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
