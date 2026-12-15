@@ -7,7 +7,7 @@ import { expect, it, vi } from "vitest";
 import { ConfigEditor } from "../src/config";
 import { AppRequests } from "../src/app-request";
 import { translator } from "../src/i18n";
-import { closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
+import { classifyDiscoveryDispatch, closedPicker, ModelPicker, transitionModelPicker as picker, type PickerScope } from "../src/model-picker";
 import { transitionPairing as pair } from "../src/pairing";
 import { type ThreadUsageRead, initialThreadAnalytics, observeThreadAnalytics, transitionThreadAnalytics } from "../src/thread-analytics";
 import { RightPanel, transitionPanel } from "../src/right-panel";
@@ -63,6 +63,15 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
     .toMatchObject({ changes: { effort: "high" } });
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "catalog", choice: { connection: "provider", model: "" } } }).write)
     .toMatchObject({ changes: { connection: "provider", model: "" } });
+});
+
+it("decodes owner replies but not local pre-send discovery cancellation", () => {
+  const cancelled = { ok: false, error: { kind: "cancelled", message: "Cancelled" } } as const;
+  const decode = vi.fn(() => ({ error: "Refused" }));
+  expect(classifyDiscoveryDispatch(false, cancelled, decode)).toBe("unsent");
+  expect(decode).not.toHaveBeenCalled();
+  expect(classifyDiscoveryDispatch(true, cancelled, decode)).toEqual({ error: "Refused" });
+  expect(classifyDiscoveryDispatch(false, { ok: false, error: { kind: "owner", code: "io_failed", message: "Refused" } }, decode)).toEqual({ error: "Refused" });
 });
 
 it.each(["check", "catalogue"] as const)("keeps the unsent %s phase through refresh", phase => {
@@ -180,7 +189,11 @@ it("holds picker writes during a config hint and retires only the replaced defin
     expect(picker.view.value.choices).toEqual([{ connection: "accepted", model: "keep" }]);
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();
+    const obsolete = picker.write(manual);
     await publication(picker.view, view => view.qualified && view.kinds.get("provider") === "agent", () => replacement.resolve(publishConfig({ ...same(), provider: { definition_id: "provider-v2", kind: "agent", handler: { command: ["replacement"] } } })));
+    await obsolete;
+    expect(setThreadModel).not.toHaveBeenCalled();
+    expect(picker.view.value.error).toEqual({ kind: "changed" });
     expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "accepted", "provider"]);
     old.resolve(delivered("provider", "old"));
     await old.promise;
