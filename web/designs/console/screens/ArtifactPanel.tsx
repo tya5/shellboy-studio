@@ -1,3 +1,4 @@
+import { panelPageState } from "./panel-read";
 import { countFact } from "../system/components/StableValue";
 import type { ComponentProps } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
@@ -156,8 +157,7 @@ export function artifactListSection({ view, onMore, rows = [] }: {
   return { subject: "artifacts", t, language, spec: {
     title: t("artifact.band"), rows,
     count: page?.loaded ? countFact(page.items.length, page.complete === true) : undefined,
-    state: disconnected || page?.error ? page?.loaded ? "stale" : disconnected ? "unavailable" : "failed"
-      : page?.emptyAllowed && !page.loading ? "empty" : !page?.loaded && page?.loading !== false ? "loading" : "ready",
+    state: panelPageState(page, disconnected),
     more: page?.cursor !== undefined ? { hidden: "unknown", blocked: pageContinuationBlock(page), pending: page.loadingMore, open: onMore } : undefined,
   } } as const;
 }

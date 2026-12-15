@@ -184,7 +184,7 @@ it("publishes unavailable with an accepted ordinary cut and revalidates on the s
     t.drop();
     expect(pages.state.value).toMatchObject({ loaded: true, transportReady: false, emptyAllowed: false });
     open();
-    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: true, loading: true, emptyAllowed: false });
+    expect(pages.state.value).toMatchObject({ loaded: true, transportReady: true, loading: true, emptyAllowed: true });
     const revalidated = acceptance();
     next({ ok: true, value: { page: { items: [1] } } });
     await revalidated;

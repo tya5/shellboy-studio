@@ -114,8 +114,9 @@ Use `Section` for a titled Activity list. Pass the read resource (`value`,
 - First load: no value yet; show loading while the read runs.
 - Value: show the settled rows and count.
 - Empty: paged sections use `emptyAllowed` from their read projection.
-- Refresh in flight: keep the last rows and count. Do not reconstruct an empty
-  caption from retained rows, coverage or cursor fields.
+- Refresh in flight: keep the last rows, count, and accepted empty caption.
+  `panelPageState` uses PageRun's `emptyAllowed` without gating it on request
+  activity. Do not reconstruct emptiness from retained rows, coverage or cursor fields.
 - Refresh failed or disconnected: keep the accepted rows and show the failure.
   A paged section does not show a settled-empty caption in this state.
 

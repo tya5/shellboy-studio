@@ -593,12 +593,12 @@ describe('right panel purpose',()=>{
   try {
    await interact(() => { if (surface === 'apps') f.model.applyRoute({view:'apps',threadId:'lead'}); else f.model.setPanelTab('thread'); });
    const work = f.host.querySelector('#panel-page-thread')!;
-   const namedFacts = (settled = true) => {
+   const namedFacts = (failed = false) => {
     if (surface === 'apps') {
      if (populated) expect(f.host.textContent).toContain('Fixture board');
      else for (const key of ['apps.empty', 'apps.emptyBody', 'apps.templates'] as const) {
       const text = f.model.t.value(key);
-      if (settled) expect(f.host.textContent).toContain(text);
+      if (!failed) expect(f.host.textContent).toContain(text);
       else expect(f.host.textContent).not.toContain(text);
      }
      return;
@@ -606,8 +606,7 @@ describe('right panel purpose',()=>{
     for (const [key, fact, empty] of [['service.heading', 'Fixture service', 'panel.emptyList'], ['schedule.heading', 'Fixture schedule', 'panel.emptyList'], ['contextCommands.heading', 'Notes', 'panel.emptyList']] as const) {
      const card = namedRegion(work, f.model.t.value(key));
      if (populated) expect(card?.textContent).toContain(fact);
-     else if (settled || key !== "contextCommands.heading") expect(card?.textContent).toContain(f.model.t.value(empty));
-     else expect(card?.textContent).not.toContain(f.model.t.value(empty));
+     else expect(card?.textContent).toContain(f.model.t.value(empty));
 
     }
    };
@@ -622,7 +621,7 @@ describe('right panel purpose',()=>{
    const pending = reads();
    act(hint);
    const held = await pending;
-   namedFacts(false);
+   namedFacts();
    await interact(() => held.forEach(call => replyFromFixture(f, call)));
    await observePublication(f.host, acceptedFacts);
    namedFacts();
@@ -630,11 +629,11 @@ describe('right panel purpose',()=>{
     const nextApps = threadRead(f, 'apps.list');
     await interact(() => [...f.host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === f.model.t.value('common.refresh'))!.click());
     const refresh = await nextApps;
-    namedFacts(false);
+    namedFacts();
     await interact(() => f.t.ownerError(refresh.id, 'io_failed'));
    await observePublication(f.host, () => !!f.host.textContent?.includes(f.model.t.value('activity.refreshFailed')));
     expect(f.host.textContent).toContain(f.model.t.value('activity.refreshFailed'));
-    namedFacts(false);
+    namedFacts(true);
    }
    if (surface === 'automation' && populated) {
     const refreshRead = threadRead(f, 'context.list');
@@ -1147,6 +1146,43 @@ describe('right panel purpose',()=>{
    await observePublication(f.host, () => !!link('Remote review Thread'));
    expect(link('Remote review Thread')?.getAttribute('href')).toBe('#/conversation/remote');
    expect(link('t-lead')?.getAttribute('href')).toBe('#/conversation/lead');
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
+ it('keeps both committed Outputs sections unchanged while their replacements are held', async () => {
+  const commands = ['artifact.list', 'attachment.list'] as const;
+  const f = await setupExposedPanelWithCapabilities(['artifact.list.page', 'attachment.list.page'], {
+   ownerResponds: call => !commands.some(command => command === call.command),
+  });
+  const page = f.host.querySelector('#panel-page-outputs')!;
+  const titles = ['artifact.band', 'panel.attachments'].map(key => f.model.t.value(key as 'artifact.band' | 'panel.attachments'));
+  const facts = () => titles.map(title => namedRegion(page, title)?.textContent);
+  const reserve = () => Promise.all(commands.map(command => threadRead(f, command)));
+  const hint = () => f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false});
+  try {
+   const first = reserve();
+   await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   const initial = await first;
+   expect(facts().every(text => !text?.includes(f.model.t.value('panel.emptyList')))).toBe(true);
+   await interact(() => initial.forEach(call => f.t.ok(call.id, {items:[]})));
+   await observePublication(page, () => facts().every(text => text?.includes(f.model.t.value('panel.emptyList'))));
+   const accepted = facts();
+   for (const text of accepted) expect(text).toContain(f.model.t.value('panel.emptyList'));
+   const pending = reserve();
+   await act(async () => { hint(); await pending; });
+   const held = await pending;
+   expect(facts()).toEqual(accepted);
+   const at = '2026-11-21T00:00:00Z';
+   await interact(() => {
+    f.t.ok(held[0]!.id, {items:[{artifact_id:'report',thread_id:'lead',created_at:at,updated_at:at,
+     latest:{version:1,title:'Report',uri:'/fixture/report.md',mime:'text/markdown',created_at:at}}]});
+    f.t.ok(held[1]!.id, {items:[]});
+   });
+   await observePublication(page, () => !!facts()[0]?.includes('Report'));
+   const replaced = facts();
+   expect(replaced[0]).toContain('Report');
+   expect(replaced[0]).not.toContain(f.model.t.value('panel.emptyList'));
+   expect(replaced[1]).toEqual(accepted[1]);
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
