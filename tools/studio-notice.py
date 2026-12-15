@@ -1,4 +1,4 @@
-"""Render Studio's release notice from reviewed Rust and all locked npm packages."""
+"""Render Studio's release notice from reviewed Rust and locked production npm packages."""
 from base64 import b64encode
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -68,7 +68,7 @@ def web_sections(web, reviewed, accepted, sources_dir, templates):
     grouped = defaultdict(set)
     with ThreadPoolExecutor(max_workers=4) as workers:
         results = workers.map(lambda entry: npm_evidence(*entry, reviewed, accepted, sources_dir, templates),
-                              ((path, expected) for path, expected in sorted(locked.items()) if path))
+                              ((path, expected) for path, expected in sorted(locked.items()) if path and expected.get('dev') is not True))
         for license, text, identity in results:
             grouped[license, text].add(identity)
     return [(f'npm: {license}', tuple(sorted(names)), text) for (license, text), names in grouped.items()]
