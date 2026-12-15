@@ -91,7 +91,7 @@ Object.assign(window, {
       const [left, top, w, h] = box(node);
       return [left - x, top - y, w, h];
     };
-    const count = header.querySelector('[data-stable-value="count"]')!;
+    const count = header.querySelector('.tgroup-count')!;
     const refresh = header.querySelector('button[aria-label="Refresh"]')!;
     const chevron = header.querySelector('.tgroup-chevron')!;
     return { count: relative(count), refresh: relative(refresh), chevron: relative(chevron),
