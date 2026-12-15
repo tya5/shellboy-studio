@@ -10,6 +10,12 @@ on:
         description: Run Checks and exact-pair owner acceptance on all three OSes
         type: boolean
         default: false
+      look_base:
+        description: Exact main SHA used to assemble land/batch
+        type: string
+      look_issues:
+        description: Complete comma-separated Issue numbers in land/batch
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -166,3 +172,56 @@ jobs:
       studio_ref: ${{ github.sha }}
       runner_os: ${{ matrix.os }}
       linux_appimage: ${{ needs.scope.outputs.linux_appimage == 'true' }}
+
+  storybook-look:
+    name: Landing batch Storybook comparison
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/land/batch'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      LOOK_BASE: ${{ inputs.look_base }}
+      LOOK_ISSUES: ${{ inputs.look_issues }}
+      LOOK_EVIDENCE: ${{ runner.temp }}/studio-storybook-look
+    steps:
+      - name: Start measurement
+        run: echo "LOOK_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify batch coordinates
+        run: |
+          set -euo pipefail
+          [[ "$LOOK_BASE" =~ ^[0-9a-f]{40}$ && "$LOOK_ISSUES" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse refs/remotes/origin/main)" = "$LOOK_BASE"
+          test "$LOOK_BASE" != "$GITHUB_SHA"
+          git merge-base --is-ancestor "$LOOK_BASE" "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install catalogue tools and Chromium
+        working-directory: web
+        run: |
+          npm ci
+          PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" \
+            ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: Compare exact main and batch archives
+        id: compare
+        working-directory: web
+        run: npm run storybook:compare -- "$LOOK_BASE" "$GITHUB_SHA" "$LOOK_EVIDENCE" --bootstrap "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.compare.outcome == 'success' }}
+        with:
+          name: studio-storybook-look
+          path: ${{ env.LOOK_EVIDENCE }}/comparison.json
+          if-no-files-found: error
+      - name: Enforce committed look decisions
+        run: node web/storybook/landing-look.mjs "$LOOK_EVIDENCE/comparison.json" "$LOOK_BASE" "$GITHUB_SHA" "$LOOK_ISSUES"
+      - name: Record Storybook job runtime
+        if: ${{ always() && env.LOOK_STARTED != '' }}
+        run: |
+          elapsed=$(( $(date +%s) - LOOK_STARTED ))
+          printf 'Storybook landing check runtime (first step through verdict): %s seconds\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"

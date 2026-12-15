@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { compareBoxes } from './geometry.mjs';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const repo = dirname(web.slice(0, -1));
@@ -31,6 +32,7 @@ const { chromium } = await import('playwright');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SHELLBOY_')));
 const cli = join(web, 'node_modules/.bin/storybook');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const deviceScaleFactor = 1;
 let browser;
 async function build(commit, catalogue, side) {
   const target = join(scratch, side);
@@ -66,7 +68,7 @@ async function capture(dist, side) {
     if (!stories.length) throw Error('No stories indexed');
     await mkdir(join(out, side));
     for (const [size, width, height] of [['desktop', 1280, 900], ['phone', 390, 900]]) {
-      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: size === 'phone', hasTouch: size === 'phone', locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor, isMobile: size === 'phone', hasTouch: size === 'phone', locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', serviceWorkers: 'block' });
       try {
         await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
         const page = await context.newPage();
@@ -98,12 +100,15 @@ async function capture(dist, side) {
                 throw Error(`${id}: open surface is outside the capture viewport or obscured (${dialog.getAttribute('aria-label') ?? dialog.className})`);
               }
             }
-            const elements = [...story.querySelectorAll('[class]')];
-            if (story.hasAttribute('class')) elements.unshift(story);
-            return Object.fromEntries(elements.map(element => {
+            const boxes = {};
+            const visit = (element, path) => {
               const { x, y, width, height } = element.getBoundingClientRect();
-              return [selector(element), { x, y, width, height }];
-            }));
+              const visible = width > 0 && height > 0 && element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+              boxes[path] = { selector: selector(element), x, y, width, height, visible };
+              [...element.children].forEach((child, index) => visit(child, `${path}/${index}`));
+            };
+            visit(story, 'root');
+            return boxes;
           }, id);
           const key = `${id}-${size}-${theme}`;
           const file = join(out, side, `${key}.png`);
@@ -126,28 +131,23 @@ try {
   const differences = [];
   for (const id of [...new Set([...before.keys(), ...after.keys()])].sort()) {
     const left = before.get(id), right = after.get(id);
-    if (!left || !right) { differences.push({ id, status: left ? 'removed' : 'added' }); continue; }
+    if (!left || !right) { differences.push({ id, status: left ? 'removed' : 'added', blocking: true }); continue; }
     const a = PNG.sync.read(await readFile(left.file)), b = PNG.sync.read(await readFile(right.file));
     const dimensionsChanged = a.width !== b.width || a.height !== b.height;
     let changedPixels = dimensionsChanged ? null : 0;
     if (!dimensionsChanged && !a.data.equals(b.data)) {
       for (let i = 0; i < a.data.length; i += 4) if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) changedPixels++;
     }
-    const geometry = [];
-    for (const selector of [...new Set([...Object.keys(left.boxes), ...Object.keys(right.boxes)])].sort()) {
-      const before = left.boxes[selector] ?? null, after = right.boxes[selector] ?? null;
-      if (!before || !after || before.x !== after.x || before.y !== after.y || before.width !== after.width || before.height !== after.height) {
-        geometry.push({ selector, before, after });
-      }
-    }
-    if (dimensionsChanged || changedPixels || geometry.length) {
-      differences.push({ id, changedPixels, beforeSize: [a.width, a.height], afterSize: [b.width, b.height], geometry });
+    const geometry = compareBoxes(left.boxes, right.boxes, deviceScaleFactor);
+    const blocking = dimensionsChanged || changedPixels > 0 || geometry.some(entry => entry.gates);
+    if (blocking || geometry.length) {
+      differences.push({ id, changedPixels, beforeSize: [a.width, a.height], afterSize: [b.width, b.height], blocking, geometry });
     }
   }
-  const report = { before: commits[0], after: commits[1], catalogues, environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion }, capturesPerSide: [before.size, after.size], differences };
+  const report = { before: commits[0], after: commits[1], catalogues, environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion, deviceScaleFactor }, capturesPerSide: [before.size, after.size], differences };
   await writeFile(join(out, 'comparison.json'), JSON.stringify(report, null, 2) + '\n');
   for (const difference of differences) console.log(JSON.stringify(difference));
-  console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences. ${join(out, 'comparison.json')}`);
+  console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences (${differences.filter(entry => entry.blocking).length} blocking). ${join(out, 'comparison.json')}`);
 } finally {
   try { await browser?.close(); } finally { await rm(scratch, { recursive: true, force: true }); }
 }
