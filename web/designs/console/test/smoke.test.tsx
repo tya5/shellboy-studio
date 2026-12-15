@@ -1741,8 +1741,8 @@ describe("Branches", () => {
     try {
       respondAsOwner(t, db, call => call.command !== "thread.branches");
       const nextPage = () => t.request("thread.branches", call => {
-        const args = call.args as { thread_id?: string; revision?: number; spans?: unknown[] };
-        if (!args.spans) throw new Error("Conversation may only request page marks");
+        const args = call.args as { thread_id?: string; revision?: number; range?: unknown };
+        if (!args.range) throw new Error("Conversation may only request page marks");
         return args.thread_id === "lead" && args.revision === 1;
       });
       const page = nextPage();
@@ -1757,20 +1757,20 @@ describe("Branches", () => {
       expect(message("n103")?.textContent).toContain("After the tools");
       const mark = (row: string, anchor: string) => message(row)?.querySelector(`a[href="#/branches/lead/${anchor}"]`);
       const published = domPublication(el, () => !!mark("n100", "n102") && !!mark("n103", "n104"));
-      const span = { first_ordinal: 0, last_ordinal: 4 };
-      const reply = (id: number, before: boolean) => t.okRaw(id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...span, marks: [
-        ...(before ? [{ node_id: "n100", role: "child", alternatives_count: 1 },
-          { node_id: "n102", role: "fork", alternatives_count: 2 }] : []),
-        { node_id: "n103", role: "child", alternatives_count: 1 },
-        { node_id: "n104", role: "child", alternatives_count: 1 },
-      ] }] });
+      const range = { first_ordinal: 0, last_ordinal: 4 };
+      const reply = (id: number, before: boolean) => t.okRaw(id, { thread_id: "lead", revision: 1, status: "current", marks: [
+        ...(before ? [{ ordinal: 0, node_id: "n100", role: "child", alternatives_count: 1 },
+          { ordinal: 2, node_id: "n102", role: "fork", alternatives_count: 2 }] : []),
+        { ordinal: 3, node_id: "n103", role: "child", alternatives_count: 1 },
+        { ordinal: 4, node_id: "n104", role: "child", alternatives_count: 1 },
+      ] });
       try {
         await act(async () => {
           for (const [index, target] of slots.entries()) vi.spyOn(target, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 36, 600, 36));
           for (const callback of callbacks) callback(slots.map(target => ({ target, contentRect: target.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] })), {} as ResizeObserver);
           clock.deliver();
           const request = await page;
-          expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans: [span] });
+          expect(request.args).toEqual({ thread_id: "lead", revision: 1, range });
           reply(request.id, true);
         });
         await published.promise;
@@ -1787,7 +1787,7 @@ describe("Branches", () => {
       await act(async () => clock.deliver());
       const revised = await remeasuredPage;
       expect(revised.id).not.toBe(superseded.id);
-      expect(revised.args).toEqual({ thread_id: "lead", revision: 1, spans: [span] });
+      expect(revised.args).toEqual({ thread_id: "lead", revision: 1, range });
       const removed = domPublication(el, () => mark("n100", "n102") == null && !!mark("n103", "n104"));
       try {
         await act(async () => reply(revised.id, false));
