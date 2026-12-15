@@ -86,7 +86,7 @@ it("filters declared agent rows in the shared picker and follows accepted select
   filter("example");
   expect(row("team-api / Example")).toBe(retained);
   expect(row("claude-local / Sonnet")).toBeUndefined();
-  act(() => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
   expect(document.getElementById(retained.getAttribute("aria-describedby")!)?.textContent).toBe(t("model.submitSettingsPending"));
   filter("");
