@@ -125,7 +125,7 @@ type ExactRow = PendingReply & NamedRow;
 
 export class HumanInbox implements PendingAdapter {
   private readonly pages: PageRun<HumanRow, string>;
-  /** Named demand exists only while an Inbox or Decisions consumer is mounted. */
+  /** The local App holds named demand while Inbox navigation is mounted. */
   private observed = false;
   /** One join per pager session; it outlives demand gaps so its latest unit can prove a rejoin. */
   private join?: NamedPageJoin<ExactRow>;
