@@ -39,16 +39,6 @@
 .thread-item-disclosure{position:relative;display:inline-flex;align-self:stretch;align-items:center;justify-content:center;flex:0 0 var(--size-row-action)}
 .thread-item-status-placeholder{flex:0 0 var(--size-icon-small)}
 
-
- .thread-item-disclosure > .tooltip-anchor{position:absolute;inset-inline-start:0;z-index:1}
- .thread-item-disclosure .children-chip > .btn{
-   position:relative;box-sizing:border-box;inline-size:var(--size-touch);min-inline-size:var(--size-touch);
- }
- .thread-item-disclosure .children-chip > .btn > :is(.i,.children-chip-spinner){
-   position:absolute;inset-inline-start:calc((var(--size-row-action) - var(--size-icon-small)) / 2);
- }
-}
-
 .thread-item-root[data-sidebar-row] > .thread-item-age{flex:0 0 var(--size-thread-age);text-align:end;font-variant-numeric:tabular-nums}
 .thread-item-root[data-sidebar-row] .tree-link{gap:0}
 .thread-item-root[data-sidebar-row] .tree-link > :is(.st,.thread-item-status-placeholder){margin-inline-start:var(--space-4)}
