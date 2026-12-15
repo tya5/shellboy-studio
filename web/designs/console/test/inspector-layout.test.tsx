@@ -117,7 +117,8 @@ it.each(publications)("publishes only the exact Thread facts for standalone %s",
     if (part === "work") {
       expect(host.querySelector(".sect-count")?.textContent).toBe("2");
       expect(host.querySelector("[data-section-slot=show-all], [data-section-slot=continuation]")).toBeNull();
-      expect(host.textContent).toContain("exec-continued");
+      expect(host.querySelector('[data-panel-row-id="exec-continued"] [data-row-title]')?.textContent).toBe(f.model.t.value("output.shellSummary"));
+      expect(host.textContent).not.toContain("exec-continued");
       expect(host.textContent).not.toContain("B continued execution");
     }
   } finally { act(() => render(null, host)); f.model.dispose(); f.data.stop(); }
@@ -240,7 +241,9 @@ it("publishes renewed shell metadata when accepted Work changes during a held sh
     f.db.work.other = work("exec-b-new");
     f.db.shells.other = [shell("exec-b-new", "Renewed B shell label")];
     act(() => f.t.push({ t: "changed", config_changed: false, list: false, thread_ids: ["other"] }));
-    await published(host, "exec-b-new");
+    const newRow = () => host.querySelector('[data-panel-row-id="exec-b-new"] [data-row-title]');
+    await domPublication(host, () => newRow() !== null).promise;
+    expect(newRow()?.textContent).toBe(f.model.t.value("output.shellSummary"));
     expect(host.textContent).not.toContain("Renewed B shell label");
     hold = false;
     act(() => f.t.ok(old.id, { items: [shell("exec-b-old", "Old shell label")] }));
