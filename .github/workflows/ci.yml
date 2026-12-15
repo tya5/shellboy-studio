@@ -198,16 +198,21 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Install catalogue tools and Chromium
+          cache-dependency-path: |
+            web/package-lock.json
+            web/storybook/package-lock.json
+      - name: Install application dependencies for the stories
         working-directory: web
+        run: npm ci
+      - name: Install catalogue tools and Chromium
+        working-directory: web/storybook
         run: |
           npm ci
           PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" \
             ./node_modules/.bin/playwright install --with-deps chromium --only-shell
       - name: Compare exact main and batch archives
         id: compare
-        working-directory: web
+        working-directory: web/storybook
         run: npm run storybook:compare -- "$LOOK_BASE" "$GITHUB_SHA" "$LOOK_EVIDENCE" --bootstrap "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.compare.outcome == 'success' }}

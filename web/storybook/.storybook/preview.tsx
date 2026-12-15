@@ -1,8 +1,8 @@
 import type { Preview } from '@storybook/preact-vite';
-import '../designs/console/system/tokens/console.css';
-import '../designs/console/system/tokens/light.css';
-import '../designs/console/system/components.css';
-import '../designs/console/system/layout.css';
+import '../../designs/console/system/tokens/console.css';
+import '../../designs/console/system/tokens/light.css';
+import '../../designs/console/system/components.css';
+import '../../designs/console/system/layout.css';
 
 const preview: Preview = {
   parameters: { layout: 'fullscreen' },

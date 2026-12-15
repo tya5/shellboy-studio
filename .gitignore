@@ -5,4 +5,4 @@
 node_modules/
 web/dist/
 
-web/storybook-static/
+web/storybook/storybook-static/

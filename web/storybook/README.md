@@ -11,16 +11,22 @@ and owner states; they do not open a Studio or Core connection.
 | `playwright@1.66.0` | A versioned Chromium headless shell for rendering both revisions in the same process. Install only Chromium for this step. |
 | `pngjs@7.0.0` | Decode PNGs locally for exact RGBA comparisons without an image service or native image dependency. |
 
+The catalogue owns its package, lockfile, and Vite configuration. It imports
+components from the app, using the app's locked dependencies; the app does not
+import the catalogue, and release notices still cover every app lockfile entry.
+
 Run from `web/`:
 
 ```sh
+npm ci
+cd storybook
 npm ci
 npm run storybook:types
 npm run storybook                     # local browser catalogue
 npm run storybook:build               # optional static catalogue
 PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" \
   ./node_modules/.bin/playwright install chromium --only-shell
-npm run storybook:compare -- <before-commit> <after-commit> <new-output-directory>
+npm run storybook:compare -- <before-commit> <after-commit> <new-output-directory> [--bootstrap <catalogue-commit>]
 ```
 
 The runner archives each commit into scratch, builds its own archived catalogue

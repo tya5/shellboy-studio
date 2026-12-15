@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { compareBoxes } from './geometry.mjs';
 
-const web = fileURLToPath(new URL('../', import.meta.url));
-const repo = dirname(web.slice(0, -1));
+const catalogueRoot = dirname(fileURLToPath(import.meta.url));
+const web = dirname(catalogueRoot);
+const repo = dirname(web);
 const [first, second, output, flag, fallback, ...extra] = process.argv.slice(2);
 if (!first || !second || !output || extra.length || (flag !== undefined && (flag !== '--bootstrap' || !fallback))) {
   throw Error('Usage: npm run storybook:compare -- <before> <after> <new-output-directory> [--bootstrap <catalogue-commit>]');
@@ -17,7 +18,7 @@ const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 
 const resolveCommit = ref => git('rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`);
 const commits = [first, second].map(resolveCommit);
 const bootstrap = fallback && resolveCommit(fallback);
-const hasCatalogue = commit => git('ls-tree', commit, '--', 'web/.storybook') !== '';
+const hasCatalogue = commit => git('ls-tree', commit, '--', 'web/storybook/package.json') !== '';
 const catalogues = commits.map(commit => {
   if (hasCatalogue(commit)) return commit;
   if (!bootstrap || !hasCatalogue(bootstrap)) throw Error(`${commit} has no catalogue; supply a catalogue commit with --bootstrap`);
@@ -27,10 +28,10 @@ const out = resolve(output);
 if (out === repo || out.startsWith(repo + sep)) throw Error('Keep screenshot evidence outside the checkout.');
 await mkdir(out);
 const scratch = await mkdtemp(join(tmpdir(), 'studio-storybook-'));
-process.env.PLAYWRIGHT_BROWSERS_PATH = join(web, 'node_modules/.cache/studio-storybook-browsers');
+process.env.PLAYWRIGHT_BROWSERS_PATH = join(catalogueRoot, 'node_modules/.cache/studio-storybook-browsers');
 const { chromium } = await import('playwright');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('SHELLBOY_')));
-const cli = join(web, 'node_modules/.bin/storybook');
+const cli = join(catalogueRoot, 'node_modules/.bin/storybook');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const deviceScaleFactor = 1;
 let browser;
@@ -42,12 +43,14 @@ async function build(commit, catalogue, side) {
   execFileSync('tar', ['-xf', archive, '-C', target]);
   const source = join(target, 'web');
   if (catalogue !== commit) {
-    execFileSync('git', ['-C', repo, 'archive', '-o', archive, catalogue, 'web/.storybook', 'web/storybook']);
+    execFileSync('git', ['-C', repo, 'archive', '-o', archive, catalogue, 'web/storybook']);
     execFileSync('tar', ['-xf', archive, '-C', target]);
   }
   await symlink(join(web, 'node_modules'), join(source, 'node_modules'), 'dir');
+  const storybook = join(source, 'storybook');
+  await symlink(join(catalogueRoot, 'node_modules'), join(storybook, 'node_modules'), 'dir');
   const dist = join(target, 'dist');
-  execFileSync(process.execPath, [cli, 'build', '--disable-telemetry', '-o', dist], { cwd: source, env, stdio: 'inherit', timeout: 120_000 });
+  execFileSync(process.execPath, [cli, 'build', '--disable-telemetry', '-o', dist], { cwd: storybook, env, stdio: 'inherit', timeout: 120_000 });
   return dist;
 }
 async function capture(dist, side) {

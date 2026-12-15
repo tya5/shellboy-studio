@@ -1,0 +1,21 @@
+{
+  "name": "shellboy-studio-storybook",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "storybook": "storybook dev -h 127.0.0.1 --no-open --disable-telemetry",
+    "storybook:build": "storybook build --disable-telemetry",
+    "storybook:types": "tsc --noEmit -p tsconfig.json",
+    "storybook:compare": "node compare.mjs",
+    "test": "node --test landing-look.test.mjs"
+  },
+  "devDependencies": {
+    "@storybook/preact-vite": "11.0.6",
+    "playwright": "1.66.0",
+    "pngjs": "7.0.0",
+    "preact": "10.29.8",
+    "storybook": "11.0.6",
+    "typescript": "6.0.3",
+    "vite": "8.3.5"
+  }
+}
