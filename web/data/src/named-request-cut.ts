@@ -124,13 +124,14 @@ export class NamedPageJoin<T extends NamedRow> {
   private repaired = false;
   constructor(private readonly watch: (fence: NamedWatch["fence"]) => void,
     private readonly apply: (units: readonly NamedUnit<T>[]) => void,
-    private readonly repair: () => void) {}
+    private readonly repair: () => void, private readonly pin?: (unit: NamedUnit<T> | undefined) => void) {}
 
   baseline(page: string) {
     const held = this.joining?.held ?? this.held;
     this.joined = false;
     this.joining = { page, held };
     this.held = undefined;
+    this.pin?.(held);
     this.send();
   }
 
@@ -149,10 +150,11 @@ export class NamedPageJoin<T extends NamedRow> {
     this.joining = undefined;
     this.held = undefined;
     this.joined = false;
+    this.pin?.(undefined);
   }
 
   receive(wait: NamedWait<T> | undefined, request: NamedWatch["fence"]) {
-    batch(() => this.applyWait(wait, request));
+    batch(() => { this.applyWait(wait, request); this.pin?.(this.joining?.held ?? this.held); });
   }
 
   private applyWait(wait: NamedWait<T> | undefined, request: NamedWatch["fence"]) {

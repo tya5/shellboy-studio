@@ -167,8 +167,8 @@ export function valueBytes(value: unknown): number {
 export class ReadCharge {
   private evicted?: () => void;
   private unpin?: () => void;
-  private constructor(private readonly reservation: RetainedReservation) {
-    this.unpin = reservation.pin();
+  private constructor(private readonly reservation: RetainedReservation, pinned = reservation.pin()) {
+    this.unpin = pinned;
   }
 
   static acquire(budget: RetainedBudget, bytes: number): ReadCharge | undefined {
@@ -178,6 +178,12 @@ export class ReadCharge {
       if (reservation) charge = new ReadCharge(reservation);
       return charge;
     });
+  }
+
+  static pinned(budget: RetainedBudget, bytes: number): ReadCharge {
+    let charge: ReadCharge;
+    const hold = budget.reserve(bytes, () => charge.evicted?.(), true)!;
+    return charge = new ReadCharge(hold, hold.unpinInitial!);
   }
 
   resize(bytes: number): boolean { return this.reservation.resize(bytes); }

@@ -156,7 +156,7 @@ export class EnrolledAnswers {
           });
           const focus = this.focus.peek();
           if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
-        }, () => pages.reread());
+        }, () => pages.reread(), unit => pages.holdCrossing(unit));
         startJoin = header => {
           if (!header.fence) return;
           identity = header;

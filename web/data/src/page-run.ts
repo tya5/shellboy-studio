@@ -1,7 +1,7 @@
 import type { DisplayLease } from "./read-display";
 import { type BoundThread, type ThreadContext } from "./owner-context";
-import { LIST_READ_SCOPE, ReadLease, valueBytes } from "./read-cache";
-import { signal, type ReadonlySignal } from "@preact/signals-core";
+import { LIST_READ_SCOPE, ReadCharge, ReadLease, valueBytes } from "./read-cache";
+import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import type { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -30,6 +30,7 @@ export class PageRun<T, H = never> {
   /** Rows, header and completeness belong to the last accepted cut, not the current read. */
   readonly state: ReadonlySignal<Section<T, H>> = this.stateSignal;
   private session?: Session<T, H>;
+  private crossing?: ReadCharge;
 
   private readonly lifecycle = new ReadLifecycle<Cut<T, H>>((state, accepted) => {
     const activity = readActivity(state, value => value.coverage !== "partial" && this.isEmpty(value.items)), cut = state.cut, session = this.session;
@@ -111,15 +112,19 @@ export class PageRun<T, H = never> {
   private releaseBinding(): void {
     const session = this.session;
     this.session = undefined;
+    this.holdCrossing(undefined);
     session?.stopTransport?.();
     session?.watch?.close();
   }
 
   close(): void { this.releaseBinding(); this.lifecycle.dispatch({ type: "retire" }); }
   deny(): void { this.releaseBinding(); this.lifecycle.dispatch({ type: "retire", denied: true }); }
-  cool(): void {
+  cool(requalify = false): void {
     const session = this.session;
-    this.lifecycle.dispatch({ type: "cool" });
+    batch(() => {
+      this.holdCrossing(undefined);
+      this.lifecycle.dispatch({ type: "cool", request: requalify && session ? this.plan(session, "restart") : undefined });
+    });
     if (session?.attachOwnerWatch) {
       session.watch?.close();
       session.watch = undefined;
@@ -137,20 +142,41 @@ export class PageRun<T, H = never> {
   reread(): void { void this.request("restart", true); }
   /** Edit accepted rows without consulting the cache; the cursor stays as accepted. */
   applyExact(revise: (items: readonly T[]) => readonly T[]): boolean {
-    return this.lifecycle.reviseNamed(cut => ({ ...cut, items: [...revise(cut.items)] }));
+    return batch(() => this.lifecycle.reviseNamed(cut => {
+      const items = revise(cut.items);
+      if (items === cut.items) return cut;
+      const value = { ...cut, items: [...items] };
+      this.displayedCut(this.lifecycle.state.cut)?.resize(value);
+      return value;
+    }));
   }
 
-  /** One lease for the whole released cut; an active cut has no LRU entry. */
-  private retainedCutLease(): DisplayLease {
-    let hold: ReturnType<ShellboyData["retainedBudget"]["reserve"]>;
-    const release = () => { hold?.release(); hold = undefined; };
-    return { warm: release, close: release, cool: evicted => {
-      const drop = () => { this.retainOnRelease?.evicted?.(); evicted(); };
-      const value = this.lifecycle.state.cut?.value;
-      if (!value) return;
-      hold = this.data.retainedBudget.reserve(valueBytes([value, [...value.cursors], [...value.paged], this.retainOnRelease?.extra?.()]), drop);
-      if (!hold) drop();
-    } };
+  holdCrossing(unit: unknown): void {
+    if (unit === undefined) { this.crossing?.close(); this.crossing = undefined; }
+    else if (this.crossing) this.crossing.resize(valueBytes(unit));
+    else this.crossing = ReadCharge.pinned(this.data.retainedBudget, valueBytes(unit));
+  }
+
+  private displayedCut(cut?: Accepted<Cut<T, H>>) {
+    const lease = cut?.leases[0];
+    return lease && "resize" in lease ? lease as DisplayLease & { resize(value: Cut<T, H>): void } : undefined;
+  }
+
+  private cutBytes(value: Cut<T, H>, extra?: unknown): number {
+    return valueBytes([value, [...value.cursors], [...value.paged], extra]);
+  }
+
+  private retainedCutLease(value: Cut<T, H>): DisplayLease & { resize(value: Cut<T, H>): void } {
+    const hold = ReadCharge.pinned(this.data.retainedBudget, this.cutBytes(value));
+    return {
+      close: () => hold.close(),
+      warm: () => { hold.warm(); hold.resize(this.cutBytes(value)); },
+      cool: evicted => {
+        hold.resize(this.cutBytes(value, this.retainOnRelease?.extra?.()));
+        hold.cool(() => { this.retainOnRelease?.evicted?.(); evicted(); });
+      },
+      resize: next => { value = next; hold.resize(this.cutBytes(next)); },
+    };
   }
 
   reconcile(): void {
@@ -208,8 +234,13 @@ export class PageRun<T, H = never> {
         if (cursor === undefined) break;
       }
       transferred = !this.retainOnRelease;
-      return { kind: "accepted", value: { items, header, coverage, cursors, paged, firstPage: !append }, cursor, complete: cursor === undefined,
-        depth: (append ? cut!.depth : 0) + depth, leases: this.retainOnRelease ? (append ? [] : [this.retainedCutLease()]) : [lease], replace: append ? "none" : "all" };
+      const value = { items, header, coverage, cursors, paged, firstPage: !append };
+      const displayed = this.displayedCut(cut);
+      return { kind: "accepted", value, cursor, complete: cursor === undefined,
+        depth: (append ? cut!.depth : 0) + depth,
+        leases: this.retainOnRelease ? (displayed ? [] : [this.retainedCutLease(value)]) : [lease],
+        replace: append || displayed ? "none" : "all",
+        commit: displayed && (() => { displayed.warm(); displayed.resize(value); }) };
     } finally { off(); if (!transferred) lease.close(); }
   }
 }
