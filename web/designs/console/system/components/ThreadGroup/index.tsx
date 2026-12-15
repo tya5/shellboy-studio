@@ -1,6 +1,6 @@
 import { LoadingCount } from "../LoadingRows";
-import { CountValue, type CountFact } from "../StableValue";
-import { describeCount } from "../StableValue/spelling";
+import { type CountFact } from "../StableValue";
+import { describeCount, fullCount } from "../StableValue/spelling";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { Icon } from "../Icon";
@@ -13,12 +13,14 @@ export function ThreadGroup({ label, mono, verbatim, count, countCaption, lowerB
     if (box.current) box.current.indeterminate = !!some && !all;
   }, [all, some]);
   const foldName = fold && [fold.open ? fold.hideLabel : fold.showLabel, describeCount(count, locale, countCaption, lowerBoundLabel)].filter(Boolean).join(", ");
+  const numeral = fullCount(count, locale ?? "en", false);
+  const caption = numeral === undefined ? undefined : countCaption?.(numeral) ?? numeral;
   const headerRefresh = fold?.open && !onSelect ? refresh : undefined;
   const content = (
     <>
       {!onSelect && !fold ? <span class="tcheck-gap" /> : null}
       <span class={["tgroup-name", mono ? "mono" : verbatim ? "tgroup-name-verbatim" : "", ].filter(Boolean).join(" ")} data-icon-label={fold ? "" : undefined}>{label}</span>
-      <span class="tgroup-count caption muted"><CountValue fact={count} locale={locale} caption={countCaption} numeralOnly={!!fold} narrowCap={fold ? 99 : undefined} />{!count && countLoading && <span class="tgroup-count-loading"><LoadingCount /></span>}{countPartial && <span class="tgroup-partial" aria-hidden="true">!</span>}</span>
+      <span class="tgroup-count caption muted">{caption === undefined ? null : <span title={caption}>{caption}</span>}{!count && countLoading && <LoadingCount />}{countPartial && <span aria-hidden="true"> !</span>}</span>
       {fold ? <span class="tgroup-chevron"><Icon role={fold.open ? "group.collapse" : "group.expand"} size="small" /></span> : null}
     </>
   );

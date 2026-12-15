@@ -3,20 +3,19 @@
   .side-list > *{--sidebar-rail-fine-width:var(--size-row-action);--sidebar-rail-fine-end:0}
 }
 
-/* Sidebar bands and menu rows use the same trailing rectangle. The button owns
-   that whole rectangle; its visual icon is centered without a hit-area overlay. */
-:is([data-sidebar-row],.side-list .tgroup-toggle){
+/* The row menu button owns the trailing rectangle without a hit-area overlay. */
+[data-sidebar-row]{
   --sidebar-rail-width:var(--sidebar-rail-fine-width,calc(var(--size-row-action) + 2 * var(--space-8)));
   --sidebar-rail-end:var(--sidebar-rail-fine-end,calc(var(--space-row-inset) - var(--space-8)));
 }
 @media (any-pointer:coarse){
-  :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+  [data-sidebar-row]{--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
 }
 @container app (max-width:899px){
-  :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
+  [data-sidebar-row]{--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
 }
-:is([data-sidebar-row]:has(> [data-row-action]),.side-list .tgroup-toggle){padding-inline-end:var(--sidebar-rail-end)}
-:is([data-sidebar-row] > [data-row-action],.side-list .tgroup-toggle > .tgroup-chevron){inline-size:var(--sidebar-rail-width);min-inline-size:var(--sidebar-rail-width)}
+[data-sidebar-row]:has(> [data-row-action]){padding-inline-end:var(--sidebar-rail-end)}
+[data-sidebar-row] > [data-row-action]{inline-size:var(--sidebar-rail-width);min-inline-size:var(--sidebar-rail-width)}
 [data-sidebar-row] .row-menu-trigger > .btn{width:var(--sidebar-rail-width);height:min(var(--sidebar-rail-width),var(--size-control));min-width:0;min-height:0}
 [data-sidebar-row] .row-menu-trigger > .btn::after{content:none}
 @media (any-pointer:coarse){
