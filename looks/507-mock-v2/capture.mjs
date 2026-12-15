@@ -26,7 +26,7 @@ try {
  const options={outDir:join(temp,'dist'),rolldownOptions:{input:'looks/507-mock-v2/index.html'}};
  await build({configFile:false,oxc:{jsx:{runtime:'automatic',importSource:'preact'}},build:options,logLevel:'warn'});
  server=await preview({configFile:false,build:options,preview:{host:'127.0.0.1',port:0}});
- browser=launchChrome('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{if(e.method==='Page.loadEventFired')onload?.(); if(e.method==='Runtime.exceptionThrown')console.error(JSON.stringify(e.params));},deadline);
+ browser=launchChrome(process.env.STUDIO_MOCK_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',join(temp,'profile'),e=>{if(e.method==='Page.loadEventFired')onload?.(); if(e.method==='Runtime.exceptionThrown')console.error(JSON.stringify(e.params));},deadline);
  const {sessionId}=await browser.attachStartupPage();
  const call=(method,params)=>browser.call(method,params,sessionId);
  await call('Page.enable'); await call('Runtime.enable');
