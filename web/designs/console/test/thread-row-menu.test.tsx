@@ -160,10 +160,11 @@ describe("Thread row menu and delete", () => {
     document.body.append(host);
     try {
       act(() => render(<ThreadItem href="#/conversation/child" linkId="thread-link-sidebar-child"
-        title="A long nested thread title" status="running" statusLabel="Running" depth={2} current pending={countFact(3)} sidebar menu={rowMenu} />, host));
+        title="A long nested thread title" status="running" statusLabel="Running" depth={2} treePosition={{ setsize: 1, posinset: 1 }} current pending={countFact(3)} sidebar menu={rowMenu} />, host));
       const row = host.querySelector<HTMLElement>("[data-thread-row]")!;
       const link = row.querySelector<HTMLAnchorElement>("a")!;
-      expect(row.classList.contains("thread-item-depth-2")).toBe(true);
+      expect(row.closest('[role="treeitem"]')?.getAttribute("aria-level")).toBe("3");
+
       expect(row.querySelectorAll("a")).toHaveLength(1);
       expect(link.id).toBe("thread-link-sidebar-child");
       expect(link.getAttribute("href")).toBe("#/conversation/child");
