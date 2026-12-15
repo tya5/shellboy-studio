@@ -803,11 +803,16 @@ export class Operations {
     const forget = lifetime.add(call.cancelUnsent);
     const promise = call.promise.then((reply): ThreadReadOutcome<ThreadSize | null> => {
       forget();
-      return this.settle(source, reply.ok ? unwrap(reply.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : reply);
+      return this.settle(source, "retired" in reply ? { ok: true, value: null } : reply.ok ? unwrap(reply.response, outcomeDecoder(raw => decodeThreadSize(threadId, raw))) : reply);
     });
-    return { promise, stop: () => {
-      if (!call.wasSent()) { call.cancelUnsent(); return; }
-      return this.read("operation.cancel", { operation_id: operationId }, outcomeDecoder(decodeRecord), { selectedInstance, waits: true }, undefined);
+    return { promise, stop: async (): Promise<Outcome<Record<string, unknown>>> => {
+      if (!call.wasSent()) {
+        call.cancelUnsent();
+        return { ok: true, value: { status: "retired" } };
+      }
+      const reply = await this.link.stopMeasurement(operationId, selectedInstance);
+      if ("retired" in reply) return { ok: true, value: { status: "retired" } };
+      return reply.ok ? { ok: false, error: { kind: "invalid_response", message: "Expected Studio measurement retirement" } } : reply;
     } };
   }
   /** Distinct tag names in byte order. Names only: the owner reports no counts. Needs `thread.tags`. */

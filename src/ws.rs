@@ -25,7 +25,7 @@ use std::{
     },
 };
 use tokio::{
-    sync::{Semaphore, mpsc, oneshot},
+    sync::{Semaphore, mpsc},
     task::{AbortHandle, JoinSet},
 };
 
@@ -282,7 +282,7 @@ pub async fn session<O: Owner>(
             }
             Some(TaskFrame { call, task, frame, stop }) = results_rx.recv() => {
                 if !handles.get(&call).is_some_and(|handle| handle.id() == task) { continue; }
-                if matches!(frame, ServerFrame::Result { .. }) {
+                if matches!(frame, ServerFrame::Result { .. } | ServerFrame::MeasurementRetired { .. }) {
                     handles.remove(&call);
                     measures.remove(&call);
                 }
@@ -693,7 +693,7 @@ fn handle_frame<O: Owner>(
                     .and_then(Value::as_str)
                     .is_some_and(|op| matches!(op, "file.read" | "file.retire"));
             let thread_size = command == "thread.size";
-            let cancel_size = command == "operation.cancel";
+            let cancel_size = command == "bridge.thread_size.stop";
             let mut measurement_stop = None;
             let measurement = if thread_size {
                 let pair = selected_instance.as_deref().zip(operation_id.as_deref());
@@ -1166,10 +1166,13 @@ fn handle_frame<O: Owner>(
                 };
                 let mut announce = |operation_id: &str| {
                     if let Some(permit) = permit.take() {
-                        permit.send(TaskFrame::new(id, ServerFrame::OperationId {
+                        permit.send(TaskFrame::new(
                             id,
-                            operation_id: operation_id.to_owned(),
-                        }));
+                            ServerFrame::OperationId {
+                                id,
+                                operation_id: operation_id.to_owned(),
+                            },
+                        ));
                     }
                 };
                 let mut selected = transfer_instance.or(selected_instance);
@@ -1177,8 +1180,13 @@ fn handle_frame<O: Owner>(
                 let mut control = measurement_stop;
                 let mut prior_refusal = None;
                 let mut stop_frame = None;
-                let frame = 'call: loop {
-                    let permits = async { Some((in_flight.acquire().await.ok()?, global.acquire().await.ok()?)) };
+                let frame = loop {
+                    let permits = async {
+                        Some((
+                            in_flight.acquire().await.ok()?,
+                            global.acquire().await.ok()?,
+                        ))
+                    };
                     let permits = tokio::select! {
                         biased;
                         intent = measurement_intent(&mut control) => {
@@ -1189,7 +1197,12 @@ fn handle_frame<O: Owner>(
                     };
                     let Some(permits) = permits else { return };
                     if let Some(refusal) = prior_refusal.take()
-                        && retry_instance(&hub.owner_state(), selected.as_deref(), operation.as_deref().unwrap_or_default()).is_none()
+                        && retry_instance(
+                            &hub.owner_state(),
+                            selected.as_deref(),
+                            operation.as_deref().unwrap_or_default(),
+                        )
+                        .is_none()
                     {
                         break owner_result(id, Ok(refusal));
                     }
@@ -1197,54 +1210,56 @@ fn handle_frame<O: Owner>(
                     let attempt_instance = selected.clone();
                     let selected_for_attempt = attempt_instance.as_deref();
                     let announce_now = announce_id && operation_to_send.is_none();
-                    let measurement = control.is_some();
-                    let (started, mut send_boundary) = oneshot::channel();
-                    let mut started = Some(started);
-                    let mut before_send = |operation_id: &str| {
-                        if let Some(started) = started.take() { let _ = started.send(()); }
-                        if announce_now { announce(operation_id); }
-                    };
                     let attempt = async {
                         if let Some(instance) = selected_for_attempt {
-                            owner.call_selected(instance, command.clone(), operation_to_send,
-                                (measurement || announce_now).then_some(&mut before_send as &mut (dyn FnMut(&str) + Send))).await
+                            owner
+                                .call_selected(
+                                    instance,
+                                    command.clone(),
+                                    operation_to_send,
+                                    announce_now
+                                        .then_some(&mut announce as &mut (dyn FnMut(&str) + Send)),
+                                )
+                                .await
                         } else if announce_now {
-                            owner.call_announcing(command.clone(), None, &mut before_send).await
+                            owner
+                                .call_announcing(command.clone(), None, &mut announce)
+                                .await
                         } else {
                             owner.call(command.clone(), operation_to_send, None).await
                         }
                     };
-                    tokio::pin!(attempt);
                     let outcome = tokio::select! {
                         biased;
+                        result = attempt => result,
                         intent = measurement_intent(&mut control) => {
-                            if send_boundary.try_recv().is_err() {
-                                stop_frame = local_stop(intent);
-                                break local_retirement(id);
-                            }
-                            let stop_id = match intent { MeasurementIntent::Stop(id) => Some(id), MeasurementIntent::Retire => None };
-                            let (Some(instance), Some(operation_id)) = (selected_for_attempt, &operation) else { unreachable!("measurement binding") };
-                            // The same IPC future must settle, even if Core refuses Stop.
-                            let target = shellboy::protocol::OperationTarget { operation_id: operation_id.clone() };
-                            let (cancel, result) = tokio::join!(
-                                owner.call_selected(instance, Command::OperationCancel(target), None, None),
-                                &mut attempt,
-                            );
-                            stop_frame = stop_id.map(|id| owner_result(id, cancel));
-                            break 'call owner_result(id, result);
+                            // Leaving this attempt drops its own IPC stream. Core observes EOF
+                            // even if the measurement has not registered for operation.cancel.
+                            stop_frame = local_stop(intent);
+                            break local_retirement(id);
                         }
-                        result = &mut attempt => result,
                     };
                     drop(permits);
                     let response = match outcome {
                         Ok(response) => response,
                         Err(error) => break owner_result(id, Err(error)),
                     };
-                    if operation.as_ref().is_some_and(|operation| operation != &response.operation_id) {
+                    if operation
+                        .as_ref()
+                        .is_some_and(|operation| operation != &response.operation_id)
+                    {
                         break owner_result(id, Ok(response));
                     }
-                    let Some(delay) = admission_retry_delay(&response) else { break owner_result(id, Ok(response)) };
-                    let Some(instance) = retry_instance(&hub.owner_state(), selected.as_deref(), &response.operation_id) else { break owner_result(id, Ok(response)) };
+                    let Some(delay) = admission_retry_delay(&response) else {
+                        break owner_result(id, Ok(response));
+                    };
+                    let Some(instance) = retry_instance(
+                        &hub.owner_state(),
+                        selected.as_deref(),
+                        &response.operation_id,
+                    ) else {
+                        break owner_result(id, Ok(response));
+                    };
                     selected = Some(instance);
                     operation = Some(response.operation_id.clone());
                     tokio::select! {
@@ -1263,7 +1278,10 @@ fn handle_frame<O: Owner>(
                     control.close();
                     while let Ok(intent) = control.try_recv() {
                         if let MeasurementIntent::Stop(stop_id) = intent {
-                            stop_frame = Some(result_error(stop_id, BridgeError::new("not_allowed", "Thread size is already settled")));
+                            stop_frame = Some(result_error(
+                                stop_id,
+                                BridgeError::new("not_allowed", "Thread size is already settled"),
+                            ));
                         }
                     }
                 }
@@ -1289,10 +1307,7 @@ async fn measurement_intent(
 }
 
 fn local_retirement(id: u64) -> ServerFrame {
-    result_error(
-        id,
-        BridgeError::new("cancelled", "Thread size retired before Core admission"),
-    )
+    ServerFrame::MeasurementRetired { id }
 }
 
 fn local_stop(intent: MeasurementIntent) -> Option<ServerFrame> {

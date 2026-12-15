@@ -141,6 +141,7 @@ export type ThreadExecution = {
 export type ServerFrame =
   | { t: "hello"; bridge_version: string; listen?: string; data_dir?: string; owner: OwnerState; desktop?: boolean; bundled_services_version?: string; core_management?: boolean; path_browse?: PathBrowse; local_reveal?: boolean }
   | { t: "operation_id"; id: number; operation_id: string }
+  | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
   | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
   | { t: "execution_selection"; selection: number; owned: boolean }
@@ -226,6 +227,9 @@ export function parseServerFrame(text: string): ParsedFrame {
       return { ok: true, frame: v as unknown as ServerFrame };
     case "operation_id":
       if (typeof v.id !== "number" || typeof v.operation_id !== "string" || !v.operation_id) return bad("bad fields");
+      return { ok: true, frame: v as unknown as ServerFrame };
+    case "measurement_retired":
+      if (!Number.isSafeInteger(v.id)) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "result":
       if (typeof v.id !== "number" || (!isObject(v.response) && !isObject(v.error)))

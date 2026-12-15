@@ -20,12 +20,15 @@ export type LinkEvent =
   | { kind: "enrolled_changes"; changes: EnrolledChanges }
   | { kind: "open" }
   | { kind: "closed" }
-  | { kind: "frame"; frame: Exclude<ServerFrame, { t: "result" | "operation_id" }> }
+  | { kind: "frame"; frame: Exclude<ServerFrame, { t: "result" | "operation_id" | "measurement_retired" }> }
   | { kind: "invalid_frame"; reason: string };
 
 export type CallReply =
   | { ok: true; response: OwnerResponse }
   | { ok: false; error: OpError };
+
+type WireReply = CallReply | { ok: true; retired: true };
+const measurementReply = (reply: WireReply) => reply;
 
 export interface CallOptions {
   /** Present for mutations. Sent as `operation_id` and reused on retry. */
@@ -59,7 +62,7 @@ interface Pending {
   canSend?: () => boolean;
   onOperationId?: (operationId: string) => void;
   sent: boolean;
-  resolve: (r: CallReply) => void;
+  resolve: (r: WireReply) => void;
 }
 
 function unconfirmed(pending: Pending, message: string): OpError {
@@ -107,7 +110,7 @@ export class Link {
       onEnrolledChanges: changes => this.emit({ kind: "enrolled_changes", changes }),
       onInvalidFrame: (reason) => this.emit({ kind: "invalid_frame", reason }),
       onFrame: (frame) => {
-        if (frame.t === "result") this.onResult(frame);
+        if (frame.t === "result" || frame.t === "measurement_retired") this.onResult(frame);
         else if (frame.t === "operation_id") this.onOperationId(frame);
         else this.emit({ kind: "frame", frame });
       },
@@ -148,9 +151,9 @@ export class Link {
     }
     this.measurementSlots.value = new Set(this.measurementSlots.peek()).add(instance);
     let sent = false;
-    const call = this.call("thread.size", { thread_id: threadId }, {
+    const call = this.callWire("thread.size", { thread_id: threadId }, {
       selectedInstance: instance, operationId, mutation: false, onSent: () => { sent = true; },
-    });
+    }, measurementReply, true);
     const promise = call.promise.then(reply => {
       if (!sent || reply.ok || reply.error.kind !== "connection_lost" && reply.error.kind !== "invalid_response") {
         const held = new Set(this.measurementSlots.peek());
@@ -162,11 +165,21 @@ export class Link {
     return { promise, cancelUnsent: () => { if (!sent) call.cancel(); }, wasSent: () => sent };
   }
 
+  stopMeasurement(operationId: string, instance: string) {
+    return this.callWire("bridge.thread_size.stop", { operation_id: operationId }, { selectedInstance: instance, waits: true }, measurementReply).promise;
+  }
+
   call(command: string, args: unknown, options: CallOptions = {}): CallHandle {
+    return this.callWire(command, args, options, (reply): CallReply => "retired" in reply
+      ? { ok: false, error: { kind: "invalid_response", message: "Unexpected measurement retirement" } }
+      : reply);
+  }
+
+  private callWire<T>(command: string, args: unknown, options: CallOptions, project: (reply: WireReply) => T, retireUnsent = false) {
     const mutation = options.mutation ?? options.operationId !== undefined;
-    let resolve!: (r: CallReply) => void;
-    const promise = new Promise<CallReply>((r) => (resolve = r));
-    const fail = (error: OpError): CallHandle => {
+    let resolve!: (r: WireReply) => void;
+    const promise = new Promise<T>(settle => { resolve = reply => settle(project(reply)); });
+    const fail = (error: OpError) => {
       resolve({ ok: false, error });
       return { promise, cancel() {} };
     };
@@ -216,7 +229,9 @@ export class Link {
           this.transport.send({ t: "cancel", id });
           this.pump();
         } else return;
-        resolve({ ok: false, error: { kind: "cancelled", message: "cancelled" } });
+        resolve(q >= 0 && retireUnsent
+          ? { ok: true, retired: true }
+          : { ok: false, error: { kind: "cancelled", message: "cancelled" } });
       },
     };
   }
@@ -247,11 +262,18 @@ export class Link {
     pending.onOperationId?.(frame.operation_id);
   }
 
-  private onResult(frame: Extract<ServerFrame, { t: "result" }>): void {
+  private onResult(frame: Extract<ServerFrame, { t: "result" | "measurement_retired" }>): void {
     const p = this.inFlight.get(frame.id);
     if (!p) return; // cancelled or unknown: discard
     this.inFlight.delete(frame.id);
     this.waiting.delete(frame.id);
+    if (frame.t === "measurement_retired") {
+      p.resolve(p.frame.command === "thread.size" || p.frame.command === "bridge.thread_size.stop"
+        ? { ok: true, retired: true }
+        : { ok: false, error: { kind: "invalid_response", message: "Unexpected measurement retirement" } });
+      this.pump();
+      return;
+    }
     const ownerError = frame.error?.owner_error ?? frame.response?.error;
     const details = ownerError?.details;
     if (p.mutation && p.sent && ownerError && details && typeof details === "object"
