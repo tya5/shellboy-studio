@@ -1451,13 +1451,17 @@ describe('right panel purpose',()=>{
  });
 
  it('never uses the execution ID as the Work title while shell metadata is pending', async()=>{
-  const f=await setup(undefined,{ownerResponds:call=>call.command!=='shell.list'});
+  const f=await setup(undefined,{ownerResponds:call=>call.command!=='shell.list',configure(db){
+   Object.assign(db.threads.lead!,{state:'running',activity:'tools'});
+  }});
+  const status=()=>f.host.querySelector('[data-status-description]');
   const title=()=>f.host.querySelector('#panel-page-work [data-panel-row-id="shell-running"] [data-row-title]')?.textContent;
   const shellPage=()=>({filters:{thread_id:'lead'},items:[{...f.db.shells.lead![0],thread_id:'lead'}]});
   try {
    const initial=f.t.calls('shell.list').at(-1) ?? await f.t.request('shell.list',()=>true);
-   await observePublication(f.host,()=>title()!==undefined);
+   await observePublication(f.host,()=>title()!==undefined && status()!==null);
    expect(title()).toBe(f.model.t.value('output.shellSummary'));
+   expect(status()?.textContent).toBe(title());
    act(()=>f.t.ok(initial.id,shellPage()));
    await observePublication(f.host,()=>title()==='Current verification');
   }finally{f.model.dispose();f.data.stop();}
