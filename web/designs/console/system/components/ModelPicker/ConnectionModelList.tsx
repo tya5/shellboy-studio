@@ -1,7 +1,8 @@
 import { isImeKeydown } from "../../../../../ui-core/src";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button } from "../Button";
+import { LoadingRows } from "../LoadingRows";
+import { PickerChoice } from "./PickerChoice";
 import { MonitorPopover } from "../MonitorPopover";
 import { Field } from "../Field";
 
@@ -9,15 +10,16 @@ export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, canBrowse = true, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
+export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, loadingLabel, canBrowse = true, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
   choices: readonly ConnectionModel[];
   information?: string | undefined;
   selected: ConnectionModel;
   searchLabel: string;
   emptyLabel: string;
+  loadingLabel?: string | undefined;
   canBrowse?: boolean;
   canCommit?: boolean;
-  disabledReason?: string;
+  disabledReason?: string | undefined;
   onSelect: (choice: ConnectionModel) => void;
   query?: string;
   onQuery?: (query: string) => void;
@@ -38,7 +40,9 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
     }} />
     <div class="model-picker-list" role="group" aria-label={searchLabel}>
       {info && <span class="caption muted">{info}</span>}
-      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={!canCommit} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : !info && <span role="status">{emptyLabel}</span>}
+      {shown.length ? shown.map(choice => <PickerChoice key={JSON.stringify(choice)} ghost label={modelLabel(choice)} blocked={!canCommit} reason={disabledReason}
+        pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)} />)
+        : !info && (loadingLabel && !choices.length ? <LoadingRows label={loadingLabel} rows={1} /> : <span role="status">{emptyLabel}</span>)}
     </div>
   </>;
 }

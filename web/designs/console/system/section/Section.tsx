@@ -136,7 +136,7 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} owner={editor.owner}
     ops={editor.ops} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
-  if (editor.kind === "config-effort") return <EffortControl revealOther label={label} value={editor.current} reset={editor.rejection}
+  if (editor.kind === "config-effort") return <EffortControl standalone revealOther label={label} value={editor.current} reset={editor.rejection}
     labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
     disabled={editor.disabled} disabledReason={t("activity.actionPending")} onSelect={editor.change} onCommit={editor.change} />;
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
