@@ -58,10 +58,13 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
     row.querySelector("button")?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
-  const canOpenEditor = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
+  const connected = model.data.owner.value.state === "connected";
+  const offered = model.data.capabilities.value.includes("thread.settings");
+  const canOpenEditor = !readOnly && connected && offered;
   const enabled = canOpenEditor && action?.isCurrent() === true;
+  const unavailable = connected ? offered ? undefined : t("threadSettings.unavailable") : t("activity.actionDisconnected");
   const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved);
-  const options = { model, details, saved, action, enabled, highlight };
+  const options = { model, details, saved, action, enabled, unavailable, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
   const tokens = useThreadSetting({ ...options, row: maxTokens });
   const threshold = useThreadSetting({ ...options, row: compactAt });
@@ -86,7 +89,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} />{picker}</>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
+function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -156,7 +159,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, cwdSupp
     : shown === undefined || shown === "" ? t("config.notSet") : String(shown);
   const undoReceipt = undo && Object.is(undo.expected, row.own) ? undo : undefined;
   const undoValue = undoReceipt && undoReceipt.previous !== unreadable && !Object.is(undoReceipt.expected, undoReceipt.previous) ? undoReceipt : undefined;
-  const disabledReason = t(busy ? "activity.actionPending" : model.data.owner.value.state === "connected" ? "threadSettings.unavailable" : "activity.actionDisconnected");
+  const disabledReason = busy ? t("activity.actionPending") : unavailable;
   const value: PropertyValue = row.field === "max_tokens" && typeof shown === "number" ? { kind: "tokens", known: shown, lowerBound: false }
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
     : { kind: "scope", name: displayed };
