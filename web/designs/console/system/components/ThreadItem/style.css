@@ -44,6 +44,5 @@
 .thread-item-root[data-sidebar-row] .tree-link > :is(.st,.thread-item-status-placeholder){margin-inline-start:var(--space-4)}
 .thread-item-root[data-sidebar-row] .thread-item-pending{display:inline-grid;flex:none;justify-items:end}
 .thread-item-pending > *{grid-area:1/1}
-.thread-item-pending-sizer{visibility:hidden}
 /* Match the compact badge's inline inset to the shared control-internals spacing. */
 .thread-item-root[data-sidebar-row] .thread-item-pending > .count{padding-inline:var(--space-2)}
