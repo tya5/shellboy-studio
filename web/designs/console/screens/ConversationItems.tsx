@@ -144,6 +144,12 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
   const plan = cut && viewport?.planner.project(cut, anchor);
   const nodeIds = useMemo(() => slots.map(slot => slot.heading ? undefined : (slot.item?.placedReply?.nodeId ?? slot.item?.source.nodeId)), [slots]);
   const ordinals = useMemo(() => slots.map(slot => slot.item?.placedReply?.ordinal ?? ordinalByNode?.get(slot.item?.source.nodeId ?? "")), [slots, ordinalByNode]);
+  const historySpanStarts = useMemo(() => slots.map((slot, index) => {
+    // An expanded Work heading is chrome; a collapsed heading represents its saved members.
+    if (!slot.heading) return slot.item?.source.nodeId === undefined ? undefined : ordinals[index];
+    if (slot.group && groupOpen?.get(slot.group.key)) return undefined;
+    return ordinalByNode?.get(slot.item?.source.nodeId ?? "");
+  }), [slots, ordinals, groupOpen, ordinalByNode]);
   const mount = viewport?.mount;
   const mountedRefs = useMemo(() => new Map((mount ? slots : []).map(slot => [slot.key, (node: HTMLElement | null) => mount?.(slot.key, node)])), [slots, mount]);
   const spacers: { from: number; to: number; node: HTMLDivElement }[] = [];
@@ -155,7 +161,7 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
     // A keyed DOM move can blur its control in a browser. Never override real focus elsewhere.
     if (activeControl?.isConnected && document.activeElement === document.body) activeControl.focus({ preventScroll: true });
     if (!cut || !viewport) return;
-    viewport.commit({ cut, anchor, ordinals, nodeIds, spacers });
+    viewport.commit({ cut, anchor, ordinals, nodeIds, historySpanStarts, spacers });
     return () => viewport.commit(undefined);
   });
   if (normalizedSequence) {

@@ -171,8 +171,3 @@ export function projectBranchRowMarks(anchors: ReadonlyMap<string, readonly stri
   }
   return out;
 }
-
-/** A rowless divergence is shown on its preceding row, with its actual anchor. */
-export function branchRowMarks(items: readonly HistoryItem[], rows: readonly ConversationRow[], marks: ReadonlyMap<string, number>) {
-  return projectBranchRowMarks(branchAnchorsByRow(items, rows), marks);
-}

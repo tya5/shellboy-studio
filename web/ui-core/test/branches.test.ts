@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { activeCursor, details, flush, settle } from "../../data/test/harness";
-import { branchRowMarks, branchTitle, formatRoute, parseRoute, materializeHistoryPresentation, readFamily, readRewind, readWholeFamily } from "../src";
+import { branchTitle, formatRoute, parseRoute, readFamily, readRewind, readWholeFamily } from "../src";
 import { Cancel } from "../../data/src";
-import type { HistoryItem, ThreadSummary } from "../../data/src";
+import type { ThreadSummary } from "../../data/src";
 import { fixtureBranches, fixtureModel, fixtureRewind } from "./fixture";
 
 const family = () => readFamily([fixtureBranches]);
@@ -22,22 +22,6 @@ describe("reading a family", () => {
     expect(f.items).toHaveLength(fixtureBranches.items.length);
     expect(f.familyTruncated).toBe(true);
   });
-});
-
-describe("marks on conversation rows", () => {
-  const items: HistoryItem[] = [
-    { node_id: "a", kind: "user", excerpt: "hello", provenance: { sender: { kind: "human" } } },
-    { node_id: "b", kind: "assistant_response", excerpt: "reply" },
-    { node_id: "c", kind: "tool_result", excerpt: "output" },
-    { node_id: "d", kind: "event", excerpt: "bookkeeping" },
-  ];
-  it("a canonical tool record keeps its own point; a node not read shows nothing", () => {
-    const rows = materializeHistoryPresentation(items).rows;
-    expect(branchRowMarks(items, rows, new Map([["c", 2]])).get("c")).toEqual({ nodeId: "c", branches: 2 });
-    expect(branchRowMarks(items, rows, new Map([["b", 1]])).get("b")).toEqual({ nodeId: "b", branches: 1 });
-    expect(branchRowMarks(items, rows, new Map([["elsewhere", 1]])).size).toBe(0);
-  });
-
 });
 
 describe("rewind facts", () => {
