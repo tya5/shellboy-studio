@@ -273,7 +273,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         if (nodeAuthoritative && body?.text !== undefined && !primaryProse) return null;
         const speaker = speakerOf(node);
         const savedLimit = item.source.kind === "text" ? outputLimitNoticeFacts(undefined, workDisplayMetadata(item)?.outputLimit) : undefined;
-        return <><ProjectedMessage model={model} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
+        return <><ProjectedMessage model={model} markRowKey={`item:${item.key}`} node={node} provenance={node.provenance?.message} authorizedText={displayText ?? ""} wholeMessage={wholeMessage} bodyPartial={item.source.kind === "text" && item.source.textComplete === false} bodyUnavailable={!nodeAuthoritative && item.source.kind === "text" && item.source.textComplete === false} nodeAuthoritative={nodeAuthoritative} row={{ type: "message", id: node.node_id!, itemIdentity: nodeAuthoritative ? undefined : item.source.kind === "text" ? item.source.itemIdentity : undefined, speaker, text: displayText ?? "", truncated: false, at: node.provenance?.created_at }} />{savedLimit ? <OutputLimitNotice model={model} fact={savedLimit} openThreadSettings={openThreadSettings} /> : null}{(item.source.kind === "text" || item.source.kind === "user" || item.source.kind === "summary") && (displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-partial") && body?.text === undefined ? <div class="caption muted" data-item-partial="">{t("history.partialMessage")}</div> : null}</>;
       }
       if (item.source.kind === "tool") {
         const ids = item.source.executionIds ?? (item.source.executionId ? [item.source.executionId] : []);
@@ -678,12 +678,12 @@ function ReplyBody({ model, id }: { model: AppModel; id: string }) {
   </Disclosure>;
 }
 
-function ProjectedMessage({ model, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
+function ProjectedMessage({ model, markRowKey, node, row, authorizedText, wholeMessage, provenance, bodyPartial, bodyUnavailable, nodeAuthoritative }: { markRowKey: string; node: HistoryItem; provenance?: CaptionProvenance; model: AppModel; row: Extract<ConversationRow, {type:"message"}>; authorizedText: string; wholeMessage?: "inline" | "read"; bodyPartial?: boolean; bodyUnavailable?: boolean; nodeAuthoritative?: boolean }) {
   const t = model.t.value;
   const at = useClockText(model.localDate, date => formatClock(row.at, false, date, model.lang.value), [row.at, model.lang.value]);
   const threadId = model.handle.value?.threadId;
   const phone = useContext(PhoneMessageActions);
-  const found = model.rowMarks.value.get(row.id);
+  const found = model.rowMarks.value.get(markRowKey);
   const mark = found && threadId !== undefined ? <BranchMark href={formatRoute({ view: "branches", threadId, nodeId: found.nodeId })} label={found.branches === 1 ? t("branches.markOne") : t("branches.mark", { n: found.branches })} /> : null;
   const senderDisplay = speakerDisplay(row.speaker, model);
   const header = senderDisplay.header ? {...senderDisplay.header,role:t("convo.modelSender")} : senderDisplay.label;
@@ -1555,7 +1555,8 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings, reve
   return <ConversationHistoryView t={t} history={!win ? { kind: model.historySupport === "unsupported" ? "unsupported" : "loading" } : {
     kind: "window", content: <><ReplyAnnouncement handle={handle} win={win} t={t} /><WindowedScroll model={model} win={win} reveal={reveal}
       renderAcceptedView={snapshot => <SavedWindowContent model={model} snapshot={snapshot} openThreadSettings={openThreadSettings} />}
-      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)} /></>,
+      onVisibleNodes={(snapshot, ids) => win.setVisibleRequestNodes(snapshot, ids)}
+      onVisibleHistorySpans={(snapshot, demand) => win.setVisibleBranchSpans(snapshot, demand)} /></>,
   }} />;
 }
 

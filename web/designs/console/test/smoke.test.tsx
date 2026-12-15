@@ -1732,8 +1732,8 @@ describe("Branches", () => {
       db.history.lead = [{ node_id: "n100", kind: "assistant_response", excerpt: "Here it splits", items: [{ item_identity: "split-text", kind: "text", text: "Here it splits", text_complete: true }], execution_count: 0, provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }, { node_id: "n101", kind: "model_context", items: [], selection: { ordinal: 1 } }];
     } });
     const page = t.request("thread.branches", call => {
-      const args = call.args as { node_ids?: string[] };
-      if (!args.node_ids) throw new Error("Conversation may only request page marks");
+      const args = call.args as { spans?: unknown[] };
+      if (!args.spans) throw new Error("Conversation may only request page marks");
       return true;
     });
     const el = draw(model, {}, undefined, clock.scheduler);
@@ -1747,13 +1747,17 @@ describe("Branches", () => {
       for (const callback of callbacks) callback([{ target: row, contentRect: row.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], {} as ResizeObserver);
       clock.deliver();
       const request = await page;
-      expect((request.args as { node_ids: string[] }).node_ids).toContain("n101");
-      t.okRaw(request.id, { thread_id: "lead", marks: [{ node_id: "n101", role: "fork", alternatives_count: 1 }] });
+      const spans = [{ first_ordinal: 0, last_ordinal: 1 }];
+      expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans });
+      t.okRaw(request.id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...spans[0], marks: [
+        { node_id: "n100", role: "child", alternatives_count: 1 },
+        { node_id: "n101", role: "fork", alternatives_count: 2 },
+      ] }] });
 
     });
     await published.promise;
     expect(row.textContent).toContain("Here it splits");
-    expect(link()?.textContent?.trim()).toBe(model.t.value("branches.markOne"));
+    expect(link()?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 3 }));
     model.dispose();
   });
   it("speaks Japanese", async () => {

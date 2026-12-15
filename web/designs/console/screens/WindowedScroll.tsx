@@ -1,4 +1,5 @@
-import { historySpanDemand, type HistorySpanDemand } from "./historyViewportSpans";
+import { historySpanDemand } from "./historyViewportSpans";
+import type { HistorySpanDemand } from "../../../ui-core/src/history-branch-marks";
 import { useShellExtent } from "../system/shell-extent";
 // One contiguous loaded history run. Unknown edges have indicators, never estimated space.
 import { batch } from "@preact/signals-core";
