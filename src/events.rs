@@ -603,7 +603,7 @@ mod tests {
                 panic!("ordinary wait")
             };
             assert!(hub.take(&tab).0.resync);
-            hub.watch(&tab, vec!["other".into()], false).unwrap();
+            hub.watch(&tab, vec!["other".into()], false, None).unwrap();
             hub.select_execution(&tab, 1, Some("selected".into()))
                 .unwrap();
             let (Command::EventsWait(args), selected) = commands.recv().await.unwrap() else {

@@ -1051,8 +1051,10 @@ mod tests {
         let (first, _) = hub.register().unwrap();
         let (second, _) = hub.register().unwrap();
         let demand = hub.execution_demand();
-        hub.watch(&first, vec!["first".into()], false).unwrap();
-        hub.watch(&second, vec!["second".into()], false).unwrap();
+        hub.watch(&first, vec!["first".into()], false, None)
+            .unwrap();
+        hub.watch(&second, vec!["second".into()], false, None)
+            .unwrap();
         hub.select_execution(&first, 1, Some("first".into()))
             .unwrap();
         assert_eq!(hub.take(&first).0.execution_selection, Some((1, true)));
