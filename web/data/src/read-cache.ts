@@ -167,8 +167,8 @@ export function valueBytes(value: unknown): number {
 export class ReadCharge {
   private evicted?: () => void;
   private unpin?: () => void;
-  private constructor(private readonly reservation: RetainedReservation) {
-    this.unpin = reservation.pin();
+  private constructor(private readonly reservation: RetainedReservation, initialPin?: () => void) {
+    this.unpin = initialPin ?? reservation.pin();
   }
 
   static acquire(budget: RetainedBudget, bytes: number): ReadCharge | undefined {
@@ -177,6 +177,28 @@ export class ReadCharge {
       const reservation = budget.reserve(bytes, () => charge?.evicted?.());
       if (reservation) charge = new ReadCharge(reservation);
       return charge;
+    });
+  }
+
+  /** Spend the keyed retirement credits before admitting new displayed charges. */
+  static replaceDisplayed(budget: RetainedBudget, bytes: readonly number[], retire: readonly ReadCharge[]): ReadCharge[] {
+    return batch(() => {
+      let charges: ReadCharge[] = [];
+      const admitted = budget.replacePinned(bytes.map((size, i) => ({ bytes: size, evict: () => charges[i]?.evicted?.() })), [],
+        retire.map(charge => charge.reservation), holds => {
+          charges = holds.map(hold => new ReadCharge(hold));
+          for (const charge of retire) charge.close();
+        });
+      if (admitted) return charges;
+      // Like an already-displayed read, committed mounted rows remain charged
+      // and visible over budget. Their leases become evictable on release.
+      for (const charge of retire) charge.close();
+      return bytes.map(size => {
+        let charge: ReadCharge | undefined;
+        const hold = budget.reserve(size, () => charge?.evicted?.(), true)!;
+        charge = new ReadCharge(hold, hold.unpinInitial);
+        return charge;
+      });
     });
   }
 

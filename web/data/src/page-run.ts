@@ -1,6 +1,6 @@
 import { type BoundThread, type ThreadContext } from "./owner-context";
 import { LIST_READ_SCOPE, ReadCharge, ReadLease, valueBytes } from "./read-cache";
-import { signal, type ReadonlySignal } from "@preact/signals-core";
+import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
 import type { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
 import type { Page } from "./protocol";
@@ -133,25 +133,28 @@ export class PageRun<T, H = never> {
     return true;
   }
   reread(): void { void this.request("restart", true); }
+  coolExact(): void { this.lifecycle.coolNamed(); }
+  warmExact(): void { this.lifecycle.warmNamed(); }
   /** Edit accepted rows by exact identity; the continuation, coverage and paged keys stay as accepted. */
   applyExact(revise: (items: readonly T[]) => readonly T[]): boolean {
     if (!this.session) return false;
-    return this.lifecycle.offerNamedUnit(cut => {
+    return batch(() => this.lifecycle.offerNamedUnit(cut => {
       const items = revise(cut.value.items);
       const before = new Map(cut.value.items.map(row => [String(this.key(row)), row]));
       const edits = new Map<string, ReadCharge | undefined>();
+      const changed: [string, number][] = [];
       for (const row of items) {
         const key = String(this.key(row));
-        if (before.get(key) !== row) {
-          const charge = ReadCharge.acquire(this.data.retainedBudget, valueBytes([key, row]));
-          if (!charge) { for (const lease of edits.values()) lease?.close(); return; }
-          edits.set(key, charge);
-        }
+        if (before.get(key) !== row) changed.push([key, valueBytes([key, row])]);
         before.delete(key);
       }
       for (const key of before.keys()) edits.set(key, undefined);
+      const retire = [...before.keys(), ...changed.map(([key]) => key)]
+        .flatMap(key => { const lease = cut.keyed.get(key); return lease instanceof ReadCharge ? [lease] : []; });
+      const charges = ReadCharge.replaceDisplayed(this.data.retainedBudget, changed.map(([, bytes]) => bytes), retire);
+      changed.forEach(([key], i) => edits.set(key, charges[i]!));
       return { value: items === cut.value.items ? cut.value : { ...cut.value, items: [...items] }, edits };
-    });
+    }));
   }
   reconcile(): void {
     if (pageContinuationBlock(this.state.peek())) void this.request("hint");

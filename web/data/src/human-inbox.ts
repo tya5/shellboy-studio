@@ -276,7 +276,7 @@ export class HumanInbox implements PendingAdapter {
 
   observe(): () => void {
     let released = false;
-    if (++this.consumers === 1) this.attachNamed();
+    if (++this.consumers === 1) { this.pages.warmExact(); this.attachNamed(); }
     return () => {
       if (released) return;
       released = true;
@@ -293,6 +293,7 @@ export class HumanInbox implements PendingAdapter {
     });
     const cut = this.pages.state.peek();
     if (cut.loaded && cut.header) join.baseline(cut.header);
+    else if (!cut.loading && !cut.refreshing) this.hint?.();
   }
 
   /** Without a consumer the pager follows ordinary list hints again; an unproven interval is reread. */
@@ -302,9 +303,9 @@ export class HumanInbox implements PendingAdapter {
     this.namedWatch = undefined;
     watch.close();
     const proven = this.join.ready;
-    this.join.suspend();
     const cut = this.pages.state.peek();
-    if (!proven || cut.loading || cut.refreshing) this.hint?.();
+    batch(() => { this.join?.suspend(); this.pages.coolExact(); });
+    if (!proven && cut.loaded) this.hint?.();
   }
 
   /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */

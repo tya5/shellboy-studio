@@ -1278,6 +1278,40 @@ async fn core_page_without_image_pairs_only_adoptions_covered_by_its_keyed_marks
 }
 
 #[tokio::test]
+async fn owner_replacement_is_delivered_before_its_named_reset() {
+    let (owner, tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut ws = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    next_t(&mut ws, "hello").await;
+    tx.send(events("retiring", "baseline", 1, &[], false))
+        .unwrap();
+    next_t(&mut ws, "resync").await;
+    put(
+        &mut ws,
+        json!({"t":"watch","thread_ids":[],"list":false,"named":{}}),
+    )
+    .await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+    )
+    .await;
+    next_t(&mut ws, "result").await;
+    tx.send(events("replacement", "resync_required", 2, &[], false))
+        .unwrap();
+    let first = next(&mut ws).await;
+    assert_eq!(first["t"], "owner");
+    assert_eq!(first["owner"]["info"]["instance_id"], "replacement");
+    assert_eq!(next(&mut ws).await["t"], "resync");
+    let named = next(&mut ws).await;
+    assert_eq!(named["t"], "named_requests");
+    assert_eq!(named["offer"]["reset"], true);
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn new_tabs_start_from_the_current_owner_state_and_hear_about_changes() {
     let (owner, tx) = mock(list_handler);
     let (addr, state, cancel) = start(owner.clone(), false).await;

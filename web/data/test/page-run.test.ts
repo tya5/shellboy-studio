@@ -98,6 +98,36 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
 
+  it("uses retirement credits and keeps over-budget active rows until cooled eviction", async () => {
+    const data = readyData();
+    const pages = new PageRun<{ id: string; text: string }>(data, row => row.id, "bad cursor");
+    let reads = 0;
+    pages.observe(() => ({ close() {} }), async () => { reads++; return { ok: true, value: { page: { items: [] } } }; });
+    await flush();
+    const budget = data.retainedBudget;
+    try {
+      pages.applyExact(() => [{ id: "before", text: "x".repeat(1000) }]);
+      const prior = budget.usage.peek().used;
+      budget.setLimit(prior);
+      pages.applyExact(() => [{ id: "after", text: "short" }]);
+      expect(pages.state.value.items[0]?.text).toBe("short");
+      expect(budget.usage.peek().used).toBeLessThan(prior);
+      pages.applyExact(() => [{ id: "over", text: "y".repeat(2000) }]);
+      expect(pages.state.value.items[0]?.id).toBe("over");
+      expect(budget.usage.peek().used).toBeGreaterThan(prior);
+      expect(reads).toBe(1);
+      budget.setLimit(budget.usage.peek().used + 1024);
+      pages.coolExact();
+      expect(pages.state.value.items[0]?.id).toBe("over");
+      budget.setLimit(0);
+      expect(pages.state.value.loaded).toBe(false);
+      expect(reads).toBe(1);
+      await pages.refresh();
+      expect(pages.state.value.loaded).toBe(true);
+      expect(reads).toBe(2);
+    } finally { pages.close(); }
+  });
+
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
     const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
