@@ -748,6 +748,7 @@ fn handle_frame<O: Owner>(
                                 | "thread.create"
                                 | "message.get"
                                 | "history.read"
+                                | "history.pending_cohort"
                         ))
                     || ((attachment_maintenance
                         || instruction_read

@@ -164,6 +164,10 @@ pub enum ServerFrame {
         summaries: Option<SummaryPage>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
+        /// Core's scoped pending-hold offers (`EventChange` with only `pending_hold`),
+        /// newest per Thread. Never silently dropped: an offer that cannot ride is replaced by `lost`.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        holds: Vec<std::sync::Arc<serde_json::value::RawValue>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
     },

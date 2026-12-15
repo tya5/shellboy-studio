@@ -404,6 +404,8 @@ async fn observe<O, F, Read>(
                         active_unchanged: change.active_unchanged,
                         history_revision: None,
                         history_coverage_lost: false,
+                        pending_hold: None,
+                        thread_facts_seq: None,
                         history: None,
                     })
                     .collect(),

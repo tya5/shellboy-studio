@@ -43,8 +43,8 @@ next-cwds = ["next-tags"]
 
 [dependencies]
 # Core v0.27.0 (IPC 111).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "17542595c6001d983846ae1511a9c256bfe6c3c6" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "17542595c6001d983846ae1511a9c256bfe6c3c6" }
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "3332d50a3ff9befb235054704046237437c8d968" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "3332d50a3ff9befb235054704046237437c8d968" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }

@@ -49,6 +49,9 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
+    /// The newest scoped hold offer per watched Thread. An offer is the whole pending
+    /// cohort's decision at its cut, so a newer one replaces an older unseen one.
+    holds: BTreeMap<String, HistoryBody>,
     pub execution_selection: Option<(u64, bool)>,
     pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
@@ -60,7 +63,11 @@ pub struct Pending {
 }
 
 impl Pending {
-    fn changed_frame(&self, history: Vec<Arc<serde_json::value::RawValue>>) -> ServerFrame {
+    fn changed_frame(
+        &self,
+        history: Vec<Arc<serde_json::value::RawValue>>,
+        holds: Vec<Arc<serde_json::value::RawValue>>,
+    ) -> ServerFrame {
         ServerFrame::Changed {
             thread_ids: self.threads.iter().cloned().collect(),
             list: false,
@@ -69,6 +76,7 @@ impl Pending {
             retention_changed: self.retention_changed,
             summaries: self.summaries.clone(),
             history,
+            holds,
             history_ends: self.history_ends.clone(),
         }
     }
@@ -84,7 +92,64 @@ impl Pending {
         }
         let mut rows: Vec<_> = self.history.values().collect();
         rows.sort_unstable_by_key(|row| row.seq);
-        Some(self.changed_frame(rows.into_iter().map(|row| row.json.clone()).collect()))
+        let mut holds: Vec<_> = self.holds.values().collect();
+        holds.sort_unstable_by_key(|row| row.seq);
+        Some(self.changed_frame(
+            rows.into_iter().map(|row| row.json.clone()).collect(),
+            holds.into_iter().map(|row| row.json.clone()).collect(),
+        ))
+    }
+
+    /// A hold offer that cannot fit the frame becomes an explicit loss, never a silent gap.
+    fn admit_hold_bodies(&mut self) {
+        if self.holds.is_empty() {
+            return;
+        }
+        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new(), Vec::new())) else {
+            self.holds.clear();
+            return;
+        };
+        let history: usize = self.history.values().map(|row| row.json.get().len() + 1).sum();
+        let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base.len() + history);
+        let mut rows: Vec<_> = self
+            .holds
+            .iter()
+            .map(|(id, row)| (row.seq, id.clone(), row.json.get().len()))
+            .collect();
+        rows.sort_unstable_by_key(|&(seq, _, _)| seq);
+        for (seq, id, size) in rows {
+            let bytes = size + 1;
+            if bytes <= remaining {
+                remaining -= bytes;
+            } else if let Some(lost) = Self::lost_hold(&id, seq) {
+                remaining = remaining.saturating_sub(lost.json.get().len() + 1);
+                self.holds.insert(id, lost);
+            } else {
+                self.holds.remove(&id);
+            }
+        }
+    }
+
+    fn lost_hold(thread_id: &str, seq: u64) -> Option<HistoryBody> {
+        let json = serde_json::value::to_raw_value(&shellboy_protocol::event_reply::EventChange {
+            thread_id: thread_id.to_owned(),
+            seq,
+            summary: None,
+            active: None,
+            active_unchanged: false,
+            history_revision: None,
+            history_coverage_lost: false,
+            pending_hold: Some(shellboy_protocol::event_reply::PendingHoldUpdate::Lost {
+                coalesced: false,
+            }),
+            thread_facts_seq: None,
+            history: None,
+        })
+        .ok()?;
+        Some(HistoryBody {
+            seq,
+            json: Arc::from(json),
+        })
     }
 
     fn admit_history_bodies(&mut self) {
@@ -93,7 +158,7 @@ impl Pending {
         }
         // Measure mandatory metadata before optional bodies spend any bytes. Body
         // JSON is encoded once on arrival, shared across tabs, and emitted as-is.
-        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new())) else {
+        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new(), Vec::new())) else {
             self.history.clear();
             return;
         };
@@ -413,6 +478,7 @@ impl Hub {
             session.list = list;
             let watch = &session.watch;
             session.pending.history.retain(|id, _| watch.contains(id));
+            session.pending.holds.retain(|id, _| watch.contains(id));
             session
                 .pending
                 .history_ends
@@ -455,6 +521,7 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
+        session.pending.holds.clear();
         session.pending.history_ends.clear();
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
@@ -653,6 +720,8 @@ impl Hub {
                 active_unchanged: false,
                 history_revision: None,
                 history_coverage_lost: false,
+                pending_hold: None,
+                thread_facts_seq: None,
                 history: Some(body.clone()),
             })
             .ok()?;
@@ -664,6 +733,32 @@ impl Hub {
                 },
             ))
         });
+        let holds: Vec<(&str, HistoryBody)> = history_changes
+            .iter()
+            .filter_map(|change| {
+                let update = change.pending_hold.as_ref()?;
+                let json = serde_json::value::to_raw_value(&EventChange {
+                    thread_id: change.thread_id.clone(),
+                    seq: change.seq,
+                    summary: None,
+                    active: None,
+                    active_unchanged: false,
+                    history_revision: None,
+                    history_coverage_lost: false,
+                    pending_hold: Some(update.clone()),
+                    thread_facts_seq: None,
+                    history: None,
+                })
+                .ok()?;
+                Some((
+                    change.thread_id.as_str(),
+                    HistoryBody {
+                        seq: change.seq,
+                        json: Arc::from(json),
+                    },
+                ))
+            })
+            .collect();
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
@@ -719,6 +814,12 @@ impl Hub {
                     }
                     if session.watch.contains(id) || session.list {
                         touched |= Self::mark_thread_dirty(session, id);
+                    }
+                }
+                for (id, body) in &holds {
+                    if session.watch.contains(*id) {
+                        session.pending.holds.insert((*id).to_owned(), body.clone());
+                        touched = true;
                     }
                 }
                 for end in ends
@@ -796,6 +897,7 @@ impl Hub {
             }
             if touched {
                 session.pending.admit_history_bodies();
+                session.pending.admit_hold_bodies();
             }
             for id in &changed {
                 if session.watch.contains(id) {
@@ -829,6 +931,7 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
+            session.pending.holds.clear();
             session.pending.history_ends.clear();
             session.pending.shell_placements.clear();
             session.pending.output.clear();
@@ -1062,6 +1165,64 @@ mod tests {
         assert_eq!((gap.from.as_str(), gap.to.as_str()), ("first", "last"));
         assert!(gap.changes.is_empty());
         assert_eq!(pending.threads, BTreeSet::from(["a".into(), "b".into()]));
+    }
+
+    fn hold_change(thread: &str, seq: u64, hold: serde_json::Value) -> shellboy_protocol::event_reply::EventChange {
+        serde_json::from_value(serde_json::json!({"thread_id": thread, "seq": seq, "pending_hold": hold})).unwrap()
+    }
+
+    #[test]
+    fn the_newest_hold_offer_per_watched_thread_rides_the_changed_frame() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        let complete = |message: &str| serde_json::json!({
+            "coverage": "complete", "read_sequence": 7,
+            "items": [{"message_id": message, "held_by": {"kind": "foreground_shell", "execution_id": "e"}}],
+        });
+        let first = [hold_change("t1", 3, complete("m1")), hold_change("t2", 3, complete("other"))];
+        hub.apply_events(None, ["t1", "t2"], None, Vec::new(), EventUpdate { history_changes: &first, ..EventUpdate::default() });
+        // An ordinary change without an offer does not erase the cohort decision.
+        hub.apply_events(None, ["t1"], None, Vec::new(), EventUpdate::default());
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
+        assert_eq!(wire["holds"].as_array().unwrap().len(), 1);
+        assert_eq!(wire["holds"][0]["thread_id"], "t1");
+        assert_eq!(wire["holds"][0]["pending_hold"]["items"][0]["message_id"], "m1");
+
+        // A newer offer replaces an unseen older one; a loss is delivered, not dropped.
+        let older = [hold_change("t1", 4, complete("m2"))];
+        hub.apply_events(None, ["t1"], None, Vec::new(), EventUpdate { history_changes: &older, ..EventUpdate::default() });
+        let lost = [hold_change("t1", 5, serde_json::json!({"coverage": "lost", "coalesced": true}))];
+        hub.apply_events(None, ["t1"], None, Vec::new(), EventUpdate { history_changes: &lost, ..EventUpdate::default() });
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
+        assert_eq!(wire["holds"].as_array().unwrap().len(), 1);
+        assert_eq!(wire["holds"][0]["pending_hold"], serde_json::json!({"coverage": "lost", "coalesced": true}));
+    }
+
+    #[test]
+    fn a_hold_offer_that_cannot_fit_the_frame_becomes_an_explicit_loss() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        let big = "x".repeat(MAX_SERVER_FRAME_BYTES);
+        let oversized = [hold_change("t1", 3, serde_json::json!({
+            "coverage": "complete", "read_sequence": 1, "items": [{"message_id": big}],
+        }))];
+        hub.apply_events(None, ["t1"], None, Vec::new(), EventUpdate { history_changes: &oversized, ..EventUpdate::default() });
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
+        assert_eq!(wire["holds"][0]["pending_hold"], serde_json::json!({"coverage": "lost", "coalesced": false}));
+    }
+
+    #[test]
+    fn a_resync_or_owner_loss_discards_unseen_hold_offers() {
+        let hub = Hub::new();
+        let (tab, _) = hub.register().unwrap();
+        hub.watch(&tab, vec!["t1".into()], false).unwrap();
+        let change = [hold_change("t1", 3, serde_json::json!({"coverage": "lost", "coalesced": false}))];
+        hub.apply_events(None, ["t1"], None, Vec::new(), EventUpdate { history_changes: &change, ..EventUpdate::default() });
+        hub.live_clear();
+        let pending = hub.take(&tab).0;
+        assert!(pending.holds.is_empty());
     }
 
     #[test]
