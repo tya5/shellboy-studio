@@ -109,8 +109,7 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
     await actions.run(ops => {
       setDraft(attempt);
       const title = reset ? "" : attempt.value.trim();
-      return receipt ? ops.setThreadSetting(attempt.threadId, "title", title, { canSend: receipt.isCurrent, onSent() {} })
-        : ops.threadSetTitle(attempt.threadId, title);
+      return ops.threadSetTitle(attempt.threadId, title, undefined, receipt && { canSend: receipt.isCurrent, onSent() {} });
     }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
   };
   const opener = edit?.opener;
