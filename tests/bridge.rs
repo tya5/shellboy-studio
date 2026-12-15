@@ -804,7 +804,35 @@ async fn stop_drops_the_exact_pending_measurement_without_an_owner_cancel_call()
         assert_eq!(result["id"], id);
         assert!(result.get("response").is_none());
     }
-    assert!(size_reply.is_closed());
+    let late_size = shellboy::protocol::Response::success(
+        size.operation_id,
+        json!({"status":"measured","thread_id":"measure"}),
+    );
+    assert!(size_reply.send(Ok(late_size)).is_err());
+    let replacement = "inst1.0:691dcda4-9322-45bc-a26d-c268a5e09181";
+    put(&mut ws, json!({"t":"call","id":1,"command":"thread.size","selected_instance":"inst1","operation_id":replacement,"args":{"thread_id":"successor"}})).await;
+    let (next, next_reply) = held.recv().await.unwrap();
+    assert!(matches!(&next.command, Command::ThreadSize(args) if args.thread_id == "successor"));
+    let bytes = || shellboy::protocol::ThreadSizeBytes {
+        own_bytes: 42,
+        shared_bytes: 7,
+    };
+    let measured = json!(shellboy::protocol::ThreadSizeResult::Measured {
+        thread_id: "successor".into(),
+        measured_at: "2026-12-15T00:00:00Z".into(),
+        history: bytes(),
+        raw: bytes(),
+        managed: bytes(),
+    });
+    next_reply
+        .send(Ok(shellboy::protocol::Response::success(
+            next.operation_id,
+            measured.clone(),
+        )))
+        .unwrap();
+    let next_result = next_t(&mut ws, "result").await;
+    assert_eq!(next_result["id"], 1);
+    assert_eq!(next_result["response"]["result"], measured);
     assert!(
         !owner
             .other_calls

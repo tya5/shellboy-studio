@@ -1231,13 +1231,13 @@ fn handle_frame<O: Owner>(
                     };
                     let outcome = tokio::select! {
                         biased;
-                        result = attempt => result,
                         intent = measurement_intent(&mut control) => {
                             // Leaving this attempt drops its own IPC stream. Core observes EOF
                             // even if the measurement has not registered for operation.cancel.
                             stop_frame = local_stop(intent);
                             break local_retirement(id);
                         }
+                        result = attempt => result,
                     };
                     drop(permits);
                     let response = match outcome {

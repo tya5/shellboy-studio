@@ -158,9 +158,10 @@ Name the owner and enforce a row, byte, or time bound for every retained structu
   names that session's selected instance and measurement ID. Stop drops the
   call's own IPC connection if present, or retires the pending retry without
   resending. The bridge returns `measurement_retired { id }` for both calls;
-  this is local completion, not a Core settlement receipt. A completed Core
-  result is passed through, not replaced. WebSocket cancellation or closure
-  also releases the call; no separate Core `operation.cancel` is sent.
+  this releases the client slot, not Core's permit or a Core settlement
+  receipt. A stopped call does not publish measurement bytes. WebSocket
+  cancellation or closure also releases the call; no separate Core
+  `operation.cancel` is sent.
 - **One long-poll for all tabs.** The bridge runs exactly one
   `events.wait{change_cursor, thread_ids: [], timeout_ms: 30000}` loop with an empty
   filter (all Threads), because the Thread list needs hints for every Thread
