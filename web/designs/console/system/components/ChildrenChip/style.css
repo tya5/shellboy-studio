@@ -8,3 +8,5 @@
 @media (any-pointer:coarse){
   .children-chip:has(> .btn),.children-chip > .btn{height:var(--size-touch)}
 }
+@media (any-pointer:coarse){
+ .children-chip-leading .children-chip{justify-content:flex-start}
