@@ -776,8 +776,16 @@ impl Hub {
             .iter()
             .map(|change| (change.thread_id.as_str(), change.seq))
             .collect();
-        let history = history_changes.iter().find_map(|change| {
-            let body = change.history.as_ref()?;
+        // Keep the existing one-body slot and give a saved History append priority.
+        let offered = history_changes
+            .iter()
+            .find(|change| change.history.is_some())
+            .or_else(|| {
+                history_changes.iter().find(|change| {
+                    change.pending_hold.is_some() || change.thread_facts_seq.is_some()
+                })
+            });
+        let history = offered.and_then(|change| {
             let json = serde_json::value::to_raw_value(&EventChange {
                 thread_id: change.thread_id.clone(),
                 seq: change.seq,
@@ -786,7 +794,9 @@ impl Hub {
                 active_unchanged: false,
                 history_revision: None,
                 history_coverage_lost: false,
-                history: Some(body.clone()),
+                pending_hold: change.pending_hold.clone(),
+                thread_facts_seq: change.thread_facts_seq,
+                history: change.history.clone(),
             })
             .ok()?;
             Some((
