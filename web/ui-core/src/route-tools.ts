@@ -71,7 +71,8 @@ export function bindRouteTools(ports: Ports) {
   disposers.push(effect(() => {
     const id = selectedFamily.value;
     const owner = ports.data.owner.value;
-    untracked(() => ports.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, id !== undefined));
+    const node = ports.route.value.nodeId;
+    untracked(() => ports.branches.show(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined, id, id !== undefined, node));
   }));
   disposers.push(ports.data.link.subscribe(event => {
     const id = selectedFamily.peek();
@@ -80,23 +81,5 @@ export function bindRouteTools(ports: Ports) {
     if (frame.t === "resync") ports.branches.hint(id);
     else if (frame.t === "changed") ports.branches.hint(id, frame.thread_ids);
   }));
-  // The route's node is applied when the route changes or the family first arrives, never on a re-read:
-  // a message chosen on the graph stays chosen across event refreshes.
-  let routedNode: string | undefined;
-  disposers.push(
-    effect(() => {
-      const route = ports.route.value;
-      if (route.view !== "branches") { routedNode = undefined; return; }
-      const selected = ports.selectedThreadContext.value?.threadId;
-      const scope = ports.branches.familyScope.value;
-      if (!scope || ports.branches.family.value?.threadId !== selected) { routedNode = undefined; return; }
-      // A cached family can paint on entry, but only the new read qualifies a deep-link target.
-      if (ports.branches.state.value.loading) return;
-      const key = JSON.stringify([scope, route.nodeId]);
-      if (key === routedNode) return;
-      routedNode = key;
-      untracked(() => ports.branches.select(selected, route.nodeId));
-    }),
-  );
   return () => { for (const dispose of disposers) dispose(); ports.apps.leaveLaunch(); };
 }

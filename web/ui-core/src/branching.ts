@@ -112,7 +112,8 @@ export class Branches {
   private readonly familyKey = signal<string>();
   readonly state = computed<FamilyState>(() => ({ ...this.familyState.value, family: this.familyKey.value ? this.families.get(this.familyKey.value) : undefined }));
   readonly family = computed(() => this.state.value.family);
-  readonly familyScope = computed(() => this.family.value ? this.familyKey.value : undefined);
+  private admittedEntry = false;
+  private routeNode: string | undefined;
   readonly rewind: Signal<RewindState> = signal({ kind: "idle" });
   readonly actionError: Signal<string | undefined> = signal(undefined);
   private readonly requests: RetainedMap<string, string>;
@@ -428,6 +429,8 @@ export class Branches {
   private currentView(): string | undefined { return this.view ? this.view() : this.state.peek().threadId; }
 
   leave(): void {
+    this.admittedEntry = false;
+    this.routeNode = undefined;
     ++this.familyGeneration;
     const flight = this.flight;
     this.flight = undefined;
@@ -491,6 +494,10 @@ export class Branches {
           batch(() => {
             const accepted = this.families.set(key, out.family, retainedStringBytes(key) + retainedStringBytes(JSON.stringify(out.family)));
             this.familyState.value = { threadId, loading: false, error: accepted ? undefined : { kind: "busy", message: "Family does not fit the retained read budget" } };
+            if (accepted && !this.admittedEntry) {
+              this.admittedEntry = true;
+              this.select(threadId, this.routeNode);
+            }
             const target = this.target.peek();
             if (accepted && target && this.graphFamily.peek() && !this.currentPath(target.threadId)
               && ["ready", "previewing", "refused"].includes(this.rewind.peek().kind)) this.clearPreview();
@@ -554,7 +561,7 @@ export class Branches {
     }
   }
 
-  show(owner: string | undefined, threadId: string | undefined, graph: boolean): void {
+  show(owner: string | undefined, threadId: string | undefined, graph: boolean, nodeId?: string): void {
     this.ownerChanged(owner);
     const graphChanged = graph !== this.graphShown;
     this.graphShown = graph;
@@ -565,6 +572,10 @@ export class Branches {
       this.showGraph(JSON.stringify([owner, threadId]));
       const family = this.family.peek();
       if (family) void this.projectFamily(family);
+    }
+    if (nodeId !== this.routeNode) {
+      this.routeNode = nodeId;
+      if (this.admittedEntry) this.select(threadId, nodeId);
     }
   }
 

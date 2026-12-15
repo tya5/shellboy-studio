@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { Cancel, type Operations, type ShellboyData, type ThreadHandle } from "../../data/src";
 import type { Route } from "./route";
-import { WINDOW_NODES, type ConversationWindow } from "./window";
+import { type ConversationWindow } from "./window";
 
 const empty: ReadonlyMap<string, number> = new Map();
 
@@ -22,8 +22,9 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     if (!win || !key || data.connection.value !== "open") return undefined;
     const cut = win.acceptedView.current;
     win.acceptedView.currentCapability;
-    if (!win.acceptedView.isCurrent(cut) || cut.rows.length === 0) return undefined;
-    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...new Set(cut.rows.map(row => row.node_id))]]);
+    const visible = win.measuredRequestNodes;
+    if (!win.acceptedView.isCurrent(cut) || visible?.generation !== cut.generation || visible.ids.size === 0) return undefined;
+    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...visible.ids].slice(0, 200)]);
   });
   const unsubscribe = data.link.subscribe(event => {
     const thread = handle.peek();
@@ -41,7 +42,7 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     const request = demand.value;
     const thread = handle.peek(), key = scope.peek();
     if (!key) { published.value = undefined; return; }
-    if (!request || !thread) return;
+    if (!request || !thread) { published.value = undefined; return; }
     const [, , , , ids] = JSON.parse(request) as [string, number, number, number, string[]];
     const prior = published.peek();
     const keep = new Map<string, number>();
@@ -52,16 +53,8 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     publish(key, keep);
     const cancel = new Cancel();
     untracked(async () => {
-      const marks = new Map(keep);
-      for (let at = 0; at < ids.length; at += WINDOW_NODES) {
-        const nodes = ids.slice(at, at + WINDOW_NODES);
-        const out = await ops.historyBranchMarks(thread.context, nodes, { cancel });
-        if (cancel.cancelled || demand.peek() !== request) return;
-        if (!out.ok) return;
-        for (const node of nodes) marks.delete(node);
-        for (const [node, count] of out.value) marks.set(node, count);
-      }
-      publish(key, marks);
+      const out = await ops.historyBranchMarks(thread.context, ids, { cancel });
+      if (!cancel.cancelled && demand.peek() === request && out.ok) publish(key, out.value);
     });
     return () => cancel.cancel();
   });

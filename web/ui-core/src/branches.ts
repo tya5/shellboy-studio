@@ -96,7 +96,6 @@ export function readFamily(pages: readonly Record<string, unknown>[]): BranchFam
 
 export const branchTitle = (i: BranchItem): string => i.title ?? i.tipRequest ?? i.threadId.slice(0, 8);
 
-/** Which nodes of this Thread's path other branches leave at: node id to the number of branches. */
 /** What a rewind would do, from a dry run. Lists are the owner's, capped at 20 items by it. */
 export interface RewindFacts {
   threadId: string | undefined;
