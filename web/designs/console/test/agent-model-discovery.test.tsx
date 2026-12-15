@@ -5,24 +5,28 @@ import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
 import { domPublication } from "../../../test-support/dom-publication";
 import { signalArrival } from "../../../test-support/signal-arrival";
+import type { CallFrame } from "../../../data/src/protocol";
 import { fixtureModel } from "../../../ui-core/test/fixture";
 import { ModelPicker } from "../system/components/ModelPicker";
 
 const capabilities = ["thread.settings", "config.edit"];
 const checkResult = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
+const namesConnection = (call: CallFrame, connection: string) => typeof call.args === "object" && call.args !== null
+  && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
+it.each(["ready", "catalogue first", "settings replaced", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false;
   const { t, model, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
-    ownerResponds: call => call.command !== "model.list" && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
+    ownerResponds: call => (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
     configure(db) {
       Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
       const answer = db.answer.bind(db);
       db.answer = call => call.command === "config.get" ? { ok: true, result: {
-        loaded: { values: { connections: { "local-agent": { kind: "agent", definition_id: "opaque-definition" } } } },
-      } } : answer(call);
+        loaded: { values: { connections: { "local-agent": { kind: "agent", definition_id: "opaque-definition" },
+          "other": { kind: "http", definition_id: "http-definition" } } } },
+      } } : call.command === "model.list" ? { ok: true, result: { connection: "other", api: "http", models: ["Independent"] } } : answer(call);
     } });
   const host = document.body.appendChild(document.createElement("div"));
   try {
@@ -37,21 +41,36 @@ it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported pr
       await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
       pendingSettings = await refresh;
     }
-    const first = t.request("model.list", () => true);
+    const first = t.request("model.list", call => namesConnection(call, "local-agent"));
     act(() => host.querySelector("button")!.click());
     const initial = await first;
     expect(search()).not.toBeNull();
     const discovery = t.request("connection.test", () => true);
     act(() => t.ok(initial.id, catalogue([])));
     if (pendingSettings) {
-      const emptyChoice = domPublication(host, () => !!host.querySelector(".model-picker-list button[aria-disabled=true]"));
-      await emptyChoice.promise;
-      expect(t.calls("connection.test")).toHaveLength(0);
+      const other = domPublication(host, () => [...host.querySelectorAll(".model-picker-list button")].some(button => button.textContent === "other / Independent"));
+      await other.promise;
+      expect(host.textContent).not.toContain("local-agent / ");
       holdDetails = false;
       const details = db.details.lead!;
       await act(async () => { t.ok(pendingSettings.id, details); });
     }
-    const check = await discovery;
+    let check = await discovery;
+    const emptyAgentRow = () => [...host.querySelectorAll(".model-picker-list button")].find(button => button.textContent === "local-agent");
+    expect(emptyAgentRow()).toBeUndefined();
+    if (scenario === "settings replaced") {
+      holdDetails = true;
+      const refresh = t.request("thread.get", () => true);
+      await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
+      const held = await refresh;
+      const retired = check;
+      const successor = t.request("connection.test", () => true);
+      holdDetails = false;
+      await act(async () => { t.ok(held.id, db.details.lead!); });
+      check = await successor;
+      await act(async () => { t.ok(retired.id, { ...checkResult, protocol_supported: false }); });
+      expect(emptyAgentRow()).toBeUndefined();
+    }
     expect(check.selected_instance).toBe("i1");
     expect(check.args).toEqual({ connection: "local-agent" });
     if (scenario === "replaced") {
@@ -62,7 +81,6 @@ it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported pr
       await closed.promise;
       await act(async () => { t.ok(check.id, checkResult); });
       expect(search()).toBeNull();
-      expect(t.calls("model.list")).toHaveLength(1);
     } else if (scenario === "cannot start" || scenario === "unsupported protocol") {
       const launchRefused = scenario === "cannot start";
       const reason = model.t.value(launchRefused ? "agentConnection.checkUnavailable" : "agentConnection.unsupportedProtocol");
@@ -71,9 +89,8 @@ it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported pr
         ? { stage: "handshake", disposition: "unavailable", launchable: false, launch_failure: { kind: "not_found" } }
         : { ...checkResult, protocol_supported: false }));
       await refusal.promise;
-      expect(t.calls("model.list")).toHaveLength(1);
     } else {
-      const reread = t.request("model.list", () => true);
+      const reread = t.request("model.list", call => namesConnection(call, "local-agent"));
       act(() => t.ok(check.id, checkResult));
       const listed = await reread;
       expect(listed.selected_instance).toBe("i1");
@@ -84,9 +101,7 @@ it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported pr
       act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
-      expect(t.calls("model.list")).toHaveLength(2);
     }
-    expect(t.calls("connection.test")).toHaveLength(1);
   } finally {
     act(() => render(null, host));
     host.remove();

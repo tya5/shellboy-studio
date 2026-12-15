@@ -58,7 +58,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: typed }).write)
     .toMatchObject({ thread: "lead", changes: { connection: "provider", model: "typed/model" } });
   const replacement = picker(again, { type: "list", scope, demand: agentDemand }).state;
-  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] } }).state;
+  const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true } }).state;
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: typed }).write).toBeUndefined();
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } }).write)
     .toMatchObject({ changes: { effort: "high" } });
@@ -185,7 +185,7 @@ it("settles an empty agent catalogue separately from refusal and keeps declared 
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
-  const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] } }).state;
+  const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true } }).state;
   expect(empty.view).toMatchObject({ catalogue: [{ connection: "provider", ids: [] }], catalogErrors: [], loading: false });
   const error = "provider: unavailable";
   const refused = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { error } }).state;
