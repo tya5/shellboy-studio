@@ -392,7 +392,7 @@ describe("Branches screen", () => {
     await act(async () => { t.push({ t: "changed", thread_ids: ["rel"], list: false, config_changed: false }); });
     await flush();
     expect(held).toBeDefined();
-    expect(model.marks.value.size).toBe(0);
+    expect(el.querySelector(".bmark")).toBeNull();
     expect(row("rel|tip")?.textContent).toBe(oldTip);
     expect(el.querySelector(".lanes-actions input")).toBe(action);
     const pending = held;
@@ -400,7 +400,7 @@ describe("Branches screen", () => {
     await act(async () => model.navigate({ view: "conversation", threadId: "rel" }));
     await flush();
     expect(t.cancels()).toContain(pending);
-    expect(model.marks.value.size).toBe(0);
+    expect(el.querySelector(".bmark")).toBeNull();
   });
 
   it("retires a held expansion without displacing the replacement graph", async () => {
