@@ -10,7 +10,7 @@ import type { OwnerState } from "../../../data/src/protocol";
 
 const connected = (instance_id: string): OwnerState => ({ state: "connected", info: { instance_id, protocol_version: 23, capabilities: [] } });
 import { fixtureModel, settle } from "../../../ui-core/test/fixture";
-import { CoreBanner, CoreSettings, CoreStatusLink } from "../screens/CoreSettings";
+import { CoreSettings, CoreStatusLink } from "../screens/CoreSettings";
 
 const launcher = (phase: LauncherState["phase"], extras: Partial<LauncherState> = {}): LauncherState => ({ phase, instance_id: null, ready_at_ms: null, automatic_restart_available: true, restarted_after: null, failure: null, ...extras });
 const work: WorkItem[] = [{ kind: "run", id: "r", thread_id: "lead", thread_title: "Run Thread", state: "live" }, { kind: "shell", id: "s", thread_id: "lead", thread_title: "Shell Thread", state: "running" }];
@@ -29,7 +29,7 @@ async function mount(test: (f: Awaited<ReturnType<typeof fixtureModel>>, host: H
   try {
     await step(() => {
       f.t.push({ t: "hello", bridge_version: "fixture", owner: connected("i1"), desktop: true, core_management: true, data_dir: "/fixture path" });
-      render(<><CoreBanner model={f.model} /><CoreStatusLink model={f.model} /><CoreSettings model={f.model} /></>, host);
+      render(<><CoreStatusLink model={f.model} /><CoreSettings model={f.model} /></>, host);
     });
     await step(() => {});
     await test(f, host, step);
