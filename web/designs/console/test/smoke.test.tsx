@@ -2912,9 +2912,8 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     model.data.retainedBudget.setLimit(64 * 1024 * 1024);
     await act(async () => { model.navigate({ view: "conversation", threadId: "lead" }); model.setPanelTab("decisions"); });
     expect(el.textContent).toContain(second.excerpt);
-    // Moving between consumers rejoins the same first page; Core proves the held unit is the only change.
-    expect(t.watches().at(-1)?.named).toEqual({ fence: { page_cursor: "first-fence", unit_cursor: "next-unit" } });
-    await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence", unit_cursor: "next-unit" }, fence: { position: "before", coverage: "apply_unit" }, reset: false } }); });
+    // The badge keeps the same joined cut alive across navigation.
+    expect(t.watches().at(-1)?.named).toEqual({});
     expect(el.textContent).toContain(second.excerpt);
     await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "close-unit", changes: { gap: false, facts: [
       { recipient: "human", message_id: second.message_id, disposition: "cancelled" },
@@ -2942,7 +2941,51 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     expect(readScopes).toContain("replacement-owner");
     expect(readScopes.every(scope => scope === "replacement-owner")).toBe(true);
     await act(async () => { model.navigate({ view: "settings" }); });
+    expect(t.watches().at(-1)?.named).toBeDefined();
+  } finally { model.dispose(); }
+});
+
+it("keeps the cold-start Inbox badge live and reads a new baseline only when it returns after eviction", async () => {
+  const recipient = { kind: "name", name: "human" } as const;
+  const first = { ...pendingReply("badge-first", "lead", recipient, "Badge-only question"), order_key: ["2026-12-13T01:00:00Z", "badge-first"] };
+  const second = { ...pendingReply("badge-second", "lead", recipient, "New baseline question"), order_key: ["2026-12-13T02:00:00Z", "badge-second"] };
+  const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
+  const { model, t } = await fixtureModel({ route: "settings", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
+  const publish = (id: number, items: (typeof first)[], cursor: string) => t.okRaw(id, { items, limit: 16, filters: { reply_state: "awaiting" }, change_cursor: cursor });
+  const badge = (el: HTMLElement) => el.querySelector('a[href="#/inbox"]')?.getAttribute("aria-label");
+  try {
+    const initial = t.request("message.list", human);
+    const el = draw(model);
+    await act(async () => {
+      const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) || undefined);
+      publish((await initial).id, [first], "badge-fence");
+      await admitted.promise;
+    });
+    expect(badge(el)).toMatch(/Inbox, 1/);
+    await act(async () => {
+      t.push({ t: "named_requests", offer: { request: { page_cursor: "badge-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } });
+      t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "badge-unit", changes: { gap: false, facts: [
+        { recipient: "human", message_id: second.message_id, disposition: "pending", row: second },
+      ] } } });
+      model.data.retainedBudget.setLimit(0);
+    });
+    expect(badge(el)).toMatch(/Inbox, 2/);
+    const reads = t.calls("message.list").filter(human).length;
+    expect(reads).toBe(1);
+    await act(async () => { render(null, el); });
+    el.remove();
     expect(t.watches().at(-1)?.named).toBeUndefined();
+    await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], index_changed: true, list: false, config_changed: false }); });
+    expect(t.calls("message.list").filter(human)).toHaveLength(reads);
+    const baseline = t.request("message.list", human);
+    const restored = draw(model);
+    expect(badge(restored)).not.toMatch(/Inbox, 2/);
+    await act(async () => {
+      const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === second.message_id) || undefined);
+      publish((await baseline).id, [second], "returned-fence");
+      await admitted.promise;
+    });
+    expect(badge(restored)).toMatch(/Inbox, 1/);
   } finally { model.dispose(); }
 });
 

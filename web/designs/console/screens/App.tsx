@@ -27,7 +27,7 @@ import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
+import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
 import { FilterChips } from "../system/components/FilterChips";
@@ -124,6 +124,11 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
 export function App({ context }: { context: DesignContext }) {
   const scheduler = useContext(SchedulerContext);
   return <SchedulerContext.Provider value={context.scheduler ?? scheduler}><MessageExternalImages.Provider value={context.prefs.value.externalImages !== false}><OverlayHost><AppSurface context={context} /></OverlayHost></MessageExternalImages.Provider></SchedulerContext.Provider>;
+}
+
+function InboxBadgeDemand({ model }: { model: AppModel }) {
+  useEffect(() => model.pending.observe?.(), [model]);
+  return null;
 }
 
 function AppSurface({ context }: { context: DesignContext }) {
@@ -473,6 +478,7 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   const normal = () => (
       <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value)} shellRef={shellRef}>
+        {!remote && <InboxBadgeDemand model={model} />}
         <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
           width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
           disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />

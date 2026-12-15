@@ -7,13 +7,15 @@ import { cancel as retireRequest, settles, start as startRequest, supersede, typ
 import { editLeases, transfer, type DisplayLease, type Replacement } from "./read-display";
 
 export type ReadIntent = "hint" | "reconcile" | "restart" | "more" | "extend";
+export interface NamedDisplayLease<C> extends DisplayLease { resize(value: C): void }
 export interface Accepted<C> extends Cut<C> {
   readonly token: object;
   readonly leases: readonly DisplayLease[];
+  readonly namedDisplay?: NamedDisplayLease<C>;
   readonly keyed: ReadonlyMap<string, DisplayLease>;
 }
 export type ReadResult<C> =
-  | { kind: "accepted"; value: C; depth: number; complete: boolean; cursor?: string; leases: readonly DisplayLease[]; replace: Replacement; edits?: ReadonlyMap<string, DisplayLease | undefined>; commit?(): void; afterPublish?(): void; afterNotify?(): void; discard?(): void }
+  | { kind: "accepted"; value: C; depth: number; complete: boolean; cursor?: string; leases: readonly DisplayLease[]; namedDisplay?: NamedDisplayLease<C>; replace: Replacement; edits?: ReadonlyMap<string, DisplayLease | undefined>; commit?(): void; afterPublish?(): void; afterNotify?(): void; discard?(): void }
   | { kind: "failed"; error: OpError }
   | { kind: "replan" }
   | { kind: "cancelled" };
@@ -132,7 +134,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       if (result.kind === "accepted") {
         const { leases, released } = transfer(next.cut?.leases ?? [], result.leases, result.replace);
         const keyed = editLeases(next.cut?.keyed ?? new Map(), result.edits ?? new Map());
-        update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, keyed: keyed.leases } });
+        update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, namedDisplay: result.namedDisplay, keyed: keyed.leases } });
         effects.push({ type: "commit", result }, { type: "close", leases: [...released, ...keyed.released] });
         if (next.mode.attachment === "cooled") effects.push({ type: "cool", cut: next.cut! });
       } else if (result.kind === "failed") {

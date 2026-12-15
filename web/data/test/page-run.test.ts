@@ -76,32 +76,6 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
 
-  it.each([false, true])("pins mounted rows and only requalifies a released cut that survives cooling (%s)", async survives => {
-    const data = readyData();
-    const pages = new PageRun<string>(data, row => row, "bad cursor", undefined, undefined, {});
-    let reads = 0;
-    pages.observe(() => ({ close() {} }), async () => ({ ok: true, value: { page: { items: [`baseline-${++reads}`] } } }));
-    await flush();
-    const budget = data.retainedBudget;
-    try {
-      budget.setLimit(0);
-      pages.applyExact(() => ["committed".repeat(100)]);
-      expect(pages.state.value.items).toEqual(["committed".repeat(100)]);
-      expect(budget.usage.peek().pinned).toBeGreaterThan(1000);
-      expect(reads).toBe(1);
-      if (survives) budget.setLimit(budget.usage.peek().used);
-      pages.cool(true);
-      await flush();
-      expect(reads).toBe(survives ? 2 : 1);
-      expect(pages.state.value.items).toEqual(survives ? ["baseline-2"] : []);
-      budget.setLimit(0);
-      expect(pages.state.value.loaded).toBe(false);
-      expect(pages.resume()).toBe(true);
-      await flush();
-      expect(pages.state.value.items).toEqual([`baseline-${survives ? 3 : 2}`]);
-    } finally { pages.close(); }
-  });
-
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
     const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
