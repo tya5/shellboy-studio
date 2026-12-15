@@ -35,21 +35,43 @@ it("keeps the same icon trigger and gates activation while its reason is present
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
-it("wraps text for a visible blocked reason or an explicit slot, not for an enabled reason prop", () => {
+it("keeps focus and describes a blocked text action without activating it", () => {
   const host = document.body.appendChild(document.createElement("div"));
-  const draw = (disabled: boolean, reasonSlot = false) => act(() => render(
-    <Button disabled={disabled} reasonSlot={reasonSlot} disabledReason="Waiting for the owner">Refresh</Button>, host,
+  const activate = vi.fn();
+  const button = () => host.querySelector<HTMLButtonElement>("button")!;
+  const draw = (reason?: string) => act(() => render(
+    <Button reasonSlot disabled={reason !== undefined} disabledReason={reason} onClick={activate}>Refresh</Button>, host,
   ));
   try {
-    draw(false);
-    expect(host.querySelector(".btn-with-reason")).toBeNull();
-    expect(host.textContent).toBe("Refresh");
-    draw(true);
-    const action = host.querySelector(".btn-with-reason > button")!;
-    expect(action.getAttribute("aria-disabled")).toBe("true");
-    expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toBe("Waiting for the owner");
-    draw(false, true);
-    expect(host.querySelector(".btn-with-reason > button")?.hasAttribute("aria-describedby")).toBe(false);
-    expect(host.textContent).toBe("Refresh");
+    draw();
+    button().focus();
+    draw("Waiting for the owner");
+    expect(document.activeElement).toBe(button());
+    expect(button().getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(button().getAttribute("aria-describedby")!)?.textContent).toBe("Waiting for the owner");
+    act(() => { button().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 })); });
+    expect(activate).not.toHaveBeenCalled();
+    draw();
+    expect(document.activeElement).toBe(button());
+    expect(button().hasAttribute("aria-describedby")).toBe(false);
+    act(() => button().click());
+    expect(activate).toHaveBeenCalledOnce();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("does not turn a raw icon action's accessible name into an enabled hint", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const draw = (reason?: string) => act(() => render(
+    <Button icon tooltipSlot label="Stop" disabled={reason !== undefined} disabledReason={reason}><svg aria-hidden="true" /></Button>, host,
+  ));
+  try {
+    draw();
+    expect(host.querySelector('button[aria-label="Stop"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("Stop");
+    draw("Nothing to stop");
+    const description = host.querySelector("button")?.getAttribute("aria-describedby");
+    expect(document.getElementById(description!)?.textContent).toBe("Nothing to stop");
+    draw();
+    expect(host.textContent).not.toContain("Stop");
   } finally { act(() => render(null, host)); host.remove(); }
 });

@@ -25,6 +25,8 @@ Typed mode requires the saved schema and active translator in one prop. The card
 
 Place the reason at the affected Answer or Withdraw action, keeping it focusable while blocked. Explain missing answer text at Answer only. Use the card read-only note, not disabled controls, when the viewer has no answer action.
 
+Pass `reasonSlot` when the free-text Submit action needs to reserve the inline reason wrapper even while no reason is visible. The slot affects only free-text Submit, not Withdraw or the typed-answer controls, which own their own slots.
+
 In an enrolled Inbox, place `QuestionItem` in the remote owner's question list
 and show the accepted selection in `QuestionCard`, labeled with that owner.
 Use `textControl` when the caller owns the draft for the exact question; the
