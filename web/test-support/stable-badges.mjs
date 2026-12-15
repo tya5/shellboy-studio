@@ -196,10 +196,7 @@ try {
             assert.equal(state.band.count.text, '99+');
             assert(state.band.caption?.includes(full));
             assert(state.foldName?.includes(full.slice(0, -1)) && state.foldName.includes(locale === 'ja' ? '以上' : 'or more'), `${name} ${locale} fold label lacks the full lower-bound fact`);
-            if (placement === 'sheet') {
-              assert(state.threadCounts.length > 0);
-              for (const count of state.threadCounts) assert.deepEqual(count, { text: '99+', title: full });
-            }
+            assert.equal(state.threadCounts.length, 0, `${name} ${locale}: child counts belong in the disclosure label, not inline`);
             const localized = locale === 'ja' ? '9007.1兆+' : '9007.1T+';
             assert(state.counts.some(count => count.full === full && count.text === localized), `${name} ${locale} did not show the compact maximum and full fact`);
           }
