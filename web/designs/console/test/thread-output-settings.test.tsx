@@ -81,14 +81,21 @@ it('routes readback to the existing editor and sends an explicit title reset onl
 
 it.each(['composer', 'panel'] as const)('browses models from the %s while settings refresh; only a fresh submit writes', async entry => {
  let holdDetails = false;
+ let prematureWrite: unknown;
  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['config.edit', 'thread.settings'],
-  ownerResponds: call => call.command !== 'thread.set' && (!holdDetails || call.command !== 'thread.get'),
+  ownerResponds: call => !holdDetails || call.command !== 'thread.get',
   configure(db) {
    Object.assign(db.details.lead!, { connection: 'proxy', model: 'mock-large' });
    const answer = db.answer.bind(db);
-   db.answer = call => call.command === 'config.get' ? { ok: true, result: {
+   db.answer = call => {
+    if (call.command === 'thread.set') {
+     prematureWrite = call.args;
+     return { ok: false, code: 'invalid_state', message: 'Unsolicited picker write' };
+    }
+    return call.command === 'config.get' ? { ok: true, result: {
     loaded: { values: { connections: { proxy: { kind: 'http', definition_id: 'proxy-definition' } } } },
    } } : answer(call);
+   };
   },
  });
  const host = document.body.appendChild(document.createElement('div'));
@@ -118,7 +125,7 @@ it.each(['composer', 'panel'] as const)('browses models from the %s while settin
   const refreshed = domPublication(host, () => chip()?.textContent.includes('mock-refreshed') === true && choice()?.getAttribute('aria-disabled') !== 'true');
   await act(async () => { r.t.ok(pending.id, r.db.details.lead!); });
   await refreshed.promise;
-  expect(r.db.details.lead!.model).toBe('mock-refreshed');
+  expect(prematureWrite).toBeUndefined();
   const changed = domPublication(host, () => chip()?.textContent.includes('mock-small') === true);
   const submit = r.t.request('thread.set', () => true);
   await act(async () => { choice()!.click(); });
