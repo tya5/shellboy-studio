@@ -24,6 +24,8 @@ async function eventValue(read) {
 const historyCalls = new Set();
 // Every node item seen in a History window result or image, and every node whose body the page read.
 const savedItems = new Map();
+// The provider's mixed commentary (tail-e2e.py MIXED_TEXT).
+const MIXED_TEXT = 'e2e mixed ' + Array.from({ length: 3500 }, (_, i) => `m${String(i).padStart(5, '0')}`).join(' ') + ' MIXED_END';
 const bodyReads = new Set();
 let historyReadCount = 0;
 let tailCut;
@@ -782,10 +784,12 @@ try {
       const inView = box.bottom > port.top && box.top < port.bottom;
       const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
       const control = rows[rows.indexOf(row) + 1]?.querySelector('details > summary');
-      if (writing || !inView || !text.startsWith('e2e mixed ') || !text.endsWith('MIXED_END') || !control) return undefined;
+      if (writing || !inView || text.replace(/\s+/g, ' ') !== ${JSON.stringify(MIXED_TEXT)} || !control) return undefined;
       commit.sample();
       const witness = { ...commit.witness, boundaryInView: inView };
       commit.stop();
+      // The action uses this same control; it is never looked up again.
+      window.tailMixedControl = control;
       return witness;
     })`, true);
     await capture('15-mixed-committed');
@@ -795,20 +799,18 @@ try {
     assert.equal(mixedWitness.committedPrefixFrames, 0, `the committed row must not show the saved prefix: ${JSON.stringify(mixedWitness)}`);
     assert(mixedWitness.minHeight + 1 >= mixedWitness.writingHeight, `committing the commentary must not shrink its row: ${JSON.stringify(mixedWitness)}`);
     enter('mixed: open the disclosure after the commentary and see the fixture command');
-    const disclosure = `(() => {
-      const rows = [...document.querySelectorAll('.conversation-row:not(.answer-container)')];
-      const row = document.querySelector(${JSON.stringify(`.conversation-row[data-node="${mixed}"]`)});
-      return rows[rows.indexOf(row) + 1]?.querySelector('details');
-    })()`;
-    const control = await browserValue(`(() => {
-      const box = ${disclosure}?.querySelector('summary')?.getBoundingClientRect();
-      return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    })()`);
-    assert(control, 'the disclosure after the commentary must have its control mounted');
+    const control = await evaluate(() => {
+      const control = window.tailMixedControl;
+      const box = control?.isConnected ? control.getBoundingClientRect() : undefined;
+      if (!box?.width || !box.height) return undefined;
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      return control.contains(document.elementFromPoint(x, y)) ? { x, y } : undefined;
+    });
+    assert(control, 'the disclosure control found at the commit boundary must still be mounted and hit');
     await click(control);
     await browserValue(`(${observeDom})(() => {
-      const details = ${disclosure};
-      return !!details?.open && [...details.children].some(child => child.tagName !== 'SUMMARY' && child.innerText.includes('echo e2e-mixed-tool'));
+      const control = window.tailMixedControl, details = control?.parentElement;
+      return !!details?.open && [...details.children].some(child => child !== control && child.innerText.includes('echo e2e-mixed-tool'));
     })`, true);
     await capture('16-mixed-tool-open');
     console.log(`MIXED_COMMENTARY_KEPT_OK: long commentary stays one row with no shrink and commits in view with its whole text; the disclosure after it shows the response's own command (node ${mixed})`);
