@@ -98,7 +98,7 @@ export interface PendingAdapter {
   readonly complete?: ReadonlySignal<boolean>;
   /** The retention bound stopped Show more. */
   more?(): Promise<void>;
-  /** A mounted Inbox or Decisions consumer; the release ends its demand. */
+  /** The local App holds demand while its Inbox navigation is mounted, including Inbox and Decisions. */
   observe?(): () => void;
   readonly exact?: ReadonlySignal<ExactQuestion | undefined>;
   handoff?(id: string, source?: { context: ThreadContext; row: PendingReply }): void;
@@ -126,7 +126,7 @@ type ExactRow = PendingReply & NamedRow;
 export class HumanInbox implements PendingAdapter {
   private readonly pages: PageRun<HumanRow, string>;
   /** Named demand exists only while an Inbox or Decisions consumer is mounted. */
-  private consumers = 0;
+  private observed = false;
   /** One join per pager session; it outlives demand gaps so its latest unit can prove a rejoin. */
   private join?: NamedPageJoin<ExactRow>;
   private namedWatch?: ReturnType<ShellboyData["observeNamedRequests"]>;
@@ -278,23 +278,21 @@ export class HumanInbox implements PendingAdapter {
   private capable(): boolean { return this.data.capabilities.peek().includes("events.named_request_fence"); }
 
   observe(): () => void {
-    let released = false;
-    if (++this.consumers === 1) {
-      if (!this.hint) this.request();
-      else this.pages.resume("hint", true);
-      this.attachNamed();
-    }
+    this.observed = true;
+    if (!this.hint) this.request();
+    else this.pages.resume("hint", true);
+    this.attachNamed();
     return () => {
-      if (released) return;
-      released = true;
-      if (--this.consumers === 0) this.detachNamed();
+      if (!this.observed) return;
+      this.observed = false;
+      this.detachNamed();
     };
   }
 
   /** Join the accepted first page; a later first-page acceptance rejoins through onAccepted. */
   private attachNamed(): void {
     const join = this.join;
-    if (!join || this.namedWatch || !this.consumers) return;
+    if (!join || this.namedWatch || !this.observed) return;
     this.namedWatch = this.data.observeNamedRequests({}, raw => {
       join.receive(decodeNamedWait(raw, false, decodeNamedHumanRow), namedFenceOf((raw as { request?: unknown } | undefined)?.request));
     });
@@ -334,7 +332,7 @@ export class HumanInbox implements PendingAdapter {
   private request(): void {
     if (this.closed || !this.scope || this.scope !== this.currentScope()) return;
     const exact = this.capable();
-    if (exact && !this.consumers) return;
+    if (exact && !this.observed) return;
     if (this.hint) { if (!this.namedWatch) this.hint(); return; }
     this.pages.observe(notify => {
       this.hint = notify;

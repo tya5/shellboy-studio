@@ -1,3 +1,4 @@
+import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 import { RetainedBudget } from "../../../data/src/retained-budget";
@@ -47,13 +48,14 @@ function imeEscape(target: EventTarget) {
   expect(event.defaultPrevented).toBe(false);
 }
 
-function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], scheduler?: DesignContext["scheduler"]) {
+function draw(model: AppModel, prefs: Partial<Prefs> = {}, teamSession?: DesignContext["teamSession"], scheduler?: DesignContext["scheduler"], owners?: DesignContext["owners"]) {
   const value = signal<Prefs>({ design: "console", theme: "console", lang: "en", weights: { cached: 0.1, output: 5 }, ...prefs });
   const context: DesignContext = {
     model,
     designs: DESIGNS,
     prefs: value,
     ...(teamSession ? { teamSession } : {}),
+    ...(owners ? { owners } : {}),
     setPrefs(change) {
       value.value = { ...value.value, ...change };
       model.lang.value = value.value.lang;
@@ -2953,9 +2955,21 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
   const { model, t } = await fixtureModel({ route: "settings", realPending: true, capabilities: ["history.window", "events.named_request_fence"], ownerResponds: call => !human(call) });
   const publish = (id: number, items: (typeof first)[], cursor: string) => t.okRaw(id, { items, limit: 16, filters: { reply_state: "awaiting" }, change_cursor: cursor });
   const badge = (el: HTMLElement) => el.querySelector('a[href="#/inbox"]')?.getAttribute("aria-label");
+  const endpoint = "https://enrolled.example";
+  const remoteId = "remote-thread";
+  const owners = new OwnerSwitch(model.data.retainedBudget, async path => {
+    if (path === "owner") return { owner: endpoint };
+    if (path === "changes") return new Promise(() => {});
+    if (path === "thread-list") return { owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [{ thread_id: remoteId, title: "Remote Thread", state: "active", has_children: false, awaiting_named_count_exact: true, awaiting_replies_count_exact: true, awaiting_thread_count_exact: true }] } };
+  });
+  await owners.discover();
+  owners.enableAwaiting(owners.remote.peek()!);
+  const session = owners.session.peek()!;
+  const list = session.data.trackThreadList();
   try {
+    expect(await signalArrival(() => session.data.threadList.value.acceptedRows?.some(row => row.thread_id === remoteId) || session.data.threadList.value.error).promise).toBe(true);
     const initial = t.request("message.list", human);
-    const el = draw(model);
+    const el = draw(model, {}, undefined, undefined, owners);
     await act(async () => {
       const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === first.message_id) || undefined);
       publish((await initial).id, [first], "badge-fence");
@@ -2972,21 +2986,22 @@ it("keeps the cold-start Inbox badge live and reads a new baseline only when it 
     expect(badge(el)).toMatch(/Inbox, 2/);
     const reads = t.calls("message.list").filter(human).length;
     expect(reads).toBe(1);
-    await act(async () => { render(null, el); });
-    el.remove();
+    await act(async () => { expect(owners.open(session.data.threadContext(remoteId))).toBe(true); });
+    expect(badge(el)).toBeUndefined();
+    expect(model.data.owner.peek().state).toBe("connected");
     expect(t.watches().at(-1)?.named).toBeUndefined();
     await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], index_changed: true, list: false, config_changed: false }); });
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);
     const baseline = t.request("message.list", human);
-    const restored = draw(model);
-    expect(badge(restored)).not.toMatch(/Inbox, 2/);
+    await act(async () => { owners.selectLocal(); });
+    expect(badge(el)).not.toMatch(/Inbox, 2/);
     await act(async () => {
       const admitted = signalArrival(() => model.pending.items.value.some(row => row.id === second.message_id) || undefined);
       publish((await baseline).id, [second], "returned-fence");
       await admitted.promise;
     });
-    expect(badge(restored)).toMatch(/Inbox, 1/);
-  } finally { model.dispose(); }
+    expect(badge(el)).toMatch(/Inbox, 1/);
+  } finally { list.close(); owners.selectLocal(); session.data.retireReadOwner(); model.dispose(); }
 });
 
 it("retires the selected exact Inbox question from its terminal fact without reading it again", async () => {
