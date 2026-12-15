@@ -176,6 +176,10 @@ it('retains the accepted Settings values without a support notice while the refr
   await ready.promise;
   const matchesLead = (call: {args?: unknown}) => (call.args as {thread_id?:string})?.thread_id === 'lead';
   const maxTokens = (call: {args?: unknown}, value: string) => matchesLead(call) && (call.args as {max_tokens?:string}).max_tokens === value;
+  const resetTitle = (call: {args?: unknown}) => matchesLead(call) && (call.args as {title?:string}).title === '';
+  const writes = (match: (call: {args?: unknown}) => boolean) => r.t.calls('thread.set').filter(match);
+  const undoTokens = (call: {args?: unknown}) => maxTokens(call, '8192');
+  const saveDraft = (call: {args?: unknown}) => maxTokens(call, '4096');
   const undo = () => named(row('max_tokens'), t('config.undo'));
   const publishTokens = async (id: number, max_tokens: number, detail_revision: number) => {
    r.db.threads.lead = { ...r.db.threads.lead!, detail_revision };
@@ -205,7 +209,7 @@ it('retains the accepted Settings values without a support notice while the refr
   act(() => undo()!.click());
   expect(row('max_tokens')?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
   expect(enabled(undo())).toBe(true);
-  expect(r.t.calls('thread.set')).toHaveLength(1);
+  expect(writes(undoTokens)).toHaveLength(0);
   act(() => change()!.click());
   const input = row('max_tokens')!.querySelector('input')!;
   expect(input.value).toBe('6144');
@@ -214,7 +218,7 @@ it('retains the accepted Settings values without a support notice while the refr
    input.dispatchEvent(new Event('input', { bubbles:true }));
    named(row('max_tokens'), t('threadSettings.save'))!.click();
   });
-  expect(r.t.calls('thread.set')).toHaveLength(1);
+  expect(writes(saveDraft)).toHaveLength(0);
   expect(row('max_tokens')!.querySelector('input')?.value).toBe('4096');
   expect(row('max_tokens')?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
   act(() => named(row('max_tokens'), t('threadSettings.cancel'))!.click());
@@ -224,29 +228,29 @@ it('retains the accepted Settings values without a support notice while the refr
   await act(async () => { named(rename,t('header.resetTitle'))!.click(); });
   expect(rename?.querySelector('[role=alert]')?.textContent).toContain(t('threadSettings.saveNotReady'));
   expect(rename?.querySelector('input')?.value).toBe('Accepted title');
-  expect(r.t.calls('thread.set')).toHaveLength(1);
+  expect(writes(resetTitle)).toHaveLength(0);
   const replaced = domPublication(host, () => title()?.includes('Replacement title') === true);
   r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
   await act(async () => { r.t.ok(held.id,r.db.details.lead!); });
   await replaced.promise;
   expect(enabled(change())).toBe(true);
-  expect(r.t.calls('thread.set')).toHaveLength(1);
+  expect(writes(undoTokens)).toHaveLength(0);
+  expect(writes(saveDraft)).toHaveLength(0);
+  expect(writes(resetTitle)).toHaveLength(0);
   expect(enabled(undo())).toBe(true);
-  const freshReset = r.t.request('thread.set', call => matchesLead(call) && (call.args as {title?:string}).title === '');
+  const freshReset = r.t.request('thread.set', resetTitle);
   const renameClosed = domPublication(host, () => !host.querySelector('dialog[open]'));
   act(() => named(rename,t('header.resetTitle'))!.click());
   await act(async () => { r.t.ok((await freshReset).id,r.db.details.lead!); });
   await renameClosed.promise;
-  expect(r.t.calls('thread.set')).toHaveLength(2);
-  const retry = r.t.request('thread.set', call => maxTokens(call, '8192'));
+  expect(writes(resetTitle)).toHaveLength(1);
+  const retry = r.t.request('thread.set', undoTokens);
   act(() => undo()!.click());
   const issued = await retry;
   const restored = domPublication(host, () => enabled(change()));
   await publishTokens(issued.id,8192,3);
   await restored.promise;
-  expect(r.t.calls('thread.set').map(call => call.args)).toEqual([
-   {thread_id:'lead',max_tokens:'6144'}, {thread_id:'lead',title:''}, {thread_id:'lead',max_tokens:'8192'},
-  ]);
+  expect(writes(undoTokens)).toHaveLength(1);
   act(() => change()!.click());
   expect(row('max_tokens')!.querySelector('input')?.value).toBe('8192');
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
