@@ -47,10 +47,6 @@ form. Compact badge caps and rail rendering are separate contracts.
 
 CountPhrase uses the same count spelling in translated prose. Leave the count placeholders in the pattern and pass facts separately. Use CountValue, not prose, for fixed geometry.
 
-Use `numeralOnly` for a slot that already labels its count with a semantic icon. The translated caption still names the fact and appears in the tooltip.
-
-A fixed count slot may enable a `narrowCap`. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
-
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
 
 `spelling.ts` is private to the shared presentation owners that render counts or compose accessible names. Other modules use the public fact constructors and renderers; the boundary check covers both `.ts` and `.tsx` import edges.

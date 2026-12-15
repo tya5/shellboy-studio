@@ -1,4 +1,4 @@
-import { cappedBadgeCount, countSpelling, describeCount, fullCount, maxBadgeSpelling, narrowCount, phraseSpelling, type CountFact } from "./spelling";
+import { cappedBadgeCount, countSpelling, describeCount, fullCount, maxBadgeSpelling, phraseSpelling, type CountFact } from "./spelling";
 export { countFact, hiddenCount, type CountFact, type ExactCountFact } from "./spelling";
 import type { ComponentChildren } from "preact";
 import "./style.css";
@@ -32,14 +32,13 @@ export function CompactCountBadge({ count }: { count?: CountFact }) {
   return <span class="compact-count-badge" aria-hidden="true" data-badge-maximum={maxBadgeSpelling}><CountBadge count={count} /></span>;
 }
 
-export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false, narrowCap }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean; narrowCap?: 99 }) {
+export function CountValue({ fact, className, locale = "en", caption }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string }) {
   const { text: numeral } = countSpelling(fact, locale);
-  const text = numeral === undefined || numeralOnly ? numeral : caption?.(numeral) ?? numeral;
+  const text = numeral === undefined ? numeral : caption?.(numeral) ?? numeral;
   const description = describeCount(fact, locale, caption);
-  const narrow = narrowCount(fact, locale, narrowCap);
-  const namesMatch = description === text && narrow === undefined;
+  const namesMatch = description === text;
   return <span class={className} data-stable-value="count" title={description}
-    role={namesMatch ? undefined : "img"} aria-label={namesMatch ? undefined : description}>{narrow ? <><span data-count-wide="">{text}</span><span data-count-narrow="" hidden>{narrow}</span></> : text}</span>;
+    role={namesMatch ? undefined : "img"} aria-label={namesMatch ? undefined : description}>{text}</span>;
 }
 
 /** Inline prose keeps its sentence layout; each count still has a full localized tooltip. */

@@ -49,10 +49,6 @@ export function countSpelling(fact: CountFact | undefined, locale: string) {
   return { full, text };
 }
 
-export function narrowCount(fact: CountFact | undefined, locale: string, cap?: 99): string | undefined {
-  return cap && fact && fact[countPayload].count > cap ? `${cap.toLocaleString(locale)}+` : undefined;
-}
-
 export function phraseSpelling(fact: CountFact, locale: string, lowerBound?: (numeral: string) => string) {
   const { text, full } = countSpelling(fact, locale);
   if (!fact[countPayload].exact && lowerBound) {

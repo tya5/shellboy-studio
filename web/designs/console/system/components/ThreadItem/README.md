@@ -36,7 +36,7 @@ In the sidebar only, unread completion is shown by a bold title, not a badge or 
 The sidebar supplies the unread presentation from `AppModel`; clicking the link does not mark it read until the conversation route and its detail are available. Read/unread menu actions are unavailable when the list row has no answer ID.
 
 
-List containers have no inline padding. Row hover and selected backgrounds fill their container width, with square ends; rows own their shared-token insets and nested title indentation does not narrow the highlight. The shared sidebar rail centers the menu icon on the band chevron axis and owns its full hit area; no hit expansion is painted over other slots. References: shadcn/ui SidebarMenuItem/SidebarMenuAction (`showOnHover`), Orca sidebar rows, and approved Studio sidebar mock v8, section 1a B1.
+List containers have no inline padding. Row hover and selected backgrounds fill their container width, with square ends; rows own their shared-token insets and nested title indentation does not narrow the highlight. The sidebar row rail owns the menu axis and its full hit area independently of the ThreadGroup chevron; no hit expansion is painted over other slots. References: shadcn/ui SidebarMenuItem/SidebarMenuAction (`showOnHover`), Orca sidebar rows, and approved Studio sidebar mock v8, section 1a B1.
 
 In sidebar selection mode (#36), place the shared RowCheckbox before the link.
 The checkbox toggles inclusion without navigating; pinned and ordinary copies
@@ -90,6 +90,5 @@ Reserve the capped `9+` pending badge footprint, `size-icon-small` status slot
 and `size-thread-age` age lane even when empty. Use `space-4` between metadata
 slots. The title takes all remaining width, ellipsizing within its own slot.
 Age remains noninteractive, right-aligned and tabular; the sidebar formatter emits at most
-three glyphs and saturates at `99y`. The trailing menu stays on the band chevron
-axis. On phone the branch disclosure has a `size-touch` target extending into
+three glyphs and saturates at `99y`. On phone the branch disclosure has a `size-touch` target extending into
 the row without changing the visual track or affecting the menu hit area.
