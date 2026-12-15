@@ -95,6 +95,9 @@ pub fn unreachable_owner() -> EventReply {
 
 type Handler = dyn Fn(&Request) -> Option<Reply> + Send + Sync;
 
+type RetryWait = (String, Duration, tokio::sync::oneshot::Sender<()>);
+type HeldCall = (Request, tokio::sync::oneshot::Sender<Reply>);
+
 pub struct MockOwner {
     local_ipc: bool,
     events_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<EventReply>>,
@@ -102,6 +105,8 @@ pub struct MockOwner {
     pub other_calls: Mutex<Vec<Command>>,
     handler: Box<Handler>,
     pub operation_epoch: AtomicUsize,
+    pub retry_wait: Mutex<Option<mpsc::UnboundedSender<RetryWait>>>,
+    pub held_measurement: Mutex<Option<mpsc::UnboundedSender<HeldCall>>>,
 }
 
 pub fn mock(
@@ -137,6 +142,8 @@ pub fn mock_requests(
             other_calls: Mutex::new(Vec::new()),
             handler: Box::new(handler),
             operation_epoch: AtomicUsize::new(0),
+            retry_wait: Mutex::new(None),
+            held_measurement: Mutex::new(None),
         }),
         tx,
     )
@@ -214,6 +221,19 @@ impl Owner for MockOwner {
         self.call(command, Some(operation_id), origin).await
     }
 
+    async fn wait_admission_retry(&self, operation: &str, delay: Duration) {
+        let witness = self.retry_wait.lock().unwrap().clone();
+        if let Some(witness) = witness {
+            let (release, wait) = tokio::sync::oneshot::channel();
+            witness
+                .send((operation.to_owned(), delay, release))
+                .unwrap();
+            let _ = wait.await;
+        } else {
+            tokio::time::sleep(delay).await;
+        }
+    }
+
     async fn call_selected(
         &self,
         instance: &str,
@@ -222,7 +242,13 @@ impl Owner for MockOwner {
         announce: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Reply {
         if instance != "inst1"
-            || !matches!(command, Command::ThreadList(_) | Command::ThreadArchive(_))
+            || !matches!(
+                command,
+                Command::ThreadList(_)
+                    | Command::ThreadArchive(_)
+                    | Command::ThreadSize(_)
+                    | Command::OperationCancel(_)
+            )
         {
             return Err(ApiError::new(
                 shellboy::protocol::ErrorCode::InvalidState,
@@ -230,8 +256,12 @@ impl Owner for MockOwner {
             ));
         }
         if let Some(announce) = announce {
-            assert!(operation_id.is_none());
-            self.call_announcing(command, None, announce).await
+            if let Some(operation_id) = operation_id {
+                announce(&operation_id);
+                self.call(command, Some(operation_id), None).await
+            } else {
+                self.call_announcing(command, None, announce).await
+            }
         } else {
             self.call(command, operation_id, None).await
         }
@@ -265,6 +295,19 @@ impl Owner for MockOwner {
             return Ok(response);
         }
         self.other_calls.lock().unwrap().push(command.clone());
+        if matches!(
+            command,
+            Command::ThreadSize(_) | Command::OperationCancel(_)
+        ) {
+            let witness = self.held_measurement.lock().unwrap().clone();
+            if let Some(witness) = witness {
+                let (release, reply) = tokio::sync::oneshot::channel();
+                witness.send((request, release)).unwrap();
+                return reply
+                    .await
+                    .expect("fixture must settle its held measurement request");
+            }
+        }
         let response = match (self.handler)(&request) {
             Some(reply) => reply?,
             None => return pending().await,
