@@ -1,5 +1,5 @@
 import { type BoundThread, type ThreadContext } from "./owner-context";
-import { LIST_READ_SCOPE, ReadLease } from "./read-cache";
+import { LIST_READ_SCOPE, ReadCharge, ReadLease, valueBytes } from "./read-cache";
 import { signal, type ReadonlySignal } from "@preact/signals-core";
 import type { Cancel } from "./operations";
 import { type ShellboyData, type Handle } from "./store";
@@ -134,12 +134,24 @@ export class PageRun<T, H = never> {
   }
   reread(): void { void this.request("restart", true); }
   /** Edit accepted rows by exact identity; the continuation, coverage and paged keys stay as accepted. */
-  applyExact(revise: (items: readonly T[]) => readonly T[]): void {
-    if (!this.session) return;
-    this.lifecycle.dispatch({ type: "named-unit", revise: cut => {
+  applyExact(revise: (items: readonly T[]) => readonly T[]): boolean {
+    if (!this.session) return false;
+    return this.lifecycle.offerNamedUnit(cut => {
       const items = revise(cut.value.items);
-      return items === cut.value.items ? cut.value : { ...cut.value, items: [...items] };
-    } });
+      const before = new Map(cut.value.items.map(row => [String(this.key(row)), row]));
+      const edits = new Map<string, ReadCharge | undefined>();
+      for (const row of items) {
+        const key = String(this.key(row));
+        if (before.get(key) !== row) {
+          const charge = ReadCharge.acquire(this.data.retainedBudget, valueBytes([key, row]));
+          if (!charge) { for (const lease of edits.values()) lease?.close(); return; }
+          edits.set(key, charge);
+        }
+        before.delete(key);
+      }
+      for (const key of before.keys()) edits.set(key, undefined);
+      return { value: items === cut.value.items ? cut.value : { ...cut.value, items: [...items] }, edits };
+    });
   }
   reconcile(): void {
     if (pageContinuationBlock(this.state.peek())) void this.request("hint");
@@ -170,6 +182,7 @@ export class PageRun<T, H = never> {
     let cursor = append ? cut?.cursor : undefined;
     let header = append ? cut?.value.header : undefined;
     let coverage: Coverage | undefined;
+    const edits = new Map<string, undefined>();
     let depth = 0, transferred = false;
     const limit = intent === "hint" || intent === "reconcile" ? cut?.depth ?? 1 : 1;
     try {
@@ -191,13 +204,16 @@ export class PageRun<T, H = never> {
         let last = items.length - 1;
         while (last >= 0 && !paged.has(this.key(items[last]!))) last--;
         items = [...items.slice(0, last + 1), ...page.items, ...items.slice(last + 1).filter(row => !reached.has(this.key(row)))];
-        for (const key of reached) paged.add(key);
+        for (const key of reached) {
+          paged.add(key);
+          if (cut?.keyed.has(String(key))) edits.set(String(key), undefined);
+        }
         coverage = result.value.coverage;
         if (cursor === undefined) break;
       }
       transferred = true;
       return { kind: "accepted", value: { items, header, coverage, cursors, paged, firstPage: !append }, cursor, complete: cursor === undefined,
-        depth: (append ? cut!.depth : 0) + depth, leases: [lease], replace: append ? "none" : "all" };
+        depth: (append ? cut!.depth : 0) + depth, leases: [lease], edits, replaceKeyed: !append, replace: append ? "none" : "all" };
     } finally { off(); if (!transferred) lease.close(); }
   }
 }

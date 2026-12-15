@@ -150,14 +150,15 @@ export class EnrolledAnswers {
         const join = new NamedPageJoin<Exact>(fence => {
           if (identity) watch?.replace({ grant: identity.grant, fence });
         }, units => {
-          pages.applyExact(items => {
+          const applied = pages.applyExact(items => {
             let rows = items as readonly Exact[];
             for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
             return rows;
           });
           const focus = this.focus.peek();
-          if (focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
-        }, () => pages.reread());
+          if (applied && focus && !pages.state.peek().items.some(row => key(row) === focus)) this.clearEditor();
+          return applied;
+        }, () => pages.reread(), data.retainedBudget);
         startJoin = header => {
           if (!header.fence) return;
           identity = header;
@@ -173,7 +174,7 @@ export class EnrolledAnswers {
           });
           join.baseline(header.fence);
         };
-        return { close: () => { startJoin = undefined; watch?.close(); legacy.close(); } };
+        return { close: () => { startJoin = undefined; watch?.close(); join.close(); legacy.close(); } };
       }, (cursor, cancel, lease) => data.reads.read(SCOPE, cursor ?? "initial", lease, async () => {
         const next = cursor === undefined ? undefined : JSON.parse(cursor) as Cursor;
         const controller = new AbortController();

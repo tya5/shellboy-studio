@@ -1,3 +1,4 @@
+import { RetainedBudget } from "../src/retained-budget";
 import { expect, it } from "vitest";
 import { applyNamedUnit, decodeNamedWait, finishNamedJoin, NamedPageJoin, type NamedOrder, type NamedUnit, type NamedWatch } from "../src/named-request-cut";
 
@@ -44,13 +45,13 @@ it("rejoins every accepted first page, holding the latest unit even when it was 
   const fences: NamedWatch["fence"][] = [];
   const applied: NamedUnit<Row>[][] = [];
   let repairs = 0;
-  const join = new NamedPageJoin<Row>(fence => fences.push(fence), units => applied.push([...units]), () => { repairs++; });
+  const join = new NamedPageJoin<Row>(fence => fences.push(fence), units => { applied.push([...units]); }, () => { repairs++; });
   const unit: NamedUnit<Row> = { cursor: "unit-1", facts: [{ message_id: first.message_id, disposition: "replied" }] };
   join.baseline("page");
   join.receive({ reset: false, coverage: "covered" }, { page_cursor: "page" });
   expect(join.ready).toBe(true);
   join.receive({ reset: false, extension: unit }, undefined);
-  expect(applied).toEqual([[], [unit]]);
+  expect(applied).toEqual([[unit]]);
   // The same token after a repair still starts a join that carries the last unit.
   join.receive({ reset: false, extension: "gap" }, undefined);
   expect(repairs).toBe(1);
@@ -65,4 +66,21 @@ it("rejoins every accepted first page, holding the latest unit even when it was 
   expect(fences.at(-1)).toEqual({ page_cursor: "page", unit_cursor: "unit-1" });
   join.receive({ reset: false, coverage: "apply_unit" }, { page_cursor: "page", unit_cursor: "unit-1" });
   expect(applied.at(-1)).toEqual([unit]);
+});
+
+it("charges the held proof until it is superseded or retired", () => {
+  const budget = new RetainedBudget();
+  const join = new NamedPageJoin<Row>(() => {}, () => {}, () => {}, budget);
+  join.baseline("page");
+  join.receive({ reset: false, coverage: "covered" }, { page_cursor: "page" });
+  join.receive({ reset: false, extension: { cursor: "next", facts: [{ message_id: first.message_id, disposition: "pending", row: first }] } }, undefined);
+  const body = budget.usage.peek().used;
+  expect(body).toBeGreaterThan(0);
+  join.suspend();
+  expect(budget.usage.peek().used).toBe(body);
+  join.baseline("replacement");
+  join.receive({ reset: false, coverage: "covered", extension: { cursor: "terminal", facts: [{ message_id: first.message_id, disposition: "replied" }] } }, { page_cursor: "replacement", unit_cursor: "next" });
+  expect(budget.usage.peek().used).toBeLessThan(body);
+  join.close();
+  expect(budget.usage.peek().used).toBe(0);
 });

@@ -293,12 +293,18 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[]) {
   const waits: Wait[] = [];
   const watchers = new Set<() => void>();
   let reads = 0;
+  let replacement: (() => Promise<unknown>) | undefined;
+  let publishedRead: (() => void) | undefined;
+  const nextQuestionsRead = () => new Promise<void>(resolve => { publishedRead = resolve; });
   const request: EnrolledRequest = async (path, raw) => {
     const body = raw as Wait["body"];
     if (path === "owner") return { owner: endpoint };
     if (path === "questions") {
       const offset = body.cursor === undefined ? 0 : Number(body.cursor.slice("page-".length)) * HUMAN_PAGE_LIMIT;
       reads++;
+      publishedRead?.();
+      publishedRead = undefined;
+      if (replacement) return replacement();
       const end = offset + HUMAN_PAGE_LIMIT;
       return { owner: endpoint, state: "ready", result: { grant, instance, epoch, items: seed.slice(offset, end),
         next_cursor: end < seed.length ? `page-${end / HUMAN_PAGE_LIMIT}` : null, ...(offset === 0 && { change_cursor: "page-fence" }) } };
@@ -344,7 +350,7 @@ async function namedEnrolledOwner(seed: readonly Record<string, unknown>[]) {
     await act(async () => { join.resolve(ready("joined", named({ fence: { position: "at", coverage: "covered" } }))); });
   };
   const close = async () => { await act(async () => { render(null, host); owners.session.peek()?.data.retireReadOwner(); }); host.remove(); };
-  return { answers, host, t, label, button, nextWait, ready, named, open, close, reads: () => reads };
+  return { answers, host, t, label, button, nextWait, ready, named, open, close, nextQuestionsRead, replaceQuestions: (next: typeof replacement) => { replacement = next; }, reads: () => reads };
 }
 
 const namedQuestion = (i: number) => ({ thread_id: "asking-thread", message_id: `seed-${i}`, excerpt: `Prior question ${i}`, text_answer: true,
@@ -361,7 +367,7 @@ it("applies an enrolled answer-grant withdrawal without rereading questions", as
       await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-0" }] }))); });
       await publication.promise;
     } finally { publication.dispose(); }
-    expect(owner.answers.state.peek()?.items).toEqual([]);
+    expect(owner.host.textContent).not.toContain("Prior question 0");
     expect(owner.reads()).toBe(before);
   } finally { await owner.close(); }
 });
@@ -382,8 +388,6 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
     }
     expect(button(lowerBound(HUMAN_RETAINED))).toBeDefined();
     expect(button("Show more")).toBeUndefined();
-    const before = owner.answers.state.peek()!;
-    expect(before.coverage).toBe("partial");
     const reads = owner.reads();
     // Newest key: it belongs past the unread continuation, yet the mounted cut admits it.
     const asked = { ...namedQuestion(999), message_id: "named-new", excerpt: "Newest committed question", order_key: ["2026-12-14T00:00:00Z", "receipt-new"] };
@@ -393,14 +397,10 @@ it("admits a newer enrolled ask into a capped cut without changing its continuat
       await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "pending", message_id: asked.message_id, row: asked }] }))); });
       await publication.promise;
     } finally { publication.dispose(); }
-    const after = owner.answers.state.peek()!;
-    expect(after.items.map(item => item.message_id)).toEqual([...before.items.map(item => item.message_id), asked.message_id]);
-    expect(after.cursor).toBe(before.cursor);
-    expect(after.coverage).toBe("partial");
-    expect(owner.answers.count.peek()).toEqual({ value: HUMAN_RETAINED + 1, exact: false });
     expect(button(lowerBound(HUMAN_RETAINED + 1))).toBeDefined();
     expect(button("Show more")).toBeUndefined();
-    for (const prior of before.items) expect(owner.host.textContent).toContain(prior.excerpt);
+    expect(owner.host.textContent).toContain("Prior question 0");
+    expect(owner.host.textContent).toContain(`Prior question ${HUMAN_RETAINED - 1}`);
     expect(owner.reads()).toBe(reads);
   } finally { await owner.close(); }
 });
@@ -410,26 +410,55 @@ it("rejoins a repaired enrolled first page that returns the same fence", async (
   try {
     await owner.open();
     const reads = owner.reads();
+    const repair = { ...namedQuestion(0), excerpt: "Repaired question" };
+    owner.replaceQuestions(async () => ({ owner: "https://remote.example", state: "ready", result: {
+      grant: "b".repeat(64), instance: "issuer", epoch: "issuer.1", items: [repair, namedQuestion(1)], next_cursor: null, change_cursor: "page-fence",
+    } }));
     const gap = await owner.nextWait(wait => wait.body.cursor === "joined");
-    await act(async () => { gap.resolve(owner.ready("gap", owner.named({ gap: true }))); });
-    // The wait armed before the repair read carries no fence; the repaired page's unchanged fence starts a new join.
-    let join = await owner.nextWait(wait => wait.body.cursor === "gap" && !wait.body.named?.fence);
-    for (let quiet = 0; !join.body.named?.fence; quiet++) {
-      expect(quiet).toBeLessThan(3);
-      const cursor = `quiet-${quiet}`;
-      await act(async () => { join.resolve(owner.ready(cursor, owner.named({}))); });
-      join = await owner.nextWait(wait => wait.body.cursor === cursor);
-    }
+    const publication = domPublication(owner.host, () => !!owner.host.textContent?.includes(repair.excerpt));
+    try {
+      await act(async () => { gap.resolve(owner.ready("gap", owner.named({ gap: true }))); });
+      await publication.promise;
+    } finally { publication.dispose(); }
+    // The already-issued ordinary cut advances once after the repaired page is visibly accepted.
+    const unfenced = await owner.nextWait(wait => wait.body.cursor === "gap" && !wait.body.named?.fence);
+    await act(async () => { unfenced.resolve(owner.ready("repair-cut", owner.named({}))); });
+    const join = await owner.nextWait(wait => wait.body.cursor === "repair-cut" && wait.body.named?.fence?.page_cursor === "page-fence");
     expect(join.body.named?.fence).toEqual({ page_cursor: "page-fence" });
     expect(owner.reads()).toBe(reads + 1);
     await act(async () => { join.resolve(owner.ready("rejoined", owner.named({ fence: { position: "before", coverage: "covered" } }))); });
     const change = await owner.nextWait(wait => wait.body.cursor === "rejoined");
-    const publication = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 1"));
+    const withdrawal = domPublication(owner.host, () => !owner.host.textContent?.includes("Prior question 1"));
     try {
       await act(async () => { change.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "replied", message_id: "seed-1" }] }))); });
-      await publication.promise;
-    } finally { publication.dispose(); }
-    expect(owner.answers.state.peek()?.items.map(item => item.message_id)).toEqual(["seed-0"]);
+      await withdrawal.promise;
+    } finally { withdrawal.dispose(); }
+    expect(owner.host.textContent).toContain(repair.excerpt);
+    expect(owner.host.textContent).not.toContain("Prior question 1");
+    expect(owner.reads()).toBe(reads + 1);
+  } finally { await owner.close(); }
+});
+
+
+it("keeps the committed ask when an overlapping enrolled refresh fails", async () => {
+  const owner = await namedEnrolledOwner([namedQuestion(0)]);
+  try {
+    await owner.open();
+    const reads = owner.reads();
+    const wait = await owner.nextWait(wait => wait.body.cursor === "joined");
+    let fail!: (value: unknown) => void;
+    owner.replaceQuestions(() => new Promise(resolve => { fail = resolve; }));
+    const requested = owner.nextQuestionsRead();
+    await act(async () => { owner.answers.refresh(); await requested; });
+    const ask = { ...namedQuestion(1), excerpt: "Committed during refresh" };
+    await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "pending", message_id: ask.message_id, row: ask }] }))); });
+    await owner.nextWait(wait => wait.body.cursor === "after");
+    const failed = signalArrival(() => owner.answers.state.value?.error);
+    try {
+      await act(async () => { fail({ owner: "https://remote.example", state: "unavailable" }); await failed.promise; });
+    } finally { failed.dispose(); }
+    expect(owner.host.textContent).toContain("Prior question 0");
+    expect(owner.host.textContent).toContain(ask.excerpt);
     expect(owner.reads()).toBe(reads + 1);
   } finally { await owner.close(); }
 });

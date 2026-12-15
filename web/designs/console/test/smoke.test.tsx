@@ -2925,10 +2925,11 @@ it("retires the selected exact Inbox question from its terminal fact without rea
   const recipient = { kind: "name", name: "human" } as const;
   const first = { ...pendingReply("ask-first", "lead", recipient, "First fenced question"), order_key: ["2026-12-13T01:00:00Z", "receipt-first"] };
   const human = (call: { command: string; args?: unknown }) => call.command === "message.list" && (call.args as { to?: string })?.to === "human";
+  let el!: HTMLElement;
   let mounted!: Awaited<ReturnType<typeof fixtureModel>>;
   await act(async () => {
     mounted = await fixtureModel({ route: "inbox", realPending: true, capabilities: ["history.window"], ownerResponds: call => !human(call) });
-    draw(mounted.model);
+    el = draw(mounted.model);
   });
   const { model, t } = mounted;
   try {
@@ -2944,13 +2945,15 @@ it("retires the selected exact Inbox question from its terminal fact without rea
     await published.promise;
     await act(async () => { t.push({ t: "named_requests", offer: { request: { page_cursor: "first-fence" }, fence: { position: "at", coverage: "covered" }, reset: false } }); });
     await act(async () => { model.openInboxQuestion(first.message_id); });
-    expect(model.pending.exact?.value).toBeUndefined();
+    expect(el.textContent).toContain(first.excerpt);
+    expect(el.querySelector("textarea")).not.toBeNull();
     const receipts = t.calls("message.get").length;
     await act(async () => { t.push({ t: "named_requests", offer: { reset: false, unit_cursor: "answered-unit", changes: { gap: false, facts: [
       { recipient: "human", message_id: first.message_id, disposition: "replied" },
     ] } } }); });
-    expect(model.pending.items.value).toEqual([]);
-    expect(model.pending.exact?.value).toEqual({ id: first.message_id, status: "unavailable" });
+    expect(el.textContent).not.toContain(first.excerpt);
+    expect(el.textContent).toContain(model.t.value("panel.requestUnavailable"));
+    expect(el.querySelector("textarea")).toBeNull();
     expect(t.calls("message.get")).toHaveLength(receipts);
   } finally { model.dispose(); }
 });

@@ -308,15 +308,15 @@ export class HumanInbox implements PendingAdapter {
   }
 
   /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */
-  private applyUnits(units: readonly NamedUnit<ExactRow>[]): void {
-    batch(() => {
+  private applyUnits(units: readonly NamedUnit<ExactRow>[]): boolean {
+    return batch(() => {
       const handoff = this.handoffSource?.item.id;
       if (handoff && units.some(unit => unit.facts.some(fact => fact.message_id === handoff && fact.disposition !== "pending"))) {
         this.handoffRead?.cancel();
         this.handoffRead = undefined;
         this.exactSig.value = { id: handoff, status: "unavailable" };
       }
-      this.pages.applyExact(items => {
+      return this.pages.applyExact(items => {
         let rows = items as readonly ExactRow[];
         for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
         return rows;
@@ -330,9 +330,9 @@ export class HumanInbox implements PendingAdapter {
     const exact = this.capable();
     this.pages.observe(notify => {
       this.hint = notify;
-      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread()) : undefined;
+      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread(), this.data.retainedBudget) : undefined;
       this.attachNamed();
-      return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join = undefined; this.hint = undefined; } };
+      return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join?.close(); this.join = undefined; this.hint = undefined; } };
     }, async (cursor, cancel) => {
       const page = exact ? await this.data.operations.namedHumanPage(cursor, { cancel })
         : await this.data.operations.namedReplyList("human", cursor, { cancel });

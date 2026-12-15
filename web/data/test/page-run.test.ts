@@ -76,6 +76,28 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
 
+  it("reclaims the retained charges for replaced, withdrawn and rebaselined exact rows", async () => {
+    const data = readyData();
+    const pages = new PageRun<{ id: string; text: string }>(data, row => row.id, "bad cursor");
+    pages.observe(() => ({ close() {} }), async () => ({ ok: true, value: { page: { items: [] } } }));
+    await flush();
+    const used = () => data.retainedBudget.usage.peek().used;
+    const baseline = used();
+    try {
+      expect(pages.applyExact(() => [{ id: "exact", text: "x".repeat(1000) }])).toBe(true);
+      const added = used();
+      expect(added).toBeGreaterThan(baseline);
+      expect(pages.applyExact(() => [{ id: "exact", text: "short" }])).toBe(true);
+      expect(used()).toBeLessThan(added);
+      expect(pages.applyExact(() => [])).toBe(true);
+      expect(used()).toBe(baseline);
+      const refresh = pages.refresh();
+      expect(pages.applyExact(() => [{ id: "during", text: "pending" }])).toBe(true);
+      await refresh;
+      expect(used()).toBe(baseline);
+    } finally { pages.close(); }
+  });
+
   it("serves a pending continuation on a successful read even with more hints queued", async () => {
     const pages = new PageRun<number>(readyData(), n => n, "bad cursor");
     let hint = () => {};
