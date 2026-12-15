@@ -217,10 +217,9 @@ describe("approved list section and status rules", () => {
     expect(select).not.toMatch(/margin-inline:|width:calc\(/);
     const chip = componentStyleFiles["../system/components/ChildrenChip/style.css"] ?? "";
     expect(chip).toContain("height:var(--size-chip-height)");
-    expect(chip).toContain("width:var(--size-chip-icon);height:var(--size-chip-icon)");
-    expect(chip).toContain("font-size:var(--size-chip-text);font-variant-numeric:tabular-nums");
-    expect(chip).toContain("[data-urgency=\"awaiting\"]{background:var(--wait-bg);color:var(--wait)}");
-    expect(chip).toContain("[data-urgency=\"running\"]{background:var(--accent-bg);color:var(--accent)}");
+    expect(chip).toContain("inline-size:var(--size-icon-small);block-size:var(--size-icon-small)");
+    expect(chip).toContain("[data-urgency=\"awaiting\"]{color:var(--wait)}");
+    expect(chip).toContain("[data-urgency=\"running\"]{color:var(--accent)}");
     const tokens = JSON.parse(readFileSync(new URL("../system/tokens.json", import.meta.url), "utf8")) as { layout: { tokens: { name: string; value: string }[] } };
     expect(Object.fromEntries(tokens.layout.tokens.map(token => [token.name, token.value]))).toMatchObject({
       "size-chip-height": 20, "size-chip-icon": 10, "size-chip-text": 11, "space-chip-inline": 7, "size-row-action": 24,

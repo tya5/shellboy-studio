@@ -1,28 +1,8 @@
-.side-list{container:sidebar-thread-list / inline-size}
-/* Both size queries select the same profile; its values are defined once. */
-@container app (max-width:899px){.side-list > *{--sidebar-compact:1;--sidebar-narrow-age:var(--size-sidebar-thread-age);--sidebar-narrow-pending-inset:var(--space-2);}}
-@container sidebar-thread-list (inline-size <= 16.25rem){.side-list > *{--sidebar-compact:1;--sidebar-narrow-age:var(--size-sidebar-thread-age);--sidebar-narrow-pending-inset:var(--space-2);}}
-.side-list > *{
-  --sidebar-density:var(--sidebar-compact,0);
-  --sidebar-regular:calc(1 - var(--sidebar-density));
-  --thread-item-depth-step:calc(var(--sidebar-regular) * var(--space-16) + var(--sidebar-density) * var(--space-sidebar-thread-depth));
-  --thread-item-depth-cap:calc(3 - 2 * var(--sidebar-density));
-  --thread-item-start:calc(var(--sidebar-regular) * var(--space-8) + var(--sidebar-density) * var(--space-sidebar-thread-start));
-  --thread-item-row-gap:calc(var(--sidebar-regular) * var(--space-8));
-  --thread-item-link-gap:var(--thread-item-row-gap);
-  --thread-item-pending-width:calc(var(--sidebar-regular) * var(--size-stable-count) + var(--sidebar-density) * var(--size-sidebar-thread-pending));
-  --thread-child-numeral:calc(var(--sidebar-regular) * (var(--size-chip-icon) + var(--space-16)) + var(--sidebar-density) * var(--size-sidebar-child-numeral));
-  --thread-child-gap:calc(var(--sidebar-regular) * var(--space-4) + var(--sidebar-density) * var(--space-sidebar-child-chip-gap));
-  --thread-child-inset:calc(var(--sidebar-regular) * var(--space-chip-inline) + var(--sidebar-density) * var(--space-sidebar-child-chip-inline));
-  --sidebar-rail-fine-width:calc(var(--size-row-action) + var(--sidebar-regular) * 2 * var(--space-8));
-  --sidebar-rail-fine-end:calc(var(--sidebar-regular) * (var(--space-row-inset) - var(--space-8)));
-}
-
 /* Sidebar bands and menu rows use the same trailing rectangle. The button owns
    that whole rectangle; its visual icon is centered without a hit-area overlay. */
 :is([data-sidebar-row],.side-list .tgroup-toggle){
-  --sidebar-rail-width:var(--sidebar-rail-fine-width,calc(var(--size-row-action) + 2 * var(--space-8)));
-  --sidebar-rail-end:var(--sidebar-rail-fine-end,calc(var(--space-row-inset) - var(--space-8)));
+  --sidebar-rail-width:var(--size-row-action);
+  --sidebar-rail-end:var(--space-row-inset);
 }
 @media (any-pointer:coarse){
   :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
@@ -41,3 +21,18 @@
 @container app (max-width:899px){
   [data-sidebar-row] .row-menu-trigger > .btn{height:var(--size-touch)}
 }
+
+/* Guides belong to an expanded occurrence, not to every row at a depth. */
+.thread-tree-item{--thread-guide-depth:0;--thread-guide-row-height:var(--size-control)}
+.thread-tree-item[aria-level="2"]{--thread-guide-depth:1}
+.thread-tree-item[aria-level="3"]{--thread-guide-depth:2}
+.thread-tree-item[aria-level="4"]{--thread-guide-depth:3}
+.thread-tree-item > [role="group"]{position:relative}
+.thread-tree-item > [role="group"]::before{
+  content:"";position:absolute;pointer-events:none;z-index:1;
+  inset-inline-start:calc(var(--space-12) + (var(--thread-guide-depth) + .5) * var(--size-row-action));
+  inset-block:calc((var(--size-icon-small) - var(--thread-guide-row-height)) / 2) 0;
+  border-inline-start:thin solid var(--line)
+}
+@media (any-pointer:coarse){.thread-tree-item{--thread-guide-row-height:var(--size-touch)}}
+@container app (max-width:899px){.thread-tree-item{--thread-guide-row-height:var(--size-touch)}}

@@ -13,7 +13,7 @@
 | Waiting | The Run is inside its own `shellboy wait`; muted ring and center point. |
 | No activity | Completed, stopped, or idle; empty muted ring with no visible status text. The name is for accessibility and tooltips. |
 
-Use a 15 px box. Static ring shapes use a 1.5 px non-scaling stroke. The running arc uses 2.4 in its 24-unit viewBox so the gap survives and the stroke resolves to 1.5 px in the 15 px box. The intentionally compact ChildrenChip keeps its existing sizing and row controls. Running shells share the same arc; shell completed and failed remain distinct; the conversation footer uses the same textless idle mark.
+Use a 15 px box. Static ring shapes use a 1.5 px non-scaling stroke. The running arc uses 2.4 in its 24-unit viewBox so the gap survives and the stroke resolves to 1.5 px in the 15 px box. In the sidebar H1 layout (user approved 2026-12-15), place the row StatusMark in its fixed slot between pending and age. The leading ChildrenChip conveys descendant urgency via its branch glyph and tooltip, not a second inline StatusMark. Its initial-loading spinner does not change the row status. Running shells share the same arc; shell completed and failed remain distinct; the conversation footer uses the same textless idle mark.
 
 The running arc transform targets the existing same-size `.mark` HTML span rather than the SVG root (Studio #144; compositor-friendly transform pattern from the web.dev Animations guide). It adds no wrapper or layout box; `will-change` is present only while running and only under no-preference motion.
 

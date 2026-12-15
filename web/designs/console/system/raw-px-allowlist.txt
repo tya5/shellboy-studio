@@ -11,8 +11,6 @@ components/LoadingRows/style.css height 64px
 components/Notice/style.css flex 240px
 components/SelectRow/style.css box-shadow 2px
 components/StatusMark/style.css stroke-width 1.5px
-components/ThreadItem/style.css min-width 18px
-components/ThreadItem/style.css padding 5px
 layout.css min-height 56px
 layout.css box-shadow 2px
 layout.css width 200px

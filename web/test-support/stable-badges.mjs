@@ -61,9 +61,8 @@ try {
       await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
     const layout = () => evaluate('sidebarRowLayout()');
-    const firstLevel = new Map();
-    let urgencyBaseline;
-    for (const depth of [0, 1, 3]) for (let mask = 0; mask < 16; mask++) {
+    const metadataByDepth = new Map();
+    for (const depth of [0, 1, 2, 3]) for (let mask = 0; mask < 16; mask++) {
       await move(vw - 1, vh - 1);
       await evaluate(`sidebarRow(false,${mask},"Studio delivery",${depth})`);
       await evaluate("new Promise(resolve => requestAnimationFrame(resolve))");
@@ -86,17 +85,11 @@ try {
       const opened = await layout();
       if (!captureOnly) {
         assert(!idle.hovered && idle.visible === (placement === 'sheet' || coarse) && (coarse || hover.hovered) && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
-        if (depth === 3 && (mask & 1)) {
-          const [awaiting, running] = idle.urgency;
-          if (name === 'desktop-coarse') {
-            if (!urgencyBaseline) urgencyBaseline = idle.urgency;
-            assert.deepEqual(idle.urgency, urgencyBaseline, `${name}: counts must not move the fixed urgency lanes`);
-            assert.equal(awaiting[0], running[0], `${name}: urgency slots must stack in one column`);
-            assert(awaiting[1] + awaiting[3] <= running[1], `${name}: the urgency slots overlap`);
-          } else assert(awaiting[0] + awaiting[2] <= running[0], `${name}: retain the side-by-side urgency lanes`);
-        }
-        if (depth === 1) firstLevel.set(mask, idle.title);
-        if (depth === 3) assert.deepEqual(idle.title, firstLevel.get(mask), `${name}: deeper nesting must share the level-one inset`);
+        assert.equal(idle.title[0], idle.disclosure[0] + idle.disclosure[2], `${name}: title follows disclosure lane`);
+        if (depth > 0 && metadataByDepth.has(depth - 1)) assert.equal(idle.disclosure[0], metadataByDepth.get(depth - 1).title[0]);
+        if (!metadataByDepth.has(depth)) metadataByDepth.set(depth, idle);
+        const base = metadataByDepth.get(0);
+        for (const k of ['pendingBox', 'status', 'age', 'action']) assert.deepEqual(idle[k], base[k], `${name}: ${k} moved with depth or facts`);
         for (const [state, sample] of Object.entries({idle, hover, selected, opened})) {
           const context = `${name} depth=${depth} facts=${mask} ${state}`;
           assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
@@ -127,7 +120,6 @@ try {
             assert(x >= left && x + width <= left + lane, `${context}: badge spills out of its own slot`);
             assert(sample.counts.some(count => count.text === '9+' && count.fits), `${context}: the pending badge must show its entire 9+`);
           }
-          assert(sample.titleRoom > (sample.fits ? 0 : sample.ellipsisWidth), `${context}: the title must fit its first word and ellipsis (${sample.title[2]} px available; ${sample.titleRoom} px left after the word)`);
           assert(sample.ageFits, `${context}: inline age must fit ${JSON.stringify(sample)}`);
           assert.deepEqual(sample.age, idle.age, `${context}: menu state changed the age lane`);
           assert(sample.counts.every(count => count.fits && count.text.length <= 3), `${context}: compact counts must fit ${JSON.stringify(sample)}`);

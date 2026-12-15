@@ -48,6 +48,20 @@ describe("format", () => {
     expect(formatDuration(134000)).toBe("2m 14s");
     expect(formatDuration(3780000)).toBe("1h 3m");
   });
+  it.each([
+    [-1, "0s"], [0, "0s"], [59, "59s"], [60, "1m"],
+    [3599, "59m"], [3600, "1h"], [86399, "23h"], [86400, "1d"],
+    [7 * 86400 - 1, "6d"], [7 * 86400, "1w"],
+    [52 * 7 * 86400 - 1, "51w"], [52 * 7 * 86400, "1y"],
+    [365 * 86400, "1y"], [2 * 365 * 86400 - 1, "1y"], [2 * 365 * 86400, "2y"],
+    [99 * 365 * 86400 - 1, "98y"], [99 * 365 * 86400, "99y"], [100 * 365 * 86400, "99y"],
+  ] as const)("formats an age of %s seconds as %s", (seconds, expected) => {
+    const now = Date.parse("2026-01-01T01:00:00Z");
+    expect(formatAge(new Date(now - seconds * 1000).toISOString(), now)).toBe(expected);
+  });
+  it("bounds even the oldest accepted date", () => {
+    expect(formatAge(new Date(-8.64e15).toISOString(), Date.parse("2026-01-01"))).toBe("99y");
+  });
   it("ages and folder names; absent stays absent", () => {
     const now = Date.parse("2026-01-01T01:00:00Z");
     expect(formatAge("2026-01-01T00:48:00Z", now)).toBe("12m");

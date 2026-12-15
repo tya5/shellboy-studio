@@ -91,10 +91,10 @@ Object.assign(window, {
     range.setEnd(title.firstChild!, firstWord.length);
     const titleRoom = box(title)[2] - range.getBoundingClientRect().width;
     const pending = row.querySelector('.thread-item-pending')!;
-    const badge = pending.querySelector('[data-count-badge]');
-    const chip = row.querySelector('.children-chip');
+    const badge = pending.querySelector('[data-count-badge]:not(.thread-item-pending-sizer)');
+    const disclosure = row.querySelector('.thread-item-disclosure')!;
     const status = row.querySelector('.tree-link > .st')!;
-    const slots = [status, title, pending, ...(chip ? [chip] : []), age, action].map(box);
+    const slots = [disclosure, title, pending, status, age, action].map(box);
     const badgeBox = badge && box(badge);
     const pendingBox = box(pending);
     const caption = document.createElement('canvas').getContext('2d')!;
@@ -106,11 +106,10 @@ Object.assign(window, {
       hits(x + width / 2, y + inset), hits(x + width / 2, y + height - inset)];
     const outside = [hits(x - inset, y + height / 2), hits(x + width + inset, y + height / 2),
       hits(x + width / 2, y - inset), hits(x + width / 2, y + height + inset)];
-    const urgency = [...(chip?.querySelectorAll('.children-chip-fact') ?? [])].map(box);
-    return { urgency, bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+    return { status: box(status), disclosure: box(disclosure), bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
       action: box(action), visible: getComputedStyle(action).visibility === 'visible',
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
-      counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };
+      counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]:not(.thread-item-pending-sizer)')].map(countText) };
   },
   badgeVariant: async (value?: number | `${number}+`, width = 330, placement: "dock" | "sheet" = "dock", selected = "work", expected?: string) => {
     const count = value === undefined ? undefined : countFact(Number.parseInt(String(value), 10), typeof value === "number");
