@@ -497,12 +497,12 @@ it("gates child reads behind the hidden phone drawer", async () => {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
     expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(0);
     const allCount = () => host.querySelector('section[aria-label="All"] .tgroup-count')?.textContent;
-    expect(allCount()).toBe("1");
+    expect(allCount()).toBe("Threads: 1");
     const open = host.querySelector<HTMLButtonElement>('button[aria-label="Open thread list"]');
     expect(open).not.toBeNull();
     await act(async () => { open!.click(); await settle(f.t, f.db); });
     expect(pageCalls(f.t).filter(call => (call.args as { parent?: string }).parent === "parent")).toHaveLength(1);
-    expect(allCount()).toBe("1");
+    expect(allCount()).toBe("Threads: 1");
   } finally { render(null, host); host.remove(); style.remove(); f.model.dispose(); f.data.stop(); }
 });
 
@@ -1356,26 +1356,26 @@ it("holds band totals through folds and nested paging", async () => {
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, submitToken: async () => false,
     setPrefs(change) { prefs.value = { ...prefs.peek(), ...change }; } };
   const band = (name: string) => host.querySelector(`section[aria-label="${name}"]`)!;
-  const count = (name: string) => band(name).querySelector(".tgroup-count [data-stable-value]")?.textContent;
+  const count = (name: string) => band(name).querySelector(".tgroup-count")?.textContent;
   const link = (id: string) => band("All").querySelector(`a[href="#/conversation/${id}"]`);
   const expand = async (id: string) => { await act(async () => { press(treeItem(link(id))!, "ArrowRight"); }); await act(async () => { await settle(f.t, f.db); }); };
   try {
     await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    expect([count("All"), count("Archived")]).toEqual(["50+", "2"]);
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 50+", "Threads: 2"]);
     await act(async () => { void f.data.loadMoreThreads(); await settle(f.t, f.db); });
-    expect(count("All")).toBe("53");
+    expect(count("All")).toBe("Threads: 53");
     await expand("parent");
     await expand("nested");
-    expect(count("All")).toBe("53");
+    expect(count("All")).toBe("Threads: 53");
     await act(async () => {
       const group = treeItem(link("nested"))!.querySelector(':scope > [role="group"]')!;
       (group.lastElementChild as HTMLButtonElement).click();
       await settle(f.t, f.db);
     });
     await act(async () => { press(treeItem(link("parent"))!, "ArrowLeft"); await settle(f.t, f.db); });
-    expect([count("All"), count("Archived")]).toEqual(["53", "2"]);
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
     await act(async () => { (band("All").querySelector(".tgroup-toggle") as HTMLButtonElement).click(); });
-    expect([count("All"), count("Archived")]).toEqual(["53", "2"]);
+    expect([count("All"), count("Archived")]).toEqual(["Threads: 53", "Threads: 2"]);
   } finally { await act(async () => { render(null, host); }); host.remove(); f.model.dispose(); f.data.stop(); }
 });
 

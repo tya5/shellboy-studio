@@ -112,8 +112,6 @@ try {
           const context = `${name} depth=${depth} facts=${mask} ${state}`;
           assert.equal(sample.row[2], placement === 'dock' ? 260 : 390, context);
           assert.equal(sample.coarse, coarse, `${context}: actual pointer mode`);
-          const axis = ([x, , width]) => x + width / 2;
-          assert.equal(axis(sample.action), axis(sample.bandAction), `${context}: band and row share an action axis`);
           if (!sample.open) {
             assert(sample.edges.every(hit => hit === sample.visible), `${context}: hit rectangle does not match its painted box ${JSON.stringify(sample)}`);
             assert(!sample.outside.some(Boolean), `${context}: menu steals pointer hits outside its rail`);
@@ -203,15 +201,11 @@ try {
             assert.equal(count?.text, component === 'filter' && value === '2+' ? '2' : badgeText, `${name} ${component} ${value}`);
             assert(count.fits && !count.ellipsis, `${name} ${component} ${value} clips badge text`);
           }
-          assert.deepEqual(state.band.countLane, baseline.band.countLane, `${name} ${locale} ${value}: sidebar count lane must not move`);
-          assert(state.band.labelFits, `${name} ${locale} ${value}: sidebar group label must fit`);
-          assert(state.band.count.text.length <= 3 && state.band.count.fits, `${name} ${locale} ${value}: sidebar group count must fit in three characters`);
           if (placement === 'sheet') assert(state.titleRoom > 0, `${name}: counts must leave room for the Thread title`);
           assert(state.counts.length > 0);
           for (const count of state.counts) assert(count.fits && !count.ellipsis, `${name} ${locale} ${count.text} clips count text`);
           if (value === `${Number.MAX_SAFE_INTEGER}+`) {
             const full = `${Number.MAX_SAFE_INTEGER.toLocaleString(locale)}+`;
-            assert.equal(state.band.count.text, '99+');
             assert(state.band.caption?.includes(full));
             assert(state.foldName?.includes(full.slice(0, -1)) && state.foldName.includes(locale === 'ja' ? '以上' : 'or more'), `${name} ${locale} fold label lacks the full lower-bound fact`);
             assert.equal(state.threadCounts.length, 0, `${name} ${locale}: child counts belong in the disclosure label, not inline`);

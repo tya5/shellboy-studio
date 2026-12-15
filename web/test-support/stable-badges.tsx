@@ -121,7 +121,6 @@ Object.assign(window, {
     const row = root.querySelector('[data-sidebar-row]')!;
     const title = row.querySelector('.thread-item-name')!;
     const action = row.querySelector('[aria-label="Thread actions"]')!;
-    const bandAction = root.querySelector(".tgroup-chevron")!;
     const age = row.querySelector('.thread-item-age')!;
     const range = document.createRange();
     range.selectNodeContents(title);
@@ -145,7 +144,7 @@ Object.assign(window, {
       hits(x + width / 2, y + inset), hits(x + width / 2, y + height - inset)];
     const outside = [hits(x - inset, y + height / 2), hits(x + width + inset, y + height / 2),
       hits(x + width / 2, y - inset), hits(x + width / 2, y + height + inset)];
-    return { urgencyColor: getComputedStyle(disclosure.querySelector("button") ?? disclosure).color, status: box(status), disclosure: box(disclosure), bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+    return { urgencyColor: getComputedStyle(disclosure.querySelector("button") ?? disclosure).color, status: box(status), disclosure: box(disclosure), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
       action: box(action), visible: getComputedStyle(action).visibility === 'visible',
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
       counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };
@@ -237,7 +236,7 @@ Object.assign(window, {
     </main>, root);
     await document.fonts.ready;
     const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
-      band: ['.tgroup-name', '.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
+      band: ['.tgroup-chevron'], nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
     const boxes = Object.fromEntries([...Object.entries(selectors).map(([name, list]) => {
@@ -256,11 +255,10 @@ Object.assign(window, {
     const titleRoom = threadTitle.getBoundingClientRect().width - firstWord.getBoundingClientRect().width;
     const threadCounts = Array.from(root.querySelectorAll<HTMLElement>('.children-chip [data-stable-value="count"][title]'), node => ({ text: [...node.querySelectorAll("[data-count-narrow], [data-count-wide]")].find(part => getComputedStyle(part).display !== "none")?.textContent ?? node.textContent, title: node.title }));
     const bandLabel = root.querySelector('[data-case="band"] .tgroup-name')!;
-    const bandCount = root.querySelector('[data-case="band"] [data-stable-value="count"]')!;
+    const bandCount = root.querySelector('[data-case="band"] .tgroup-count')!;
     const band = { width: root.querySelector('[data-case="band"]')!.getBoundingClientRect().width,
-      countLane: [bandCount.getBoundingClientRect().left, bandCount.getBoundingClientRect().width],
       label: bandLabel.textContent, labelFits: countText(bandLabel).fits,
-      count: countText(bandCount), caption: bandCount.getAttribute("title") };
+      count: countText(bandCount), caption: bandCount.querySelector("[title]")?.getAttribute("title") };
     return { boxes, badges, counts, band, titleRoom, threadCounts, foldName: root.querySelector(".tgroup-toggle")?.getAttribute("aria-label") };
   },
 });

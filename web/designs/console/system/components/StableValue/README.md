@@ -12,7 +12,7 @@ Styles: style.css in this directory.
 | --- | --- | --- |
 | PanelTabs | Inspector counts | Existing dock, sheet and rail overlays; horizontal cap is `9+` |
 | Section | Heading count, trailing row status/chevron, secondary elapsed or other right fact | Count and elapsed widths; stable trailing grid track |
-| ThreadGroup | Sidebar band count, loading placeholder, partial marker | One count lane before the fold chevron |
+| ThreadGroup | Sidebar band count, loading placeholder, partial marker | Plain caption in the band flow before the fold chevron |
 | ThreadItem | Pending badge; unread title | Pending lane; unread remains bold, with no new badge |
 | ChildrenChip | Descendant, awaiting and running totals; loading mark | A fixed disclosure lane; descendant counts live in the tooltip and accessible name |
 | NavItem, FilterMenu | Route and active-filter badges | Reserved expanded route lane; overlays on compact navigation and filter control |
@@ -49,7 +49,7 @@ CountPhrase uses the same count spelling in translated prose. Leave the count pl
 
 Use `numeralOnly` for a slot that already labels its count with a semantic icon. The translated caption still names the fact and appears in the tooltip.
 
-A fixed count slot (such as a folded ThreadGroup band) may enable a `narrowCap`. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
+A fixed count slot may enable a `narrowCap`. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
 
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
 

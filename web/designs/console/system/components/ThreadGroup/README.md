@@ -11,11 +11,11 @@ A full-width, sticky, opaque band: `inset` surface, a `line` above and below, he
 
 - No leading mark: bands carry no icon (the earlier Pinned pin mark and All list mark are gone). Rows carry the marks.
 - No hover surface: the whole band is the accessible disclosure button (`aria-expanded`), and only its small trailing chevron (`size-icon-small`, `muted`, `fg` on hover) shows that it opens. Do not add a separate text link.
-- In the sidebar, the shared action rail aligns the chevron with row menus at every density and pointer size. The chevron is not a separate target: the full band still discloses the group.
+- The chevron uses the `size-row-action` column. The band has a `space-8` left inset and `space-row-inset` right inset. The whole band is the disclosure target.
 - Spacing: `space-8` above a band that follows another group, `space-4` between the band and its first row. The first band has no top line.
 - Pass `verbatim` when the name is owner data (a tag), and `mono` when it is machine text (a directory). Neither is uppercased.
 
-The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The band shows only the numeral (at most three characters, with `99+` above 99) so the label has room in a sidebar at either viewport size. Non-folding groups retain the full visual caption. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
+The component accepts text-only labels (no icon slot), as bands carry no icon. The list container has no inline padding; the band fills it. Children remain in normal flow so the next sticky band displaces the previous one. The count is the full localized caption (for example `Threads: 7`) as plain text in the band's flow, right before the chevron (#503): no reserved count lane and no numeral cap, so the name truncates first. A partial count is followed by ` !`. Thread groups use thread captions, enrolled Inbox uses question captions, and the Awaiting entry is uncounted. While its owner read is in flight, use the existing LoadingCount in this slot, never a provisional zero, and mark the band `aria-busy` until the read settles.
 
 An expanded, non-checkbox band may show one owner-scoped refresh icon between the count and the trailing chevron. The chevron remains in the fold control and keeps its usual column. Refresh uses the same compact icon treatment as a Section heading and is a separate button that does not toggle the band.
 
@@ -33,8 +33,6 @@ Sidebar band counts use the body font family at caption size, not the code font.
 
 Owner sections reuse this disclosure for one owner at a time (#442); do not
 aggregate counts across sections. Each section controls its own disclosure.
-
-The fixed count lane keeps the title and disclosure chevron steady while loading and when precision changes.
 
 The fold control speaks its action and the full localized count, including lower-bound wording. The count tooltip retains the full localized caption.
 
