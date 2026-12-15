@@ -65,6 +65,21 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
     .toMatchObject({ changes: { connection: "provider", model: "" } });
 });
 
+it.each(["check", "catalogue"] as const)("keeps the unsent %s phase through refresh", phase => {
+  const opened = picker(closedPicker, { type: "open", scope }).state;
+  const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
+  const receipt = loading.listings!.get("provider")!.receipt;
+  const settings = { threadId: "lead", connection: "provider", isCurrent: () => true };
+  let state = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, settings, outcome: { ids: [] } }).state;
+  if (phase === "catalogue") state = picker(state, { type: "discovered", scope, demand: agentDemand, discovery: state.discovery!, settings, outcome: "catalogue" }).state;
+  const pending = { ...agentDemand, qualified: false, configStatus: "pending" as const };
+  const retained = picker(state, { type: "discovered", scope, demand: pending, discovery: state.discovery!, settings, outcome: "unsent" }).state;
+  expect(retained).toBe(state);
+  expect(retained.view.catalogErrors).toEqual([]);
+  expect(picker(retained, { type: "list", scope, demand: agentDemand, settings }).state.discovery).toBe(state.discovery);
+  expect(state.discovery?.phase).toBe(phase);
+});
+
 it("keeps a later catalog and picker session safe from late results and owner ABA", () => {
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const first = picker(opened, { type: "list", scope, demand: httpDemand }).state;
@@ -156,9 +171,13 @@ it("holds picker writes during a config hint and retires only the replaced defin
     config.configChanged();
     expect(picker.view.value).toMatchObject({ qualified: false, choices: [{ connection: "accepted", model: "keep" }] });
     expect(configGet).toHaveBeenCalledTimes(2);
-    for (const choice of [accepted, manual, effort]) await picker.write(choice);
+    const submit = picker.write(accepted);
+    for (const choice of [manual, effort]) await picker.write(choice);
     expect(setThreadModel).not.toHaveBeenCalled();
     await publication(picker.view, view => view.qualified, () => unrelated.resolve(publishConfig(same())));
+    await submit;
+    expect(setThreadModel).toHaveBeenCalledOnce();
+    setThreadModel.mockClear();
     expect(picker.view.value.choices).toEqual([{ connection: "accepted", model: "keep" }]);
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();

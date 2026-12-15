@@ -72,14 +72,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("claude-local / Haiku")).toBeDefined();
   const retained = row("team-api / Example")!;
   act(() => { retained.focus(); status.value = "pending"; });
-  expect(retained.getAttribute("aria-disabled")).toBe("true");
+  expect(retained.getAttribute("aria-disabled")).toBeNull();
   expect(document.activeElement).toBe(retained);
-  act(() => retained.click());
-  expect(onSelect).not.toHaveBeenCalled();
   expect(search.disabled).toBe(false);
-  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  expect(onCommitId).not.toHaveBeenCalled();
-  expect(document.getElementById(retained.getAttribute("aria-describedby")!)?.textContent).toBe(t("common.loading"));
   act(() => { status.value = "unavailable"; });
   expect(refusal()).toBeDefined();
   expect(retained.parentElement?.textContent).not.toContain(t("common.loading"));
