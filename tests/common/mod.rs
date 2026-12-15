@@ -244,10 +244,7 @@ impl Owner for MockOwner {
         if instance != "inst1"
             || !matches!(
                 command,
-                Command::ThreadList(_)
-                    | Command::ThreadArchive(_)
-                    | Command::ThreadSize(_)
-                    | Command::OperationCancel(_)
+                Command::ThreadList(_) | Command::ThreadArchive(_) | Command::ThreadSize(_)
             )
         {
             return Err(ApiError::new(
@@ -295,10 +292,7 @@ impl Owner for MockOwner {
             return Ok(response);
         }
         self.other_calls.lock().unwrap().push(command.clone());
-        if matches!(
-            command,
-            Command::ThreadSize(_) | Command::OperationCancel(_)
-        ) {
+        if matches!(command, Command::ThreadSize(_)) {
             let witness = self.held_measurement.lock().unwrap().clone();
             if let Some(witness) = witness {
                 let (release, reply) = tokio::sync::oneshot::channel();

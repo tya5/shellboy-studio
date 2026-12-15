@@ -73,19 +73,20 @@ it.each([false, true])("has one continuation for Measure all and Show more (stop
   expect(threadList.mock.calls.map(([args]) => args?.cursor)).toEqual([undefined, "second", "third"]);
 });
 
-it("correlates Stop to the exact wire operation and awaits its cancelled result", async () => {
+it("correlates Stop to the exact measurement and accepts local retirement for both callers", async () => {
   const { t, model } = await fixtureModel({ desktop: true, operationEpoch: "epoch", ownerResponds: () => true });
-  const sizeRequest = t.request("thread.size", () => true);
-  const stopRequest = t.request("operation.cancel", () => true);
+  const sizeRequest = t.request("thread.size", call => call.selected_instance === "i1" && (call.args as { thread_id?: string }).thread_id === "lead");
   const attempt = model.ops.threadSize(model.data.threadContext("lead"), "i1", "epoch", new Cancel());
   const size = await sizeRequest;
+  const stopRequest = t.request("bridge.thread_size.stop", call => call.selected_instance === "i1"
+    && (call.args as { operation_id?: string }).operation_id === size.operation_id);
   const stopping = attempt.stop();
   const stop = await stopRequest;
   expect(stop.args).toEqual({ operation_id: size.operation_id });
   expect(stop.selected_instance).toBe(size.selected_instance);
-  t.ok(stop.id, { operation_id: size.operation_id, cancel_requested: true });
-  expect(await stopping).toMatchObject({ ok: true, value: { cancel_requested: true } });
-  t.ok(size.id, { status: "cancelled", thread_id: "lead" });
+  t.push({ t: "measurement_retired", id: stop.id });
+  expect(await stopping).toMatchObject({ ok: true, value: { status: "retired" } });
+  t.push({ t: "measurement_retired", id: size.id });
   expect(await attempt.promise).toMatchObject({ ok: true, value: null });
   model.dispose();
 });

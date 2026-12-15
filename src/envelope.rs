@@ -154,6 +154,10 @@ pub enum ServerFrame {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<BridgeError>,
     },
+    /// Studio retired the call; this does not claim a Core cancellation receipt.
+    MeasurementRetired {
+        id: u64,
+    },
     Changed {
         thread_ids: Vec<String>,
         list: bool,

@@ -149,6 +149,18 @@ Name the owner and enforce a row, byte, or time bound for every retained structu
   response per connection, 8 MiB frame limit. The bridge uses
   `shellboy::ipc::call`, so discovery, peer-uid checks (Unix) and version
   checks are Shellboy's code, not a reimplementation.
+- A definite Core pre-admission refusal with a positive `retry_after_ms` keeps
+  the original WebSocket call and exact owner/operation ID. The wait occupies
+  its existing outstanding-call slot but no IPC execution permit. Each resend
+  acquires the existing permits and rechecks owner binding; no retries on
+  ambiguous transport failure or under a replacement owner.
+- Each session owns at most one `thread.size` call. `bridge.thread_size.stop`
+  names that session's selected instance and measurement ID. Stop drops the
+  call's own IPC connection if present, or retires the pending retry without
+  resending. The bridge returns `measurement_retired { id }` for both calls;
+  this is local completion, not a Core settlement receipt. A completed Core
+  result is passed through, not replaced. WebSocket cancellation or closure
+  also releases the call; no separate Core `operation.cancel` is sent.
 - **One long-poll for all tabs.** The bridge runs exactly one
   `events.wait{change_cursor, thread_ids: [], timeout_ms: 30000}` loop with an empty
   filter (all Threads), because the Thread list needs hints for every Thread
