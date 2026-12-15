@@ -1,4 +1,3 @@
-import type { DisplayLease } from "./read-display";
 import { type BoundThread, type ThreadContext } from "./owner-context";
 import { LIST_READ_SCOPE, ReadCharge, ReadLease, valueBytes } from "./read-cache";
 import { batch, signal, type ReadonlySignal } from "@preact/signals-core";
@@ -10,7 +9,7 @@ import type { Outcome, OpError } from "./errors";
 type Coverage = "complete" | "partial";
 type LoadedPage<T, H> = { page: Page<T>; header?: H; coverage?: Coverage };
 type Load<T, H> = (cursor: string | undefined, cancel: Cancel, lease: ReadLease) => Promise<Outcome<LoadedPage<T, H>>>;
-import { ReadLifecycle, readActivity, type Accepted, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
+import { ReadLifecycle, readActivity, type Accepted, type NamedDisplayLease, type ReadResult, type ReadIntent, type Request } from "./read-lifecycle";
 /** `paged` holds the keys continuation pages delivered; other rows came from exact edits. */
 type Cut<T, H> = { items: T[]; header?: H; coverage?: Coverage; cursors: Set<string>; paged: Set<string | number>; firstPage: boolean };
 type Session<T, H> = { context?: ThreadContext; load: Load<T, H>; watch?: Handle; attachOwnerWatch?: () => Handle; stopTransport?: () => void; resumable: boolean; displayOnly: boolean; refs?: number };
@@ -146,7 +145,7 @@ export class PageRun<T, H = never> {
       const items = revise(cut.items);
       if (items === cut.items) return cut;
       const value = { ...cut, items: [...items] };
-      this.displayedCut(this.lifecycle.state.cut)?.resize(value);
+      this.lifecycle.state.cut?.namedDisplay?.resize(value);
       return value;
     }));
   }
@@ -157,16 +156,11 @@ export class PageRun<T, H = never> {
     else this.crossing = ReadCharge.pinned(this.data.retainedBudget, valueBytes(unit));
   }
 
-  private displayedCut(cut?: Accepted<Cut<T, H>>) {
-    const lease = cut?.leases[0];
-    return lease && "resize" in lease ? lease as DisplayLease & { resize(value: Cut<T, H>): void } : undefined;
-  }
-
   private cutBytes(value: Cut<T, H>, extra?: unknown): number {
     return valueBytes([value, [...value.cursors], [...value.paged], extra]);
   }
 
-  private retainedCutLease(value: Cut<T, H>): DisplayLease & { resize(value: Cut<T, H>): void } {
+  private retainedCutLease(value: Cut<T, H>): NamedDisplayLease<Cut<T, H>> {
     const hold = ReadCharge.pinned(this.data.retainedBudget, this.cutBytes(value));
     return {
       close: () => hold.close(),
@@ -235,10 +229,12 @@ export class PageRun<T, H = never> {
       }
       transferred = !this.retainOnRelease;
       const value = { items, header, coverage, cursors, paged, firstPage: !append };
-      const displayed = this.displayedCut(cut);
+      const displayed = cut?.namedDisplay;
+      const namedDisplay = displayed ?? (this.retainOnRelease ? this.retainedCutLease(value) : undefined);
       return { kind: "accepted", value, cursor, complete: cursor === undefined,
         depth: (append ? cut!.depth : 0) + depth,
-        leases: this.retainOnRelease ? (displayed ? [] : [this.retainedCutLease(value)]) : [lease],
+        namedDisplay,
+        leases: namedDisplay ? (displayed ? [] : [namedDisplay]) : [lease],
         replace: append || displayed ? "none" : "all",
         commit: displayed && (() => { displayed.warm(); displayed.resize(value); }) };
     } finally { off(); if (!transferred) lease.close(); }
