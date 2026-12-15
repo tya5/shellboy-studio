@@ -14,7 +14,7 @@ Styles: style.css in this directory.
 | Section | Heading count, trailing row status/chevron, secondary elapsed or other right fact | Count and elapsed widths; stable trailing grid track |
 | ThreadGroup | Sidebar band count, loading placeholder, partial marker | One count lane before the fold chevron |
 | ThreadItem | Pending badge; unread title | Pending lane; unread remains bold, with no new badge |
-| ChildrenChip | Descendant, awaiting and running totals; loading mark | Fixed numeral and mark lanes within the fold |
+| ChildrenChip | Descendant, awaiting and running totals; loading mark | A fixed disclosure lane; descendant counts live in the tooltip and accessible name |
 | NavItem, FilterMenu | Route and active-filter badges | Reserved expanded route lane; overlays on compact navigation and filter control |
 | ListDivider, QuestionItem, PageHeader | Recipient count, pending count beside age, page metadata | Fixed count or status lane |
 | ConversationHeader, ExecutionLine | Header status, History status/elapsed, Inspector elapsed | Fixed mark or caption lanes |
@@ -33,6 +33,13 @@ context, not as sources for changing Studio's existing badge contract.
 
 Use `CountBadge` for compact badges with the `9+` cap and one-digit lower bounds. The full count remains available in the tooltip, and callers with a titled control keep the exact or lower-bound count in their accessible name. Use `CountValue` for non-badge count facts; pass a typed count and exactness, not formatted JSX or status.
 
+Use `CompactCountBadge` when a tight row must keep its badges and neighboring
+slots aligned even with no count, such as the sidebar Thread's pending lane.
+It reserves the maximum badge spelling's footprint even when empty, and
+renders only the actual visible badge, if any. The reservation and the badge
+are hidden from assistive technology: the caller must include the real exact
+or lower-bound count in the accessible label of the associated row or control.
+
 For large non-badge counts, use localized compact notation rounded down. Keep
 `+` only for owner-proved lower bounds. Expose the full localized count in the
 accessible text and tooltip; reserve width for the widest supported compact
@@ -42,7 +49,7 @@ CountPhrase uses the same count spelling in translated prose. Leave the count pl
 
 Use `numeralOnly` for a slot that already labels its count with a semantic icon. The translated caption still names the fact and appears in the tooltip.
 
-A fixed count slot (ChildrenChip, a folded ThreadGroup band) may enable a `narrowCap`. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
+A fixed count slot (such as a folded ThreadGroup band) may enable a `narrowCap`. Its renderer switches the visible spelling at the container boundary; the count title and accessible name never switch.
 
 `hiddenCount` returns a count fact for the number of rows the continuation can account for, or no fact when none are hidden. A lower-bound total cannot authorize a larger continuation count.
 

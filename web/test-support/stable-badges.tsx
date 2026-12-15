@@ -1,3 +1,4 @@
+import { ThreadGroup } from "../designs/console/system/components/ThreadGroup";
 import { OverlayHost } from "../designs/console/system/components/OverlayHost";
 import { countFact } from "../designs/console/system/components/StableValue";
 import "@preact/signals";
@@ -75,8 +76,26 @@ Object.assign(window, {
       sidebar unread current={selected} href="#thread" title={title} depth={depth} age="12m" status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
       pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
       menu={{ label: "Thread actions", entries: [{ key: "archive", label: "Archive", icon: "action.archive", onSelect: noop }] }} />
-      <AppSidebarBand label="This Studio" t={t} loading={false} open={false} onFold={noop} />
+      <AppSidebarBand label="This Studio" count={countFact(99)} t={t} loading={false} open={false} onFold={noop} />
     </div></main></OverlayHost>, root);
+  },
+  populatedBandLayout(width: number) {
+    render(<main style={{ container: "app / inline-size" }}><div class="side-list" style={{ inlineSize: width }}>
+      <ThreadGroup label="This Studio" count={countFact(99)}
+        fold={{ open: true, show: "Show", hide: "Hide", showLabel: "Show", hideLabel: "Hide", onToggle: noop }}
+        refresh={{ label: "Refresh", run: noop }} />
+    </div></main>, root);
+    const header = root.querySelector(".tgroup > header")!;
+    const [x, y] = box(header);
+    const relative = (node: Element) => {
+      const [left, top, w, h] = box(node);
+      return [left - x, top - y, w, h];
+    };
+    const count = header.querySelector('[data-stable-value="count"]')!;
+    const refresh = header.querySelector('button[aria-label="Refresh"]')!;
+    const chevron = header.querySelector('.tgroup-chevron')!;
+    return { count: relative(count), refresh: relative(refresh), chevron: relative(chevron),
+      countShown: countText(count).text === '99', refreshEnabled: !(refresh as HTMLButtonElement).disabled };
   },
   cappedTree() {
     const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, open: true, onToggle: noop };
