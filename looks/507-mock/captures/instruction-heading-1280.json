@@ -1,0 +1,205 @@
+{
+  "before-enabled": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 858.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 979,
+        "bottom": 53,
+        "left": 858.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 899,
+        "y": 73,
+        "width": 24,
+        "height": 24,
+        "top": 73,
+        "right": 923,
+        "bottom": 97,
+        "left": 899
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 935,
+        "y": 74.6875,
+        "width": 48,
+        "height": 44,
+        "top": 74.6875,
+        "right": 983,
+        "bottom": 118.6875,
+        "left": 935
+      }
+    }
+  ],
+  "before-blocked": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 740.953125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 861.171875,
+        "bottom": 53,
+        "left": 740.953125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 899,
+        "y": 95,
+        "width": 24,
+        "height": 24,
+        "top": 95,
+        "right": 923,
+        "bottom": 119,
+        "left": 899
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 935,
+        "y": 91,
+        "width": 48,
+        "height": 44,
+        "top": 91,
+        "right": 983,
+        "bottom": 135,
+        "left": 935
+      }
+    }
+  ],
+  "after-enabled": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 858.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 979,
+        "bottom": 53,
+        "left": 858.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 899,
+        "y": 109.390625,
+        "width": 24,
+        "height": 24,
+        "top": 109.390625,
+        "right": 923,
+        "bottom": 133.390625,
+        "left": 899
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 935,
+        "y": 111.078125,
+        "width": 48,
+        "height": 44,
+        "top": 111.078125,
+        "right": 983,
+        "bottom": 155.078125,
+        "left": 935
+      }
+    }
+  ],
+  "after-blocked": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 858.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 979,
+        "bottom": 53,
+        "left": 858.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 899,
+        "y": 109.390625,
+        "width": 24,
+        "height": 24,
+        "top": 109.390625,
+        "right": 923,
+        "bottom": 133.390625,
+        "left": 899
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 935,
+        "y": 105.390625,
+        "width": 48,
+        "height": 44,
+        "top": 105.390625,
+        "right": 983,
+        "bottom": 149.390625,
+        "left": 935
+      }
+    }
+  ]
+}

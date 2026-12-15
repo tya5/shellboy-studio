@@ -1,0 +1,660 @@
+{
+  "before-enabled": [
+    {
+      "key": "thread-settings|Working directory|Change working directory",
+      "label": "review-workspace",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 219.21875,
+        "y": 65,
+        "width": 149.78125,
+        "height": 32,
+        "top": 65,
+        "right": 369,
+        "bottom": 97,
+        "left": 219.21875
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Browse the Core computer",
+      "label": "Browse the Core computer",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 169.5,
+        "width": 198.375,
+        "height": 32,
+        "top": 169.5,
+        "right": 219.375,
+        "bottom": 201.5,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 96.890625,
+        "y": 209.5,
+        "width": 62.578125,
+        "height": 32,
+        "top": 209.5,
+        "right": 159.46875,
+        "bottom": 241.5,
+        "left": 96.890625
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Save",
+      "label": "Save",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 167.46875,
+        "y": 209.5,
+        "width": 51.90625,
+        "height": 32,
+        "top": 209.5,
+        "right": 219.375,
+        "bottom": 241.5,
+        "left": 167.46875
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Reset to default",
+      "label": "Reset to default",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 314,
+        "width": 124.375,
+        "height": 32,
+        "top": 314,
+        "right": 145.375,
+        "bottom": 346,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 153.375,
+        "y": 314,
+        "width": 62.578125,
+        "height": 32,
+        "top": 314,
+        "right": 215.953125,
+        "bottom": 346,
+        "left": 153.375
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Save",
+      "label": "Save",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 223.953125,
+        "y": 314,
+        "width": 51.90625,
+        "height": 32,
+        "top": 314,
+        "right": 275.859375,
+        "bottom": 346,
+        "left": 223.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 378.5,
+        "width": 53.421875,
+        "height": 32,
+        "top": 378.5,
+        "right": 149.21875,
+        "bottom": 410.5,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Core settings|Data warning threshold|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 516,
+        "width": 53.421875,
+        "height": 32,
+        "top": 516,
+        "right": 149.21875,
+        "bottom": 548,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Connection settings|Default effort|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 653.5,
+        "width": 53.421875,
+        "height": 32,
+        "top": 653.5,
+        "right": 149.21875,
+        "bottom": 685.5,
+        "left": 95.796875
+      }
+    }
+  ],
+  "before-blocked": [
+    {
+      "key": "thread-settings|Working directory|Change working directory",
+      "label": "review-workspace",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 21,
+        "y": 88.5,
+        "width": 149.78125,
+        "height": 32,
+        "top": 88.5,
+        "right": 170.78125,
+        "bottom": 120.5,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Browse the Core computer",
+      "label": "Browse the Core computer",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 21,
+        "y": 215,
+        "width": 198.375,
+        "height": 32,
+        "top": 215,
+        "right": 219.375,
+        "bottom": 247,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Cancel",
+      "label": "Cancel",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 130.953125,
+        "y": 277,
+        "width": 62.578125,
+        "height": 32,
+        "top": 277,
+        "right": 193.53125,
+        "bottom": 309,
+        "left": 130.953125
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Save",
+      "label": "Save",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 130.953125,
+        "y": 339,
+        "width": 51.90625,
+        "height": 32,
+        "top": 339,
+        "right": 182.859375,
+        "bottom": 371,
+        "left": 130.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Reset to default",
+      "label": "Reset to default",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 130.953125,
+        "y": 465.5,
+        "width": 124.375,
+        "height": 32,
+        "top": 465.5,
+        "right": 255.328125,
+        "bottom": 497.5,
+        "left": 130.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Cancel",
+      "label": "Cancel",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 130.953125,
+        "y": 527.5,
+        "width": 62.578125,
+        "height": 32,
+        "top": 527.5,
+        "right": 193.53125,
+        "bottom": 559.5,
+        "left": 130.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Save",
+      "label": "Save",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 130.953125,
+        "y": 589.5,
+        "width": 51.90625,
+        "height": 32,
+        "top": 589.5,
+        "right": 182.859375,
+        "bottom": 621.5,
+        "left": 130.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 95.796875,
+        "y": 676,
+        "width": 53.421875,
+        "height": 32,
+        "top": 676,
+        "right": 149.21875,
+        "bottom": 708,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Core settings|Data warning threshold|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 95.796875,
+        "y": 835.5,
+        "width": 53.421875,
+        "height": 32,
+        "top": 835.5,
+        "right": 149.21875,
+        "bottom": 867.5,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Connection settings|Default effort|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 95.796875,
+        "y": 995,
+        "width": 53.421875,
+        "height": 32,
+        "top": 995,
+        "right": 149.21875,
+        "bottom": 1027,
+        "left": 95.796875
+      }
+    }
+  ],
+  "after-enabled": [
+    {
+      "key": "thread-settings|Working directory|Change working directory",
+      "label": "review-workspace",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 219.21875,
+        "y": 65,
+        "width": 149.78125,
+        "height": 32,
+        "top": 65,
+        "right": 369,
+        "bottom": 97,
+        "left": 219.21875
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Browse the Core computer",
+      "label": "Browse the Core computer",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 203.296875,
+        "width": 198.375,
+        "height": 32,
+        "top": 203.296875,
+        "right": 219.375,
+        "bottom": 235.296875,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 96.890625,
+        "y": 243.296875,
+        "width": 62.578125,
+        "height": 32,
+        "top": 243.296875,
+        "right": 159.46875,
+        "bottom": 275.296875,
+        "left": 96.890625
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Save",
+      "label": "Save",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 167.46875,
+        "y": 243.296875,
+        "width": 51.90625,
+        "height": 32,
+        "top": 243.296875,
+        "right": 219.375,
+        "bottom": 275.296875,
+        "left": 167.46875
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Reset to default",
+      "label": "Reset to default",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 381.59375,
+        "width": 124.375,
+        "height": 32,
+        "top": 381.59375,
+        "right": 145.375,
+        "bottom": 413.59375,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 153.375,
+        "y": 381.59375,
+        "width": 62.578125,
+        "height": 32,
+        "top": 381.59375,
+        "right": 215.953125,
+        "bottom": 413.59375,
+        "left": 153.375
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Save",
+      "label": "Save",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 223.953125,
+        "y": 381.59375,
+        "width": 51.90625,
+        "height": 32,
+        "top": 381.59375,
+        "right": 275.859375,
+        "bottom": 413.59375,
+        "left": 223.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 479.890625,
+        "width": 53.421875,
+        "height": 32,
+        "top": 479.890625,
+        "right": 149.21875,
+        "bottom": 511.890625,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Core settings|Data warning threshold|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 648.578125,
+        "width": 53.421875,
+        "height": 32,
+        "top": 648.578125,
+        "right": 149.21875,
+        "bottom": 680.578125,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Connection settings|Default effort|Undo",
+      "label": "Undo",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 817.265625,
+        "width": 53.421875,
+        "height": 32,
+        "top": 817.265625,
+        "right": 149.21875,
+        "bottom": 849.265625,
+        "left": 95.796875
+      }
+    }
+  ],
+  "after-blocked": [
+    {
+      "key": "thread-settings|Working directory|Change working directory",
+      "label": "review-workspace",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 219.21875,
+        "y": 65,
+        "width": 149.78125,
+        "height": 32,
+        "top": 65,
+        "right": 369,
+        "bottom": 97,
+        "left": 219.21875
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Browse the Core computer",
+      "label": "Browse the Core computer",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 203.296875,
+        "width": 198.375,
+        "height": 32,
+        "top": 203.296875,
+        "right": 219.375,
+        "bottom": 235.296875,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Cancel",
+      "label": "Cancel",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 96.890625,
+        "y": 243.296875,
+        "width": 62.578125,
+        "height": 32,
+        "top": 243.296875,
+        "right": 159.46875,
+        "bottom": 275.296875,
+        "left": 96.890625
+      }
+    },
+    {
+      "key": "thread-settings|Working directory draft|Save",
+      "label": "Save",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 167.46875,
+        "y": 243.296875,
+        "width": 51.90625,
+        "height": 32,
+        "top": 243.296875,
+        "right": 219.375,
+        "bottom": 275.296875,
+        "left": 167.46875
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Reset to default",
+      "label": "Reset to default",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 21,
+        "y": 381.59375,
+        "width": 124.375,
+        "height": 32,
+        "top": 381.59375,
+        "right": 145.375,
+        "bottom": 413.59375,
+        "left": 21
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Cancel",
+      "label": "Cancel",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 153.375,
+        "y": 381.59375,
+        "width": 62.578125,
+        "height": 32,
+        "top": 381.59375,
+        "right": 215.953125,
+        "bottom": 413.59375,
+        "left": 153.375
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens draft|Save",
+      "label": "Save",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 223.953125,
+        "y": 381.59375,
+        "width": 51.90625,
+        "height": 32,
+        "top": 381.59375,
+        "right": 275.859375,
+        "bottom": 413.59375,
+        "left": 223.953125
+      }
+    },
+    {
+      "key": "thread-settings|Max output tokens|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 479.890625,
+        "width": 53.421875,
+        "height": 32,
+        "top": 479.890625,
+        "right": 149.21875,
+        "bottom": 511.890625,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Core settings|Data warning threshold|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 648.578125,
+        "width": 53.421875,
+        "height": 32,
+        "top": 648.578125,
+        "right": 149.21875,
+        "bottom": 680.578125,
+        "left": 95.796875
+      }
+    },
+    {
+      "key": "Connection settings|Default effort|Undo",
+      "label": "Undo",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 95.796875,
+        "y": 817.265625,
+        "width": 53.421875,
+        "height": 32,
+        "top": 817.265625,
+        "right": 149.21875,
+        "bottom": 849.265625,
+        "left": 95.796875
+      }
+    }
+  ]
+}

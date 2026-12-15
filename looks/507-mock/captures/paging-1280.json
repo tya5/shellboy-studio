@@ -1,0 +1,659 @@
+{
+  "before-enabled": [
+    {
+      "key": "attachments||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 101,
+        "width": 93.78125,
+        "height": 44,
+        "top": 101,
+        "right": 394.78125,
+        "bottom": 145,
+        "left": 301
+      }
+    },
+    {
+      "key": "context||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 259,
+        "width": 93.78125,
+        "height": 44,
+        "top": 259,
+        "right": 394.78125,
+        "bottom": 303,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifacts||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 417,
+        "width": 93.78125,
+        "height": 44,
+        "top": 417,
+        "right": 394.78125,
+        "bottom": 461,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifact-history||Copy path",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 284,
+        "y": 665,
+        "width": 32,
+        "height": 32,
+        "top": 665,
+        "right": 316,
+        "bottom": 697,
+        "left": 284
+      }
+    },
+    {
+      "key": "artifact-history||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 805.6875,
+        "width": 93.78125,
+        "height": 44,
+        "top": 805.6875,
+        "right": 394.78125,
+        "bottom": 849.6875,
+        "left": 301
+      }
+    },
+    {
+      "key": "awaiting||More from Local owner",
+      "label": "More from Local owner",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 975.375,
+        "width": 168.015625,
+        "height": 44,
+        "top": 975.375,
+        "right": 469.015625,
+        "bottom": 1019.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Remote threads||Refresh",
+      "label": "Refresh",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 284,
+        "y": 1036.375,
+        "width": 70.125,
+        "height": 32,
+        "top": 1036.375,
+        "right": 354.125,
+        "bottom": 1068.375,
+        "left": 284
+      }
+    },
+    {
+      "key": "Remote threads||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1173.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1173.375,
+        "right": 394.78125,
+        "bottom": 1217.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Reply needed||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1343.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1343.375,
+        "right": 394.78125,
+        "bottom": 1387.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Awaiting reply||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1501.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1501.375,
+        "right": 394.78125,
+        "bottom": 1545.375,
+        "left": 301
+      }
+    }
+  ],
+  "before-blocked": [
+    {
+      "key": "attachments||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 119,
+        "width": 93.78125,
+        "height": 44,
+        "top": 119,
+        "right": 394.78125,
+        "bottom": 163,
+        "left": 301
+      }
+    },
+    {
+      "key": "context||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 317,
+        "width": 93.78125,
+        "height": 44,
+        "top": 317,
+        "right": 394.78125,
+        "bottom": 361,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifacts||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 515,
+        "width": 93.78125,
+        "height": 44,
+        "top": 515,
+        "right": 394.78125,
+        "bottom": 559,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifact-history||Copy path",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 284,
+        "y": 785,
+        "width": 32,
+        "height": 32,
+        "top": 785,
+        "right": 316,
+        "bottom": 817,
+        "left": 284
+      }
+    },
+    {
+      "key": "artifact-history||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 943.6875,
+        "width": 93.78125,
+        "height": 44,
+        "top": 943.6875,
+        "right": 394.78125,
+        "bottom": 987.6875,
+        "left": 301
+      }
+    },
+    {
+      "key": "awaiting||More from Local owner",
+      "label": "More from Local owner",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 1135.375,
+        "width": 168.015625,
+        "height": 44,
+        "top": 1135.375,
+        "right": 469.015625,
+        "bottom": 1179.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Remote threads||Refresh",
+      "label": "Refresh",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 284,
+        "y": 1218.375,
+        "width": 70.125,
+        "height": 32,
+        "top": 1218.375,
+        "right": 354.125,
+        "bottom": 1250.375,
+        "left": 284
+      }
+    },
+    {
+      "key": "Remote threads||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 1377.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1377.375,
+        "right": 394.78125,
+        "bottom": 1421.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Reply needed||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 1587.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1587.375,
+        "right": 394.78125,
+        "bottom": 1631.375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Awaiting reply||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Loading",
+      "box": {
+        "x": 301,
+        "y": 1785.375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1785.375,
+        "right": 394.78125,
+        "bottom": 1829.375,
+        "left": 301
+      }
+    }
+  ],
+  "after-enabled": [
+    {
+      "key": "attachments||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 101,
+        "width": 93.78125,
+        "height": 44,
+        "top": 101,
+        "right": 394.78125,
+        "bottom": 145,
+        "left": 301
+      }
+    },
+    {
+      "key": "context||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 295.390625,
+        "width": 93.78125,
+        "height": 44,
+        "top": 295.390625,
+        "right": 394.78125,
+        "bottom": 339.390625,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifacts||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 489.78125,
+        "width": 93.78125,
+        "height": 44,
+        "top": 489.78125,
+        "right": 394.78125,
+        "bottom": 533.78125,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifact-history||Copy path",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 284,
+        "y": 774.171875,
+        "width": 32,
+        "height": 32,
+        "top": 774.171875,
+        "right": 316,
+        "bottom": 806.171875,
+        "left": 284
+      }
+    },
+    {
+      "key": "artifact-history||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 914.859375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 914.859375,
+        "right": 394.78125,
+        "bottom": 958.859375,
+        "left": 301
+      }
+    },
+    {
+      "key": "awaiting||More from Local owner",
+      "label": "More from Local owner",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1120.9375,
+        "width": 168.015625,
+        "height": 44,
+        "top": 1120.9375,
+        "right": 469.015625,
+        "bottom": 1164.9375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Remote threads||Refresh",
+      "label": "Refresh",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 284,
+        "y": 1218.328125,
+        "width": 70.125,
+        "height": 32,
+        "top": 1218.328125,
+        "right": 354.125,
+        "bottom": 1250.328125,
+        "left": 284
+      }
+    },
+    {
+      "key": "Remote threads||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1355.328125,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1355.328125,
+        "right": 394.78125,
+        "bottom": 1399.328125,
+        "left": 301
+      }
+    },
+    {
+      "key": "Reply needed||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1561.71875,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1561.71875,
+        "right": 394.78125,
+        "bottom": 1605.71875,
+        "left": 301
+      }
+    },
+    {
+      "key": "Awaiting reply||Show more",
+      "label": "Show more",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1756.109375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1756.109375,
+        "right": 394.78125,
+        "bottom": 1800.109375,
+        "left": 301
+      }
+    }
+  ],
+  "after-blocked": [
+    {
+      "key": "attachments||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 101,
+        "width": 93.78125,
+        "height": 44,
+        "top": 101,
+        "right": 394.78125,
+        "bottom": 145,
+        "left": 301
+      }
+    },
+    {
+      "key": "context||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 295.390625,
+        "width": 93.78125,
+        "height": 44,
+        "top": 295.390625,
+        "right": 394.78125,
+        "bottom": 339.390625,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifacts||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 489.78125,
+        "width": 93.78125,
+        "height": 44,
+        "top": 489.78125,
+        "right": 394.78125,
+        "bottom": 533.78125,
+        "left": 301
+      }
+    },
+    {
+      "key": "artifact-history||Copy path",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 284,
+        "y": 774.171875,
+        "width": 32,
+        "height": 32,
+        "top": 774.171875,
+        "right": 316,
+        "bottom": 806.171875,
+        "left": 284
+      }
+    },
+    {
+      "key": "artifact-history||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 914.859375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 914.859375,
+        "right": 394.78125,
+        "bottom": 958.859375,
+        "left": 301
+      }
+    },
+    {
+      "key": "awaiting||More from Local owner",
+      "label": "More from Local owner",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1120.9375,
+        "width": 168.015625,
+        "height": 44,
+        "top": 1120.9375,
+        "right": 469.015625,
+        "bottom": 1164.9375,
+        "left": 301
+      }
+    },
+    {
+      "key": "Remote threads||Refresh",
+      "label": "Refresh",
+      "blocked": true,
+      "wrapped": true,
+      "box": {
+        "x": 284,
+        "y": 1218.328125,
+        "width": 70.125,
+        "height": 32,
+        "top": 1218.328125,
+        "right": 354.125,
+        "bottom": 1250.328125,
+        "left": 284
+      }
+    },
+    {
+      "key": "Remote threads||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1355.328125,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1355.328125,
+        "right": 394.78125,
+        "bottom": 1399.328125,
+        "left": 301
+      }
+    },
+    {
+      "key": "Reply needed||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1561.71875,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1561.71875,
+        "right": 394.78125,
+        "bottom": 1605.71875,
+        "left": 301
+      }
+    },
+    {
+      "key": "Awaiting reply||Show more",
+      "label": "Show more",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 301,
+        "y": 1756.109375,
+        "width": 93.78125,
+        "height": 44,
+        "top": 1756.109375,
+        "right": 394.78125,
+        "bottom": 1800.109375,
+        "left": 301
+      }
+    }
+  ]
+}

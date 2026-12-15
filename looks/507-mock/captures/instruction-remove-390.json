@@ -1,0 +1,269 @@
+{
+  "before-enabled": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 248.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 369,
+        "bottom": 53,
+        "left": 248.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 287,
+        "y": 73,
+        "width": 24,
+        "height": 24,
+        "top": 73,
+        "right": 311,
+        "bottom": 97,
+        "left": 287
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 325,
+        "y": 74.6875,
+        "width": 48,
+        "height": 44,
+        "top": 74.6875,
+        "right": 373,
+        "bottom": 118.6875,
+        "left": 325
+      }
+    },
+    {
+      "key": "dialog||Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 299.703125,
+        "y": 488.3125,
+        "width": 56.296875,
+        "height": 44,
+        "top": 488.3125,
+        "right": 356,
+        "bottom": 532.3125,
+        "left": 299.703125
+      }
+    }
+  ],
+  "before-blocked": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 21,
+        "y": 51,
+        "width": 120.21875,
+        "height": 32,
+        "top": 51,
+        "right": 141.21875,
+        "bottom": 83,
+        "left": 21
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 287,
+        "y": 125,
+        "width": 24,
+        "height": 24,
+        "top": 125,
+        "right": 311,
+        "bottom": 149,
+        "left": 287
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 325,
+        "y": 121,
+        "width": 48,
+        "height": 44,
+        "top": 121,
+        "right": 373,
+        "bottom": 165,
+        "left": 325
+      }
+    },
+    {
+      "key": "dialog||Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 299.703125,
+        "y": 488.3125,
+        "width": 56.296875,
+        "height": 44,
+        "top": 488.3125,
+        "right": 356,
+        "bottom": 532.3125,
+        "left": 299.703125
+      }
+    }
+  ],
+  "after-enabled": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 248.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 369,
+        "bottom": 53,
+        "left": 248.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 287,
+        "y": 109.390625,
+        "width": 24,
+        "height": 24,
+        "top": 109.390625,
+        "right": 311,
+        "bottom": 133.390625,
+        "left": 287
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": true,
+      "box": {
+        "x": 325,
+        "y": 111.078125,
+        "width": 48,
+        "height": 44,
+        "top": 111.078125,
+        "right": 373,
+        "bottom": 155.078125,
+        "left": 325
+      }
+    },
+    {
+      "key": "dialog||Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 299.703125,
+        "y": 488.3125,
+        "width": 56.296875,
+        "height": 44,
+        "top": 488.3125,
+        "right": 356,
+        "bottom": 532.3125,
+        "left": 299.703125
+      }
+    }
+  ],
+  "after-blocked": [
+    {
+      "key": "instructions|thread.instructions|Add instruction",
+      "label": "Add instruction",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 248.78125,
+        "y": 21,
+        "width": 120.21875,
+        "height": 32,
+        "top": 21,
+        "right": 369,
+        "bottom": 53,
+        "left": 248.78125
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Actions for Prefer reviewed migrations",
+      "label": "",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 287,
+        "y": 109.390625,
+        "width": 24,
+        "height": 24,
+        "top": 109.390625,
+        "right": 311,
+        "bottom": 133.390625,
+        "left": 287
+      }
+    },
+    {
+      "key": "instructions|[null,null,\"review\",null]|Prefer reviewed migrations",
+      "label": "",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Waiting for the current action to finish.",
+      "box": {
+        "x": 325,
+        "y": 105.390625,
+        "width": 48,
+        "height": 44,
+        "top": 105.390625,
+        "right": 373,
+        "bottom": 149.390625,
+        "left": 325
+      }
+    },
+    {
+      "key": "dialog||Cancel",
+      "label": "Cancel",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 299.703125,
+        "y": 488.3125,
+        "width": 56.296875,
+        "height": 44,
+        "top": 488.3125,
+        "right": 356,
+        "bottom": 532.3125,
+        "left": 299.703125
+      }
+    }
+  ]
+}

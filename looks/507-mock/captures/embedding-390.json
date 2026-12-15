@@ -1,0 +1,75 @@
+{
+  "before-enabled": [
+    {
+      "key": "embedding||Turn on embeddings",
+      "label": "Turn on embeddings",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 28,
+        "y": 1067.40625,
+        "width": 162.296875,
+        "height": 32,
+        "top": 1067.40625,
+        "right": 190.296875,
+        "bottom": 1099.40625,
+        "left": 28
+      }
+    }
+  ],
+  "before-blocked": [
+    {
+      "key": "embedding||Turn on embeddings",
+      "label": "Turn on embeddings",
+      "blocked": true,
+      "wrapped": true,
+      "caption": "Choose or enter a default model.",
+      "box": {
+        "x": 28,
+        "y": 1067.40625,
+        "width": 162.296875,
+        "height": 32,
+        "top": 1067.40625,
+        "right": 190.296875,
+        "bottom": 1099.40625,
+        "left": 28
+      }
+    }
+  ],
+  "after-enabled": [
+    {
+      "key": "embedding||Turn on embeddings",
+      "label": "Turn on embeddings",
+      "blocked": false,
+      "wrapped": false,
+      "box": {
+        "x": 28,
+        "y": 1067.40625,
+        "width": 162.296875,
+        "height": 32,
+        "top": 1067.40625,
+        "right": 190.296875,
+        "bottom": 1099.40625,
+        "left": 28
+      }
+    }
+  ],
+  "after-blocked": [
+    {
+      "key": "embedding||Turn on embeddings",
+      "label": "Turn on embeddings",
+      "blocked": true,
+      "wrapped": false,
+      "box": {
+        "x": 28,
+        "y": 1067.40625,
+        "width": 162.296875,
+        "height": 32,
+        "top": 1067.40625,
+        "right": 190.296875,
+        "bottom": 1099.40625,
+        "left": 28
+      }
+    }
+  ]
+}
