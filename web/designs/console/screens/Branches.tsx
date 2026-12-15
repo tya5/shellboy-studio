@@ -90,16 +90,16 @@ function PointActions({ model, target, lane, ordinal, at }: { model: AppModel; t
       {rewind.kind === "failed" ? <Notice tone="bad">{t("branches.rewindFailed", { message: rewind.error.message })}</Notice> : null}
       {rewindPrompt && <Field label={t("branches.forkRequest")} value={rewindPrompt} onInput={e => b.setRequestDraft("rewind", target, e.currentTarget.value)} />}
       <div class="branch-buttons">
-        <Button variant="warn" disabled={rewind.kind === "rewinding"} disabledReason={t("activity.actionPending")} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
-        <Button variant="ghost" disabled={rewind.kind === "rewinding"} disabledReason={t("activity.actionPending")} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
+        <Button variant="warn" disabled={rewind.kind === "rewinding"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void b.confirmRewind()}>{t("branches.rewindConfirm", { lane })}</Button>
+        <Button variant="ghost" disabled={rewind.kind === "rewinding"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => b.clearActions()}>{t("branches.cancel")}</Button>
       </div>
     </>;
   }
   return <>
     {fork.kind !== "forking" && <Field label={t("branches.forkRequest")} value={prompt} onInput={(e) => b.setRequestDraft("fork", target, e.currentTarget.value)} />}
     <div class="branch-buttons">
-      <Button variant="primary" disabled={fork.kind === "forking"} disabledReason={t("activity.actionPending")} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
-      <Button variant="ghost" disabled={rewind.kind === "previewing"} disabledReason={t("common.loadingRows")} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
+      <Button variant="primary" disabled={fork.kind === "forking"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void b.forkAt(target)}><Icon role="branch.mark" size="small" /><span data-icon-label="">{t("branches.forkHere")}</span></Button>
+      <Button variant="ghost" disabled={rewind.kind === "previewing"} reasonSlot disabledReason={t("common.loadingRows")} aria-busy={rewind.kind === "previewing" || undefined} onClick={() => void b.previewRewind(target)}>{t("branches.rewindHere", { lane })}</Button>
     </div>
     <p class="caption muted">{t("branches.forkNote", { n: ordinal !== undefined ? ordinal + 1 : "?", lane })}</p>
     {fork.kind === "failed" ? <Notice tone="bad">{t("branches.forkFailed", { message: fork.error.message })}</Notice> : null}

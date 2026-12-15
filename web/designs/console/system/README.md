@@ -244,3 +244,5 @@ Show hidden toggle. Set parent and model use the same sheet and scroll region
 but do not render empty metadata tracks.
 
 The production path adapter uses the shared Picker; Set parent and Model remain reference placements. Places labels wrap rather than truncate.
+
+Component wrappers and classes follow declared visual props (for example Button's `variant`, `icon`, `reasonSlot`, and `tooltipSlot`). Semantic props such as reason text, labels, and pressed state fill content and accessibility state; their presence alone does not choose a layout. An actual visible state, such as a blocked action showing an inline caption, may add its content and wrapper.

@@ -35,9 +35,9 @@ export function useSidebarThreadSelection(model: AppModel, actions: ThreadAction
     start: () => !selecting ? <div data-row-menu-owner ref={startControl}><Tooltip label={label}>{menu.trigger}</Tooltip>{menu.menu}</div> : null,
     bar: () => selecting ? <>
       <SelectionBar text={t("org.selected", { n: selected.size })}>
-      {activeIds.length ? <Button variant="ghost" icon label={t("action.archive")} disabled={archiveRunning} disabledReason={t("activity.actionPending")} onClick={() => void actions.archive("archive", activeIds, session)}><Icon role="action.archive" size="small" /></Button> : null}
-      {archivedIds.length ? <Button variant="ghost" icon label={t("org.unarchive")} disabled={archiveRunning} disabledReason={t("activity.actionPending")} onClick={() => void actions.archive("unarchive", archivedIds, session)}><Icon role="action.unarchive" size="small" /></Button> : null}
-      <Button variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} disabledReason={t("org.selectThreadFirst")} onClick={() => actions.reviewSelectedDelete(session, true)}><Icon role="action.delete" size="small" /></Button>
+      {activeIds.length ? <Button tooltipSlot variant="ghost" icon label={t("action.archive")} disabled={archiveRunning} disabledReason={t("activity.actionPending")} onClick={() => void actions.archive("archive", activeIds, session)}><Icon role="action.archive" size="small" /></Button> : null}
+      {archivedIds.length ? <Button tooltipSlot variant="ghost" icon label={t("org.unarchive")} disabled={archiveRunning} disabledReason={t("activity.actionPending")} onClick={() => void actions.archive("unarchive", archivedIds, session)}><Icon role="action.unarchive" size="small" /></Button> : null}
+      <Button tooltipSlot variant="ghost" icon label={t("thread.deleteSetAction")} buttonRef={opener} disabled={!selected.size} disabledReason={t("org.selectThreadFirst")} onClick={() => actions.reviewSelectedDelete(session, true)}><Icon role="action.delete" size="small" /></Button>
       <div data-row-menu-owner>{more.trigger}{more.menu}</div>
       <Button variant="ghost" onClick={event => { if (actions.closeSelection(session)) returnFocusAfterCommit(() => visibleFocusTarget(startControl.current?.querySelector("button")) ?? getHeading(), event.currentTarget); }}>{t("common.close")}</Button>
       </SelectionBar>

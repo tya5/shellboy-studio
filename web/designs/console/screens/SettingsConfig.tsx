@@ -87,7 +87,7 @@ function HiddenControl({ model, path, label, json, t, name }: { model: AppModel;
   const config = model.config;
   const availability = config.connectionAdmission(path[1]!, "edit");
   const open = () => config.openConnectionAction(path[1]!, "edit", path);
-  return <div class="stack"><div class="band"><code>{name}</code><span>{t("config.hiddenValue")}</span>{!intent ? <Button variant="ghost" disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={() => { const next = open(); if (next) setIntent(next); }}>{t("config.replace")}</Button> : null}<Button variant="ghost" disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={() => { const next = open(); if (next) void config.submitConnectionAction(next); }}>{t("config.remove")}</Button></div>
+  return <div class="stack"><div class="band"><code>{name}</code><span>{t("config.hiddenValue")}</span>{!intent ? <Button variant="ghost" disabled={availability !== "ready"} reasonSlot disabledReason={admissionLabel(t, availability)} onClick={() => { const next = open(); if (next) setIntent(next); }}>{t("config.replace")}</Button> : null}<Button variant="ghost" disabled={availability !== "ready"} reasonSlot disabledReason={admissionLabel(t, availability)} onClick={() => { const next = open(); if (next) void config.submitConnectionAction(next); }}>{t("config.remove")}</Button></div>
     {intent && <ConnectionSecretField model={model} intent={intent} label={t("config.newValue") + ": " + label} json={json} onClose={() => { config.closeConnectionAction(intent); setIntent(undefined); }} />}</div>;
 }
 
@@ -147,7 +147,7 @@ export function SecretEntries({ model, path, label, json }: { model: AppModel; p
     const next = e.currentTarget.value;
     intent.current = next.trim() && !names.includes(next.trim()) ? config.bindConnectionField(opening, [...path, next.trim()]) : undefined;
     setName(next);
-  }} />{intent.current && <ConnectionSecretField key={name.trim()} model={model} intent={intent.current} label={`${label}: ${t("config.newValue")}`} json={json} onClose={close} />}</>}<Button variant="ghost" onClick={close}>{t("common.close")}</Button></div> : <Button variant="ghost" disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={() => {
+  }} />{intent.current && <ConnectionSecretField key={name.trim()} model={model} intent={intent.current} label={`${label}: ${t("config.newValue")}`} json={json} onClose={close} />}</>}<Button variant="ghost" onClick={close}>{t("common.close")}</Button></div> : <Button variant="ghost" disabled={availability !== "ready"} reasonSlot disabledReason={admissionLabel(t, availability)} onClick={() => {
     const next = config.openConnectionAction(path[1]!, "edit", path);
     if (next) { intent.current = undefined; setOpening(next); }
   }}>{t("config.add")}</Button>}</div>;
@@ -271,7 +271,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
       { family: "property", id: "api-key", label: t("config.apiKey"), value: { kind: "scope", name: t(`config.keyValue.${credential}`) } },
     ] }} />
     {facts && <div role="region" aria-label={t("config.connectionCheck")} class="stack">
-      <Button variant="ghost" buttonRef={checkButton} disabled={availability !== "ready"} disabledReason={admissionLabel(t, availability)} onClick={runCheck}>{t("config.check")}</Button>
+      <Button variant="ghost" buttonRef={checkButton} disabled={availability !== "ready"} reasonSlot disabledReason={admissionLabel(t, availability)} onClick={runCheck}>{t("config.check")}</Button>
       {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
     </div>}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
@@ -300,7 +300,7 @@ export function ConnectionActionSurface({ model, intent, opener, onClose, getSur
     if (retired && document.activeElement === confirm.current) closeButton.current?.focus();
   }, [retired]);
   const action = <Button buttonRef={confirm} hidden={retired} variant={clear ? "ghost" : "stop-confirm"}
-    disabled={admission !== "ready" || phase !== "open"} disabledReason={admissionLabel(t, admission)}
+    disabled={admission !== "ready" || phase !== "open"} reasonSlot disabledReason={admissionLabel(t, admission)}
     onClick={() => void model.config.submitConnectionAction(intent)}>{t(clear ? "config.confirmClear" : "config.removeConnection")}</Button>;
   const feedback = <Notice tone={phase === "expired" ? "wait" : receipt?.state === "rejected" || receipt?.state === "unconfirmed" ? "bad" : undefined}>
     {phase === "expired" && t("config.targetExpired")}

@@ -103,7 +103,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     </>,
     afterActions: control && <span data-row-control={control.kind}>{control.kind === "switch"
       ? <Switch hideStateLabel label={control.label} stateLabel={t(control.on ? "schedule.on" : "schedule.off")} checked={control.on} disabled={control.disabled} disabledReason={control.disabledReason} onChange={control.change} />
-      : <Button variant="ghost" icon actionTooltip={control.label} label={control.label} disabled={control.disabled} disabledReason={control.disabledReason} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
+      : <Button tooltipSlot variant="ghost" icon actionTooltip={control.label} label={control.label} disabled={control.disabled} disabledReason={control.disabledReason} onClick={event => control.run(event.currentTarget)}><Icon role={control.icon} size="small" /></Button>}</span>,
   };
 }
 
@@ -145,11 +145,11 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
   }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
   if (editor.kind === "config-choice") return <ButtonGroup label={label}>
-    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} disabledReason={editor.reason ?? t("activity.actionPending")}
+    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
       aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
   </ButtonGroup>;
   if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
-    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} disabledReason={editor.reason ?? t("activity.actionPending")}
+    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
       aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
     {editor.inherit && <Button disabled={editor.disabled || editor.current === undefined} disabledReason={editor.disabled ? editor.reason : t("config.alreadyInherited")}
       aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}

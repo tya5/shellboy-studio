@@ -54,7 +54,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
     }
     finally { notifying = false; submitting.current = false; }
   };
-  const send = <Button icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
+  const send = <Button tooltipSlot icon label={props.sendLabel} actionTooltip={props.shortcutHint ?? props.sendLabel} describeActionTooltip={!!props.shortcutHint}
     disabledReason={blocked?.reason} variant="primary" disabled={!!blocked} onClick={() => void submit()}>
     <Icon role="composer.send" />
   </Button>;
@@ -84,7 +84,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         {feedback ? <span class="composer-hint" role="status">{feedback}</span> : null}
         <div class="right">
           {props.context}
-          <Button icon label={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
+          <Button tooltipSlot icon label={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button>
           {send}
@@ -100,7 +100,7 @@ export function ComposerAttachmentPicker({ label, disabled, disabledReason, butt
   const input = useRef<HTMLInputElement>(null);
   return <><input ref={input} hidden type="file" multiple onChange={event => {
     onPick(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = "";
-  }} />{source ? source(() => input.current?.click()) : <Button icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
+  }} />{source ? source(() => input.current?.click()) : <Button tooltipSlot icon buttonRef={buttonRef} label={label} actionTooltip={label} variant="ghost" disabled={disabled} disabledReason={disabledReason} onClick={() => input.current?.click()}><Icon role="composer.addAttachment" /></Button>}</>;
 }
 
 export function ImageThumbnail({ src, file, name, status, remove, onError }: {

@@ -37,7 +37,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
-    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "delete" })}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
+    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "delete" })}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

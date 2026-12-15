@@ -25,9 +25,9 @@ styles and semantics with a raw button.
 
 Use `disabledReason` when an applicable but disabled action needs an explanation. Text buttons keep a visible caption directly below the action; icon-only buttons show the reason on pointer hover or keyboard focus instead of their usual tooltip. Both associate the reason with `aria-describedby` and use `aria-disabled` to keep the button focusable while blocking activation. Without a reason, `disabled` keeps native semantics. If the row or panel already explains the restriction, use that explanation instead of duplicating it; omit actions that do not apply.
 
-A text action may opt into `reasonSlot` to keep its wrapper and button mounted as a real inline reason appears or disappears. Pass `disabledReason` only when there is a reason to show. Ordinary actions do not need `reasonSlot`.
+Button layout follows declared visual props, never the mere presence of reason, label, or pressed-state props. A blocked text action may wrap to show its actual inline reason; an enabled action reserves that wrapper only with `reasonSlot`. Use `reasonSlot` when the layout calls for the wrapper even without the caption.
 
-Set `actionTooltip` for an enabled icon action's hint. Set `describeActionTooltip` only when that hint adds information (for example, a keyboard shortcut); a hint that repeats the accessible label does not need a description. A blocked reason replaces the enabled hint in the same Tooltip and becomes the description, without replacing the trigger or moving focus. Any separate caller-supplied `aria-describedby` remains associated with the action.
+Use `IconButton` for a stable tooltip anchor, or declare `tooltipSlot` on a raw icon Button. Set `actionTooltip` to fill the enabled hint. Set `describeActionTooltip` only when that hint adds information (for example, a keyboard shortcut); a hint that repeats the accessible label does not need a description. A blocked reason replaces the enabled hint in the same Tooltip and becomes the description, without replacing the trigger or moving focus. Any separate caller-supplied `aria-describedby` remains associated with the action.
 
 Styles: style.css in this directory
 

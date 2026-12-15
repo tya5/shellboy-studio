@@ -27,7 +27,7 @@ export function AppRequest({ title, requestLabel, cwdLabel, reviewLabel, preview
     <fieldset><legend>{cwdLabel}</legend>
       {folderField(cwd, value => edit({ cwd: value }))}
     </fieldset>
-    {review ? <><label>{previewLabel}<textarea rows={4} readOnly value={full} /></label><Button variant="primary" disabled={blocked} disabledReason={blockedMessage} onClick={() => void send()}>{sendLabel}</Button></> : <Button variant="primary" disabled={blocked || !request.trim() || !cwd.trim()} disabledReason={blocked ? blockedMessage : !request.trim() ? requestReason : folderReason} onClick={() => setDraft(current => ({ ...current, review: true }))}>{reviewLabel}</Button>}
+    {review ? <><label>{previewLabel}<textarea rows={4} readOnly value={full} /></label><Button variant="primary" disabled={blocked} reasonSlot disabledReason={blockedMessage} onClick={() => void send()}>{sendLabel}</Button></> : <Button variant="primary" disabled={blocked || !request.trim() || !cwd.trim()} reasonSlot disabledReason={blocked ? blockedMessage : !request.trim() ? requestReason : folderReason} onClick={() => setDraft(current => ({ ...current, review: true }))}>{reviewLabel}</Button>}
     {result?.kind === "accepted" ? <div role="status">{formatAccepted(result.thread)}</div> : null}
     {result && "message" in result ? <div role="alert">{result.message}</div> : null}
   </section>;

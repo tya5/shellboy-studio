@@ -464,7 +464,7 @@ function AppSurface({ context }: { context: DesignContext }) {
               onFold={add => setFold("sidebarClosedBands", group.key, add)}
               rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
               continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
-                <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => {
+                <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => {
                   const action = pages.action;
                   if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
                 }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;

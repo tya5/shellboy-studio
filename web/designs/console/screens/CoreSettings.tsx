@@ -118,8 +118,8 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
   const confirmationBlock = workState.confirmationBlock && t(workState.confirmationBlock);
   const showWorkStatus = !managed || busy || available;
   const buttons = <>{canStart ? <Button variant="primary" onClick={() => onIntent({ type: "start" })}><Icon role="core.start" size="small" /><span data-icon-label="">{t("core.start")}</span></Button> : null}
-    {managed ? <Button variant="primary" disabled={!!pageBlock} disabledReason={pageBlock ?? ""} buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
-    {canStop && !refused ? <Button variant="warn" disabled={busy} disabledReason={t("core.actionPending")} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
+    {managed ? <Button variant="primary" disabled={!!pageBlock} reasonSlot disabledReason={pageBlock ?? ""} buttonRef={opener} onClick={() => onIntent({ type: "restart" })}><Icon role="action.retry" size="small" /><span data-icon-label="">{t("launcher.restart")}</span></Button> : null}
+    {canStop && !refused ? <Button variant="warn" disabled={busy} reasonSlot disabledReason={t("core.actionPending")} onClick={() => onIntent({ type: "stop" })}>{t("core.stop")}</Button> : null}
     {desktop ? <Button buttonRef={exitOpener} onClick={() => onIntent({ type: "askExit" })}>{t("launcher.exit")}</Button> : null}</>;
   const workRows = (items: readonly WorkItem[], links: boolean): ListRowSpec[] => items.map(row => ({
     family: "list", id: coreWorkKey(row), title: row.thread_title || row.thread_id,
@@ -164,7 +164,7 @@ export function CoreSettingsView({ view, heading, exitOpener, opener, returnExit
     {restartStamp ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("launcher.restart")} close={{ label: t("core.cancel"), focus: "initial" }} onClose={() => onIntent({ type: "cancelRestart" })} committedReturn getReturnFocusTarget={returnRestartFocus}>
       <div>{t("core.interrupted")}</div><div>{t("core.rule")}</div>{current?.rows.length ? <Section t={t} subject="core-work" spec={{ title: t("core.work"), rows: workRows(current.rows, false), state: "ready" }} /> : null}
       {current && !current.complete ? <div>{t("core.partial")}</div> : null}
-      <Button variant="primary" disabled={!!confirmationBlock} disabledReason={confirmationBlock ?? ""} onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>
+      <Button variant="primary" disabled={!!confirmationBlock} reasonSlot disabledReason={confirmationBlock ?? ""} onClick={() => onIntent({ type: "confirmRestart" })}>{t("launcher.restart")}</Button>
     </WorkSheet> : null}
   </>;
 }
