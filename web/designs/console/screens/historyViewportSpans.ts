@@ -1,9 +1,4 @@
-/** A measured slot represents an inclusive span of the accepted selected path. */
-export interface HistoryViewportSpan {
-  readonly rowKey: string;
-  readonly firstOrdinal: number;
-  readonly lastOrdinal: number;
-}
+import type { HistorySpanDemand, HistoryViewportSpan } from "../../../ui-core/src/history-branch-marks";
 
 interface PathProjection {
   readonly keys: readonly string[];
@@ -35,12 +30,6 @@ export function visibleHistorySpans(projection: PathProjection, measuredKeys: re
     if (end >= start && end <= lastOrdinal) spans.push({ rowKey, firstOrdinal: start, lastOrdinal: end });
   }
   return spans;
-}
-
-/** Internal adapter input; the Core codec will translate it to the published wire contract. */
-export interface HistorySpanDemand {
-  readonly revision: number;
-  readonly spans: readonly HistoryViewportSpan[];
 }
 
 export function historySpanDemand(revision: number | undefined, projection: PathProjection, measuredKeys: readonly string[]): HistorySpanDemand | undefined {

@@ -3,13 +3,25 @@ import { Cancel, type Operations, type ShellboyData, type ThreadHandle } from ".
 import type { Route } from "./route";
 import { type ConversationWindow } from "./window";
 
-const empty: ReadonlyMap<string, number> = new Map();
+export interface HistoryViewportSpan {
+  readonly rowKey: string;
+  readonly firstOrdinal: number;
+  readonly lastOrdinal: number;
+}
+/** Internal adapter input; the Core codec will translate it to the published wire contract. */
+export interface HistorySpanDemand {
+  readonly revision: number;
+  readonly spans: readonly HistoryViewportSpan[];
+}
+
+type RowMark = { nodeId: string; branches: number };
+const empty: ReadonlyMap<string, RowMark> = new Map();
 
 /** Keep only the accepted visible cut and its marks. Never retain a family or prefetch a hidden cut. */
 export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, route: ReadonlySignal<Route>,
-  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>, anchorsByRow: ReadonlySignal<ReadonlyMap<string, readonly string[]>>) {
+  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>) {
   const changed = signal(0);
-  const published = signal<{ scope: string; marks: ReadonlyMap<string, number> }>();
+  const published = signal<{ scope: string; marks: ReadonlyMap<string, RowMark> }>();
   const scope = computed(() => {
     const owner = data.owner.value;
     const thread = handle.value;
@@ -22,15 +34,9 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     if (!win || !key || data.connection.value !== "open") return undefined;
     const cut = win.acceptedView.current;
     win.acceptedView.currentCapability;
-    const visible = win.measuredRequestNodes;
-    if (!win.acceptedView.isCurrent(cut) || visible?.generation !== cut.generation || visible.ids.size === 0) return undefined;
-    const ids = new Set<string>();
-    const anchors = anchorsByRow.value;
-    page: for (const row of visible.ids) for (const id of anchors.get(row) ?? [row]) {
-      ids.add(id);
-      if (ids.size === 200) break page;
-    }
-    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...ids]]);
+    const visible = win.measuredBranchSpans;
+    if (!win.acceptedView.isCurrent(cut) || !visible || visible.generation !== cut.generation) return undefined;
+    return JSON.stringify([key, cut.epoch, changed.value, visible.demand]);
   });
   const unsubscribe = data.link.subscribe(event => {
     const thread = handle.peek();
@@ -38,35 +44,29 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     const frame = event.frame;
     if (frame.t === "resync" || (frame.t === "changed" && frame.thread_ids.includes(thread.threadId))) changed.value++;
   });
-  const publish = (scope: string, marks: ReadonlyMap<string, number>) => {
-    const prior = published.peek();
-    if ((!prior && marks.size === 0) || (prior?.scope === scope && prior.marks.size === marks.size
-      && [...marks].every(([id, count]) => prior.marks.get(id) === count))) return;
-    published.value = { scope, marks };
-  };
   const stop = effect(() => {
     const request = demand.value;
     const thread = handle.peek(), key = scope.peek();
-    if (!key) { published.value = undefined; return; }
-    if (!request || !thread) { published.value = undefined; return; }
-    const [, , , , ids] = JSON.parse(request) as [string, number, number, number, string[]];
-    const prior = published.peek();
-    const keep = new Map<string, number>();
-    if (prior?.scope === key) for (const id of ids) {
-      const count = prior.marks.get(id);
-      if (count !== undefined) keep.set(id, count);
-    }
-    publish(key, keep);
+    if (!key || !request || !thread) { published.value = undefined; return; }
+    const [, epoch, , { revision, spans }] = JSON.parse(request) as [string, number, number, HistorySpanDemand];
+    const identity = JSON.stringify([key, epoch, revision, spans]);
+    if (published.peek()?.scope !== identity) published.value = undefined;
     const cancel = new Cancel();
     untracked(async () => {
-      const out = await ops.historyBranchMarks(thread.context, ids, { cancel });
-      if (!cancel.cancelled && demand.peek() === request && out.ok) publish(key, out.value);
+      const out = await ops.historySpanMarks(thread.context, revision, spans, { cancel });
+      if (cancel.cancelled || demand.peek() !== request || !out.ok) return;
+      const marks = new Map<string, RowMark>();
+      out.value?.forEach((facts, index) => {
+        const anchor = facts.at(-1);
+        if (anchor) marks.set(spans[index]!.rowKey, { nodeId: anchor.nodeId, branches: facts.reduce((total, fact) => total + fact.branches, 0) });
+      });
+      published.value = { scope: identity, marks };
     });
     return () => cancel.cancel();
   });
   const value = computed(() => {
     const cut = published.value;
-    return cut && cut.scope === scope.value ? cut.marks : empty;
+    return cut?.marks ?? empty;
   });
   return { value, close: () => { stop(); unsubscribe(); } };
 }

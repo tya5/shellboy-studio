@@ -148,26 +148,3 @@ export function materializeHistoryPresentation(items: readonly HistoryItem[], sh
   }
   return { projection, rows, steps, nodeIdByRowId };
 }
-
-/** Index the accepted History anchors by the row that represents them. */
-export function branchAnchorsByRow(items: readonly HistoryItem[], rows: readonly ConversationRow[]): ReadonlyMap<string, readonly string[]> {
-  const anchors = new Map<string, string[]>();
-  const rowIds = new Set(rows.map(row => row.id));
-  let lastRow: string[] | undefined;
-  for (const { node_id: id } of items) {
-    if (id === undefined) continue;
-    if (rowIds.has(id)) { lastRow = []; anchors.set(id, lastRow); }
-    lastRow?.push(id);
-  }
-  return anchors;
-}
-
-export function projectBranchRowMarks(anchors: ReadonlyMap<string, readonly string[]>, marks: ReadonlyMap<string, number>): Map<string, { nodeId: string; branches: number }> {
-  const out = new Map<string, { nodeId: string; branches: number }>();
-  if (!marks.size) return out;
-  for (const [row, ids] of anchors) for (const id of ids) {
-    const branches = marks.get(id);
-    if (branches !== undefined) out.set(row, { nodeId: id, branches: (out.get(row)?.branches ?? 0) + branches });
-  }
-  return out;
-}
