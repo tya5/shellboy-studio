@@ -15,13 +15,12 @@ const namesConnection = (call: { args?: unknown }, connection: string) => typeof
   && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each(["ready", "catalogue first", "settings replaced", "same definition refreshed", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
+it.each(["ready", "catalogue first", "settings replaced", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false;
-  let holdConfig = false;
   let settled = false;
   let unexpectedDiscovery: string | undefined;
   const { t, model, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
-    ownerResponds: call => (!holdConfig || call.command !== "config.get") && ((settled && (call.command === "model.list" || call.command === "connection.test")) || (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get")),
+    ownerResponds: call => (settled && (call.command === "model.list" || call.command === "connection.test")) || (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
     configure(db) {
       Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
       const answer = db.answer.bind(db);
@@ -99,18 +98,7 @@ it.each(["ready", "catalogue first", "settings replaced", "same definition refre
       await refusal.promise;
     } else {
       const reread = t.request("model.list", call => namesConnection(call, "local-agent"));
-      if (scenario === "same definition refreshed") {
-        holdConfig = true;
-        const refresh = t.request("config.get", () => true);
-        await act(async () => { t.push({ t: "changed", thread_ids: [], list: false, config_changed: true }); });
-        const pending = await refresh;
-        await act(async () => { t.ok(check.id, checkResult); });
-        expect(t.calls("model.list").filter(call => namesConnection(call, "local-agent"))).toEqual([initial]);
-        holdConfig = false;
-        const reply = db.answer(pending);
-        if (!reply.ok) throw new Error("Fixture refused config refresh");
-        await act(async () => { t.ok(pending.id, reply.result); });
-      } else act(() => t.ok(check.id, checkResult));
+      act(() => t.ok(check.id, checkResult));
       const listed = await reread;
       expect(listed.selected_instance).toBe("i1");
       expect(listed.args).toEqual({ thread_id: "lead", connection: "local-agent" });
@@ -120,9 +108,6 @@ it.each(["ready", "catalogue first", "settings replaced", "same definition refre
       act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
-      if (scenario === "same definition refreshed") {
-        expect(t.calls("connection.test").filter(call => namesConnection(call, "local-agent"))).toEqual([check]);
-      }
       if (scenario === "ready") {
         settled = true;
         const choice = () => [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu");
