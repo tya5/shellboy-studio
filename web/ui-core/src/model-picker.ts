@@ -74,7 +74,9 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     case "scope": return { state: previous };
     case "list": {
       if (!event.demand.qualified || event.demand.owner !== session.scope.owner) {
-        return { state: previous.discovery ? { ...previous, discovery: undefined } : previous };
+        const discovery = previous.discovery;
+        const keep = event.demand.owner === session.scope.owner && event.demand.configStatus === "pending" && discovery?.settings.isCurrent();
+        return { state: discovery && !keep ? { ...previous, discovery: undefined } : previous };
       }
       const listings = new Map<string, Listing>();
       for (const [connection, definition] of event.demand.definitions) {
@@ -249,18 +251,34 @@ export class ModelPicker {
     this.discoveryRequest = { discovery, cancel };
     void this.checkSelectedAgent(discovery, cancel);
   }
+  // Hold the completed phase on its existing ticket while config is pending.
+  private async waitForDiscoveryConfig(cancel: Cancel) {
+    if (this.demand.peek().configStatus !== "pending" || cancel.cancelled) return;
+    let stop!: () => void;
+    let unregister!: () => void;
+    await new Promise<void>(resolve => {
+      stop = effect(() => {
+        if (this.demand.value.configStatus !== "pending") resolve();
+      });
+      unregister = cancel.add(resolve);
+    });
+    stop();
+    unregister();
+  }
   private async checkSelectedAgent(discovery: Discovery, cancel: Cancel) {
     const { connection, scope } = discovery.receipt;
     const instance = scope.owner.state === "connected" ? scope.owner.info.instance_id : undefined;
     const current = () => !cancel.cancelled && pendingDiscovery(this.state.peek(), discovery, this.demand.peek(), this.scope());
     if (!instance || !current()) return;
     const check = await this.data.operations.agentConnectionTest(connection, { selectedInstance: instance, canSend: current, onSent() {} });
+    if (!current()) await this.waitForDiscoveryConfig(cancel);
     if (!current()) return;
     const refusal: CatalogueError | undefined = !check.ok ? `${connection}: ${check.error.message}`
       : !check.value.launchable ? { connection, reason: "agentConnection.checkUnavailable" }
       : !check.value.protocolSupported ? { connection, reason: "agentConnection.unsupportedProtocol" } : undefined;
     const outcome = refusal ? { error: refusal } : this.listingOutcome(discovery.receipt, await this.data.operations.modelList(
       { thread_id: scope.handle.threadId, connection }, { cancel, selectedInstance: instance, canSend: current }));
+    if (!current()) await this.waitForDiscoveryConfig(cancel);
     if (current()) this.advance({ type: "discovered", discovery, scope: this.scope(), demand: this.demand.peek(), settings: this.settings.peek(), outcome });
   }
   private currentSettings() {
