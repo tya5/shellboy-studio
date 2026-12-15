@@ -12,4 +12,3 @@ export function formatSidebarAge(iso: string | undefined, nowMs: number): string
   if (days < 52 * 7) return `${Math.floor(days / 7)}w`;
   return `${Math.min(99, Math.max(1, Math.floor(days / 365)))}y`;
 }
-
