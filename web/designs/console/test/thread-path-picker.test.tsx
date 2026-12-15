@@ -203,7 +203,8 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     expect(draft()).toBe(folder.path);
     expect(setThreadSetting).not.toHaveBeenCalled();
     await act(async () => { button(row, t('threadSettings.save'))!.click(); });
-    expect(setThreadSetting.mock.calls).toEqual([['lead', 'cwd', folder.path]]);
+    expect(setThreadSetting.mock.calls.map(([thread, field, value]) => ({ thread, field, value })))
+      .toEqual([{ thread: 'lead', field: 'cwd', value: folder.path }]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
