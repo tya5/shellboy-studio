@@ -96,7 +96,7 @@ export interface SavedSettingsAction {
 export interface ThreadHandle extends Handle {
   readonly context: ThreadContext;
   captureSavedSettings(): SavedSettingsAction | undefined;
-  settleSavedSettings(): Promise<SavedSettingsAction | undefined>;
+  savedSettingsPublication(): Promise<void> | undefined;
   captureDetail(): ThreadDetailObservation | undefined;
   readonly threadId: string;
   readonly detail: ReadonlySignal<Resource<ThreadDetails>>;
@@ -946,12 +946,7 @@ export class ShellboyData {
       context,
       get panelReads() { return e.panelReads ??= new ThreadPanelReads(data, e.work); },
       captureSavedSettings,
-      settleSavedSettings: async () => {
-        const pending = readable() && this.refresher.inFlight(`thread:${threadId}`);
-        if (!pending) return;
-        await pending;
-        return captureSavedSettings();
-      },
+      savedSettingsPublication: () => readable() ? this.refresher.inFlight(`thread:${threadId}`) : undefined,
       captureDetail: () => {
         const receipt = this.entryScope(e);
         const valid = () => currentDetail(e.observation.peek(), receipt, this.entryScope(e), !closed);

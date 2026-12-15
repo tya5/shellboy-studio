@@ -15,7 +15,7 @@ const namesConnection = (call: { args?: unknown }, connection: string) => typeof
   && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each(["ready", "catalogue first", "settings refreshed", "sent check", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
+it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config first", "settings first", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false, holdConfig = false;
   let forbidCheck = false, forbidCatalogue = false;
   const unexpected: string[] = [];
@@ -133,18 +133,29 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "replac
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
       expect(unexpected).toEqual([]);
-      if (scenario === "sent check") {
+      if (scenario === "config first" || scenario === "settings first") {
         const row = [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu")!;
+        holdDetails = true;
+        const settingsRefresh = t.request("thread.get", () => true);
+        await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
+        const settings = await settingsRefresh;
         const { refresh } = await invalidate();
         const config = await refresh;
         expect(row.getAttribute("aria-disabled")).toBeNull();
         const write = t.request("thread.set", () => true);
-        let sent = false;
-        void write.then(() => { sent = true; });
+        const publishSettings = async () => {
+          holdDetails = false;
+          await act(async () => { t.ok(settings.id, db.details.lead!); });
+        };
         await act(async () => { row.click(); });
-        expect(sent).toBe(false);
-        await restore(config);
+        expect(t.calls("thread.set")).toHaveLength(0);
+        if (scenario === "config first") await restore(config);
+        else await publishSettings();
+        expect(t.calls("thread.set")).toHaveLength(0);
+        if (scenario === "config first") await publishSettings();
+        else await restore(config);
         expect((await write).args).toMatchObject({ thread_id: "lead", connection: "local-agent", model: "Zulu" });
+        expect(t.calls("thread.set")).toHaveLength(1);
       }
       if (scenario === "ready") {
         settled = true;
