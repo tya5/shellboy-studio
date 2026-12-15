@@ -30,7 +30,7 @@ On hover-capable devices, show the borderless ghost trigger for row hover,
 `:focus-within`, current selection, or an open menu. Touch always shows it. The
 ordinary 32px/44px row and 24px/28px action boxes reserve their action width so
 titles truncate in place. In the Thread sidebar, the shared rail is the menu
-button's full hit rectangle, centered on the band chevron axis. The rail keeps
+button's full hit rectangle, independent of the ThreadGroup chevron. The rail keeps
 a 44 CSS px target on touch; it never extends a hit overlay over neighboring
 slots or outside the row. The menu uses 168px minimum width, 8px corners, a fine border, the
 tokenized `shadow-popover`, and 4px inset. Items pair an optional semantic IconRole (16px muted icon) with
