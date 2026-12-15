@@ -14,6 +14,10 @@ and owner states; they do not open a Studio or Core connection.
 The catalogue owns its package, lockfile, and Vite configuration. It imports
 components from the app, using the app's locked dependencies; the app does not
 import the catalogue, and release notices still cover every app lockfile entry.
+The catalogue-local `.npmrc` disables automatic peer installation so the
+renderer uses the app-installed Preact. Its Vite config deduplicates Preact
+for app and story imports. Install the app lock before the catalogue lock.
+
 
 Run from `web/`:
 
