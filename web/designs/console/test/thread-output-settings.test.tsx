@@ -153,3 +153,35 @@ it.each([
   expect(r.t.calls('thread.set')).toHaveLength(1);
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });
+
+it('retains the accepted Settings values without a support notice while the refresh is held', async () => {
+ const r = await fixtureModel({ route:'conversation', threadId:'lead', capabilities:['history.window','thread.settings'], ownerResponds:()=>true,
+  configure(db) {
+   db.threads.lead = { ...db.threads.lead!, detail_revision:1, title:'Accepted title' };
+   db.details.lead = { ...db.details.lead!, detail_revision:1, title:'Accepted title', max_tokens:8192 };
+  },
+ });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const row = (field: string) => host.querySelector(`[data-setting-id="thread.${field}"]`);
+ const title = () => row('title')?.textContent;
+ const change = () => row('max_tokens')!.querySelector('button')!;
+ try {
+  const ready = domPublication(host, () => title()?.includes('Accepted title') === true && change().getAttribute('aria-disabled') === null);
+  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); });
+  await ready.promise;
+  const request = r.t.request('thread.get', call => (call.args as {thread_id?:string}).thread_id === 'lead');
+  const held = await act(async () => { r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false }); return await request; });
+  expect(title()).toContain('Accepted title');
+  expect(row('max_tokens')?.querySelector('[title="8,192"]')).not.toBeNull();
+  expect(r.model.handle.value?.captureSavedSettings()).toBeUndefined();
+  const reason = change().getAttribute('aria-describedby');
+  expect((reason && document.getElementById(reason)?.textContent) ?? '').not.toContain(r.model.t.value('threadSettings.unavailable'));
+  expect(row('max_tokens')?.textContent).not.toContain(r.model.t.value('threadSettings.unavailable'));
+  const replaced = domPublication(host, () => title()?.includes('Replacement title') === true);
+  r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
+  await act(async () => { r.t.ok(held.id,r.db.details.lead!); });
+  await replaced.promise;
+  expect(change().getAttribute('aria-disabled')).toBeNull();
+ } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
+});
