@@ -30,6 +30,10 @@
 .list-row[data-panel-row-stacked] .panel-list-subtitle { margin-left:0; min-inline-size:0; overflow:hidden; text-overflow:ellipsis; }
 .list-row[data-panel-row-stacked] > .list-row-action { align-self:start; margin-block-start:var(--space-4); visibility:visible; }
 
+/* ExecutionLine owns its mark and title tracks; only row controls sit beside it. */
+.list-row > .panel-list-main:has(> [data-execution-line]) { display:flex; }
+.list-row > .panel-list-main:has(> [data-execution-line]) > .panel-list-chevron { flex:none; }
+
 .list-row[data-card-row] .panel-list-main{padding-inline:0}
 .list-row[data-card-row] .panel-list-copy{row-gap:0}
 .list-row[data-card-row] .panel-list-copy > .caption{font:var(--type-caption)}
