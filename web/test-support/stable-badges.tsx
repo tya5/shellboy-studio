@@ -8,7 +8,7 @@ import { ConversationHeader } from "../designs/console/system/components/Convers
 import { FilterMenu } from "../designs/console/system/components/FilterMenu";
 import { StatusMark } from "../designs/console/system/components/StatusMark";
 import { AppSidebarBand } from "../designs/console/screens/AppFrame";
-import { ThreadItem } from "../designs/console/system/components/ThreadItem";
+import { ThreadItem, ThreadItemContinuation, ThreadItemLoadingRows } from "../designs/console/system/components/ThreadItem";
 import { ListDivider } from "../designs/console/system/components/ListDivider";
 import { NavItem } from "../designs/console/system/components/NavItem";
 import { PageHeader } from "../designs/console/system/components/PageHeader";
@@ -21,7 +21,7 @@ import type { ListRowSpec } from "../designs/console/system/section/spec";
 import { Section } from "../designs/console/system/section/Section";
 import { ExecutionLine } from "../designs/console/system/components/WorkElementRow";
 import { translator } from "../ui-core/src/i18n";
-import { render } from "preact";
+import { render, type ComponentChildren } from "preact";
 import { PanelTabs, type PanelTabItem } from "../designs/console/system/components/PanelTabs";
 import "../designs/console/system/tokens/console.css";
 import "../designs/console/system/tokens/light.css";
@@ -73,10 +73,30 @@ Object.assign(window, {
     const fact = countFact(Number.MAX_SAFE_INTEGER, false);
     render(<OverlayHost key={`${depth}:${mask}`}><main style={{ container: "app / inline-size" }}><div class="side-list" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><ThreadItem
       sidebar unread current={selected} href="#thread" title={title} depth={depth} age="12m" status={mask & 4 ? "running" : "idle"} statusLabel={mask & 4 ? "Running" : "Idle"}
-      pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
+      pending={mask & 2 ? fact : undefined} childrenFold={mask & 1 ? { label: "Child Threads", count: fact, awaiting: mask & 8 ? fact : undefined, running: mask & 4 ? fact : undefined, open: false, onToggle: noop } : undefined}
       menu={{ label: "Thread actions", entries: [{ key: "archive", label: "Archive", icon: "action.archive", onSelect: noop }] }} />
       <AppSidebarBand label="This Studio" t={t} loading={false} open={false} onFold={noop} />
     </div></main></OverlayHost>, root);
+  },
+  cappedTree() {
+    const childrenFold = { label: "Child Threads", count: undefined, awaiting: undefined, running: undefined, open: true, onToggle: noop };
+    const node = (depth: number, group?: ComponentChildren) => <ThreadItem sidebar current={false} href="#thread" linkId={`deep-${depth}`} title={`Thread ${depth}`} depth={depth} treePosition={{setsize: 1, posinset: 1}} status={undefined} statusLabel="" childrenFold={childrenFold} group={group}/>;
+    render(<div class="side-list" style={{ inlineSize: "var(--size-sidebar)" }}>{node(0)}{node(4, <div role="group">{node(5)}<ThreadItemLoadingRows rows={1}/><ThreadItemContinuation aria-level={6}>More</ThreadItemContinuation></div>)}</div>, root);
+    const parent = root.querySelector('[aria-level="5"]')!;
+    const group = parent.querySelector(':scope > [role="group"]')!;
+    const lane = (el: Element) => el.querySelector('.thread-item-disclosure')!.getBoundingClientRect();
+    const parentLane = lane(parent), childLane = lane(group);
+    const loading = group.querySelector('.thread-loading-skeleton')!;
+    const more = group.querySelector('button[aria-level="6"]')!;
+    return {
+      guide: group.getBoundingClientRect().left + parseFloat(getComputedStyle(group, '::before').insetInlineStart),
+      disclosure: parentLane.left + parentLane.width / 2,
+      childLane: childLane.left,
+      loadingInset: loading.getBoundingClientRect().left + parseFloat(getComputedStyle(loading).paddingInlineStart),
+      continuedOffset: parseFloat(getComputedStyle(more).marginInlineStart),
+      laneOffset: childLane.left - lane(root.querySelector('[aria-level="1"]')!).left,
+      level: group.querySelector('[aria-level="6"]')!.getAttribute('aria-level'),
+    };
   },
   sidebarRowLayout() {
     const row = root.querySelector('[data-sidebar-row]')!;
@@ -106,7 +126,7 @@ Object.assign(window, {
       hits(x + width / 2, y + inset), hits(x + width / 2, y + height - inset)];
     const outside = [hits(x - inset, y + height / 2), hits(x + width + inset, y + height / 2),
       hits(x + width / 2, y - inset), hits(x + width / 2, y + height + inset)];
-    return { status: box(status), disclosure: box(disclosure), bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
+    return { urgencyColor: getComputedStyle(disclosure.querySelector("button") ?? disclosure).color, status: box(status), disclosure: box(disclosure), bandAction: box(bandAction), edges, outside, coarse: matchMedia('(any-pointer:coarse)').matches, slots, badgeBox, pendingBox, titleRoom, ellipsis: getComputedStyle(title).textOverflow === 'ellipsis', ellipsisWidth: caption.measureText('\u2026').width, age: box(age), ageFits: countText(age).fits, row: box(row), title: box(title), needed: text.width, fits: countText(title).fits,
       action: box(action), visible: getComputedStyle(action).visibility === 'visible',
       hovered: row.matches(':hover'), open: action.getAttribute("aria-expanded") === "true" && !!document.getElementById(action.getAttribute("aria-controls")!),
       counts: [...row.querySelectorAll('[data-stable-value="count"][title], [data-count-badge]')].map(countText) };
@@ -187,7 +207,7 @@ Object.assign(window, {
       <div data-case="band" style={{ inlineSize: innerWidth < 500 ? "100%" : "var(--size-sidebar)" }}><AppSidebarBand label={local("owners.local")} count={fact} lang={locale} t={local} loading={false} open={false} onFold={noop} /></div>
       <div data-case="nav"><NavItem href="#inbox" role="panel.reply_needed" label="Inbox" current={false} count={fact} /></div>
       <div data-case="thread"><ThreadItem title="Unread stays bold" href="#thread" depth={0} current={false} sidebar unread pending={fact}
-        status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", awaitingLabel: "Awaiting", runningLabel: "Running", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
+        status="running" statusLabel="Running" age="12m" childrenFold={{ locale, label: "Child Threads", count: fact, awaiting: fact, running: fact, open: false, onToggle: noop }} /></div>
       <div data-case="question"><QuestionItem locale={locale} title="Question title" question="Question text" count={fact} age="15m" current={false} onClick={noop} /></div>
       <div data-case="header"><ConversationHeader title={<button>Conversation title</button>} label="Actions" entries={[]}
         status={wideStatus ? <StatusMark shell status="completed" label={longStatus} word={innerWidth > 500} /> : undefined} actions={<button>Stop</button>} /></div>

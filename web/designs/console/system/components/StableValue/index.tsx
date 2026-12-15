@@ -1,4 +1,4 @@
-import { cappedBadgeCount, countSpelling, describeCount, fullCount, narrowCount, phraseSpelling, type CountFact } from "./spelling";
+import { cappedBadgeCount, countSpelling, describeCount, fullCount, maxBadgeSpelling, narrowCount, phraseSpelling, type CountFact } from "./spelling";
 export { countFact, hiddenCount, type CountFact, type ExactCountFact } from "./spelling";
 import type { ComponentChildren } from "preact";
 import "./style.css";
@@ -22,9 +22,14 @@ export function ClockTimeValue({ iso, value }: { iso: string; value: string }) {
   return <time data-stable-value="clock-time" dateTime={iso}>{value}</time>;
 }
 
-export function CountBadge({ count, className = "count", reserve = false }: { count?: CountFact; className?: string; reserve?: boolean }) {
-  const text = reserve ? "9+" : cappedBadgeCount(count);
-  return text ? <span class={reserve ? "count count-badge-reserve" : className} data-count-badge={reserve ? undefined : ""} aria-hidden={reserve || undefined} title={reserve ? undefined : fullCount(count)}>{text}</span> : null;
+export function CountBadge({ count, className = "count" }: { count?: CountFact; className?: string }) {
+  const text = cappedBadgeCount(count);
+  return text ? <span class={className} data-count-badge="" title={fullCount(count)}>{text}</span> : null;
+}
+
+/** The decorative sizing string uses the same maximum spelling as the badge. */
+export function CompactCountBadge({ count }: { count?: CountFact }) {
+  return <span class="compact-count-badge" aria-hidden="true" data-badge-maximum={maxBadgeSpelling}><CountBadge count={count} /></span>;
 }
 
 export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false, narrowCap }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean; narrowCap?: 99 }) {

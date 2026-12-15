@@ -60,6 +60,14 @@ try {
       await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
+    if (!captureOnly) {
+      const deep = await evaluate('cappedTree()');
+      assert.equal(deep.guide, deep.disclosure, `${name}: deep-parent guide must center under its own disclosure`);
+      assert.equal(deep.childLane, deep.loadingInset, `${name}: placeholder must match capped child inset`);
+      assert.equal(deep.continuedOffset, deep.laneOffset, `${name}: continuation must use the capped depth offset`);
+      assert.equal(deep.level, '6');
+    }
+    const tone = {};
     const layout = () => evaluate('sidebarRowLayout()');
     const metadataByDepth = new Map();
     for (const depth of [0, 1, 2, 3]) for (let mask = 0; mask < 16; mask++) {
@@ -85,6 +93,12 @@ try {
       const opened = await layout();
       if (!captureOnly) {
         assert(!idle.hovered && idle.visible === (placement === 'sheet' || coarse) && (coarse || hover.hovered) && hover.visible && selected.visible && opened.open, `${name}: exercise actual row states ${mask} ${JSON.stringify({idle,hover,selected,opened})}`);
+        if (depth === 0 && [1, 5, 9, 13].includes(mask)) tone[mask] = idle.urgencyColor;
+        if (depth === 0 && mask === 13) {
+          assert.notEqual(tone[1], tone[5], `${name}: running differs from neutral`);
+          assert.notEqual(tone[5], tone[9], `${name}: waiting differs from running`);
+          assert.equal(tone[13], tone[9], `${name}: waiting wins when both waiting and running are present`);
+        }
         assert.equal(idle.title[0], idle.disclosure[0] + idle.disclosure[2], `${name}: title follows disclosure lane`);
         if (depth > 0 && metadataByDepth.has(depth - 1)) assert.equal(idle.disclosure[0], metadataByDepth.get(depth - 1).title[0]);
         if (!metadataByDepth.has(depth)) metadataByDepth.set(depth, idle);

@@ -1,6 +1,7 @@
+import { formatSidebarAge } from "./sidebar-age";
 import { computed, type ReadonlySignal } from "@preact/signals";
 import { useLayoutEffect, useMemo, useState } from "preact/hooks";
-import { formatAge, formatClock, formatDuration, parseTime, type Lang } from "../../../ui-core/src";
+import { formatClock, formatDuration, parseTime, type Lang } from "../../../ui-core/src";
 
 /** Subscribe to the formatted value, never to the raw clock in a render. */
 export function useClockText<T>(clock: ReadonlySignal<T> | undefined, format: (now: T) => string | undefined, inputs: readonly unknown[]): string | undefined {
@@ -11,12 +12,12 @@ export function ClockTime({ dateKey, at, language, seconds = false }: { dateKey:
   return <>{useClockText(dateKey, key => formatClock(at, seconds, key, language), [at, seconds, language])}</>;
 }
 
-export function ClockAge({ clock, at }: { clock: ReadonlySignal<number>; at: string }) {
-  return <>{useClockText(clock, now => formatAge(at, now), [at])}</>;
+function SidebarAge({ clock, at }: { clock: ReadonlySignal<number>; at: string }) {
+  return <>{useClockText(clock, now => formatSidebarAge(at, now), [at])}</>;
 }
 
-export function clockAge(clock: ReadonlySignal<number> | undefined, at: string | undefined) {
-  return clock && at && parseTime(at) !== undefined ? <ClockAge clock={clock} at={at} /> : undefined;
+export function sidebarAge(clock: ReadonlySignal<number> | undefined, at: string | undefined) {
+  return clock && at && parseTime(at) !== undefined ? <SidebarAge clock={clock} at={at} /> : undefined;
 }
 
 /** Follow the actual layout, including an ancestor hidden by a container query. */

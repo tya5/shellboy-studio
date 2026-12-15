@@ -207,7 +207,6 @@ describe("approved list section and status rules", () => {
     expect(row).toContain("width:100%");
     expect(row).not.toMatch(/margin-inline:|width:calc\(/);
     expect(row).toContain("border-radius:0");
-    expect(row).toContain("thread-item-depth-3");
     const selectSource = systemSources["../system/components/SelectRow/index.tsx"] ?? "";
     expect(selectSource).toContain("<div class=\"srow-title\"><a id={linkId} href={href}>{title}</a>{moveAction}</div>");
     const select = componentStyleFiles["../system/components/SelectRow/style.css"] ?? "";
@@ -218,8 +217,6 @@ describe("approved list section and status rules", () => {
     const chip = componentStyleFiles["../system/components/ChildrenChip/style.css"] ?? "";
     expect(chip).toContain("height:var(--size-chip-height)");
     expect(chip).toContain("inline-size:var(--size-icon-small);block-size:var(--size-icon-small)");
-    expect(chip).toContain("[data-urgency=\"awaiting\"]{color:var(--wait)}");
-    expect(chip).toContain("[data-urgency=\"running\"]{color:var(--accent)}");
     const tokens = JSON.parse(readFileSync(new URL("../system/tokens.json", import.meta.url), "utf8")) as { layout: { tokens: { name: string; value: string }[] } };
     expect(Object.fromEntries(tokens.layout.tokens.map(token => [token.name, token.value]))).toMatchObject({
       "size-chip-height": 20, "size-chip-icon": 10, "size-chip-text": 11, "space-chip-inline": 7, "size-row-action": 24,

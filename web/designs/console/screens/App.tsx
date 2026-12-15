@@ -18,7 +18,7 @@ import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
 import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
-import { clockAge, useClockPane } from "./clock-display";
+import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
 import { CoreBanner, CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
@@ -102,11 +102,11 @@ export function SidebarOccurrenceNode({ present, scope, instance, requestPage, n
   }, [node.expanded, firstLoading, node.page?.loaded, node.page?.error, labels.loaded]);
   const group = node.expanded ? <div role="group" aria-label={presentation.summary.title} aria-busy={node.busy || undefined}>
     {node.children.map(child => <SidebarOccurrenceNode key={child.occurrence} present={present} scope={scope} instance={instance} requestPage={requestPage} node={child} renderRow={renderRow} labels={labels} />)}
-    {placeholderRows ? <ThreadItemLoadingRows depth={node.depth + 1} rows={placeholderRows} /> : null}
+    {placeholderRows ? <ThreadItemLoadingRows rows={placeholderRows} /> : null}
     {action === "offline" || (node.page?.error && !node.busy) ? <div role="status">
       {node.page?.error ? labels.failure : null}{node.page?.error && action === "offline" ? " " : null}{action === "offline" ? labels.offline : null}
     </div> : null}
-    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`} depth={node.depth + 1}
+    {node.footer || handoff.kind !== "idle" || focused ? <ThreadItemContinuation key="continuation" id={`thread-tree-more-${encodeURIComponent(node.occurrence)}`}
       buttonRef={opener} aria-level={node.depth + 2} aria-setsize={-1} aria-posinset={node.children.length + 1} tabIndex={-1}
       aria-disabled={disabled || undefined} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); revoke(); }} onClick={() => {
         if (disabled || claim.peek().kind !== "idle") return;
@@ -449,7 +449,7 @@ function AppSurface({ context }: { context: DesignContext }) {
               const id = live.thread_id;
               const unread = model.sidebarUnread(live);
               return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} firstLoading={firstLoading} selected={sidebarSelected} t={t} lang={model.lang.value}
-                unread={unread} group={descendants} age={clockAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
+                unread={unread} group={descendants} age={sidebarAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
                 onFold={value => setFold("sidebarOpenParents", occurrence, value)}
                 onSelect={() => setDrawer(false)}
                 menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,

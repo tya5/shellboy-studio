@@ -1,8 +1,13 @@
+.side-list{container:sidebar-thread-list / inline-size}
+@container sidebar-thread-list (inline-size <= 16.25rem){
+  .side-list > *{--sidebar-rail-fine-width:var(--size-row-action);--sidebar-rail-fine-end:0}
+}
+
 /* Sidebar bands and menu rows use the same trailing rectangle. The button owns
    that whole rectangle; its visual icon is centered without a hit-area overlay. */
 :is([data-sidebar-row],.side-list .tgroup-toggle){
-  --sidebar-rail-width:var(--size-row-action);
-  --sidebar-rail-end:var(--space-row-inset);
+  --sidebar-rail-width:var(--sidebar-rail-fine-width,calc(var(--size-row-action) + 2 * var(--space-8)));
+  --sidebar-rail-end:var(--sidebar-rail-fine-end,calc(var(--space-row-inset) - var(--space-8)));
 }
 @media (any-pointer:coarse){
   :is([data-sidebar-row],.side-list .tgroup-toggle){--sidebar-rail-width:var(--size-touch);--sidebar-rail-end:calc(var(--space-row-inset) - (var(--size-touch) - var(--size-row-action)) / 2);}
@@ -23,14 +28,11 @@
 }
 
 /* Guides belong to an expanded occurrence, not to every row at a depth. */
-.thread-tree-item{--thread-guide-depth:0;--thread-guide-row-height:var(--size-control)}
-.thread-tree-item[aria-level="2"]{--thread-guide-depth:1}
-.thread-tree-item[aria-level="3"]{--thread-guide-depth:2}
-.thread-tree-item[aria-level="4"]{--thread-guide-depth:3}
+.thread-tree-item{--thread-guide-row-height:var(--size-control)}
 .thread-tree-item > [role="group"]{position:relative}
 .thread-tree-item > [role="group"]::before{
   content:"";position:absolute;pointer-events:none;z-index:1;
-  inset-inline-start:calc(var(--space-12) + (var(--thread-guide-depth) + .5) * var(--size-row-action));
+  inset-inline-start:calc(var(--space-12) + (var(--thread-visual-depth, 0) + .5) * var(--size-row-action));
   inset-block:calc((var(--size-icon-small) - var(--thread-guide-row-height)) / 2) 0;
   border-inline-start:thin solid var(--line)
 }
