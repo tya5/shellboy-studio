@@ -19,6 +19,23 @@ assert(chrome, 'Chrome is required for real badge geometry; set CHROME_BIN to it
 const out = process.env.BADGE_CAPTURES ? resolve(process.env.BADGE_CAPTURES) : undefined;
 const captureOnly = process.argv.includes('--capture-only');
 assert(!captureOnly || out, '--capture-only requires BADGE_CAPTURES');
+// Header-relative [x, y, width, height] boxes measured on Studio main
+// 55dfca81d3cd3096724bf13e784b0ac69b1b53ce with populatedBandLayout.
+// In each profile: count, Refresh, chevron.
+const mainBandBoxes = {
+  desktop: {
+    260: [[150, 8, 31, 18], [192, 5, 24, 24], [236, 1, 24, 32]],
+    320: [[190, 8, 31, 18], [252, 5, 24, 24], [276, 1, 40, 32]],
+  },
+  desktopCoarse: {
+    260: [[128, 8, 31, 18], [192, 5, 24, 24], [214, 1, 44, 32]],
+    320: [[188, 8, 31, 18], [252, 5, 24, 24], [274, 1, 44, 32]],
+  },
+  phone: {
+    260: [[108, 14, 31, 18], [172, 1, 44, 44], [214, 1, 44, 44]],
+    320: [[168, 14, 31, 18], [232, 1, 44, 44], [274, 1, 44, 44]],
+  },
+};
 let server, browser;
 try {
   const fixture = { outDir: join(work, 'dist'), rolldownOptions: { input: 'test-support/stable-badges.html' } };
@@ -36,8 +53,8 @@ try {
   await call('Page.enable');
   if (out) await mkdir(out, { recursive: true });
   const modes = new Set();
-  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['desktop-coarse', 1440, 900, 'light', 'dock'], ['phone-fine', 390, 844, 'light', 'sheet'], ['phone-light', 390, 844, 'light', 'sheet']]) {
-    const coarse = name === 'phone-light' || name === 'desktop-coarse';
+  for (const [name, vw, vh, theme, placement] of [['desktop-light', 1440, 900, 'light', 'dock'], ['desktop-dark', 1440, 900, 'dark', 'dock'], ['desktop-coarse', 1440, 900, 'light', 'dock'], ['phone-fine', 390, 844, 'light', 'sheet'], ['phone-light', 390, 844, 'light', 'sheet'], ['phone-dark', 390, 844, 'dark', 'sheet']]) {
+    const coarse = name === 'phone-light' || name === 'phone-dark' || name === 'desktop-coarse';
     await call('Emulation.setTouchEmulationEnabled', { enabled: coarse });
     await call('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 2, mobile: vw < 500 });
     const loaded = Promise.withResolvers();
@@ -61,6 +78,14 @@ try {
       await call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     };
     if (!captureOnly) {
+      const profile = placement === 'sheet' ? 'phone' : coarse ? 'desktopCoarse' : 'desktop';
+      for (const width of [260, 320]) {
+        const band = await evaluate(`populatedBandLayout(${width})`);
+        assert(band.countShown && band.refreshEnabled, `${name} ${width}: exercise a populated band with Refresh`);
+        const [count, refresh, chevron] = mainBandBoxes[profile][width];
+        assert.deepEqual({ count: band.count, refresh: band.refresh, chevron: band.chevron },
+          { count, refresh, chevron }, `${name} ${width}: count, Refresh, and chevron must retain main's header-relative boxes`);
+      }
       const deep = await evaluate('cappedTree()');
       assert.equal(deep.guide, deep.disclosure, `${name}: deep-parent guide must center under its own disclosure`);
       assert.equal(deep.childLane, deep.loadingInset, `${name}: placeholder must match capped child inset`);
