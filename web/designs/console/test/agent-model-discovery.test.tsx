@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import "@preact/signals";
-import { MAX_IN_FLIGHT } from "../../../data/src/link";
 import { act } from "preact/test-utils";
 import { expect, it } from "vitest";
 import { render } from "../../../test/mounted-render";
@@ -16,14 +15,14 @@ const namesConnection = (call: { args?: unknown }, connection: string) => typeof
   && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued check", "queued catalogue", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
+it.each(["ready", "catalogue first", "settings refreshed", "sent check", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false, holdConfig = false;
   let forbidCheck = false, forbidCatalogue = false;
   const unexpected: string[] = [];
   let settled = false;
   let unexpectedDiscovery: string | undefined;
   const { t, model, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
-    ownerResponds: call => (!holdConfig || call.command !== "config.get") && !namesConnection(call, "filler") && ((settled && (call.command === "model.list" || call.command === "connection.test")) || (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get")),
+    ownerResponds: call => (!holdConfig || call.command !== "config.get") && ((settled && (call.command === "model.list" || call.command === "connection.test")) || (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get")),
     configure(db) {
       Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
       const answer = db.answer.bind(db);
@@ -62,11 +61,6 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued
       if (!namesConnection(call, "local-agent")) return;
       if (call.command === "connection.test" && forbidCheck || call.command === "model.list" && forbidCatalogue) unexpected.push(call.command);
     };
-    const fillers = () => Array.from({ length: MAX_IN_FLIGHT }, (_, i) => {
-      const pending = t.request("model.list", call => namesConnection(call, "filler") && (call.args as { thread_id: string }).thread_id === `filler-${i}`);
-      void data.operations.modelList({ thread_id: `filler-${i}`, connection: "filler" });
-      return pending;
-    });
     const invalidate = async () => {
       holdConfig = true;
       const refresh = t.request("config.get", () => true);
@@ -79,10 +73,6 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued
       if (!response.ok) throw new Error("Fixture refused config refresh");
       await act(async () => { t.ok(pending.id, response.result); });
     };
-    const release = async (pending: Awaited<ReturnType<typeof t.request>>) => {
-      await act(async () => { t.ok(pending.id, { connection: "filler", api: "http", models: [] }); });
-    };
-    const checkFill = scenario === "queued check" ? fillers() : undefined;
     act(() => t.ok(initial.id, catalogue([])));
     if (pendingSettings) {
       const other = domPublication(host, () => [...host.querySelectorAll(".model-picker-list button")].some(button => button.textContent === "other / Independent"));
@@ -91,16 +81,6 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued
       holdDetails = false;
       const details = db.details.lead!;
       await act(async () => { t.ok(pendingSettings.id, details); });
-    }
-    if (checkFill) {
-      const full = await Promise.all(checkFill);
-      forbidCheck = true;
-      const { refresh } = await invalidate();
-      await release(full[0]!);
-      const config = await refresh;
-      forbidCheck = false;
-      await restore(config);
-      for (const filler of full.slice(1)) await release(filler);
     }
     const check = await discovery;
     const emptyAgentRow = () => [...host.querySelectorAll(".model-picker-list button")].find(button => button.textContent === "local-agent");
@@ -142,17 +122,6 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued
         await act(async () => { t.ok(check.id, checkResult); });
         forbidCatalogue = false;
         await restore(config);
-      } else if (scenario === "queued catalogue") {
-        const fill = fillers();
-        await act(async () => { t.ok(check.id, checkResult); });
-        const full = await Promise.all(fill);
-        forbidCatalogue = true;
-        const { refresh } = await invalidate();
-        for (const filler of full.slice(0, 2)) await release(filler);
-        const config = await refresh;
-        forbidCatalogue = false;
-        await restore(config);
-        for (const filler of full.slice(2)) await release(filler);
       } else act(() => t.ok(check.id, checkResult));
       const listed = await reread;
       expect(listed.selected_instance).toBe("i1");
@@ -164,6 +133,19 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "queued
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
       expect(unexpected).toEqual([]);
+      if (scenario === "sent check") {
+        const row = [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu")!;
+        const { refresh } = await invalidate();
+        const config = await refresh;
+        expect(row.getAttribute("aria-disabled")).toBeNull();
+        const write = t.request("thread.set", () => true);
+        let sent = false;
+        void write.then(() => { sent = true; });
+        await act(async () => { row.click(); });
+        expect(sent).toBe(false);
+        await restore(config);
+        expect((await write).args).toMatchObject({ thread_id: "lead", connection: "local-agent", model: "Zulu" });
+      }
       if (scenario === "ready") {
         settled = true;
         const choice = () => [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu");

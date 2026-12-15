@@ -24,7 +24,7 @@ export const closedPicker: PickerState = { view: { open: false, thread: "", choi
 type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand; settings?: Settings | undefined }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: ListingOutcome; settings?: Settings | undefined }
-  | { type: "discovered"; scope: PickerScope | undefined; demand: Demand; discovery: Discovery; phase: Discovery["phase"]; settings: Settings | undefined }
+  | { type: "discovered"; scope: PickerScope | undefined; demand: Demand; discovery: Discovery; outcome: Discovery["phase"] | "unsent"; settings: Settings | undefined }
   | { type: "write"; scope: PickerScope | undefined; permitted: boolean; connection?: string | null | undefined; demand: Demand; choice: { kind: "catalog"; choice: Choice } | { kind: "typed"; id: string; connection?: string | undefined } | { kind: "effort"; effort: string } }
   | { type: "written"; scope: PickerScope | undefined; receipt: Receipt; error?: SubmitError | undefined };
 
@@ -103,11 +103,12 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     case "discovered": {
       const { discovery, settings, demand } = event;
       if (previous.discovery !== discovery) return { state: previous };
-      const next = { ...previous, discovery: { receipt: discovery.receipt, phase: event.phase } };
+      if (event.outcome === "unsent") return { state: previous };
+      const next = { ...previous, discovery: { receipt: discovery.receipt, phase: event.outcome } };
       return { state: demand.qualified ? listState(next, previous.listings ?? new Map(), demand, settings) : next };
     }
     case "write": {
-      if (!event.permitted || !event.demand.qualified || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
+      if (!event.permitted || event.demand.configStatus === "unavailable" || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
       const { choice } = event;
       let changes: Changes;
       if (choice.kind === "catalog") {
@@ -177,7 +178,7 @@ export class ModelPicker {
   private discoveryRequest?: { discovery: Discovery; cancel: Cancel } | undefined;
   private readonly stop: () => void;
 
-  constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "loadedConnections" | "ensure">, private readonly inputs: Inputs) {
+  constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "loadedConnections" | "settleLoadedConnections" | "ensure">, private readonly inputs: Inputs) {
     const stopList = effect(() => {
       const session = this.session.value;
       const demand = this.demand.value;
@@ -264,20 +265,20 @@ export class ModelPicker {
         && discoveryQualified(discovery, this.demand.peek(), this.settings.peek()),
       onSent: () => { sent = true; },
     };
-    let next: Discovery["phase"];
+    let next: Discovery["phase"] | "unsent";
     if (phase === "check") {
       const check = await this.data.operations.agentConnectionTest(connection, hooks);
       next = !check.ok ? { error: `${connection}: ${check.error.message}` }
         : !check.value.launchable ? { error: { connection, reason: "agentConnection.checkUnavailable" } }
         : !check.value.protocolSupported ? { error: { connection, reason: "agentConnection.unsupportedProtocol" } } : "catalogue";
-      if (!sent && !check.ok && check.error.kind === "cancelled") next = phase;
+      if (!sent && !check.ok && check.error.kind === "cancelled") next = "unsent";
     } else {
       const listing = await this.data.operations.modelList({ thread_id: scope.handle.threadId, connection }, { ...hooks, cancel });
-      next = !sent && !listing.ok && listing.error.kind === "cancelled" ? phase : this.listingOutcome(discovery.receipt, listing);
+      next = !sent && !listing.ok && listing.error.kind === "cancelled" ? "unsent" : this.listingOutcome(discovery.receipt, listing);
     }
     if (this.discoveryRequest?.cancel !== cancel) return;
     this.discoveryRequest = undefined;
-    this.advance({ type: "discovered", discovery, phase: next, scope: this.scope(), demand: this.demand.peek(), settings: this.settings.peek() });
+    this.advance({ type: "discovered", discovery, outcome: next, scope: this.scope(), demand: this.demand.peek(), settings: this.settings.peek() });
   }
   private currentSettings() {
     const handle = this.inputs.handle.value;
@@ -294,11 +295,16 @@ export class ModelPicker {
     const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown.connection, choice });
     if (!write) return;
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
-    const current = () => active() && this.demand.peek() === demand && permitted();
+    const target = choice.kind === "catalog" ? choice.choice.connection : choice.kind === "typed" ? choice.connection ?? shown.connection : shown.connection;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
-    const settings = this.currentSettings() ?? await handle.settleSavedSettings();
+    if (demand.configStatus === "pending") await this.config.settleLoadedConnections();
+    const settings = this.currentSettings() ?? (demand.configStatus === "ready" ? await handle.settleSavedSettings() : undefined);
+    const fresh = this.demand.peek();
+    const current = () => active() && this.demand.peek() === fresh && permitted();
     if (!active()) return;
-    if (!settings || !current()) { finish({ kind: "unavailable" }); return; }
+    if (!settings || !current() || !fresh.qualified || !target
+      || fresh.definitions.get(target) !== demand.definitions.get(target) || fresh.kinds.get(target) !== demand.kinds.get(target)
+      || choice.kind === "catalog" && !this.state.peek().view.choices.some(row => row.connection === target && row.model === choice.choice.model)) { finish({ kind: "unavailable" }); return; }
     const dependsOnConnection = choice.kind === "effort" || choice.kind === "typed" && choice.connection === undefined;
     if (dependsOnConnection && settings.connection !== shown.connection) {
       finish({ kind: "changed" });

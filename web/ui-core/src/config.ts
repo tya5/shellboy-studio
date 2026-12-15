@@ -227,6 +227,7 @@ export class ConfigEditor {
   readonly fieldError: Signal<{ field: string; reason: string } | undefined> = signal(undefined);
   readonly fieldSaving: Signal<boolean> = signal(false);
   private inFlight?: Cancel;
+  private publication: Promise<void> | undefined;
   private readAgain = false;
   readonly pendingField: Signal<string | undefined> = signal(undefined);
   private shown = false;
@@ -682,11 +683,17 @@ export class ConfigEditor {
     if (this.read.peek().loading) this.read.value = { ...this.read.peek(), loading: false };
   }
 
-  private async refresh(): Promise<void> {
+  settleLoadedConnections() { return this.inFlight ? this.publication : undefined; }
+
+  private refresh(): void {
     if (this.inFlight) {
       this.readAgain = true;
       return;
     }
+    this.publication = this.readConnections();
+  }
+
+  private async readConnections(): Promise<void> {
     const cancel = (this.inFlight = new Cancel());
     do {
       this.readAgain = false;
