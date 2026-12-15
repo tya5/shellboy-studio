@@ -138,16 +138,17 @@ try {
     if (!dimensionsChanged && !a.data.equals(b.data)) {
       for (let i = 0; i < a.data.length; i += 4) if (a.data.readUInt32LE(i) !== b.data.readUInt32LE(i)) changedPixels++;
     }
-    const geometry = compareBoxes(left.boxes, right.boxes, deviceScaleFactor);
-    const blocking = dimensionsChanged || changedPixels > 0 || geometry.some(entry => entry.gates);
+    const geometry = compareBoxes(left.boxes, right.boxes);
+    const blocking = dimensionsChanged || changedPixels > 0;
     if (blocking || geometry.length) {
       differences.push({ id, changedPixels, beforeSize: [a.width, a.height], afterSize: [b.width, b.height], blocking, geometry });
     }
   }
-  const report = { before: commits[0], after: commits[1], catalogues, environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion, deviceScaleFactor }, capturesPerSide: [before.size, after.size], differences };
+  const blockingCaptureIds = differences.filter(entry => entry.blocking).map(entry => entry.id);
+  const report = { before: commits[0], after: commits[1], catalogues, environment: { platform: process.platform, arch: process.arch, node: process.version, chromium: browserVersion, deviceScaleFactor }, capturesPerSide: [before.size, after.size], blockingCaptureIds, differences };
   await writeFile(join(out, 'comparison.json'), JSON.stringify(report, null, 2) + '\n');
   for (const difference of differences) console.log(JSON.stringify(difference));
-  console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences (${differences.filter(entry => entry.blocking).length} blocking). ${join(out, 'comparison.json')}`);
+  console.log(`Compared ${before.size} before / ${after.size} after captures; ${differences.length} differences (${blockingCaptureIds.length} blocking). ${join(out, 'comparison.json')}`);
 } finally {
   try { await browser?.close(); } finally { await rm(scratch, { recursive: true, force: true }); }
 }

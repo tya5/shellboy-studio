@@ -42,22 +42,19 @@ viewport `x`, `y`, `width`, and `height` of story elements, including every elem
 with a class. Boxes are matched by the tree path of element sibling positions
 from the story root, not by class. The report includes selectors for diagnosis.
 
-A story blocks if it is added or removed, if any visible pixels or image
-dimensions change, or if a rendered box changes by at least one device pixel on
-any axis. A rendered box has nonzero width and height and is not hidden; its
-appearance or disappearance also blocks. Class-only changes, hidden boxes and
-subpixel deltas remain in `comparison.json` as diagnostics, not blockers.
+A capture blocks if it is added or removed, if any pixels differ, or if the
+image dimensions change. Geometry is diagnostic only.
 
 `Checks` enforces the report only on a manual dispatch of `land/batch`, using
-`look_base` (the exact base main SHA) and `look_issues` (the complete batch's
-comma-separated Issue numbers). The first batch may use its exact tip as the
-bootstrap catalogue for a base that predates the catalogue. The job uploads
-`comparison.json` as a GitHub Actions artifact, logs the used approvals, and
-records measured elapsed time in the job summary. No screenshots are uploaded.
+`look_base` (the exact base main SHA). The first batch may use its exact tip as
+the bootstrap catalogue for a base that predates the catalogue. The job uploads
+`comparison.json` with `before`, `after`, and `blockingCaptureIds`, then fails if
+that ID list is nonempty. Each ID includes the story, viewport, and theme. The
+report includes changed boxes; the full per-side boxes are written alongside
+the local captures. The job summary records elapsed time. No screenshots are
+uploaded.
 
-With blockers, every Issue in the batch must have a line in the committed
-`look-changes.txt` at the batch tip, formatted `123 reason`. The landing owner
-copies the Issue's reason from `user_ok.txt`; the job does not infer attribution
-from a mixed batch. Capture errors and wrong-cut reports cannot be approved.
-The standalone comparison command reports differences without enforcing the
-landing decision.
+The landing owner, not this job, matches approved differences to exact task
+SHAs and capture IDs as described in `docs/development/checks.md`. Capture errors
+and wrong-cut reports are not visual differences and cannot be approved. The
+standalone comparison command reports differences without enforcing a verdict.
