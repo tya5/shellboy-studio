@@ -6,7 +6,7 @@ import type { AcceptedWorkGroup } from "../../../ui-core/src/conversation-displa
 import { layoutApp, layoutAppsAvailable } from "../layout/region";
 import type { ConsoleLayout } from "../../../ui-core/src/layout";
 import type { DesignContext } from "../../../ui-core/src";
-import { shellWorkLabel, workRegions } from "../../../ui-core/src/work";
+import { workRegions } from "../../../ui-core/src/work";
 import { childPageKey } from "../../../data/src/store";
 import { activityStatus, type ArtifactObservation, type AttachmentSection, type ReplyPages, type ThreadContext, type ThreadHandle } from "../../../data/src";
 import { panelDecisions } from "../../../ui-core/src/panel-decisions";
@@ -1305,7 +1305,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const workRead = handle?.work.value;
   const work = workRegions(workRead?.value, shells, model.t.value("output.shellSummary"), model.acceptedSavedMessageIds(context), handle?.workBodies.value);
   const rowCount = work.running.length + work.pending.length + (modelStep ? 1 : 0);
-  // The shell list enriches accepted rows; its cursor covers historical executions, not Work membership.
+  // The shell list supplies placement and timing, not Work membership or labels.
   const complete = ownerReady && !workRead?.error && work.coverage === "complete";
   const count = acceptedCount(rowCount, complete);
   const state: SectionState = !ownerReady ? rowCount ? "stale" : "unavailable"
@@ -1439,7 +1439,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   }
   for (const row of card?.work.pending ?? []) {
     const holder = live ? model.panelMessageHolder(context, row.id) : undefined;
-    const name = holder && (card?.work.running.find(item => item.id === holder)?.label ?? shellWorkLabel(card?.shells.get(holder), t("output.shellSummary")));
+    const name = holder && (card?.work.running.find(item => item.id === holder)?.label ?? t("output.shellSummary"));
     rows.push({ family: "list", id: row.id, title: row.label || t("work.pending"), mark: { kind: "thread-status", state: "waiting" },
       line2: { left: name ? { kind: "party", name, relation: "holder" } : { kind: "delivery", state: row.state },
         right: row.startedAt ? { kind: "clock-time", iso: row.startedAt } : undefined },

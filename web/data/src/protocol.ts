@@ -516,6 +516,9 @@ export interface WorkItem {
   thread_id: string;
   run_id?: string | null;
   execution_id?: string | null;
+  /** Bounded owner-published labels on shell Work items. */
+  description?: string;
+  command_excerpt?: string;
   message_id?: string | null;
   started_at?: string | null;
   created_at?: string | null;
