@@ -1,3 +1,4 @@
+import { batch } from "@preact/signals-core";
 import { ReadCharge, valueBytes } from "./read-cache";
 import type { RetainedBudget } from "./retained-budget";
 
@@ -125,7 +126,7 @@ export class NamedPageJoin<T extends NamedRow> {
   private repaired = false;
   private proof?: ReadCharge;
   constructor(private readonly watch: (fence: NamedWatch["fence"]) => void,
-    private readonly apply: (units: readonly NamedUnit<T>[]) => boolean | void,
+    private readonly apply: (units: readonly NamedUnit<T>[]) => void,
     private readonly repair: () => void, private readonly budget?: RetainedBudget) {}
 
   baseline(page: string) {
@@ -156,43 +157,53 @@ export class NamedPageJoin<T extends NamedRow> {
     this.proof = undefined;
   }
 
-  private retain(unit: NamedUnit<T> | undefined): boolean {
-    if (!unit) { this.proof?.close(); this.proof = undefined; return true; }
-    if (!this.budget) return true;
-    const bytes = valueBytes(unit);
-    if (this.proof) return this.proof.resize(bytes);
-    this.proof = ReadCharge.acquire(this.budget, bytes);
-    return !!this.proof;
+  private retain(unit: NamedUnit<T> | undefined): NamedUnit<T> | undefined {
+    if (unit && this.budget) {
+      const bytes = valueBytes(unit);
+      if (this.proof ? this.proof.resize(bytes) : (this.proof = ReadCharge.acquire(this.budget, bytes))) return unit;
+    } else if (unit) return unit;
+    this.proof?.close();
+    this.proof = undefined;
   }
 
   receive(wait: NamedWait<T> | undefined, request: NamedWatch["fence"]) {
+    batch(() => this.applyWait(wait, request));
+  }
+
+  private applyWait(wait: NamedWait<T> | undefined, request: NamedWatch["fence"]) {
     if (!wait || wait.reset) { this.gap(); return; }
     const { extension } = wait;
     const join = this.joining;
     if (join) {
       if (request?.page_cursor !== join.page || request?.unit_cursor !== join.held?.cursor) {
-        if (extension && extension !== "gap") { if (!this.retain(extension)) { this.gap(); return; } this.joining = { page: join.page, held: extension }; this.send(); }
+        if (extension && extension !== "gap") {
+          this.joining = { page: join.page, held: this.retain(extension) };
+          this.send();
+        }
         return;
       }
       const result = finishNamedJoin(join, wait);
       if (result.kind === "repair") { this.gap(); return; }
-      if (result.kind === "continue") { if (!this.retain(result.join.held)) { this.gap(); return; } this.joining = result.join; this.send(); return; }
-      const held = result.units[result.units.length - 1];
-      if (!this.retain(held) || (result.units.length > 0 && this.apply(result.units) === false)) { this.gap(); return; }
+      if (result.kind === "continue") {
+        this.joining = { page: result.join.page, held: this.retain(result.join.held) };
+        this.send();
+        return;
+      }
+      // Row authority comes from Core, not from keeping the optional proof copy.
+      // Apply before admitting that copy so retired row charges are available.
+      if (result.units.length) this.apply(result.units);
       this.joining = undefined;
       this.joined = true;
       this.repaired = false;
-      this.held = held;
+      this.held = this.retain(result.units.at(-1));
       this.watch(undefined);
     } else if (this.joined) {
       if (extension === "gap") this.gap();
       else if (extension) {
-        if (!this.retain(extension) || this.apply([extension]) === false) this.gap();
-        else this.held = extension;
+        this.apply([extension]);
+        this.held = this.retain(extension);
       }
-    } else if (extension && extension !== "gap") {
-      if (this.retain(extension)) this.held = extension; else this.gap();
-    }
+    } else if (extension && extension !== "gap") this.held = this.retain(extension);
   }
 
   private send() {

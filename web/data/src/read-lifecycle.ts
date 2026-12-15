@@ -49,6 +49,7 @@ type Event<C> =
   | { type: "warm"; request?: Request<C> }
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
+  | { type: "named-evicted"; lease: DisplayLease }
   | ({ type: "revise" } & CutEdit<C>)
   | ({ type: "named-unit" } & ImageEdit<C>)
   | ({ type: "summary-image" } & ImageEdit<C>)
@@ -174,6 +175,13 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     case "evicted":
       if (next.mode.attachment === "cooled" && next.cut?.token === event.token) drop();
       break;
+    case "named-evicted":
+      if (next.cut && [...next.cut.keyed.values()].includes(event.lease)) {
+        // A read that copied the evicted cut cannot install it again.
+        if (next.current?.work.request.intent === "more") detach();
+        drop();
+      }
+      break;
     case "named-unit": {
       if (!canStart(next.mode) || !next.cut) break;
       const cut = next.cut;
@@ -243,6 +251,15 @@ export class ReadLifecycle<C> {
 
   summaryImage(prepare: ImageOffer<C>["prepare"]): boolean {
     return !this.processing && this.enqueue({ type: "offer-summary-image", prepare }) === true;
+  }
+
+  coolNamed(): void {
+    for (const lease of this.state.cut?.keyed.values() ?? [])
+      lease.cool(() => this.dispatch({ type: "named-evicted", lease }));
+  }
+
+  warmNamed(): void {
+    for (const lease of this.state.cut?.keyed.values() ?? []) lease.warm();
   }
 
   offerNamedUnit(prepare: NamedOffer<C>["prepare"]): boolean {

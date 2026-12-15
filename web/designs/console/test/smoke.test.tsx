@@ -2916,6 +2916,26 @@ it("publishes exact named requests to the mounted Inbox and Decisions without re
     ] } } }); });
     expect(el.textContent).not.toContain(second.excerpt);
     expect(t.calls("message.list").filter(human)).toHaveLength(reads);
+    const readScopes: (string | undefined)[] = [];
+    const previous = t.onCall;
+    t.onCall = call => {
+      previous?.(call);
+      if (!human(call)) return;
+      const owner = model.data.owner.peek();
+      readScopes.push(owner.state === "connected" ? owner.info.instance_id ?? undefined : undefined);
+    };
+    const requested = t.request("message.list", call => human(call) && (call.args as { include_change_cursor?: boolean }).include_change_cursor === true);
+    await act(async () => {
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+        protocol_version: 117, instance_id: "replacement-owner", capabilities: ["history.window", "events.named_request_fence"],
+      } } });
+      t.push({ t: "resync" });
+      t.push({ t: "named_requests", offer: { reset: true } });
+      const page = await requested;
+      t.okRaw(page.id, { items: [], limit: 16, filters: { reply_state: "awaiting" }, change_cursor: "replacement-fence" });
+    });
+    expect(readScopes).toContain("replacement-owner");
+    expect(readScopes.every(scope => scope === "replacement-owner")).toBe(true);
     await act(async () => { model.navigate({ view: "settings" }); });
     expect(t.watches().at(-1)?.named).toBeUndefined();
   } finally { model.dispose(); }

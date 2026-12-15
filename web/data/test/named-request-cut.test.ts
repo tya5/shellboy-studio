@@ -84,3 +84,25 @@ it("charges the held proof until it is superseded or retired", () => {
   join.close();
   expect(budget.usage.peek().used).toBe(0);
 });
+
+
+it("applies proven asks and terminal facts when the optional proof cannot be retained", () => {
+  const budget = new RetainedBudget(0);
+  let rows: readonly Row[] = [];
+  let repairs = 0;
+  const fences: NamedWatch["fence"][] = [];
+  const join = new NamedPageJoin<Row>(fence => fences.push(fence), units => {
+    for (const unit of units) rows = applyNamedUnit(rows, unit.facts);
+  }, () => { repairs++; }, budget);
+  join.baseline("page");
+  join.receive({ reset: false, coverage: "covered" }, { page_cursor: "page" });
+  join.receive({ reset: false, extension: { cursor: "ask", facts: [{ message_id: first.message_id, disposition: "pending", row: first }] } }, undefined);
+  expect(rows).toEqual([first]);
+  join.receive({ reset: false, extension: { cursor: "reply", facts: [{ message_id: first.message_id, disposition: "replied" }] } }, undefined);
+  expect(rows).toEqual([]);
+  expect(repairs).toBe(0);
+  join.suspend();
+  join.baseline("new");
+  expect(fences.at(-1)).toEqual({ page_cursor: "new" });
+  join.close();
+});
