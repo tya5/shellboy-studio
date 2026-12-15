@@ -9,11 +9,12 @@ import { Section } from "../system/section/Section";
 import type { PropertyRowSpec, PropertyValue } from "../system/section/spec";
 
 export type RoutedThreadSetting = "title" | "connection" | "model" | "effort";
-type FieldName = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
+type InlineField = Parameters<AppModel["ops"]["setThreadSetting"]>[1];
+type FieldName = InlineField | RoutedThreadSetting;
 const unreadable = Symbol("unreadable override");
 type Value = string | number | boolean | typeof unreadable | undefined;
 export type SettingsDestination = { instance?: string; thread: string; field: FieldName | "instructions"; consume(): void };
-type Row = { field: FieldName; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
+type Row<F extends FieldName = FieldName> = { field: F; label: MessageKey; own: Value; inherited?: Value; defaultable?: boolean };
 const settingId = (field: FieldName | "instructions") => `thread.${field}`;
 
 function rows(details: ThreadDetails, saved: Partial<SavedThreadSettings>) {
@@ -70,7 +71,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const percent = useThreadSetting({ ...options, row: compactPercent });
   const summary = useThreadSetting({ ...options, row: maxChars });
   const spillover = useThreadSetting({ ...options, row: spill });
-  const routed = (row: Row & { field: RoutedThreadSetting }): PropertyRowSpec => ({
+  const routed = (row: Row<RoutedThreadSetting>): PropertyRowSpec => ({
     family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
     editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (enabled) onChangeOwner?.(row.field); } },
@@ -87,7 +88,7 @@ export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPa
   return <><Section {...section} />{picker}</>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
+function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);

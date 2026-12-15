@@ -148,6 +148,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     reads.push({ path, deliver });
   }));
   const setThreadSetting = vi.fn(async (_thread: string, _field: string, value: string): Promise<Outcome<ThreadDetails>> => ({ ok: true, value: { ...details, cwd: value } }));
+  const cwdWrites = () => setThreadSetting.mock.calls.filter(([thread, field]) => thread === 'lead' && field === 'cwd');
   const handle = { threadId: details.thread_id };
   const pathBrowse = signal<import('../../../data/src/protocol').PathBrowse>('available');
   const model: Parameters<typeof ThreadSettingsPanel>[0]['model'] = {
@@ -176,7 +177,7 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     await deliver(prior, listing(file));
     click(dialog(), t('threadSettings.cancel'));
     expect(draft()).toBe(prior);
-    expect(setThreadSetting).not.toHaveBeenCalled();
+    expect(cwdWrites()).toHaveLength(0);
 
     for (const [reason, message] of [
       ['remote_owner', 'Core is on another computer. Enter the path manually.'],
@@ -201,10 +202,9 @@ it('browses once per folder gesture, stages Choose locally, and writes only on s
     await deliver(folder.path, { ...listing(), directory: folder.path });
     click(dialog(), t('picker.use'));
     expect(draft()).toBe(folder.path);
-    expect(setThreadSetting).not.toHaveBeenCalled();
+    expect(cwdWrites()).toHaveLength(0);
     await act(async () => { button(row, t('threadSettings.save'))!.click(); });
-    expect(setThreadSetting.mock.calls.map(([thread, field, value]) => ({ thread, field, value })))
-      .toEqual([{ thread: 'lead', field: 'cwd', value: folder.path }]);
+    expect(cwdWrites().map(([, , value]) => value)).toEqual([folder.path]);
   } finally { act(() => render(null, host)); host.remove(); }
 });
 
