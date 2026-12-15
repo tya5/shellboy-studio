@@ -37,11 +37,11 @@ const agentDemand = { owner: scope.owner, qualified: true, configStatus: "ready"
 const catalog = { kind: "catalog", choice: model } as const;
 
 it("requires an admitted kind for catalog, typed, and effort writes", () => {
-  const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
+  const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: httpDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
   const listed = picker(loading, { type: "listed", demand: httpDemand, receipt, scope, outcome: { ids: ["listed"] } }).state;
-  expect(picker(listed, { type: "write", scope, demand: httpDemand, permitted: false, choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
+  expect(picker(listed, { type: "write", scope, demand: httpDemand, permitted: false, connection: "provider", choice: { kind: "effort", effort: "high" } }).write).toBeUndefined();
   const save = picker(listed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog });
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
@@ -52,7 +52,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   expect(failed.view.catalogErrors).toEqual(["provider: unavailable"]);
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const typed = { kind: "typed", id: " typed/model ", connection: "provider" } as const;
-  expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: { kind: "effort", effort: "high" } }).write)
+  expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } }).write)
     .toMatchObject({ changes: { effort: "high" } });
   expect(picker(failed, { type: "write", scope, demand: { ...httpDemand, kinds: new Map() }, permitted: true, choice: typed }).write).toBeUndefined();
   expect(picker(failed, { type: "write", scope, demand: httpDemand, permitted: true, choice: typed }).write)
@@ -60,23 +60,23 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   const replacement = picker(again, { type: "list", scope, demand: agentDemand }).state;
   const agent = picker(replacement, { type: "listed", demand: agentDemand, receipt: replacement.listings!.get("provider")!.receipt, scope, outcome: { ids: [] } }).state;
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: typed }).write).toBeUndefined();
-  expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "effort", effort: "high" } }).write)
+  expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } }).write)
     .toMatchObject({ changes: { effort: "high" } });
   expect(picker(agent, { type: "write", scope, demand: agentDemand, permitted: true, choice: { kind: "catalog", choice: { connection: "provider", model: "" } } }).write)
     .toMatchObject({ changes: { connection: "provider", model: "" } });
 });
 
 it("keeps a later catalog and picker session safe from late results and owner ABA", () => {
-  const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
+  const opened = picker(closedPicker, { type: "open", scope }).state;
   const first = picker(opened, { type: "list", scope, demand: httpDemand }).state;
   const second = picker(opened, { type: "list", scope, demand: httpDemand }).state;
   expect(picker(second, { type: "listed", scope, demand: httpDemand, receipt: first.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state.view.catalogue).toEqual([]);
   const current = picker(second, { type: "listed", scope, demand: httpDemand, receipt: second.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state;
-  const save = picker(current, { type: "write", scope, demand: httpDemand, permitted: true, choice: { kind: "effort", effort: "high" } });
+  const save = picker(current, { type: "write", scope, demand: httpDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } });
   const other = { ...scope, owner: { state: "unknown" as const } };
   const retired = picker(save.state, { type: "scope", scope: other }).state;
   expect(picker(retired, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
-  const reopened = picker(retired, { type: "open", scope, connection: "provider" }).state;
+  const reopened = picker(retired, { type: "open", scope }).state;
   expect(picker(reopened, { type: "written", scope, receipt: save.write!.receipt, error: "old refusal" }).state.view).toEqual(reopened.view);
 });
 
@@ -182,7 +182,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
 });
 
 it("settles an empty agent catalogue separately from refusal and keeps declared order", () => {
-  const opened = picker(closedPicker, { type: "open", scope, connection: "provider" }).state;
+  const opened = picker(closedPicker, { type: "open", scope }).state;
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
   const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] } }).state;

@@ -61,3 +61,9 @@ The catalogue keys receipts by the exact owner and the opaque `definition_id` fr
 The refusal notice sits outside the model results so an informational connection row or search filter cannot hide it. The empty search result offers manual IDs only for an editable HTTP connection.
 
 The selected saved connection, model, and effort come from the Thread settings projection certified by the owner detail revision. Do not use the execution detail as a fallback.
+
+An admitted Conversation can open and browse independently of the selected
+Thread's saved-settings refresh. Keep displaying the last accepted settings
+without a different visual state. At each submit capture a current settings
+receipt and recheck it before sending; refuse an uncertified write without
+queuing or replaying it.

@@ -22,13 +22,13 @@ export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds):
     return (kind === "agent" && !ids.length ? [""] : ids).map(model => ({ connection, model }));
   });
 }
-type View = { open: boolean; thread: string; connection?: string; catalogue: Catalogue[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
+type View = { open: boolean; thread: string; catalogue: Catalogue[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
 export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; write?: Receipt | undefined; view: View };
 export const closedPicker: PickerState = { view: { open: false, thread: "", catalogue: [], catalogErrors: [], loading: false, saving: false } };
-type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope; connection?: string } | { type: "close" }
+type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: NonNullable<Listing["outcome"]> }
-  | { type: "write"; scope: PickerScope | undefined; permitted: boolean; demand: Demand; choice: { kind: "catalog"; choice: Choice } | { kind: "typed"; id: string; connection?: string | undefined } | { kind: "effort"; effort: string } }
+  | { type: "write"; scope: PickerScope | undefined; permitted: boolean; connection?: string | null | undefined; demand: Demand; choice: { kind: "catalog"; choice: Choice } | { kind: "typed"; id: string; connection?: string | undefined } | { kind: "effort"; effort: string } }
   | { type: "written"; scope: PickerScope | undefined; receipt: Receipt; error?: string | undefined };
 
 function sameScope(a: PickerScope, b: PickerScope | undefined) {
@@ -45,7 +45,7 @@ function listView(view: View, listings: ReadonlyMap<string, Listing>): View {
 }
 
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes } } {
-  if (event.type === "open") return { state: { session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId, ...(event.connection && { connection: event.connection }) } } };
+  if (event.type === "open") return { state: { session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
     return { state: previous.session ? { view: { ...previous.view, open: false, catalogue: [], catalogErrors: [] } } : previous };
   }
@@ -86,11 +86,12 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
         changes = choice.choice;
       } else if (choice.kind === "typed") {
         const model = choice.id.trim();
-        if (!model || !choice.connection || event.demand.kinds.get(choice.connection) !== "http") return { state: previous };
-        changes = { connection: choice.connection, model };
+        const connection = choice.connection ?? event.connection;
+        if (!model || !connection || event.demand.kinds.get(connection) !== "http") return { state: previous };
+        changes = { connection, model };
       } else {
         // An agent applies effort through its own thought-level option before the next prompt.
-        if (!view.connection || !event.demand.kinds.has(view.connection)) return { state: previous };
+        if (!event.connection || !event.demand.kinds.has(event.connection)) return { state: previous };
         changes = { effort: choice.effort };
       }
       const receipt = { scope: session.scope };
@@ -101,7 +102,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "detail" | "savedSettings">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -140,7 +141,6 @@ export class ModelPicker {
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
   private checkedSession?: Receipt;
-  private observation?: NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
   private readonly stop: () => void;
 
   constructor(private readonly data: Data, private readonly config: Pick<ConfigEditor, "loadedConnections" | "ensure">, private readonly inputs: Inputs) {
@@ -151,9 +151,7 @@ export class ModelPicker {
     });
     const stopScope = effect(() => {
       this.session.value;
-      this.inputs.handle.value?.detail.value;
-      this.inputs.handle.value?.savedSettings.value;
-      this.inputs.handle.value?.captureSavedSettings();
+      this.inputs.handle.value;
       this.inputs.route.value; this.inputs.selected.value; this.data.owner.value; this.data.connection.value;
       untracked(() => this.advance({ type: "scope", scope: this.scope() }));
     });
@@ -162,24 +160,21 @@ export class ModelPicker {
   private scope() {
     const route = this.inputs.route.peek(), handle = this.inputs.handle.peek(), owner = this.data.owner.peek();
     if (route.view !== "conversation" || !handle || owner.state !== "connected" || this.data.connection.peek() !== "open"
-      || this.inputs.selected.peek() !== handle.threadId || this.observation?.threadId !== handle.threadId || !this.observation.isCurrent()) return;
+      || this.inputs.selected.peek() !== handle.threadId) return;
     return { route, handle, owner };
   }
   private advance(event: Event) {
     const next = transitionModelPicker(this.state.peek(), event);
-    if (!next.state.session) this.observation = undefined;
     this.state.value = next.state;
     return next;
   }
   open() {
-    const handle = this.inputs.handle.peek();
-    this.observation = handle?.captureSavedSettings();
     const scope = this.scope();
     if (!scope) { this.close(); return; }
-    this.advance({ type: "open", scope, connection: this.observation?.connection ?? undefined });
+    this.advance({ type: "open", scope });
     if (this.data.capabilities.peek().includes(CAPABILITY_CONFIG)) this.config.ensure();
   }
-  close() { this.observation = undefined; this.advance({ type: "close" }); }
+  close() { this.advance({ type: "close" }); }
   dispose() { this.close(); this.stop(); }
   private retireRequests(keep?: ReadonlyMap<string, Listing>) {
     for (const [receipt, cancel] of this.requests) {
@@ -208,15 +203,16 @@ export class ModelPicker {
     const session = state.session;
     const owner = receipt.scope.owner;
     const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
+    const settings = this.currentSettings();
     const current = () => {
       const demand = this.demand.peek();
-      return !cancel.cancelled && sameScope(receipt.scope, this.scope()) === true
+      return settings?.connection === connection && settings.isCurrent() && !cancel.cancelled && sameScope(receipt.scope, this.scope()) === true
         && this.state.peek().listings?.get(connection)?.receipt === receipt
         && demand.qualified && demand.kinds.get(connection) === "agent"
         && demand.definitions.get(connection) === receipt.definition;
     };
     if (out.ok && out.value.connection === connection && out.value.models.length === 0
-      && session && this.checkedSession !== session && state.view.connection === connection && instance && current()) {
+      && session && this.checkedSession !== session && instance && current()) {
       this.checkedSession = session;
       const check = await this.data.operations.agentConnectionTest(connection, {
         selectedInstance: instance, canSend: current, onSent() {},
@@ -238,13 +234,21 @@ export class ModelPicker {
       : { ids: out.value.models };
     this.advance({ type: "listed", receipt, scope: this.scope(), demand: this.demand.peek(), outcome });
   }
+  private currentSettings() {
+    const handle = this.inputs.handle.peek();
+    const receipt = handle?.captureSavedSettings();
+    return receipt && receipt.threadId === handle?.threadId && receipt.isCurrent() ? receipt : undefined;
+  }
   async write(choice: Extract<Event, { type: "write" }>["choice"]) {
     const demand = this.demand.peek();
+    const settings = this.currentSettings();
+    if (!settings) return;
     const permitted = () => this.data.capabilities.peek().includes("thread.settings");
-    const { write } = this.advance({ type: "write", scope: this.scope(), demand, permitted: permitted(), choice });
+    const { write } = this.advance({ type: "write", scope: this.scope(), demand, permitted: permitted(), connection: settings.connection, choice });
     if (!write) return;
     const out = await this.data.operations.setThreadModel(write.thread, write.changes, {
-      canSend: () => sameScope(write.receipt.scope, this.scope()) === true && this.demand.peek() === demand && permitted(),
+      canSend: () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true
+        && settings.isCurrent() && this.demand.peek() === demand && permitted(),
       onSent() {},
     });
     const error = out.ok ? undefined : out.error.message;
