@@ -28,7 +28,7 @@
 }
 
 /* Guides belong to an expanded occurrence, not to every row at a depth. */
-.thread-tree-item{--thread-guide-row-height:var(--size-control)}
+.thread-tree-item{--thread-visual-depth:0;--thread-guide-row-height:var(--size-control)}
 .thread-tree-item > [role="group"]{position:relative}
 .thread-tree-item > [role="group"]::before{
   content:"";position:absolute;pointer-events:none;z-index:1;
