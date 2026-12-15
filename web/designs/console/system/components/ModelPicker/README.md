@@ -48,7 +48,7 @@ The model and effort labels beside the menu icon follow [Icon alignment](../Icon
 
 Enter in the model ID and custom effort fields does not commit during IME composition.
 
-Place reasons with the blocked chooser, model choice, or effort buttons when the operation is genuinely read-only or unqualified. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.
+Place reasons with the blocked chooser, model choice, or effort buttons when the operation is genuinely read-only or unqualified, or an explicit submit is pending. These buttons stay focusable; input fields keep their own native behavior. Do not present read errors or an empty model list as disabled choices.
 
 For External agent connections (#388), use the same searchable list. Populate agent rows only from the accepted agent declarations: one row per declared model, or one connection-only row if none is declared. An agent's model is never a free-form ID. Both agent and HTTP Threads show the effort control and accepted effort label. Keep search, dismissal, the settings link, and accepted selection readback. The picker reads declared IDs only through Core `model.list`, preserves their order, and never fabricates models.
 
@@ -64,8 +64,9 @@ The selected saved connection, model, and effort come from the Thread settings p
 
 An admitted Conversation can open and browse independently of the selected
 Thread's saved-settings refresh. Keep displaying the last accepted settings
-without a different visual state. A submit joins the active saved-settings
-read if it needs a current receipt, then checks that the displayed connection,
-model and effort still match that receipt. Recheck the receipt at send; report
-conflicts in the existing error slot. The picker admits one submit at a time,
-without queuing or replaying another edit.
+without a different visual state. If a submit needs a fresh receipt, await the
+in-flight saved-settings read once, then recheck the fields the edit depends
+on. Effort and typed IDs without an explicit connection depend on the
+selected connection; catalogue choices name their own. Recheck freshness at
+send, report conflicts in the existing error slot, and never queue or replay
+an edit.

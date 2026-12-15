@@ -167,7 +167,7 @@ export class ModelPicker {
     const state = this.state.value, demand = this.demand.value;
     const choices = !demand.qualified ? state.view.choices : state.view.choices.filter(row =>
       state.listings?.get(row.connection)?.receipt.definition === demand.definitions.get(row.connection));
-    return { ...state.view, choices, submitBlocked: this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
+    return { ...state.view, choices, submitBlocked: state.write ? "activity.actionPending" as const : this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
   });
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
@@ -281,9 +281,9 @@ export class ModelPicker {
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
     const settings = this.currentSettings() ?? await handle.settleSavedSettings();
     if (!active()) return;
-    if (!current()) { finish({ kind: "changed" }); return; }
-    if (!settings) { finish({ kind: "unavailable" }); return; }
-    if (settings.connection !== shown.connection || settings.model !== shown.model || settings.effort !== shown.effort) {
+    if (!settings || !current()) { finish({ kind: "unavailable" }); return; }
+    const dependsOnConnection = choice.kind === "effort" || choice.kind === "typed" && choice.connection === undefined;
+    if (dependsOnConnection && settings.connection !== shown.connection) {
       finish({ kind: "changed" });
       return;
     }
@@ -292,6 +292,8 @@ export class ModelPicker {
       canSend: () => current() && settings.isCurrent(),
       onSent: () => { sent = true; },
     });
-    finish(out.ok ? undefined : !sent && (!current() || !settings.isCurrent()) ? { kind: "changed" } : { kind: "owner", message: out.error.message });
+    if (out.ok) finish();
+    else if (!sent && (!current() || !settings.isCurrent())) finish({ kind: "unavailable" });
+    else finish({ kind: "owner", message: out.error.message });
   }
 }

@@ -80,7 +80,7 @@ it('routes readback to the existing editor and sends an explicit title reset onl
 });
 
 it.each([
- ['composer', 'click', false], ['panel', 'Enter', false], ['panel', 'click', true],
+ ['composer', 'click', false], ['panel', 'Enter', false], ['panel', 'effort', true],
 ] as const)('opens from %s and admits %s during refresh (conflict: %s)', async (entry, activation, conflict) => {
  let holdDetails = false;
  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['config.edit', 'thread.settings'],
@@ -121,6 +121,8 @@ it.each([
    if (activation === 'click') {
     row.click();
     row.click(); // A second activation must not queue another write.
+   } else if (activation === 'effort') {
+    [...host.querySelectorAll<HTMLButtonElement>('.model-picker button')].find(button => button.textContent === 'high')!.click();
    } else {
     const search = host.querySelector<HTMLInputElement>('.model-picker input')!;
     search.value = 'mock-small';
@@ -131,7 +133,9 @@ it.each([
   expect(r.t.calls('thread.set')).toHaveLength(0);
   expect(chip().textContent).toContain('mock-large');
   holdDetails = false;
-  if (conflict) r.db.details.lead = { ...r.db.details.lead!, model:'mock-refreshed' };
+  if (conflict) r.db.details.lead = { ...r.db.details.lead!, connection:'other' };
+  else if (activation === 'click') r.db.details.lead = { ...r.db.details.lead!, model:'mock-refreshed' };
+  expect(row.getAttribute('aria-disabled')).toBe('true');
   const refused = conflict ? domPublication(host, () => host.textContent?.includes(r.model.t.value('config.targetExpired')) === true) : undefined;
   await act(async () => { r.t.ok(pending.id, r.db.details.lead!); });
   if (refused) {
