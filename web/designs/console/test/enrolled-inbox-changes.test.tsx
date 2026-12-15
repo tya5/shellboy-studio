@@ -449,13 +449,15 @@ it("keeps the committed ask when an overlapping enrolled refresh fails", async (
     let fail!: (value: unknown) => void;
     owner.replaceQuestions(() => new Promise(resolve => { fail = resolve; }));
     const requested = owner.nextQuestionsRead();
-    await act(async () => { owner.button("Refresh")!.click(); await requested; });
+    await act(async () => { owner.button("Refresh")!.click(); });
+    await requested;
     const ask = { ...namedQuestion(1), excerpt: "Committed during refresh" };
     await act(async () => { wait.resolve(owner.ready("after", owner.named({ unit_cursor: "unit", facts: [{ disposition: "pending", message_id: ask.message_id, row: ask }] }))); });
     await owner.nextWait(wait => wait.body.cursor === "after");
     const failed = domPublication(owner.host, () => !!owner.host.textContent?.includes("Unavailable"));
     try {
-      await act(async () => { fail({ owner: "https://remote.example", state: "unavailable" }); await failed.promise; });
+      await act(async () => { fail({ owner: "https://remote.example", state: "unavailable" }); });
+      await failed.promise;
     } finally { failed.dispose(); }
     expect(owner.host.textContent).toContain("Prior question 0");
     expect(owner.host.textContent).toContain(ask.excerpt);
