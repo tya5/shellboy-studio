@@ -4,7 +4,7 @@
 
 ## Install and open Studio
 
-Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. [Studio v0.9.1](../release-v0.9.1.md) pairs with Core v0.23.0 (IPC 85); its desktop packages include Shellboy Services v0.5.1. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
+Download Studio for your platform from the [published releases](https://github.com/tya5/shellboy-studio/releases) and verify the archive against that release’s `SHA256SUMS`. Use the Core version listed in the notes for your Studio release, especially if you start Core separately or attach to one already running. [Studio v0.13.0](../release-v0.13.0.md) pairs with Core v0.27.0 (IPC 111); its desktop packages include Shellboy Services v0.9.0. Before upgrading an existing installation, quit Studio and shut down Core, then back up the entire Core data directory and any config outside it. Core applies migrations on startup; there is no automatic downgrade.
 
 - **macOS 14 or later, Apple silicon:** Extract the desktop ZIP and open **Shellboy Studio.app**. It is unsigned and not notarized. If Gatekeeper blocks it, review the warning and use **Open Anyway** in System Settings > Privacy & Security only if you trust the download.
 - **Windows x64:** Extract the entire desktop ZIP, keep all extracted files and folders together, and open `Shellboy Studio.exe`. See the [Windows desktop guide](windows-desktop.txt) for security warnings and shortcut arguments. The executable is unsigned; follow your organization's policy.
@@ -22,7 +22,7 @@ The AppImage includes `shellboy-acp`, `shellboy-editor`, `shellboy-mcp`, and Ser
 
 ### Third-party notices
 
-Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio v0.9.1 packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
+Open `THIRD-PARTY-NOTICES.html` for Studio’s dependency notices and links to the separate Core and Services notices. In Studio v0.13.0 packages, these files are at the CLI archive root, in `Shellboy Studio.app/Contents/Resources` on macOS, at the extracted ZIP root on Windows, and at the AppImage’s internal root on Linux.
 
 ### Use bundled Shellboy in Zed
 
@@ -339,7 +339,7 @@ If Studio cannot reach Core, check that Core is running under the same OS accoun
 
 ### インストールと起動
 
-[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。[Studio v0.9.1](../release-v0.9.1.md) は Core v0.23.0（IPC 85）と組み合わせます。デスクトップ版には Shellboy Services v0.5.1 が同梱されています。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
+[リリース一覧](https://github.com/tya5/shellboy-studio/releases)からお使いの環境向けの Studio をダウンロードし、そのリリースの `SHA256SUMS` でアーカイブを照合してください。Core を別に起動する場合や稼働中の Core に接続する場合は、使う Studio のリリースノートにある Core のバージョンを確認してください。[Studio v0.13.0](../release-v0.13.0.md) は Core v0.27.0（IPC 111）と組み合わせます。デスクトップ版には Shellboy Services v0.9.0 が同梱されています。更新前に Studio と Core を終了し、Core のデータディレクトリ全体と、その外にある設定ファイルをバックアップしてください。Core は起動時にデータを移行し、自動では元に戻せません。
 
 - **Apple シリコン搭載 Mac（macOS 14 以降）：** デスクトップ ZIP を展開し、**Shellboy Studio.app** を開きます。署名・公証はありません。Gatekeeper に止められた場合は警告を確認し、入手元を信頼できる場合だけ「システム設定」>「プライバシーとセキュリティ」から開いてください。
 - **Windows x64：** デスクトップ ZIP をすべて展開し、展開したファイルとフォルダをまとめて保管し、 `Shellboy Studio.exe` を開きます。署名はありません。警告やショートカットの設定は [Windows デスクトップガイド](windows-desktop.txt)を参照し、所属組織の方針に従ってください。
@@ -357,7 +357,7 @@ AppImage には `shellboy-acp`、`shellboy-editor`、`shellboy-mcp` と Services
 
 #### サードパーティのライセンス通知
 
-`THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio v0.9.1 では、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
+`THIRD-PARTY-NOTICES.html` には Studio の依存関係の通知と、Core・Services それぞれの通知へのリンクがあります。Studio v0.13.0 では、CLI アーカイブの直下、macOS の `Shellboy Studio.app/Contents/Resources`、Windows の ZIP の展開先直下、Linux の AppImage 内のルートに収録されています。
 
 ### 同梱の Shellboy を Zed で使う
 

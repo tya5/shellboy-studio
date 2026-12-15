@@ -1,0 +1,24 @@
+# Studio next release: draft
+
+This draft covers landed changes since [Studio v0.13.0](release-v0.13.0.md), through Studio main `344c69f1ca682c8510c075bed60df7639fb39fc5`. This is not a release or an approved Core/Services pairing. Agent features are out of scope.
+
+## What's new
+
+- **Conversation stays in place.** A reply or commentary in progress stays visible and becomes the saved entry in place. Studio preserves the text it already showed during a temporary disconnection. Committed History changes and explicit reveals use the same conversation scroll handling. (#469)
+- **Inbox and Decisions stay current.** Local and granted enrolled Inbox views and the Decisions tab apply committed question changes without rereading the whole list for each change. Read-only access stays read-only. Enrolled rows stay visible through a temporary outage, and the owner disclosure shows the supported question count. (#470)
+- **A clearer sidebar on desktop and phone.** Branch controls, titles, pending badges, status, age, and row menus have separate space. Open child groups show loading placeholders when their size is known. Sidebar bands again show the full localized count beside the chevron. Core recovery preserves the displayed Conversation and sidebar position; on phones the connection facts are available through the footer disclosure, without a shifting banner. (#451, #489, #493–#495, #503)
+- **Work and Outputs are easier to find.** The Thread panel gives Outputs its own tab for artifacts and attachments. Running shell rows show the saved description, or the command when there is no description. Titles have room to render, and shell details still open from the row. (#497, #498)
+- **Model choices and Thread Settings stay usable during refresh.** Open the composer model picker without waiting for a saved-settings read; keep the selected model and accepted choices visible while data refreshes. Studio checks that a choice can still be saved, explains refused or unsent edits, and does not replay them. A temporary hold no longer looks like unsupported Thread Settings, and Undo remains available. The selected model highlight follows the label width; loading and empty text still use the list width. (#496, #499, #501, landed portion of #502, #504)
+- **Other fixes.** Phone inspector tabs adapt to the available width; request timestamps stay readable; Storage list totals keep their own space. Stopping a Thread size measurement discards the measurement without stopping Core work. Button reasons and tooltips are explicit while preserving existing presentation and keyboard access. (#488, #505)
+
+## Upgrade
+
+Use the Core version named in the final release notes. Studio requires an exact IPC match; it does not negotiate down. Quit Studio and shut down Core before upgrading, then back up the entire Core data directory and any configuration outside it. Core can migrate data at startup; there is no automatic downgrade. CLI archives and desktop bundles carry the [third-party notices](development/third-party-notices.md) for Studio, Core, and Services.
+
+## Release preparation (not for publication)
+
+- Baseline: the official Studio `v0.13.0` tag resolves to `88d54ddd4d7c7e474efbf9f65211d9977caa0b30`. Its desktop pairing was Core v0.27.0 (IPC 111) and Services v0.9.0.
+- Current Studio main pins Core `efb962920690ea1f9e8482d76142fb6c6f381ea1` (IPC 120) in both `Cargo.toml` and `Cargo.lock`. Core v0.28.0 has no published stable tag yet. Once it is published, set the `shellboy` Git `rev` in `Cargo.toml` to the exact commit the official `v0.28.0` tag resolves to; regenerate `Cargo.lock` so the Core workspace packages resolve to that same commit. Read the IPC number from the tag and qualify that exact pairing on all three OSes. Do not substitute a development main SHA or assume the final IPC from the current pin.
+- Main uses a development Services revision (`f30af2bb0cbc00754657ad90486056038298b31e`). The desktop release requires the published stable Services tag paired with the final Core release and the corresponding published checksums. Services v0.9.0 is the previous release pairing, not a substitute for that verification.
+- [Exact-main Checks run 49544993706](https://github.com/tya5/shellboy-studio/actions/runs/49544993706) passed locked Studio third-party coverage for the reviewed source cut. Repeat the notice generation on the final release lockfiles, including any newly landed dev packages, and verify the unmodified Core and Services notices from the checksum-verified release archives. The exact-main check does not certify the new producer assets or the final packaged bytes.
+- #500 remains open as test work. #502 has only partially landed. #506 (development-only Storybook and landing comparison) was queued, not on the reviewed main cut. Recheck the final cut before publication and mention #506 only as a development change if it lands.
