@@ -20,6 +20,7 @@ controls. For Thread rows, `afterActions` keeps trailing metadata in its existin
 position. Panel rows can use this slot for an always-visible, independently
 labelled action after the selection button, such as revealing an artifact.
 The Section storage anatomy selects `titleLane: "fill"` because it has no title value. Leave it unset for ordinary rows that reserve the value column.
+An execution row gives ExecutionLine the available trigger width. The disclosure cue, when present, is a separate trailing sibling inside the trigger; the menu stays outside the trigger in its own lane. Do not put ExecutionLine in the ordinary leading-icon slot.
 Do not use for conversation message bodies.
 
 Inspector rows expose `data-panel-row-id` on the row and `data-panel-row-trigger`
