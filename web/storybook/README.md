@@ -37,10 +37,27 @@ browser and host facts. Off-origin requests and service workers are blocked.
 
 The output directory must be new and outside the checkout. It contains both sets
 of full-page screenshot PNGs, per-side `geometry.json`, and `comparison.json`.
-Open visible dialogs must fit in the viewport. Geometry records the viewport
-`x`, `y`, `width`, and `height` of every element with a class in the story root.
-The comparison lists changed boxes by root-relative CSS selector, including
-added/removed selectors, even when no pixel changes. Differences are
-printed and reported, not treated as command failures; rendering/build errors
-fail the command. No screenshots are uploaded and no landing-batch or CI hook
-is installed in this slice.
+Open visible dialogs and popovers must fit in the viewport. Geometry records the
+viewport `x`, `y`, `width`, and `height` of story elements, including every element
+with a class. Boxes are matched by the tree path of element sibling positions
+from the story root, not by class. The report includes selectors for diagnosis.
+
+A story blocks if it is added or removed, if any visible pixels or image
+dimensions change, or if a rendered box changes by at least one device pixel on
+any axis. A rendered box has nonzero width and height and is not hidden; its
+appearance or disappearance also blocks. Class-only changes, hidden boxes and
+subpixel deltas remain in `comparison.json` as diagnostics, not blockers.
+
+`Checks` enforces the report only on a manual dispatch of `land/batch`, using
+`look_base` (the exact base main SHA) and `look_issues` (the complete batch's
+comma-separated Issue numbers). The first batch may use its exact tip as the
+bootstrap catalogue for a base that predates the catalogue. The job uploads
+`comparison.json` as a GitHub Actions artifact, logs the used approvals, and
+records measured elapsed time in the job summary. No screenshots are uploaded.
+
+With blockers, every Issue in the batch must have a line in the committed
+`look-changes.txt` at the batch tip, formatted `123 reason`. The landing owner
+copies the Issue's reason from `user_ok.txt`; the job does not infer attribution
+from a mixed batch. Capture errors and wrong-cut reports cannot be approved.
+The standalone comparison command reports differences without enforcing the
+landing decision.
