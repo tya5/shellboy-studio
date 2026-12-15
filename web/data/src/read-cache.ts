@@ -159,7 +159,7 @@ export class ReadCache {
   }
 }
 
-function valueBytes(value: unknown): number {
+export function valueBytes(value: unknown): number {
   return retainedStringBytes(JSON.stringify(value, (_key, part) => part instanceof Map ? [...part] : part) ?? "");
 }
 

@@ -122,6 +122,28 @@ impl Pending {
     }
 }
 
+#[derive(Clone)]
+pub struct NamedEvent {
+    selected: Option<(u64, shellboy_protocol::command_args::NamedRequestFence)>,
+    fence: Option<shellboy_protocol::event_reply::NamedRequestFenceResult>,
+    unit_cursor: Option<String>,
+    changes: Option<shellboy_protocol::event_reply::NamedRequestChanges>,
+}
+
+impl NamedEvent {
+    pub(crate) fn from_reply(
+        selected: Option<(u64, shellboy_protocol::command_args::NamedRequestFence)>,
+        reply: &shellboy_protocol::event_reply::EventsWaitResult,
+    ) -> Self {
+        Self {
+            selected,
+            fence: reply.named_request_fence.clone(),
+            unit_cursor: reply.named_request_unit_cursor.clone(),
+            changes: reply.named_request_changes.clone(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct EventUpdate<'a> {
     pub output: Vec<shellboy_protocol::event_reply::EventOutput>,
@@ -132,6 +154,7 @@ pub struct EventUpdate<'a> {
     pub index_changed: bool,
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
+    pub named: Option<NamedEvent>,
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
 }
 
@@ -522,52 +545,40 @@ impl Hub {
         )
     }
 
-    pub(crate) fn publish_named(
-        &self,
-        selected: Option<(u64, shellboy_protocol::command_args::NamedRequestFence)>,
-        result: &shellboy_protocol::event_reply::EventsWaitResult,
-        reset: bool,
-    ) {
-        let mut inner = self.lock();
-        for (&id, session) in &mut inner.sessions {
-            let Some(watch) = &mut session.named else {
-                continue;
-            };
-            let request = selected
-                .as_ref()
-                .filter(|(selected, fence)| *selected == id && watch.fence.as_ref() == Some(fence))
-                .map(|(_, fence)| fence.clone());
-            if !reset && request.is_none() && result.named_request_changes.is_none() {
-                continue;
-            }
-            let fence = request.as_ref().and(result.named_request_fence.clone());
-            // A slow tab gets a gap, not a queue of unconsumed units.
-            let lost = reset || session.pending.named.is_some();
-            if lost
-                || fence.as_ref().is_some_and(|result| {
-                    result.coverage
-                        != shellboy_protocol::event_reply::NamedFenceCoverage::NotReached
-                })
-            {
-                watch.fence = None;
-            }
-            session.pending.named = Some(crate::envelope::NamedOffer {
-                request,
-                fence: if lost { None } else { fence },
-                unit_cursor: if lost {
-                    None
-                } else {
-                    result.named_request_unit_cursor.clone()
-                },
-                changes: if lost {
-                    None
-                } else {
-                    result.named_request_changes.clone()
-                },
-                reset: lost,
-            });
-            session.wake.notify_one();
+    fn apply_named(id: u64, session: &mut Session, event: &NamedEvent, reset: bool) -> bool {
+        let Some(watch) = &mut session.named else {
+            return false;
+        };
+        let request = event
+            .selected
+            .as_ref()
+            .filter(|(selected, fence)| *selected == id && watch.fence.as_ref() == Some(fence))
+            .map(|(_, fence)| fence.clone());
+        if !reset && request.is_none() && event.changes.is_none() {
+            return false;
         }
+        let fence = request.as_ref().and_then(|_| event.fence.clone());
+        // A slow tab gets a gap, not a queue of unconsumed units.
+        let lost = reset || session.pending.named.is_some();
+        if lost
+            || fence.as_ref().is_some_and(|result| {
+                result.coverage != shellboy_protocol::event_reply::NamedFenceCoverage::NotReached
+            })
+        {
+            watch.fence = None;
+        }
+        session.pending.named = Some(crate::envelope::NamedOffer {
+            request,
+            fence: if lost { None } else { fence },
+            unit_cursor: if lost {
+                None
+            } else {
+                event.unit_cursor.clone()
+            },
+            changes: if lost { None } else { event.changes.clone() },
+            reset: lost,
+        });
+        true
     }
 
     fn supersede_with_resync(session: &mut Session) {
@@ -754,6 +765,7 @@ impl Hub {
             summaries,
             history_changes,
             shell_placements,
+            named,
         }: EventUpdate<'_>,
     ) {
         const MAX_PENDING_ENDS: usize = 256;
@@ -801,7 +813,7 @@ impl Hub {
                 .send_if_modified(|observation| observation.0.take().is_some());
             inner.publish_desktop_ready();
         }
-        for session in inner.sessions.values_mut() {
+        for (&id, session) in &mut inner.sessions {
             let mut touched = false;
             if retention_changed && !session.pending.retention_changed {
                 session.pending.retention_changed = true;
@@ -914,6 +926,14 @@ impl Hub {
             if resync || session.pending.resync {
                 Self::supersede_with_resync(session);
                 touched |= resync;
+            }
+            if let Some(named) = &named {
+                touched |= Self::apply_named(
+                    id,
+                    session,
+                    named,
+                    reset || owner.is_some() || session.pending.resync,
+                );
             }
             if touched {
                 session.pending.admit_history_bodies();
@@ -1325,16 +1345,52 @@ mod tests {
         })).unwrap();
         let (enabled, selected) = hub.named_watch(0);
         assert!(enabled);
-        hub.publish_named(selected, &reply, false);
+        let publish = |selected, owner, resync| {
+            hub.apply_events(
+                owner,
+                [],
+                None,
+                vec![],
+                EventUpdate {
+                    named: Some(NamedEvent::from_reply(selected, &reply)),
+                    resync,
+                    ..EventUpdate::default()
+                },
+            )
+        };
+        publish(selected, None, false);
         let offer = hub.take(&inbox).0.named.unwrap();
         assert_eq!(offer.request, Some(requested));
         assert_eq!(offer.changes.unwrap().facts[0].message_id, "request-1");
         assert!(hub.take(&ordinary).0.named.is_none());
         assert!(hub.named_watch(0).1.is_none());
-        hub.publish_named(None, &reply, false);
-        hub.publish_named(None, &reply, false);
+        publish(None, None, false);
+        publish(None, None, false);
         let gap = hub.take(&inbox).0.named.unwrap();
         assert!(gap.reset && gap.changes.is_none() && gap.unit_cursor.is_none());
+
+        // One owner wait may carry both a transition and the named reset. The
+        // first drain must already have the replacement owner (sent first).
+        publish(
+            None,
+            Some((
+                connected(Some("replacement".into()), 117, None),
+                OwnerEvent::Restarted,
+            )),
+            true,
+        );
+        let (pending, owner, _) = hub.take_delivery(&inbox);
+        assert!(
+            matches!(owner, OwnerState::Connected { info } if info.instance_id.as_deref() == Some("replacement"))
+        );
+        assert!(matches!(pending.owner, Some(OwnerEvent::Restarted)));
+        assert!(pending.resync);
+        assert!(
+            pending
+                .named
+                .is_some_and(|offer| offer.reset && offer.changes.is_none())
+        );
+        assert!(hub.take(&inbox).0.is_empty());
     }
 
     #[test]

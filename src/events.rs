@@ -370,9 +370,8 @@ async fn observe<O, F, Read>(
         if let Some((session, _)) = &selected_named {
             last_named = *session;
         }
-        if named || owner_changed || reset {
-            hub.publish_named(selected_named, &result, owner_changed || reset);
-        }
+        let named = (named || owner_changed || reset)
+            .then(|| crate::hub::NamedEvent::from_reply(selected_named, &result));
 
         if let Some(demand) = &selected {
             if owner_changed || reset {
@@ -447,6 +446,7 @@ async fn observe<O, F, Read>(
                 output: result.output.unwrap_or_default(),
                 summaries,
                 history_changes,
+                named,
             },
         );
         if status_demand {

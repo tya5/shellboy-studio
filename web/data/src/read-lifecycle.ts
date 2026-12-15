@@ -13,7 +13,7 @@ export interface Accepted<C> extends Cut<C> {
   readonly keyed: ReadonlyMap<string, DisplayLease>;
 }
 export type ReadResult<C> =
-  | { kind: "accepted"; value: C; depth: number; complete: boolean; cursor?: string; leases: readonly DisplayLease[]; replace: Replacement; edits?: ReadonlyMap<string, DisplayLease | undefined>; commit?(): void; afterPublish?(): void; afterNotify?(): void; discard?(): void }
+  | { kind: "accepted"; value: C; depth: number; complete: boolean; cursor?: string; leases: readonly DisplayLease[]; replace: Replacement; replaceKeyed?: boolean; edits?: ReadonlyMap<string, DisplayLease | undefined>; commit?(): void; afterPublish?(): void; afterNotify?(): void; discard?(): void }
   | { kind: "failed"; error: OpError }
   | { kind: "replan" }
   | { kind: "cancelled" };
@@ -37,7 +37,8 @@ export interface Lifecycle<C> {
   readonly invalidated?: boolean;
 }
 type CutEdit<C> = { revise: (value: C) => C; edits?: ReadonlyMap<string, DisplayLease | undefined>; incomplete?: boolean };
-type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease> };
+type ImageEdit<C> = { value: C; edits?: ReadonlyMap<string, DisplayLease | undefined> };
+type NamedOffer<C> = { type: "offer-named-unit"; prepare: (cut: Accepted<C>) => ImageEdit<C> | undefined };
 type ImageOffer<C> = { type: "offer-summary-image"; prepare: (value: C) => ImageEdit<C> | undefined };
 type Event<C> =
   | { type: "demand"; request: Request<C>; replace?: boolean; newScope?: boolean; available?: boolean; warm?: boolean }
@@ -49,7 +50,7 @@ type Event<C> =
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
   | ({ type: "revise" } & CutEdit<C>)
-  | { type: "named-unit"; revise: (cut: Accepted<C>) => C }
+  | ({ type: "named-unit" } & ImageEdit<C>)
   | ({ type: "summary-image" } & ImageEdit<C>)
   | { type: "qualification-failed"; error: OpError };
 type Effect<C> =
@@ -130,7 +131,8 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       update({ current: undefined, queued: undefined });
       if (result.kind === "accepted") {
         const { leases, released } = transfer(next.cut?.leases ?? [], result.leases, result.replace);
-        const keyed = editLeases(next.cut?.keyed ?? new Map(), result.edits ?? new Map());
+        const keyed = editLeases(result.replaceKeyed ? new Map() : next.cut?.keyed ?? new Map(), result.edits ?? new Map());
+        if (result.replaceKeyed && next.cut) keyed.released.push(...next.cut.keyed.values());
         update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, keyed: keyed.leases } });
         effects.push({ type: "commit", result }, { type: "close", leases: [...released, ...keyed.released] });
       } else if (result.kind === "failed") {
@@ -173,15 +175,17 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       if (next.mode.attachment === "cooled" && next.cut?.token === event.token) drop();
       break;
     case "named-unit": {
-      if (!canStart(next.mode) || !next.cut || (next.current && next.current.work.request.intent !== "more")) break;
+      if (!canStart(next.mode) || !next.cut) break;
       const cut = next.cut;
-      const value = event.revise(cut);
-      const { retired } = retireRequest(next.current);
-      if (retired) {
-        effects.push({ type: "cancel", demand: retired });
-        finish(retired.work.request);
+      if (next.current?.work.request.intent === "more") {
+        const { retired } = retireRequest(next.current);
+        if (retired) { effects.push({ type: "cancel", demand: retired }); finish(retired.work.request); }
+        update({ current: undefined });
       }
-      update({ current: undefined, cut: value === cut.value ? cut : { ...cut, value } });
+      const keyed = editLeases(cut.keyed, event.edits ?? new Map());
+      update({ cut: { ...cut, value: event.value, keyed: keyed.leases } });
+      effects.push({ type: "close", leases: keyed.released });
+      edited = true;
       break;
     }
     case "revise":
@@ -234,16 +238,20 @@ export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolea
 export class ReadLifecycle<C> {
   state = initialLifecycle<C>();
   private processing = false;
-  private readonly events: (Event<C> | ImageOffer<C>)[] = [];
+  private readonly events: (Event<C> | ImageOffer<C> | NamedOffer<C>)[] = [];
   constructor(private readonly publish: (state: Lifecycle<C>, accepted?: C) => void) {}
 
   summaryImage(prepare: ImageOffer<C>["prepare"]): boolean {
     return !this.processing && this.enqueue({ type: "offer-summary-image", prepare }) === true;
   }
 
+  offerNamedUnit(prepare: NamedOffer<C>["prepare"]): boolean {
+    return !this.processing && this.enqueue({ type: "offer-named-unit", prepare }) === true;
+  }
+
   dispatch(event: Event<C>): void { this.enqueue(event); }
 
-  private enqueue(event: Event<C> | ImageOffer<C>): boolean | undefined {
+  private enqueue(event: Event<C> | ImageOffer<C> | NamedOffer<C>): boolean | undefined {
     this.events.push(event);
     if (this.processing) return;
     this.processing = true;
@@ -258,6 +266,11 @@ export class ReadLifecycle<C> {
           const edit = cut && offered.prepare(cut.value);
           if (!edit) { outcome ??= false; continue; }
           event = { type: "summary-image", ...edit };
+        } else if (offered.type === "offer-named-unit") {
+          const cut = canStart(this.state.mode) && this.state.cut;
+          const edit = cut && offered.prepare(cut);
+          if (!edit) { outcome ??= false; continue; }
+          event = { type: "named-unit", ...edit };
         } else event = offered;
         const { next, effects, publish, edited } = transition(this.state, event);
         outcome ??= edited;
