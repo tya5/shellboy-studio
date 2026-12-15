@@ -58,7 +58,8 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
     row.querySelector("button")?.focus({ preventScroll: true });
     destination.consume();
   }, [destination]);
-  const enabled = !readOnly && action?.isCurrent() === true && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
+  const canOpenEditor = !readOnly && model.data.capabilities.value.includes("thread.settings") && model.data.owner.value.state === "connected";
+  const enabled = canOpenEditor && action?.isCurrent() === true;
   const [title, cwd, connection, chosenModel, effort, maxTokens, compactAt, compactPercent, maxChars, spill] = rows(details, saved);
   const options = { model, details, saved, action, enabled, highlight };
   const directory = useThreadSetting({ ...options, row: cwd, cwdSupported });
@@ -70,7 +71,8 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
   const routed = (row: Row & { field: RoutedThreadSetting }): PropertyRowSpec => ({
     family: "property", id: row.field, label: t(row.label), settingId: settingId(row.field), highlighted: highlight === row.field,
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
-    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (action?.isCurrent()) onChangeOwner?.(row.field); } },
+    editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !canOpenEditor || !onChangeOwner || (row.field === "title" && !enabled),
+      open: () => { if (canOpenEditor && (row.field !== "title" || action?.isCurrent())) onChangeOwner?.(row.field); } },
   });
   const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",

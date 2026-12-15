@@ -3,6 +3,7 @@ import '@preact/signals';
 import { signal } from '@preact/signals-core';
 import { act } from 'preact/test-utils';
 import { render } from '../../../test/mounted-render';
+import { domPublication } from '../../../test-support/dom-publication';
 import { expect,it } from 'vitest';
 import { fixtureModel, settle } from '../../../ui-core/test/fixture';
 import { loadPrefs } from '../../../ui-core/src/prefs';
@@ -75,5 +76,45 @@ it('routes readback to the existing editor and sends an explicit title reset onl
   expect(rename()).toBeNull();
   expect(row('title').textContent).toContain(accepted.title);
   expect(row('title').textContent).not.toContain('Saved title');
+ } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
+});
+
+it.each(['composer', 'panel'] as const)('browses models from the %s while settings refresh; only a fresh submit writes', async entry => {
+ let holdDetails = false;
+ const r = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['config.edit', 'thread.settings'],
+  ownerResponds: call => !holdDetails || call.command !== 'thread.get',
+  configure(db) {
+   Object.assign(db.details.lead!, { connection: 'proxy', model: 'mock-large' });
+   const answer = db.answer.bind(db);
+   db.answer = call => call.command === 'config.get' ? { ok: true, result: {
+    loaded: { values: { connections: { proxy: { kind: 'http', definition_id: 'proxy-definition' } } } },
+   } } : answer(call);
+  },
+ });
+ const host = document.body.appendChild(document.createElement('div'));
+ const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
+ const chip = () => host.querySelector<HTMLButtonElement>('.composer-root .model-picker-anchor > button')!;
+ const choice = () => [...host.querySelectorAll<HTMLButtonElement>('.model-picker-list button')].find(button => button.textContent === 'proxy / mock-small');
+ const trigger = () => entry === 'composer' ? chip() : host.querySelector<HTMLButtonElement>('[data-setting-id="thread.model"] button')!;
+ try {
+  await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); await settle(r.t,r.db); });
+  expect(chip().textContent).toContain('mock-large');
+  expect(trigger()).not.toBeNull();
+  holdDetails = true;
+  const refresh = r.t.request('thread.get', () => true);
+  await act(async () => { r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false }); });
+  const pending = await refresh;
+  const listed = domPublication(host, () => choice() !== undefined);
+  await act(async () => { trigger().click(); });
+  await listed.promise;
+  await act(async () => { choice()!.click(); });
+  expect(r.t.calls('thread.set')).toHaveLength(0);
+  expect(chip().textContent).toContain('mock-large');
+  expect(trigger()).not.toBeNull();
+  holdDetails = false;
+  await act(async () => { r.t.ok(pending.id, r.db.details.lead!); await settle(r.t,r.db); });
+  expect(r.t.calls('thread.set')).toHaveLength(0);
+  await act(async () => { choice()!.click(); });
+  expect(r.t.calls('thread.set').map(call => call.args)).toEqual([{ thread_id:'lead', connection:'proxy', model:'mock-small' }]);
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });
