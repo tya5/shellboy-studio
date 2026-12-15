@@ -2717,24 +2717,22 @@ async fn branches_fork_rewind_and_unarchive_against_a_real_owner() {
     assert_eq!(head["items"][0]["node_id"], point.as_str(), "{head}");
     let ordinal = head["items"][0]["selection"]["ordinal"].as_u64().unwrap();
     let revision = head["revision"].as_u64().unwrap();
-    let spans = json!([{"first_ordinal":ordinal,"last_ordinal":ordinal}]);
+    let range = json!({"first_ordinal":ordinal,"last_ordinal":ordinal});
     let marked = c
         .ok(
             "thread.branches",
-            json!({"thread_id":fork,"revision":revision,"spans":spans}),
+            json!({"thread_id":fork,"revision":revision,"range":range}),
         )
         .await;
     assert_eq!(
         marked,
-        json!({"thread_id":fork,"revision":revision,"status":"current","spans":[{
-            "first_ordinal":ordinal,"last_ordinal":ordinal,
-            "marks":[{"node_id":point,"role":"fork","alternatives_count":1}]
-        }]})
+        json!({"thread_id":fork,"revision":revision,"status":"current",
+            "marks":[{"ordinal":ordinal,"node_id":point,"role":"fork","alternatives_count":1}]})
     );
     let stale = c
         .ok(
             "thread.branches",
-            json!({"thread_id":fork,"revision":revision+1,"spans":spans}),
+            json!({"thread_id":fork,"revision":revision+1,"range":range}),
         )
         .await;
     assert_eq!(

@@ -84,8 +84,8 @@ it("loads and refreshes the family only on the Branches route", async () => {
     const answer = db.answer.bind(db);
     db.answer = call => {
       if (call.command !== "thread.branches") return answer(call);
-      const request = call.args as { revision: number; spans?: { first_ordinal: number; last_ordinal: number }[] };
-      if (request.spans) return { ok: true, result: { thread_id: "lead", revision: request.revision, status: "current", spans: request.spans.map(span => ({ ...span, marks: [] })) } };
+      const request = call.args as { revision: number; range?: { first_ordinal: number; last_ordinal: number } };
+      if (request.range) return { ok: true, result: { thread_id: "lead", revision: request.revision, status: "current", marks: [] } };
       if (fail) return { ok: false, code: "invalid_state", message: "Family unavailable" };
       return { ok: true, result: {
       thread_id: "lead", root_thread_id: "lead", family_threads: 2,
@@ -96,7 +96,7 @@ it("loads and refreshes the family only on the Branches route", async () => {
     } }; };
   } });
   t.onCall = call => {
-    if (call.command === "thread.branches" && !(call.args as { spans?: unknown[] }).spans && !inBranches) {
+    if (call.command === "thread.branches" && !(call.args as { range?: unknown }).range && !inBranches) {
       forbidden.push(call.args);
       throw new Error("Conversation must not request a family page");
     }

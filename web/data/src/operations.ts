@@ -1108,31 +1108,26 @@ export class Operations {
       return decoded;
     }), read, context);
   }
-  /** Read marks for one revision-qualified viewport, in request span order. */
-  historySpanMarks(context: ThreadContext, revision: number, spans: readonly { firstOrdinal: number; lastOrdinal: number }[], read?: ReadOptions): Promise<ThreadReadOutcome<readonly (readonly { nodeId: string; branches: number }[])[] | null>> {
-    const requested = spans.map(({ firstOrdinal, lastOrdinal }) => ({ first_ordinal: firstOrdinal, last_ordinal: lastOrdinal }));
-    return this.read("thread.branches", { thread_id: context.threadId, revision, spans: requested }, outcomeDecoder(raw => {
+  /** Read exact path marks for one revision-qualified viewport range. */
+  historyRangeMarks(context: ThreadContext, revision: number, first: number, last: number, read?: ReadOptions): Promise<ThreadReadOutcome<readonly { ordinal: number; nodeId: string; branches: number }[] | null>> {
+    return this.read("thread.branches", { thread_id: context.threadId, revision, range: { first_ordinal: first, last_ordinal: last } }, outcomeDecoder(raw => {
       const invalid = { ok: false as const, reason: "invalid viewport branch mark reply" };
       if (!isObject(raw) || raw.thread_id !== context.threadId || !Number.isSafeInteger(raw.revision) || (raw.revision as number) < 0) return invalid;
-      if (raw.status === "stale") return raw.revision !== revision && !Object.hasOwn(raw, "spans") ? { ok: true, value: null } : invalid;
-      if (raw.status !== "current" || raw.revision !== revision || !Array.isArray(raw.spans) || raw.spans.length !== requested.length) return invalid;
-      const result: { nodeId: string; branches: number }[][] = [];
-      for (const [index, span] of raw.spans.entries()) {
-        const expected = requested[index]!;
-        if (!isObject(span) || span.first_ordinal !== expected.first_ordinal || span.last_ordinal !== expected.last_ordinal || !Array.isArray(span.marks)
-          || span.marks.length > expected.last_ordinal - expected.first_ordinal + 1) return invalid;
-        const seen = new Set<string>();
-        const marks: { nodeId: string; branches: number }[] = [];
-        for (const mark of span.marks) {
-          if (!isObject(mark) || typeof mark.node_id !== "string" || !mark.node_id || seen.has(mark.node_id)
-            || (mark.role !== "fork" && mark.role !== "child") || typeof mark.alternatives_count !== "number"
-            || !Number.isSafeInteger(mark.alternatives_count) || mark.alternatives_count < 1 || mark.alternatives_count > 0xffff_ffff) return invalid;
-          seen.add(mark.node_id);
-          marks.push({ nodeId: mark.node_id, branches: mark.alternatives_count });
-        }
-        result.push(marks);
+      if (raw.status === "stale") return raw.revision !== revision && !Object.hasOwn(raw, "marks") ? { ok: true, value: null } : invalid;
+      if (raw.status !== "current" || raw.revision !== revision || !Array.isArray(raw.marks)) return invalid;
+      const marks: { ordinal: number; nodeId: string; branches: number }[] = [];
+      const seen = new Set<string>();
+      let previous = first - 1;
+      for (const mark of raw.marks) {
+        if (!isObject(mark) || typeof mark.ordinal !== "number" || !Number.isSafeInteger(mark.ordinal) || mark.ordinal <= previous || mark.ordinal > last
+          || typeof mark.node_id !== "string" || !mark.node_id || seen.has(mark.node_id) || (mark.role !== "fork" && mark.role !== "child")
+          || typeof mark.alternatives_count !== "number" || !Number.isSafeInteger(mark.alternatives_count)
+          || mark.alternatives_count < 1 || mark.alternatives_count > 0xffff_ffff) return invalid;
+        previous = mark.ordinal;
+        seen.add(mark.node_id);
+        marks.push({ ordinal: mark.ordinal, nodeId: mark.node_id, branches: mark.alternatives_count });
       }
-      return { ok: true, value: result };
+      return { ok: true, value: marks };
     }), read, context);
   }
   /** `dry_run`: runs in a rolled-back savepoint and writes nothing, so it carries no operation id. */

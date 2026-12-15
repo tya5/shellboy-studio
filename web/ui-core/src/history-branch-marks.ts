@@ -46,24 +46,14 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     if (!key || !request || !thread) { published.value = undefined; return; }
     const [, epoch, , { revision, first, last, owners }] = JSON.parse(request) as [string, number, number, HistoryViewportRange];
     const identity = JSON.stringify([key, epoch, revision, first, last, owners]);
-    const cut = reader.peek()?.acceptedView.peek();
     if (published.peek()?.scope !== identity) published.value = undefined;
     const cancel = new Cancel();
     untracked(async () => {
-      // Local staging only: the exact #697 codec replaces this #691 read and ordinal join before publication.
-      const out = await ops.historySpanMarks(thread.context, revision, [{ firstOrdinal: first, lastOrdinal: last }], { cancel });
+      const out = await ops.historyRangeMarks(thread.context, revision, first, last, { cancel });
       if (cancel.cancelled || demand.peek() !== request || !out.ok) return;
-      const facts = new Map(out.value?.[0]?.map(fact => [fact.nodeId, fact]));
-      const ordered = [];
-      if (facts.size) for (const row of cut?.rows ?? []) {
-        const fact = row.node_id ? facts.get(row.node_id) : undefined;
-        const ordinal = row.selection?.ordinal;
-        if (fact && ordinal !== undefined) ordered.push({ ...fact, ordinal });
-      }
-      ordered.sort((a, b) => a.ordinal - b.ordinal);
       const marks = new Map<string, RowMark>();
       let owner = -1;
-      for (const fact of ordered) {
+      for (const fact of out.value ?? []) {
         while (owners[owner + 1] && owners[owner + 1]!.ordinal <= fact.ordinal) owner++;
         if (owner === -1) continue;
         const { rowKey } = owners[owner]!;

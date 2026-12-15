@@ -23,7 +23,7 @@ function recordFixture(call: CallFrame | undefined, result: unknown): unknown {
     case "artifact.list": return fill(raw, scope, 32);
     case "artifact.get": return raw.versions && typeof raw.versions === "object"
       ? { ...raw, versions: fill(raw.versions as Record<string, unknown>, { artifact_id: args.artifact_id }, 32) } : raw;
-    case "thread.branches": return args.spans === undefined ? fill(raw, scope, 200) : raw;
+    case "thread.branches": return args.range === undefined ? fill(raw, scope, 200) : raw;
     case "compact.list": return fill({ period: {}, ...raw }, scope, 50);
     default: return raw;
   }
