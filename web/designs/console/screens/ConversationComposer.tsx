@@ -89,7 +89,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
           const readiness = admission(text);
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
         }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
-          <Button icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
+          <Button tooltipSlot icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
             disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""}
             onKeyDown={event => { if (isMenuOpenKey(event.key)) { event.preventDefault(); toggleSources("keyboard"); } }} onClick={() => toggleSources("pointer")}><Icon role="composer.addAttachment" /></Button>
           <Menu open={!!sources} anchor={picker.current} id={menuId} labelledBy={`${menuId}-trigger`} openMethod={sources ?? "pointer"} onClose={() => setSources(undefined)} entries={[
@@ -146,7 +146,7 @@ export function UnconfirmedSendNotice({ model }: { model: AppModel }) {
     : model.canResend(pending) ? () => model.resend(pending) : undefined;
   return <Notice tone="wait" actions={<>
       {receipt && <Button variant="warn" onClick={() => void receipt()}>{t("composer.checkReceipt")}</Button>}
-      {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
+      {(!receipt || retry) && <Button variant={receipt ? "outline" : "warn"} disabled={!retry} reasonSlot disabledReason={t("composer.retryUnavailable")} onClick={() => void retry?.()}>{t("composer.retry")}</Button>}
       <Button variant="outline" onClick={() => model.discardUnconfirmed()}>{t("composer.discard")}</Button>
     </>}>
       {t("composer.unconfirmed")}

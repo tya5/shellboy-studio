@@ -25,7 +25,7 @@ export function ThreadMovePicker({ model, actions: org, opener, fallback }: { mo
       <p class="muted caption">{t("org.previewNote")}</p>
       {move.kind === "refused" ? <Notice tone="bad">{t("org.moveRefused", { message: move.message })}</Notice> : null}
     </>,
-    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" disabled={move.kind === "moving"} disabledReason={t("activity.actionPending")} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
+    actions: move.kind === "moved" || move.kind === "refused" ? undefined : <Button variant="primary" disabled={move.kind === "moving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void org.confirmMove(move)}>{t("org.confirmMove")}</Button>,
   };
   return <Picker title={t("org.moveTitle", { title })} cancelLabel={t(move.kind === "moved" ? "common.close" : "thread.deleteCancel")}
     chooseLabel={t("picker.choose")} chooseDisabled={choice === undefined || selected === undefined || (move.kind === "picking" && choice !== "" && choice === move.parentId)}

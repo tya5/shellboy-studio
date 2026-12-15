@@ -119,8 +119,8 @@ function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallbac
       <Field autoFocus ariaLabel={editorLabel} value={value} disabled={busy} onInput={event => { if (edit) setDraft({ ...edit, value: event.currentTarget.value }); }} />
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <div class="band end">
-        <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>
-        <Button type="submit" variant="primary" disabled={busy || !value.trim()} disabledReason={t(busy ? "activity.actionPending" : "header.titleRequired")}>{t("model.save")}</Button>
+        <Button variant="ghost" disabled={busy} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void submit(true)}>{t("header.resetTitle")}</Button>
+        <Button type="submit" variant="primary" disabled={busy || !value.trim()} reasonSlot disabledReason={t(busy ? "activity.actionPending" : "header.titleRequired")}>{t("model.save")}</Button>
       </div>
     </form>}
   </WorkSheet> : null;

@@ -30,7 +30,7 @@ function Alerts({ model, tab }: { model: AppModel; tab: OpenApp }) {
           title={t("apps.errors", { n: count })}
           actions={
             <>
-              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} disabledReason={t("activity.actionPending")} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
+              {tab.thread && tab.threadState !== "missing" ? <Button variant="ghost" disabled={tab.send.kind === "sending"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void apps.sendErrors(tab.name, tab.query)}>{t("apps.sendErrors")}</Button> : null}
               <IconButton glyph="settings.close" label={t("apps.dismiss")} onClick={() => apps.dismissErrors(tab.name, tab.query)} />
             </>
           }
@@ -105,7 +105,7 @@ function AppList({ context, onCard }: { context: DesignContext; onCard(name: str
           ))}
         </div>
       ) : null}
-      {list.next !== undefined ? <Button variant="list-action" disabled={!list.canShowMore} disabledReason={t("common.loadingRows")} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
+      {list.next !== undefined ? <Button variant="list-action" disabled={!list.canShowMore} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void apps.more()}>{t("apps.more")}</Button> : null}
     </div>
   );
 }

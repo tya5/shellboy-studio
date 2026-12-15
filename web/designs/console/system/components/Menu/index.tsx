@@ -78,7 +78,7 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
             else close();
           }
         };
-        return <Button key={entry.key} variant="ghost" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} disabled={entry.disabled} disabledReason={entry.disabledReason ?? ""} onClick={select}>{content}</Button>;
+        return <Button key={entry.key} variant="ghost" role={role} aria-checked={entry.checked} tabIndex={-1} label={entry.label} class={className} disabled={entry.disabled} reasonSlot disabledReason={entry.disabledReason ?? ""} onClick={select}>{content}</Button>;
       })}
     </div>
   </Popover>;

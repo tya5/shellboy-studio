@@ -139,7 +139,7 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
           {visible.filter(p => p.recipient === "human").map(renderRow)}
           {pending.loading && !pending.loaded && !pending.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
 
-          {pending.hasMore ? <Button variant="ghost" disabled={pending.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</Button> : null}
+          {pending.hasMore ? <Button variant="ghost" disabled={pending.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreHuman" })}>{t("inbox.more")}</Button> : null}
         </div> : null}
         {pending.error ? <p role="alert">{t(pending.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")} {!pending.loaded ? errorMessage(pending.error) : null}</p> : null}
         {!showEmpty ? groups.map(({ row, state, items }) => <div class="stack" key={row.name} role="region" aria-label={row.name}>
@@ -147,9 +147,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
           {items.map(renderRow)}
           {!state?.loaded && state?.loading && !state.error ? <p class="muted caption" role="status">{t("inbox.loadingQuestions")}</p> : null}
           {state?.error ? <p role="alert">{t(state.loaded ? "inbox.refreshFailed" : "inbox.questionsFailed")}</p> : null}
-          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
+          {state?.cursor !== undefined ? <Button variant="ghost" disabled={state.loadingMore} reasonSlot disabledReason={t("inbox.loadingQuestions")} onClick={() => onIntent({ type: "moreGroup", name: row.name })}>{t("inbox.more")}</Button> : null}
         </div>) : null}
-        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
+        {directory.cursor !== undefined ? <Button variant="ghost" disabled={directory.loadingMore} reasonSlot disabledReason={t("inbox.loadingRecipients")} onClick={() => onIntent({ type: "moreRecipients" })}>{t("inbox.moreRecipients")}</Button> : null}
         {enrolledAnswers && <EnrolledInbox answers={enrolledAnswers} lang={locale ?? "en"} t={t} />}
       </div>
       <div class="qdetail">
@@ -157,8 +157,8 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
           loading: "common.loading", failed: "inbox.questionsFailed", partial: "panel.partial", unavailable: "panel.requestUnavailable",
         } as const)[local.targetStatus])}</p> : null}
         {held.map(item => <Notice key={`held-${item.id}`} tone="wait" actions={<>
-          {item.choice && view.canRecover ? <Button variant="warn" disabled={busy} disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "recover", id: item.id, withdraw: item.action === "withdraw" })}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
-          {item.discardable && view.canDiscard ? <Button variant="ghost" disabled={busy} disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "discard", id: item.id })}>{t("composer.discard")}</Button> : null}
+          {item.choice && view.canRecover ? <Button variant="warn" disabled={busy} reasonSlot disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "recover", id: item.id, withdraw: item.action === "withdraw" })}>{item.choice === "check" ? t("composer.checkReceipt") : t("branches.tryAgain")}</Button> : null}
+          {item.discardable && view.canDiscard ? <Button variant="ghost" disabled={busy} reasonSlot disabledReason={t("inbox.recovering")} onClick={() => onIntent({ type: "discard", id: item.id })}>{t("composer.discard")}</Button> : null}
         </>}>
           <div>{item.question}</div>
           <div>{item.action === "withdraw" ? t("work.cancel") : item.action === "decline" ? t("inbox.decline") : t("inbox.answer")}</div>
@@ -178,9 +178,9 @@ export function InboxView({ view, onIntent, enrolledAnswers, locale }: { view: I
             answerLabel={t("inbox.answer")}
             submitLabel={t("inbox.answerResume")}
             error={failure?.id === current.id ? failure.message : undefined}
-            busy={busy} disabledReason={busy ? t("activity.actionPending") : undefined} emptyReason={t("inbox.answerEmpty")}
+            busy={busy} disabledReason={busy ? t("activity.actionPending") : undefined} reasonSlot emptyReason={t("inbox.answerEmpty")}
             onAnswer={(text) => onIntent({ type: "answer", id: current.id, input: text })}
-            extra={!readOnly && view.canCancel ? <Button variant="ghost" disabled={busy} disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
+            extra={!readOnly && view.canCancel ? <Button variant="ghost" disabled={busy} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "cancel", id: current.id })}>{t("work.cancel")}</Button> : undefined}
           />
         ) : null}
       </div>

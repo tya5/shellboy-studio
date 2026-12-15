@@ -64,9 +64,9 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
     const reason = reasonFor(row);
     return <>
       {kind === "service"
-        ? <Button variant="ghost" disabled={!!reason} disabledReason={reason ? t(reason) : ""} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
+        ? <Button variant="ghost" disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} aria-label={t(row.enabled ? "service.stopNamed" : "service.startNamed", { name: nameOf(row) })} onClick={() => void actOnRow(row, row.enabled ? "stop" : "start")}>{t(row.enabled ? "service.stop" : "service.start")}</Button>
         : <Switch label={t("schedule.enabledNamed", { name: nameOf(row) })} stateLabel={t(row.enabled ? "schedule.on" : "schedule.off")} checked={row.enabled} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onChange={checked => void actOnRow(row, checked ? "enable" : "disable")} />}
-      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
+      {kind === "schedule" ? <Button variant="ghost" label={t("schedule.removeNamed", { name: nameOf(row) })} disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} onClick={event => confirmRemoval(row, event.currentTarget)}><Icon role="action.delete" size="small" /><span data-icon-label="">{t("schedule.remove")}</span></Button> : null}
     </>;
   };
   const rowActions = (row: ShellDefinition) => {
@@ -81,7 +81,7 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
   const reason = confirm ? reasonFor(confirm.id, confirm.threadId) : undefined;
   const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={() => confirm.opener?.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
     <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!!reason} disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
+    <Button variant="warn" disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
   </WorkSheet> : null;
   const section = open && listEnabled ? (() => {
     const rows = [...resource?.value?.values() ?? []].map((row): ListRowSpec => {

@@ -26,7 +26,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   const unavailable = list?.error || (data && data.availability.value === "ownerDown");
   const selected = owners.selected.value === owner ? owners.thread.value : undefined;
   return <div class="side-list" data-remote-list="">
-    <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
+    <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
       <Section t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: !list?.loaded && (!list || list.loading) ? "loading" : list?.emptyAllowed ? "empty" : "ready",

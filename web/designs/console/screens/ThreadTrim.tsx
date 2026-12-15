@@ -82,7 +82,7 @@ export function ThreadTrimSheet({ t, locale, state, ask, exportView, confirmatio
       </> : null}
       <WorkSheetRetiringRegion visible={state.kind === "ready"}>
         <Button variant="ghost" disabled={!exportAvailable || exportResult === "pending"}
-          disabledReason={t(!exportAvailable ? "thread.trimExportUnavailable" : "activity.actionPending")}
+          reasonSlot disabledReason={t(!exportAvailable ? "thread.trimExportUnavailable" : "activity.actionPending")}
           onClick={onExport}>{t("thread.trimExport")}</Button>
         <p>{t("thread.trimExport.contents")}</p>
       </WorkSheetRetiringRegion>
@@ -149,7 +149,7 @@ export function TrimExtractionDisclosure({ t, open, setOpen, rows, qualified, on
         return <option key={identity} value={identity} disabled={!writableGuideDestination(qualified, identity)}>{row.name}: {row.path}</option>;
       })}
     </select></label>
-    <Button disabled={!source} disabledReason={t("thread.trimChooseSource")} onClick={() => {
+    <Button disabled={!source} reasonSlot disabledReason={t("thread.trimChooseSource")} onClick={() => {
       if (source) onAsk(source, key);
     }}>{t("thread.trimAsk")}</Button>
     <Button variant="ghost" onClick={event => {

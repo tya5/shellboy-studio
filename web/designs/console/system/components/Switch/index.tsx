@@ -5,7 +5,7 @@ export function Switch({ label, stateLabel, checked, disabled, disabledReason, d
   onChange: (checked: boolean) => void;
 }) {
   return <Button type="button" class="setting-switch" role="switch" aria-label={label} aria-checked={checked}
-    aria-describedby={describedBy} disabled={disabled} disabledReason={disabledReason ?? ""} onClick={() => onChange(!checked)}>
+    aria-describedby={describedBy} disabled={disabled} reasonSlot disabledReason={disabledReason ?? ""} onClick={() => onChange(!checked)}>
     <span class="setting-switch-track" aria-hidden="true" />
     {!hideStateLabel && <span aria-hidden="true">{stateLabel}</span>}
   </Button>;

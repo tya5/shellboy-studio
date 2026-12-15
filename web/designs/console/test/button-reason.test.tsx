@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
-import { IconButton } from "../system/components/Button";
+import { Button, IconButton } from "../system/components/Button";
 
 it("keeps the same icon trigger and gates activation while its reason is present", () => {
   const host = document.body.appendChild(document.createElement("div"));
@@ -32,5 +32,24 @@ it("keeps the same icon trigger and gates activation while its reason is present
     expect(trigger.hasAttribute("aria-describedby")).toBe(false);
     act(() => trigger.click());
     expect(activate).toHaveBeenCalledTimes(2);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("wraps text for a visible blocked reason or an explicit slot, not for an enabled reason prop", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const draw = (disabled: boolean, reasonSlot = false) => act(() => render(
+    <Button disabled={disabled} reasonSlot={reasonSlot} disabledReason="Waiting for the owner">Refresh</Button>, host,
+  ));
+  try {
+    draw(false);
+    expect(host.querySelector(".btn-with-reason")).toBeNull();
+    expect(host.textContent).toBe("Refresh");
+    draw(true);
+    const action = host.querySelector(".btn-with-reason > button")!;
+    expect(action.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(action.getAttribute("aria-describedby")!)?.textContent).toBe("Waiting for the owner");
+    draw(false, true);
+    expect(host.querySelector(".btn-with-reason > button")?.hasAttribute("aria-describedby")).toBe(false);
+    expect(host.textContent).toBe("Refresh");
   } finally { act(() => render(null, host)); host.remove(); }
 });

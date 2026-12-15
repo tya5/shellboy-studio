@@ -103,7 +103,7 @@ export function BranchLanes({ label, columns, rows, selected, onSelect, actions,
           {row.leaving && row.leavingNote ? <span class="lanes-leaves caption">{row.leavingNote}</span> : null}
           {row.run
             ? row.run.onOpen
-              ? <Button variant="list-action" class="lanes-run" aria-busy={row.run.busy || undefined} aria-label={row.run.label} disabled={row.run.busy || row.run.disabled} disabledReason={row.run.disabledReason} onClick={row.run.onOpen}><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</Button>
+              ? <Button variant="list-action" class="lanes-run" aria-busy={row.run.busy || undefined} aria-label={row.run.label} disabled={row.run.busy || row.run.disabled} reasonSlot disabledReason={row.run.disabledReason} onClick={row.run.onOpen}><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</Button>
               : <span class="lanes-run"><span class="lanes-run-text">{row.run.text}</span>{row.run.action ? <span class="lanes-run-action">{row.run.action}</span> : null}</span>
             : <button type="button" class="lanes-point" aria-expanded={isSelected} onClick={() => onSelect(row.key)}>
               <span class="lanes-text">{row.pending ? <span class="lanes-pending" aria-hidden="true" /> : <>{row.who ? <b class="lanes-who">{row.who}</b> : null}{row.who ? " " : null}{row.text}</>}</span>
