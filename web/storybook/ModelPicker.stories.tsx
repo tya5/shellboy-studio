@@ -1,0 +1,41 @@
+import type { Meta, StoryObj } from '@storybook/preact-vite';
+import { useState } from 'preact/hooks';
+import { ModelPickerView } from '../designs/console/system/components/ModelPicker';
+import { ConnectionModelList, ModelChooser } from '../designs/console/system/components/ModelPicker/ConnectionModelList';
+import { translator } from '../ui-core/src/i18n';
+
+const meta = { title: 'Console/ModelPicker' } satisfies Meta;
+export default meta;
+type Story = StoryObj;
+const t = translator('en');
+const models = [{ connection: 'Local', model: 'Small' }, { connection: 'Local', model: 'A longer model identifier for workspace reasoning' }, { connection: 'Agent', model: 'Thread specialist' }] as const;
+const kinds = new Map([['Local', 'http'], ['Agent', 'agent']] as const);
+const noop = () => {};
+
+function ComposerPicker({ state }: { state: 'ready' | 'closed' | 'loading' | 'empty' | 'refused' | 'blocked' | 'unavailable' }) {
+  const [open, setOpen] = useState(state !== 'closed');
+  const [choice, select] = useState<(typeof models)[number] | { connection: string; model: string }>(models[0]);
+  const [effort, setEffort] = useState('medium');
+  return <ModelPickerView t={t} picker={{ open, qualified: true, configStatus: state === 'unavailable' ? 'unavailable' : 'ready', kinds,
+    choices: state === 'loading' || state === 'empty' ? [] : [...models], loading: state === 'loading', catalogErrors: [],
+    error: state === 'refused' ? { kind: 'owner', message: 'The owner refused the requested model.' } : undefined }}
+    details={{ ...choice, effort }} disabled={state === 'blocked'} disabledReason="Thread settings are not ready."
+    onToggle={() => setOpen(!open)} onClose={() => setOpen(false)} onSelect={select}
+    onCommitId={(model, connection) => select({ model, connection: connection ?? choice.connection })} onEffort={setEffort} onThreadSettings={noop} />;
+}
+function SettingsPicker() {
+  const [open, setOpen] = useState(true);
+  const [choice, select] = useState<{ connection: string; model: string }>(models[0]);
+  return <ModelChooser label="Change default model" trigger={`${choice.connection} / ${choice.model}`} open={open} onToggle={() => setOpen(!open)} onClose={() => setOpen(false)}>
+    <ConnectionModelList choices={models} selected={choice} searchLabel="Search models" emptyLabel="No matching models" onSelect={select} />
+  </ModelChooser>;
+}
+
+export const ComposerListed: Story = { render: () => <ComposerPicker state="ready" /> };
+export const SettingsListed: Story = { render: () => <SettingsPicker /> };
+export const Closed: Story = { render: () => <ComposerPicker state="closed" /> };
+export const Loading: Story = { render: () => <ComposerPicker state="loading" /> };
+export const Empty: Story = { render: () => <ComposerPicker state="empty" /> };
+export const Refused: Story = { render: () => <ComposerPicker state="refused" /> };
+export const Blocked: Story = { render: () => <ComposerPicker state="blocked" /> };
+export const CatalogueUnavailable: Story = { render: () => <ComposerPicker state="unavailable" /> };

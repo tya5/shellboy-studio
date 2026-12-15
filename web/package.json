@@ -9,7 +9,11 @@
     "tokens": "node designs/console/system/gen-tokens.mjs",
     "build": "vite build",
     "dev": "vite",
-    "check:badge-layout": "node test-support/stable-badges.mjs"
+    "check:badge-layout": "node test-support/stable-badges.mjs",
+    "storybook": "storybook dev -h 127.0.0.1 --no-open --disable-telemetry",
+    "storybook:build": "storybook build --disable-telemetry",
+    "storybook:types": "tsc --noEmit -p tsconfig.storybook.json",
+    "storybook:compare": "node storybook/compare.mjs"
   },
   "dependencies": {
     "@preact/signals": "2.11.3",
@@ -20,7 +24,11 @@
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
+    "@storybook/preact-vite": "11.0.6",
     "happy-dom": "21.0.4",
+    "playwright": "1.66.0",
+    "pngjs": "7.0.0",
+    "storybook": "11.0.6",
     "typescript": "6.0.3",
     "vite": "8.3.5",
     "vitest": "5.0.4",
