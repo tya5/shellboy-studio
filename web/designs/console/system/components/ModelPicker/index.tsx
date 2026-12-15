@@ -41,17 +41,16 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
   const selectedHttp = picker.kinds.get(details.connection) === "http";
   // HTTP and agent connections both take effort; an agent applies it through its own option.
   const takesEffort = picker.kinds.has(details.connection);
-  const canBrowse = picker.open;
   const effortText = details.effort || t("model.effort.default");
   return <MonitorPopover className="model-picker-anchor" triggerVariant="ghost" label={takesEffort ? `${modelLabel(details)} · ${effortText}` : modelLabel(details)}
     content={<><span class="model-picker-name" data-icon-label="">{modelLabel(details)}</span>{takesEffort && <span class="model-picker-effort" data-icon-label="">{effortText}</span>}<Icon role="composer.modelMenu" size="small" /></>}
     controlled={{ open: picker.open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: t("model.change"), focusSearch: true }}>
       <p class="caption muted">{t("model.note")}</p>
       {lockReason && <Notice tone={unavailable ? "bad" : "wait"}>{lockReason}</Notice>}
-      <ConnectionModelList choices={picker.choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.loading ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canBrowse={canBrowse} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
+      <ConnectionModelList choices={picker.choices} information={!picker.kinds.has(details.connection) ? details.connection : undefined} selected={details} searchLabel={t("model.search")} loadingLabel={!unavailable && picker.loading ? t("common.loading") : undefined} emptyLabel={t(!locked && selectedHttp ? "model.emptyManual" : "model.empty")} canCommit={!locked} disabledReason={lockReason} onSelect={onSelect}
         onCommitId={(id, connection) => { if (picker.kinds.get(connection ?? details.connection) === "http") onCommitId(id, connection); }} />
       {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
-      {takesEffort && <EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} />}
+      {takesEffort && <div class="stack"><EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} /></div>}
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
       {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
   </MonitorPopover>;

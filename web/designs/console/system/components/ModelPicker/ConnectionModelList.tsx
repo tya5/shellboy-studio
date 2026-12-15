@@ -10,14 +10,13 @@ export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, loadingLabel, canBrowse = true, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
+export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, loadingLabel, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
   choices: readonly ConnectionModel[];
   information?: string | undefined;
   selected: ConnectionModel;
   searchLabel: string;
   emptyLabel: string;
   loadingLabel?: string | undefined;
-  canBrowse?: boolean;
   canCommit?: boolean;
   disabledReason?: string | undefined;
   onSelect: (choice: ConnectionModel) => void;
@@ -30,7 +29,7 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
   const info = information?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? information : undefined;
   const shown = choices.filter((choice) => modelLabel(choice).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <>
-    <Field disabled={!canBrowse} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
+    <Field ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
       if (event.key !== "Enter" || isImeKeydown(event) || event.repeat || !canCommit || !onCommitId) return;
       const id = event.currentTarget.value.trim();
       if (!id) return;
@@ -50,8 +49,7 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
 export function ModelChooser({ label, trigger, open, disabled, disabledReason, onToggle, onClose, children }: {
   label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string | undefined; onToggle: () => void; onClose: () => void; children: ComponentChildren;
 }) {
-  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" disabled={disabled}
-    blockedTriggerName={disabled && disabledReason ? `${trigger}: ${disabledReason}` : undefined}
+  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" {...(disabled && disabledReason ? { blockedTriggerName: `${trigger}: ${disabledReason}` } : { disabled })}
     controlled={{ open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: label, focusSearch: true }}>
     {children}
   </MonitorPopover>;

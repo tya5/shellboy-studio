@@ -82,9 +82,9 @@ it("names the blocked Settings chooser without adding a trigger caption", () => 
     expect(trigger.getAttribute("aria-disabled")).toBe("true");
     act(() => trigger.focus());
     expect(document.activeElement).toBe(trigger);
-    expect([...host.querySelectorAll('[role="status"]')].map(status => status.textContent)).toEqual([reason]);
+    expect([...host.querySelectorAll('[role="status"]')].some(status => status.textContent === reason)).toBe(true);
     click(trigger);
-    expect(modelList).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="dialog"][aria-label="Default model"]')).toBeNull();
   }
 }));
 

@@ -2,6 +2,7 @@ import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hidd
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
 import { renderSpeakerFacts } from "./speaker";
+import { Notice } from "../components/Notice";
 import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
@@ -136,9 +137,12 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} owner={editor.owner}
     ops={editor.ops} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
-  if (editor.kind === "config-effort") return <EffortControl standalone revealOther label={label} value={editor.current} reset={editor.rejection}
-    labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
-    disabled={editor.disabled} disabledReason={t("activity.actionPending")} onSelect={editor.change} onCommit={editor.change} />;
+  if (editor.kind === "config-effort") {
+    const reason = t("activity.actionPending");
+    return <div class="stack">{editor.disabled && <Notice tone="wait">{reason}</Notice>}<EffortControl revealOther label={label} value={editor.current} reset={editor.rejection}
+      labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }}
+      disabled={editor.disabled} disabledReason={reason} onSelect={editor.change} onCommit={editor.change} /></div>;
+  }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
   if (editor.kind === "config-choice") return <ButtonGroup label={label}>
     {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} disabledReason={editor.reason ?? t("activity.actionPending")}
