@@ -13,9 +13,10 @@ const checkResult = { stage: "handshake", disposition: "reported", launchable: t
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
-it.each(["ready", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
-  const { t, model, data } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
-    ownerResponds: call => call.command !== "model.list" && call.command !== "connection.test",
+it.each(["ready", "catalogue first", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
+  let holdDetails = false;
+  const { t, model, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
+    ownerResponds: call => call.command !== "model.list" && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
     configure(db) {
       Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
       const answer = db.answer.bind(db);
@@ -29,12 +30,27 @@ it.each(["ready", "replaced", "cannot start", "unsupported protocol"] as const)(
     const Picker = () => model.details.value ? <ModelPicker model={model} details={model.details.value} onThreadSettings={() => {}} /> : null;
     act(() => { render(<Picker />, host); });
     const search = () => host.querySelector(`[aria-label="${model.t.value("model.search")}"]`);
+    let pendingSettings;
+    if (scenario === "catalogue first") {
+      holdDetails = true;
+      const refresh = t.request("thread.get", () => true);
+      await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
+      pendingSettings = await refresh;
+    }
     const first = t.request("model.list", () => true);
     act(() => host.querySelector("button")!.click());
     const initial = await first;
     expect(search()).not.toBeNull();
     const discovery = t.request("connection.test", () => true);
     act(() => t.ok(initial.id, catalogue([])));
+    if (pendingSettings) {
+      const emptyChoice = domPublication(host, () => !!host.querySelector(".model-picker-list button[aria-disabled=true]"));
+      await emptyChoice.promise;
+      expect(t.calls("connection.test")).toHaveLength(0);
+      holdDetails = false;
+      const details = db.details.lead!;
+      await act(async () => { t.ok(pendingSettings.id, details); });
+    }
     const check = await discovery;
     expect(check.selected_instance).toBe("i1");
     expect(check.args).toEqual({ connection: "local-agent" });
