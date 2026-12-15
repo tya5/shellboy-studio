@@ -135,7 +135,7 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
   }
 }
 
-type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "savedSettings" | "settleSavedSettings">;
+type PickerHandle = Pick<ThreadHandle, "threadId" | "captureSavedSettings" | "savedSettings" | "savedSettingsPublication">;
 type Inputs = { route: ReadonlySignal<Route>; handle: ReadonlySignal<PickerHandle | undefined>; selected: ReadonlySignal<string | undefined> };
 type Data = Pick<ShellboyData, "owner" | "connection" | "capabilities"> & { operations: Pick<Operations, "modelList" | "setThreadModel" | "agentConnectionTest"> };
 export class ModelPicker {
@@ -297,11 +297,13 @@ export class ModelPicker {
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
     const target = choice.kind === "catalog" ? choice.choice.connection : choice.kind === "typed" ? choice.connection ?? shown.connection : shown.connection;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
-    if (demand.configStatus === "pending") await this.config.settleLoadedConnections();
-    const settings = this.currentSettings() ?? (demand.configStatus === "ready" ? await handle.settleSavedSettings() : undefined);
+    const configPublication = demand.configStatus === "pending" ? this.config.settleLoadedConnections() : undefined;
+    const settingsPublication = handle.savedSettingsPublication();
+    if (configPublication || settingsPublication) await Promise.all([configPublication, settingsPublication]);
+    if (!active()) return;
+    const settings = this.currentSettings();
     const fresh = this.demand.peek();
     const current = () => active() && this.demand.peek() === fresh && permitted();
-    if (!active()) return;
     if (!settings || !current() || !fresh.qualified || !target
       || fresh.definitions.get(target) !== demand.definitions.get(target) || fresh.kinds.get(target) !== demand.kinds.get(target)
       || choice.kind === "catalog" && !this.state.peek().view.choices.some(row => row.connection === target && row.model === choice.choice.model)) { finish({ kind: "unavailable" }); return; }
