@@ -71,6 +71,27 @@ it("loads the configured connection on open, restores focus on Escape, and stage
   expect(onSave).toHaveBeenCalledExactlyOnceWith(current);
 }));
 
+it("names the blocked Settings chooser without adding a trigger caption", () => mount((host, draw) => {
+  const modelList = vi.fn<AppModel["ops"]["modelList"]>();
+  const owner = signal<OwnerView>(catalogOwner);
+  const chooser = (saving: boolean, connections: string[]) => <ConnectionModelBinding readConnections={() => connections} owner={owner}
+    ops={{ modelList }} readChoice={() => current} t={t} label="Default model" saving={saving} onSave={nothing} />;
+  draw(chooser(false, ["first"]));
+  const trigger = button(host, "first / saved");
+  const footprint = trigger.parentElement;
+  for (const [saving, reason] of [[true, t("activity.actionPending")], [false, t("model.empty")]] as const) {
+    draw(chooser(saving, []));
+    expect(button(host, `first / saved: ${reason}`)).toBe(trigger);
+    expect(trigger.parentElement).toBe(footprint);
+    expect(trigger.disabled).toBe(true);
+    expect(footprint?.querySelector(".btn-with-reason")).toBeNull();
+    expect(host.querySelectorAll(".notice")).toHaveLength(1);
+    expect(host.querySelector(".notice")?.textContent).toBe(reason);
+    click(trigger);
+    expect(modelList).not.toHaveBeenCalled();
+  }
+}));
+
 it("retires held and published catalog rows on replacement even with the same configured connection", () => mount(async (host, draw) => {
   type Reply = Awaited<ReturnType<AppModel["ops"]["modelList"]>>;
   const owner = signal<OwnerView>(connected("core-a"));

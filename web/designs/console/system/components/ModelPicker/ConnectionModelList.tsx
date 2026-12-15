@@ -48,9 +48,10 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
 }
 
 export function ModelChooser({ label, trigger, open, disabled, disabledReason, onToggle, onClose, children }: {
-  label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string; onToggle: () => void; onClose: () => void; children: ComponentChildren;
+  label: string; trigger: string; open: boolean; disabled?: boolean; disabledReason?: string | undefined; onToggle: () => void; onClose: () => void; children: ComponentChildren;
 }) {
-  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" disabled={disabled} disabledReason={disabledReason}
+  return <MonitorPopover label={trigger} className="model-picker-anchor" triggerVariant="picker-value" disabled={disabled}
+    content={<>{trigger}{disabled && disabledReason && <span class="model-picker-trigger-reason">: {disabledReason}</span>}</>}
     controlled={{ open, toggle: onToggle, close: onClose, panelClass: "model-picker", panelLabel: label, focusSearch: true }}>
     {children}
   </MonitorPopover>;

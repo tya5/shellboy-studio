@@ -17,13 +17,15 @@ export function ConnectionModelBinding({ readConnections, owner, ops, t, label, 
   const choice = readChoice();
   const hasConnections = readConnections().length > 0;
   const close = () => { open.value = false; };
-  return <ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")}
-    open={open.value} disabled={saving || !hasConnections} disabledReason={t(saving ? "activity.actionPending" : "model.empty")}
+  const blocked = saving || !hasConnections;
+  const reason = blocked ? t(saving ? "activity.actionPending" : "model.empty") : undefined;
+  return <><ModelChooser label={label} trigger={choice.connection && choice.model ? modelLabel(choice) : t("model.change")}
+    open={open.value} disabled={blocked} disabledReason={reason}
     onToggle={() => { open.value = !open.value; }} onClose={close}>
     {open.value && <ModelCatalog readConnections={readConnections} owner={owner} ops={ops} readChoice={readChoice}
       t={t} onSelect={next => { close(); onSave(next); }} />}
     <Button variant="ghost" onClick={close}>{t("model.close")}</Button>
-  </ModelChooser>;
+  </ModelChooser>{reason && <Notice tone={saving ? "wait" : "advisory"}>{reason}</Notice>}</>;
 }
 
 function ModelCatalog({ readConnections, owner, ops, readChoice, t, onSelect }: {

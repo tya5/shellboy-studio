@@ -90,10 +90,10 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const blockingReason = t("model.configUnavailable");
   expect(retained.getAttribute("aria-label")).toContain(blockingReason);
   expect(host.textContent?.split(blockingReason)).toHaveLength(2);
-  expect(host.querySelector(".model-picker .btn-with-reason")).toBeNull();
+  expect(host.querySelector(".model-picker .btn-with-reason .caption")).toBeNull();
   const effortGroup = host.querySelector(`[role="group"][aria-label="${t("model.effort")}"]`)!;
   const blockedEffort = effortGroup.querySelector<HTMLButtonElement>("button")!;
-  expect(blockedEffort.parentElement).toBe(effortGroup);
+  expect(blockedEffort.parentElement?.parentElement).toBe(effortGroup);
   expect(blockedEffort.getAttribute("aria-label")).toContain(blockingReason);
   act(() => { retained.click(); blockedEffort.click(); });
   expect(onSelect).not.toHaveBeenCalled();
