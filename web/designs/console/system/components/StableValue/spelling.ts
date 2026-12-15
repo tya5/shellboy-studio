@@ -34,8 +34,10 @@ export function describeCount(fact: CountFact | undefined, locale = "en", captio
   return caption?.(full) ?? full;
 }
 
+export const maxBadgeSpelling = "9+";
+
 export function cappedBadgeCount(fact: CountFact | undefined): string | undefined {
-  return fact && fact[countPayload].count >= 10 ? "9+" : fullCount(fact);
+  return fact && fact[countPayload].count >= 10 ? maxBadgeSpelling : fullCount(fact);
 }
 
 const compactOptions = { notation: "compact", maximumFractionDigits: 1, roundingMode: "floor" } as const;

@@ -4,4 +4,6 @@
 [data-stable-value="elapsed"]{inline-size:var(--size-stable-elapsed);text-align:end}
 [data-stable-value="clock-time"]{inline-size:var(--size-stable-elapsed);min-inline-size:max-content;overflow:visible;text-align:end}
 
-.count-badge-reserve{visibility:hidden}
+.compact-count-badge{display:inline-grid;justify-items:end}
+.compact-count-badge::before,.compact-count-badge > .count{grid-area:1/1;padding-inline:var(--space-2)}
+.compact-count-badge::before{box-sizing:border-box;content:attr(data-badge-maximum);visibility:hidden;min-inline-size:var(--size-chip-height);font:var(--type-caption);font-weight:600}

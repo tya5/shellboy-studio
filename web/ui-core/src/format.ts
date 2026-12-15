@@ -44,18 +44,18 @@ export function formatCount(c: { count: number; exact: boolean } | undefined): n
   return c.exact || c.count === 0 ? c.count : `${c.count}+`;
 }
 
-/** Compact age, at most three glyphs, saturating at 99y. */
-export function formatAge(iso: string | undefined, nowMs: number): string | undefined {
+export function elapsedSeconds(iso: string | undefined, nowMs: number): number | undefined {
   const at = parseTime(iso);
-  if (at === undefined) return undefined;
-  const s = Math.max(0, Math.floor((nowMs - at) / 1000));
+  return at === undefined ? undefined : Math.max(0, Math.floor((nowMs - at) / 1000));
+}
+
+export function formatAge(iso: string | undefined, nowMs: number): string | undefined {
+  const s = elapsedSeconds(iso, nowMs);
+  if (s === undefined) return undefined;
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m`;
   if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  const days = Math.floor(s / 86400);
-  if (days < 7) return `${days}d`;
-  if (days < 52 * 7) return `${Math.floor(days / 7)}w`;
-  return `${Math.min(99, Math.max(1, Math.floor(days / 365)))}y`;
+  return `${Math.floor(s / 86400)}d`;
 }
 
 export const parseTime = (iso: string | undefined): number | undefined => {

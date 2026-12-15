@@ -5,7 +5,7 @@ import { Icon } from "../Icon";
 import { Tooltip } from "../Tooltip";
 import { StatusMark } from "../StatusMark";
 
-export interface ChildrenChipProps { leading?: boolean; locale?: string; label: string; captions?: { total: (n: string) => string; awaiting: (n: string) => string; running: (n: string) => string }; awaitingLabel: string; runningLabel: string; count: CountFact | undefined; awaiting: CountFact | undefined; running: CountFact | undefined; open: boolean; loading?: boolean; onToggle?: (open: boolean) => void; }
+export interface ChildrenChipProps { leading?: boolean; locale?: string; label: string; captions?: { total: (n: string) => string; awaiting: (n: string) => string; running: (n: string) => string }; count: CountFact | undefined; awaiting: CountFact | undefined; running: CountFact | undefined; open: boolean; loading?: boolean; onToggle?: (open: boolean) => void; }
 export function ChildrenChip(p: ChildrenChipProps) {
   const label = p.captions ? [describeCount(p.count, p.locale, p.captions.total) ?? p.label,
     describeCount(p.awaiting, p.locale, p.captions.awaiting), describeCount(p.running, p.locale, p.captions.running),
