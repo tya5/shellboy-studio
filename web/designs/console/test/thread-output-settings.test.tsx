@@ -79,19 +79,16 @@ it('routes readback to the existing editor and sends an explicit title reset onl
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });
 
-it.each(['composer', 'panel'] as const)('browses models from the %s while settings refresh; only a fresh submit writes', async entry => {
+it.each([
+ ['composer', 'click', false], ['panel', 'Enter', false], ['panel', 'click', true],
+] as const)('opens from %s and admits %s during refresh (conflict: %s)', async (entry, activation, conflict) => {
  let holdDetails = false;
- let prematureWrite: unknown;
  const r = await fixtureModel({ route: 'conversation', threadId: 'lead', capabilities: ['config.edit', 'thread.settings'],
-  ownerResponds: call => !holdDetails || call.command !== 'thread.get',
+  ownerResponds: call => call.command !== 'thread.set' && (!holdDetails || call.command !== 'thread.get'),
   configure(db) {
    Object.assign(db.details.lead!, { connection: 'proxy', model: 'mock-large' });
    const answer = db.answer.bind(db);
    db.answer = call => {
-    if (call.command === 'thread.set') {
-     prematureWrite = call.args;
-     return { ok: false, code: 'invalid_state', message: 'Unsolicited picker write' };
-    }
     return call.command === 'config.get' ? { ok: true, result: {
     loaded: { values: { connections: { proxy: { kind: 'http', definition_id: 'proxy-definition' } } } },
    } } : answer(call);
@@ -115,21 +112,36 @@ it.each(['composer', 'panel'] as const)('browses models from the %s while settin
   const listed = domPublication(host, () => choice() !== undefined);
   await act(async () => { trigger().click(); });
   await listed.promise;
-  const blocked = choice()!;
-  expect(blocked.getAttribute('aria-disabled')).toBe('true');
-  expect(document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent).toBe(r.model.t.value('model.submitSettingsPending'));
-  await act(async () => { blocked.click(); });
+  const row = choice()!;
+  expect(row.getAttribute('aria-disabled')).toBeNull();
+  expect(row.closest('.model-picker-list')?.textContent).toBe('proxy / mock-largeproxy / mock-small');
+  const readCount = r.t.calls('thread.get').length;
+  const submit = conflict ? undefined : r.t.request('thread.set', () => true);
+  await act(async () => {
+   if (activation === 'click') {
+    row.click();
+    row.click(); // A second activation must not queue another write.
+   } else {
+    const search = host.querySelector<HTMLInputElement>('.model-picker input')!;
+    search.value = 'mock-small';
+    search.dispatchEvent(new Event('input', { bubbles:true }));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true }));
+   }
+  });
+  expect(r.t.calls('thread.set')).toHaveLength(0);
   expect(chip().textContent).toContain('mock-large');
   holdDetails = false;
-  r.db.details.lead = { ...r.db.details.lead!, model: 'mock-refreshed' };
-  const refreshed = domPublication(host, () => chip()?.textContent.includes('mock-refreshed') === true && choice()?.getAttribute('aria-disabled') !== 'true');
+  if (conflict) r.db.details.lead = { ...r.db.details.lead!, model:'mock-refreshed' };
+  const refused = conflict ? domPublication(host, () => host.textContent?.includes(r.model.t.value('config.targetExpired')) === true) : undefined;
   await act(async () => { r.t.ok(pending.id, r.db.details.lead!); });
-  await refreshed.promise;
-  expect(prematureWrite).toBeUndefined();
+  if (refused) {
+   await refused.promise;
+   expect(r.t.calls('thread.set')).toHaveLength(0);
+   return;
+  }
+  const saving = (await submit)!;
+  expect(r.t.calls('thread.get')).toHaveLength(readCount);
   const changed = domPublication(host, () => chip()?.textContent.includes('mock-small') === true);
-  const submit = r.t.request('thread.set', () => true);
-  await act(async () => { choice()!.click(); });
-  const saving = await submit;
   expect(saving.args).toMatchObject({ thread_id: 'lead', model: 'mock-small' });
   r.db.details.lead = { ...r.db.details.lead!, model: 'mock-small' };
   await act(async () => {
@@ -137,5 +149,6 @@ it.each(['composer', 'panel'] as const)('browses models from the %s while settin
    r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false });
   });
   await changed.promise;
+  expect(r.t.calls('thread.set')).toHaveLength(1);
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });

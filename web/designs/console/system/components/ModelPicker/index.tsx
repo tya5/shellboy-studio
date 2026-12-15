@@ -52,6 +52,6 @@ export function ModelPickerView({ t, picker, details, disabled, disabledReason, 
       {picker.catalogErrors.map((error, index) => <Notice key={index} tone="bad">{typeof error === "string" ? error : `${error.connection}: ${t(error.reason)}`}</Notice>)}
       {takesEffort && <EffortControl label={t("model.effort")} value={details.effort ?? ""} labels={{ default: t("model.effort.default"), low: "low", medium: "medium", high: "high", other: t("model.effort.other") }} disabled={locked} disabledReason={lockReason} explicitCommit onSelect={onEffort} onCommit={onEffort} />}
       <Button variant="ghost" onClick={() => { onClose(); onThreadSettings(); }}>{t("threadSettings.link")}</Button>
-      {picker.error ? <Notice tone="bad">{picker.error}</Notice> : null}
+      {picker.error ? <Notice tone="bad">{picker.error.kind === "owner" ? picker.error.message : t(picker.error.kind === "changed" ? "config.targetExpired" : "model.submitSettingsUnavailable")}</Notice> : null}
   </MonitorPopover>;
 }

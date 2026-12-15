@@ -20,10 +20,9 @@ it("filters declared agent rows in the shared picker and follows accepted select
   const t = translator("en");
   const catalogue = signal<Props["picker"]["choices"]>([]);
   const status = signal<Props["picker"]["configStatus"]>("unavailable");
-  const settingsPending = signal(false);
   const kinds = signal<Props["picker"]["kinds"]>(new Map());
   const Picker = () => <ModelPickerView t={t} picker={{ open: open.value, qualified: status.value === "ready", configStatus: status.value, choices: catalogue.value, kinds: kinds.value, loading: !catalogue.value.length, catalogErrors: [] }}
-    details={details.value} disabled={settingsPending.value} disabledReason={t("model.submitSettingsPending")} onToggle={() => { open.value = !open.peek(); }}
+    details={details.value} disabled={false} disabledReason="" onToggle={() => { open.value = !open.peek(); }}
     onClose={() => { open.value = false; }} onSelect={onSelect} onCommitId={onCommitId} onEffort={onEffort} onThreadSettings={() => {}} />;
   document.body.append(host);
   act(() => { render(<Picker />, host); });
@@ -81,16 +80,6 @@ it("filters declared agent rows in the shared picker and follows accepted select
   act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
   expect(onCommitId).not.toHaveBeenCalled();
   expect(document.getElementById(retained.getAttribute("aria-describedby")!)?.textContent).toBe(t("common.loading"));
-  act(() => { settingsPending.value = true; });
-  expect(search.disabled).toBe(false);
-  filter("example");
-  expect(row("team-api / Example")).toBe(retained);
-  expect(row("claude-local / Sonnet")).toBeUndefined();
-  act(() => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-  expect(onCommitId).not.toHaveBeenCalled();
-  expect(document.getElementById(retained.getAttribute("aria-describedby")!)?.textContent).toBe(t("model.submitSettingsPending"));
-  filter("");
-  act(() => { settingsPending.value = false; });
   act(() => { status.value = "unavailable"; });
   expect(refusal()).toBeDefined();
   expect(retained.parentElement?.textContent).not.toContain(t("common.loading"));

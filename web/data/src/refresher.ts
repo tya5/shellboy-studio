@@ -36,6 +36,11 @@ export class Refresher {
     return job.done;
   }
 
+  /** Join an active read without invalidating it, or start one if none is active. */
+  join(key: string): Promise<void> {
+    return this.jobs.get(key)?.done ?? this.request(key);
+  }
+
   /** Like `request`, when a read already queued has become useless too: another always follows it. */
   requestFresh(key: string): Promise<void> {
     const existing = this.jobs.get(key);
