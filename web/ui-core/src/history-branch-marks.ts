@@ -7,7 +7,7 @@ const empty: ReadonlyMap<string, number> = new Map();
 
 /** Keep only the accepted visible cut and its marks. Never retain a family or prefetch a hidden cut. */
 export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, route: ReadonlySignal<Route>,
-  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>) {
+  handle: ReadonlySignal<ThreadHandle | undefined>, reader: ReadonlySignal<ConversationWindow | undefined>, anchorsByRow: ReadonlySignal<ReadonlyMap<string, readonly string[]>>) {
   const changed = signal(0);
   const published = signal<{ scope: string; marks: ReadonlyMap<string, number> }>();
   const scope = computed(() => {
@@ -24,7 +24,13 @@ export function observeHistoryBranchMarks(data: ShellboyData, ops: Operations, r
     win.acceptedView.currentCapability;
     const visible = win.measuredRequestNodes;
     if (!win.acceptedView.isCurrent(cut) || visible?.generation !== cut.generation || visible.ids.size === 0) return undefined;
-    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...visible.ids].slice(0, 200)]);
+    const ids = new Set<string>();
+    const anchors = anchorsByRow.value;
+    page: for (const row of visible.ids) for (const id of anchors.get(row) ?? [row]) {
+      ids.add(id);
+      if (ids.size === 200) break page;
+    }
+    return JSON.stringify([key, cut.epoch, cut.revision, changed.value, [...ids]]);
   });
   const unsubscribe = data.link.subscribe(event => {
     const thread = handle.peek();

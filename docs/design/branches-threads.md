@@ -32,7 +32,7 @@ The approved mock is `web/designs/console/mocks/branches.tsx` on `wip/studio-bra
 - **Loading** shows only on the first family read and on Show more (the run says "Reading"), following the PageRun rule (#124). A comparison re-read (when either side's tip or size changes) keeps the last shown messages until the new ones arrive.
 - A family re-read keeps opened positions when a lane only grew. A shorter path, or a new tip without growth, drops that lane's opened positions so they are read again rather than shown from an older path. A rewind and a longer append coalesced into one re-read cannot be told apart from an append; such an opened row can keep an older excerpt until the view is reopened, and an action on it is refused by the owner if the node left the path.
 
-**Conversation marks:** read from `thread.branches` for the visible nodes of the accepted History snapshot, never from the family listing. A point on a node with no row goes on the row before it. A point outside the window read shows nothing. Each message has a quiet `Branch or rewind from here` link to `#/branches/<thread>/<node>`, shown on hover or focus on a wide frame.
+**Conversation marks:** read from `thread.branches` for the anchors represented by visible rows of the accepted History snapshot (including rowless anchors assigned to those rows), in one request of at most 200 IDs, never from the family listing. A point on a node with no row goes on the row before it. A point outside the window read shows nothing. Each message has a quiet `Branch or rewind from here` link to `#/branches/<thread>/<node>`, shown on hover or focus on a wide frame.
 
 ## Not shown, and what core would need
 

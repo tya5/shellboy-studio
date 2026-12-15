@@ -37,7 +37,7 @@ import { Cancel, messageCancelFailure, type Handle, type ArchiveResult, type Mes
 import { ThreadPanelReads, CAPABILITY_HISTORY_WINDOW, CAPABILITY_HISTORY_WINDOW_PLACEMENT, type ReplySide } from "../../data/src";
 import { workRegions, type WorkRegions } from "./work";
 import { ConversationWindow, type WindowAcceptedSnapshot } from "./window";
-import { branchRowMarks, collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
+import { branchAnchorsByRow, projectBranchRowMarks, collectExecutionSteps, materializeHistoryPresentation, type ConversationRow, type StepRow } from "./conversation";
 import { translator, type Lang, type Translate } from "./i18n";
 import { AppsModel } from "./apps";
 import { observeHistoryBranchMarks } from "./history-branch-marks";
@@ -546,16 +546,15 @@ export class AppModel {
       const historyWindow = this.longReader.value;
       return historyWindow ? materializeHistoryPresentation(historyWindow.rangeItems(), this.shells.value, historyWindow.acceptedView.peek().revision ?? 0).rows : [];
     });
-    const marks = observeHistoryBranchMarks(this.data, this.ops, this.route, this.handle, this.longReader);
+    const branchAnchors = computed(() => {
+      const snapshot = this.longReader.value?.acceptedView.current;
+      const nodes = snapshot?.rows ?? [];
+      return branchAnchorsByRow(nodes, materializeHistoryPresentation(nodes, undefined, snapshot?.revision ?? 0).rows);
+    });
+    const marks = observeHistoryBranchMarks(this.data, this.ops, this.route, this.handle, this.longReader, branchAnchors);
     this.marks = marks.value;
     this.disposers.push(marks.close);
-    this.rowMarks = computed(() => {
-      const w = this.longReader.value;
-      if (!w) return branchRowMarks([], [], this.marks.value);
-      w.version.value; // marks follow the items the reader holds in view
-      const items = w.rangeItems();
-      return branchRowMarks(items, materializeHistoryPresentation(items, this.shells.value, w.acceptedView.peek().revision ?? 0).rows, this.marks.value);
-    });
+    this.rowMarks = computed(() => projectBranchRowMarks(branchAnchors.value, this.marks.value));
     this.context = computed(() => contextFacts(this.details.value));
     // The open Thread's own facts: its row-cache activity (read by ID, in the list or not) and thread.get.
     // The merged attention mark is not consulted: an open question must not hide recovery.

@@ -149,24 +149,30 @@ export function materializeHistoryPresentation(items: readonly HistoryItem[], sh
   return { projection, rows, steps, nodeIdByRowId };
 }
 
-/**
- * Where to show a branch mark. A divergence on a node with no row of its own (a tool result, a bookkeeping
- * node) goes on the row before it: everything above that row is shared. A node outside the items read shows
- * nothing, rather than a mark in the wrong place.
- */
-export function branchRowMarks(items: readonly HistoryItem[], rows: readonly ConversationRow[], marks: ReadonlyMap<string, number>): Map<string, { nodeId: string; branches: number }> {
-  const out = new Map<string, { nodeId: string; branches: number }>();
-  if (marks.size === 0) return out;
-  const rowIds = new Set(rows.map((r) => r.id));
-  let lastRow: string | undefined;
-  for (const item of items) {
-    const id = item.node_id;
+/** Index the accepted History anchors by the row that represents them. */
+export function branchAnchorsByRow(items: readonly HistoryItem[], rows: readonly ConversationRow[]): ReadonlyMap<string, readonly string[]> {
+  const anchors = new Map<string, string[]>();
+  const rowIds = new Set(rows.map(row => row.id));
+  let lastRow: string[] | undefined;
+  for (const { node_id: id } of items) {
     if (id === undefined) continue;
-    if (rowIds.has(id)) lastRow = id;
+    if (rowIds.has(id)) { lastRow = []; anchors.set(id, lastRow); }
+    lastRow?.push(id);
+  }
+  return anchors;
+}
+
+export function projectBranchRowMarks(anchors: ReadonlyMap<string, readonly string[]>, marks: ReadonlyMap<string, number>): Map<string, { nodeId: string; branches: number }> {
+  const out = new Map<string, { nodeId: string; branches: number }>();
+  if (!marks.size) return out;
+  for (const [row, ids] of anchors) for (const id of ids) {
     const branches = marks.get(id);
-    if (branches === undefined || lastRow === undefined) continue;
-    const had = out.get(lastRow);
-    out.set(lastRow, { nodeId: id, branches: (had?.branches ?? 0) + branches });
+    if (branches !== undefined) out.set(row, { nodeId: id, branches: (out.get(row)?.branches ?? 0) + branches });
   }
   return out;
+}
+
+/** A rowless divergence is shown on its preceding row, with its actual anchor. */
+export function branchRowMarks(items: readonly HistoryItem[], rows: readonly ConversationRow[], marks: ReadonlyMap<string, number>) {
+  return projectBranchRowMarks(branchAnchorsByRow(items, rows), marks);
 }
