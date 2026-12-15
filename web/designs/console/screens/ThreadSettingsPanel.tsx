@@ -165,7 +165,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
   const spec: PropertyRowSpec = { family: "property", id: row.field, label, settingId: settingId(row.field), highlighted: highlight === row.field, value,
     help: cwdReadOnly ? { id: `${settingId(row.field)}-help`, text: t("agentConnection.cwdUnsupported") } : undefined,
     feedback: busy || error || saved ? { kind: error ? "error" : "status", message: busy ? t("common.loading") : error ?? t("config.applyNow"),
-      undo: undoValue && !error ? { disabled: !enabled || busy, reason: disabledReason, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,
+      undo: undoValue ? { disabled: !enabled || busy, reason: disabledReason, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,
     editor: cwdReadOnly ? undefined : { kind: "update", label: t("threadSettings.changeNamed", { field: label }), trigger: change,
       disabled: !enabled || busy, reason: disabledReason, open: () => { if (!busy) { setError(undefined); setEdit(wireValue(shown)); } },
       draft: edit === undefined ? undefined : { value: edit, change: setEdit, cancel: close, save: () => void save(edit),

@@ -1073,6 +1073,7 @@ export class Operations {
   }
   /** One field at a time. In particular, cwd and title must be standalone owner calls. */
   setThreadSetting(threadId: string, field: "title" | "cwd" | "agents" | "connection" | "model" | "effort" | "max_tokens" | "auto_compact_at" | "auto_compact_target_percent" | "summary_max_chars" | "spill", value: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    if (field === "title") return this.threadSetTitle(threadId, value, undefined, dispatch);
     return this.mutate("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), { dispatch });
   }
   /** Update only model settings for this Thread; owner validates values. */
@@ -1320,8 +1321,8 @@ export class Operations {
   credentialsClear(connection: string, operationId?: string, guard?: { dispatch: DispatchHooks; expectedHash?: string }): Promise<Outcome<CredentialsClearResult>> {
     return this.mutate("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard?.expectedHash !== undefined && { expected_hash: guard.expectedHash }) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });
   }
-  threadSetTitle(threadId: string, title: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
-    return this.mutate("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId });
+  threadSetTitle(threadId: string, title: string, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.mutate("thread.set", { thread_id: threadId, title }, outcomeDecoder(decodeDetails), { operationId, dispatch });
   }
   threadSetParent(threadId: string, parent: string, operationId?: string): Promise<Outcome<ThreadDetails>> {
     return this.mutate("thread.set", { thread_id: threadId, parent_thread_id: parent }, outcomeDecoder(decodeDetails), { operationId });
