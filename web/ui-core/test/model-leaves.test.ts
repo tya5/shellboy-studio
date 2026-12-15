@@ -29,7 +29,6 @@ const connected = (instance_id: string) => ({ state: "connected", info: { instan
 const details = { thread_id: "lead", title: "Lead", cwd: "/work", connection: "provider", model: "listed", shells_count: 0 };
 const scope: PickerScope = { owner: { state: "unknown" }, handle: { threadId: "lead" }, route: { view: "conversation", threadId: "lead" } };
 const model = { connection: "provider", model: "listed" };
-const http = { connection: "provider", ids: ["listed"] };
 const httpKinds = new Map([["provider", "http"]] as const);
 const agentKinds = new Map([["provider", "agent"]] as const);
 const httpDemand = { owner: scope.owner, qualified: true, configStatus: "ready" as const, kinds: httpKinds, definitions: new Map([["provider", "http-definition"]]) };
@@ -46,7 +45,7 @@ it("requires an admitted kind for catalog, typed, and effort writes", () => {
   expect(save.write).toMatchObject({ thread: "lead", changes: model });
   expect(picker(save.state, { type: "write", scope, demand: httpDemand, permitted: true, choice: catalog }).write).toBeUndefined();
   const refusal = picker(save.state, { type: "written", scope, receipt: save.write!.receipt, error: "Rejected" }).state;
-  expect(refusal.view).toMatchObject({ catalogue: [http], saving: false, error: "Rejected" });
+  expect(refusal.view).toMatchObject({ choices: [{ connection: "provider", model: "listed" }], saving: false, error: "Rejected" });
   const again = picker(refusal, { type: "list", scope, demand: httpDemand }).state;
   const failed = picker(again, { type: "listed", demand: httpDemand, receipt, scope, outcome: { error: "provider: unavailable" } }).state;
   expect(failed.view.catalogErrors).toEqual(["provider: unavailable"]);
@@ -70,7 +69,7 @@ it("keeps a later catalog and picker session safe from late results and owner AB
   const opened = picker(closedPicker, { type: "open", scope }).state;
   const first = picker(opened, { type: "list", scope, demand: httpDemand }).state;
   const second = picker(opened, { type: "list", scope, demand: httpDemand }).state;
-  expect(picker(second, { type: "listed", scope, demand: httpDemand, receipt: first.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state.view.catalogue).toEqual([]);
+  expect(picker(second, { type: "listed", scope, demand: httpDemand, receipt: first.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state.view.choices).toEqual([]);
   const current = picker(second, { type: "listed", scope, demand: httpDemand, receipt: second.listings!.get("provider")!.receipt, outcome: { ids: ["listed"] } }).state;
   const save = picker(current, { type: "write", scope, demand: httpDemand, permitted: true, connection: "provider", choice: { kind: "effort", effort: "high" } });
   const other = { ...scope, owner: { state: "unknown" as const } };
@@ -152,15 +151,15 @@ it("holds picker writes during a config hint and retires only the replaced defin
   try {
     picker.open();
     expect(modelList).not.toHaveBeenCalled();
-    await publication(picker.view, view => view.catalogue.some(entry => entry.connection === "accepted"), () => initial.resolve(publishConfig(same())));
+    await publication(picker.view, view => view.choices.some(entry => entry.connection === "accepted"), () => initial.resolve(publishConfig(same())));
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();
-    expect(picker.view.value).toMatchObject({ qualified: false, catalogue: [{ connection: "accepted", ids: ["keep"] }] });
+    expect(picker.view.value).toMatchObject({ qualified: false, choices: [{ connection: "accepted", model: "keep" }] });
     expect(configGet).toHaveBeenCalledTimes(2);
     for (const choice of [accepted, manual, effort]) await picker.write(choice);
     expect(setThreadModel).not.toHaveBeenCalled();
     await publication(picker.view, view => view.qualified, () => unrelated.resolve(publishConfig(same())));
-    expect(picker.view.value.catalogue).toEqual([{ connection: "accepted", ids: ["keep"] }]);
+    expect(picker.view.value.choices).toEqual([{ connection: "accepted", model: "keep" }]);
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();
     await publication(picker.view, view => view.qualified && view.kinds.get("provider") === "agent", () => replacement.resolve(publishConfig({ ...same(), provider: { definition_id: "provider-v2", kind: "agent", handler: { command: ["replacement"] } } })));
@@ -170,9 +169,9 @@ it("holds picker writes during a config hint and retires only the replaced defin
     await picker.write({ kind: "catalog", choice: { connection: "provider", model: "old" } });
     await picker.write(manual);
     expect(setThreadModel).not.toHaveBeenCalled();
-    await publication(picker.view, view => view.catalogue.some(entry => entry.connection === "stable"), () => stable.resolve(delivered("stable", "held")));
-    await publication(picker.view, view => view.catalogue.some(entry => entry.ids.includes("listed")), () => fresh.resolve(delivered("provider", "listed")));
-    expect(picker.view.value.catalogue.flatMap(entry => entry.ids)).toEqual(["keep", "listed", "held"]);
+    await publication(picker.view, view => view.choices.some(entry => entry.connection === "stable"), () => stable.resolve(delivered("stable", "held")));
+    await publication(picker.view, view => view.choices.some(entry => entry.model === "listed"), () => fresh.resolve(delivered("provider", "listed")));
+    expect(picker.view.value.choices.map(entry => entry.model)).toEqual(["keep", "listed", "held"]);
     await picker.write(catalog);
     owner.value = connected("b");
     await picker.write(catalog);
@@ -186,20 +185,20 @@ it("settles an empty agent catalogue separately from refusal and keeps declared 
   const loading = picker(opened, { type: "list", scope, demand: agentDemand }).state;
   const receipt = loading.listings!.get("provider")!.receipt;
   const empty = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { ids: [] }, settings: { threadId: scope.handle.threadId, connection: "another", isCurrent: () => true } }).state;
-  expect(empty.view).toMatchObject({ catalogue: [{ connection: "provider", ids: [] }], catalogErrors: [], loading: false });
+  expect(empty.view).toMatchObject({ choices: [{ connection: "provider", model: "" }], catalogErrors: [], loading: false });
   const error = "provider: unavailable";
   const refused = picker(loading, { type: "listed", scope, demand: agentDemand, receipt, outcome: { error } }).state;
-  expect(refused.view).toMatchObject({ catalogue: [], catalogErrors: [error], loading: false });
+  expect(refused.view).toMatchObject({ choices: [], catalogErrors: [error], loading: false });
   const nextDemand = { ...agentDemand, definitions: new Map([["provider", "replacement"]]) };
   const replacement = picker(empty, { type: "list", scope, demand: nextDemand }).state;
   expect(picker(replacement, { type: "listed", scope, demand: nextDemand, receipt, outcome: { error } }).state).toBe(replacement);
   const ids = ["sonnet", "haiku", "sonnet"];
   const fresh = replacement.listings!.get("provider")!.receipt;
   const accepted = picker(replacement, { type: "listed", scope, demand: nextDemand, receipt: fresh, outcome: { ids } }).state;
-  expect(accepted.view.catalogue).toEqual([{ connection: "provider", ids: ["sonnet", "haiku"] }]);
+  expect(accepted.view.choices).toEqual([{ connection: "provider", model: "sonnet" }, { connection: "provider", model: "haiku" }]);
   const http = picker(opened, { type: "list", scope, demand: httpDemand }).state;
-  expect(picker(http, { type: "listed", scope, demand: httpDemand, receipt: http.listings!.get("provider")!.receipt, outcome: { ids } }).state.view.catalogue)
-    .toEqual([{ connection: "provider", ids: ["haiku", "sonnet"] }]);
+  expect(picker(http, { type: "listed", scope, demand: httpDemand, receipt: http.listings!.get("provider")!.receipt, outcome: { ids } }).state.view.choices)
+    .toEqual([{ connection: "provider", model: "haiku" }, { connection: "provider", model: "sonnet" }]);
 });
 
 it("replaces a redacted definition only when the loaded ID changes, not on a refusal or file change", async () => {
@@ -228,12 +227,12 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
       handle: signal({ threadId: "lead", detail: signal({ loading: false, stale: false, error: undefined, value: { ...details, detail_revision: 0 } }), savedSettings: signal({ ...details, detail_revision: 0 }), captureSavedSettings: () => ({ threadId: "lead", connection: details.connection, isCurrent: () => true }) }) });
   const old = { kind: "catalog", choice: { connection: "provider", model: "old" } } as const;
   try {
-    const catalogue = await publication(picker.view, view => view.catalogue.length === 2, () => picker.open());
+    const catalogue = await publication(picker.view, view => view.choices.length === 2, () => picker.open());
     expect(catalogue.configStatus).toBe("ready");
     config.configChanged();
     expect(picker.view.value.configStatus).toBe("pending");
     await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
-    expect(picker.view.value.catalogue).toEqual(catalogue.catalogue);
+    expect(picker.view.value.choices).toEqual(catalogue.choices);
     await picker.write(old);
     await picker.write({ kind: "typed", id: "manual", connection: "provider" });
     await picker.write({ kind: "effort", effort: "high" });
@@ -241,16 +240,16 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     expect(configGet).toHaveBeenCalledTimes(2);
     config.configChanged();
     await publication(picker.view, view => view.configStatus === "ready", () => unchanged.resolve(wire("saved-changed", "loaded-before")));
-    expect(picker.view.value.catalogue).toEqual(catalogue.catalogue);
+    expect(picker.view.value.choices).toEqual(catalogue.choices);
     expect(picker.view.value.kinds.has("missing")).toBe(false);
     expect(modelList).toHaveBeenCalledTimes(2);
     config.configChanged();
     await publication(picker.view, view => view.configStatus === "ready", () => replaced.resolve(wire("saved-changed", "loaded-after")));
-    expect(picker.view.value.catalogue).toEqual([{ connection: "stable", ids: ["unchanged"] }]);
+    expect(picker.view.value.choices).toEqual([{ connection: "stable", model: "unchanged" }]);
     expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "provider"]);
     await picker.write(old);
     expect(setThreadModel).not.toHaveBeenCalled();
-    await publication(picker.view, view => view.catalogue.some(row => row.ids.includes("listed")), () => fresh.resolve(delivered("provider", "listed")));
+    await publication(picker.view, view => view.choices.some(row => row.model === "listed"), () => fresh.resolve(delivered("provider", "listed")));
     await picker.write(catalog);
     expect(setThreadModel).toHaveBeenCalledWith("lead", model, expect.anything());
   } finally { picker.dispose(); config.leave(); }

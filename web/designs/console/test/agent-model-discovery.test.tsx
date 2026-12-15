@@ -17,15 +17,23 @@ const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agen
 
 it.each(["ready", "catalogue first", "settings replaced", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false;
+  let settled = false;
+  let unexpectedDiscovery: string | undefined;
   const { t, model, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities, operationEpoch: "epoch-a",
-    ownerResponds: call => (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
+    ownerResponds: call => (settled && (call.command === "model.list" || call.command === "connection.test")) || (call.command !== "model.list" || namesConnection(call, "other")) && call.command !== "connection.test" && (!holdDetails || call.command !== "thread.get"),
     configure(db) {
       Object.assign(db.details.lead!, { connection: "local-agent", model: "" });
       const answer = db.answer.bind(db);
-      db.answer = call => call.command === "config.get" ? { ok: true, result: {
+      db.answer = call => {
+        if (settled && namesConnection(call, "local-agent") && (call.command === "model.list" || call.command === "connection.test")) {
+          unexpectedDiscovery = call.command;
+          return { ok: false, code: "invalid_state", message: "Settled listing requested again" };
+        }
+        return call.command === "config.get" ? { ok: true, result: {
         loaded: { values: { connections: { "local-agent": { kind: "agent", definition_id: "opaque-definition" },
           "other": { kind: "http", definition_id: "http-definition" } } } },
       } } : call.command === "model.list" ? { ok: true, result: { connection: "other", api: "http", models: ["Independent"] } } : answer(call);
+      };
     } });
   const host = document.body.appendChild(document.createElement("div"));
   try {
@@ -100,6 +108,26 @@ it.each(["ready", "catalogue first", "settings replaced", "replaced", "cannot st
       act(() => t.ok(listed.id, catalogue(["Zulu", "Alpha"])));
       await rows.promise;
       expect(visible()).toEqual(["local-agent / Zulu", "local-agent / Alpha"]);
+      if (scenario === "ready") {
+        settled = true;
+        const choice = () => [...host.querySelectorAll<HTMLButtonElement>(".model-picker-list button")].find(button => button.textContent === "local-agent / Zulu");
+        const focused = choice()!;
+        act(() => focused.focus());
+        holdDetails = true;
+        const refresh = t.request("thread.get", () => true);
+        await act(async () => { t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false }); });
+        const held = await refresh;
+        expect(choice()).toBe(focused);
+        expect(document.activeElement).toBe(focused);
+        expect(focused.getAttribute("aria-disabled")).toBe("true");
+        holdDetails = false;
+        const writable = domPublication(host, () => focused.getAttribute("aria-disabled") === null);
+        await act(async () => { t.ok(held.id, db.details.lead!); });
+        await writable.promise;
+        expect(choice()).toBe(focused);
+        expect(document.activeElement).toBe(focused);
+        expect(unexpectedDiscovery).toBeUndefined();
+      }
     }
   } finally {
     act(() => render(null, host));

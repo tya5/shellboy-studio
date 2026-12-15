@@ -9,15 +9,15 @@ export type ConnectionModel = { connection: string; model: string };
 export const modelLabel = ({ connection, model }: ConnectionModel) => model ? `${connection} / ${model}` : connection;
 
 /** A filtered list of complete choices, independent of the operation that uses them. */
-export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, disabled, disabledReason, filterOnly, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
+export function ConnectionModelList({ choices, information, selected, searchLabel, emptyLabel, canBrowse = true, canCommit = true, disabledReason, onSelect, query: suppliedQuery, onQuery, onCommitId }: {
   choices: readonly ConnectionModel[];
   information?: string | undefined;
   selected: ConnectionModel;
   searchLabel: string;
   emptyLabel: string;
-  disabled?: boolean;
+  canBrowse?: boolean;
+  canCommit?: boolean;
   disabledReason?: string;
-  filterOnly?: boolean;
   onSelect: (choice: ConnectionModel) => void;
   query?: string;
   onQuery?: (query: string) => void;
@@ -28,8 +28,8 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
   const info = information?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) ? information : undefined;
   const shown = choices.filter((choice) => modelLabel(choice).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <>
-    <Field disabled={disabled && !filterOnly} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
-      if (event.key !== "Enter" || isImeKeydown(event) || event.repeat || disabled || !onCommitId) return;
+    <Field disabled={!canBrowse} ariaLabel={searchLabel} placeholder={searchLabel} value={query} onInput={(event) => (onQuery ?? setQuery)(event.currentTarget.value)} onKeyDown={(event) => {
+      if (event.key !== "Enter" || isImeKeydown(event) || event.repeat || !canCommit || !onCommitId) return;
       const id = event.currentTarget.value.trim();
       if (!id) return;
       event.preventDefault();
@@ -38,7 +38,7 @@ export function ConnectionModelList({ choices, information, selected, searchLabe
     }} />
     <div class="model-picker-list" role="group" aria-label={searchLabel}>
       {info && <span class="caption muted">{info}</span>}
-      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={disabled} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : !info && <span role="status">{emptyLabel}</span>}
+      {shown.length ? shown.map((choice) => <Button key={JSON.stringify(choice)} variant="ghost" disabled={!canCommit} disabledReason={disabledReason} aria-pressed={choice.connection === selected.connection && choice.model === selected.model} onClick={() => onSelect(choice)}>{modelLabel(choice)}</Button>) : !info && <span role="status">{emptyLabel}</span>}
     </div>
   </>;
 }
