@@ -186,15 +186,15 @@ export class ConversationWindow {
     this.visibleRequestDemand.value = { generation: snapshot.generation, ids: next };
   }
 
-  private readonly branchSpanDemand = signal<{ generation: number; demand: import("./history-branch-marks").HistorySpanDemand }>();
-  get measuredBranchSpans() { return this.branchSpanDemand.value; }
+  private readonly branchRangeDemand = signal<{ generation: number; demand: import("./history-branch-marks").HistoryViewportRange }>();
+  get measuredBranchRange() { return this.branchRangeDemand.value; }
 
-  setVisibleBranchSpans(snapshot: WindowAcceptedSnapshot, demand: import("./history-branch-marks").HistorySpanDemand | undefined): void {
+  setVisibleBranchRange(snapshot: WindowAcceptedSnapshot, demand: import("./history-branch-marks").HistoryViewportRange | undefined): void {
     if (!this.acceptedView.isCurrent(snapshot)) return;
-    const prior = this.branchSpanDemand.peek();
+    const prior = this.branchRangeDemand.peek();
     if (!demand && !prior) return;
     if (prior?.generation === snapshot.generation && JSON.stringify(prior.demand) === JSON.stringify(demand)) return;
-    this.branchSpanDemand.value = demand && { generation: snapshot.generation, demand };
+    this.branchRangeDemand.value = demand && { generation: snapshot.generation, demand };
   }
 
   private restoringViewport?: SavedViewport & { recovery?: boolean };
