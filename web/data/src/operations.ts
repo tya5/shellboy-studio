@@ -609,6 +609,8 @@ function guideReceiptSource(raw: unknown, name: string): { name: string; path: s
 
 export interface ReadOptions {
   selectedInstance?: string;
+  /** Recheck an operation-specific receipt before a queued read is sent. */
+  canSend?: () => boolean;
   retain?: { scope: ReadScope; lease: ReadLease };
   onSent?: () => void;
   /** Cancels the call: dropped if queued, and a `cancel` frame if sent. */

@@ -8,26 +8,18 @@ type Choice = { connection: string; model: string };
 type Changes = Parameters<Operations["setThreadModel"]>[1];
 export type PickerScope = { route: Route; owner: OwnerView; handle: Pick<ThreadHandle, "threadId"> };
 type Receipt = { scope: PickerScope };
-type Catalogue = { connection: string; ids: string[] };
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
 type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
-type ListReceipt = Receipt & { connection: string; definition: string };
+type ListReceipt = Receipt & { connection: string; definition: string; kind: "agent" | "http" };
 type CatalogueError = string | { connection: string; reason: "agentConnection.checkUnavailable" | "agentConnection.unsupportedProtocol" };
 type ListingOutcome = { ids: string[] } | { error: CatalogueError };
-type Listing = { receipt: ListReceipt; outcome?: ListingOutcome };
+type Listing = { receipt: ListReceipt; outcome?: ListingOutcome; provisional?: boolean };
 type Settings = NonNullable<ReturnType<ThreadHandle["captureSavedSettings"]>>;
-type Discovery = { receipt: ListReceipt; settings: Settings; outcome?: ListingOutcome };
+type Discovery = { receipt: ListReceipt; settings: Settings };
 type Kinds = ReadonlyMap<string, "agent" | "http">;
-export function catalogueChoices(catalogue: readonly Catalogue[], kinds: Kinds): Choice[] {
-  return catalogue.flatMap(({ connection, ids }) => {
-    const kind = kinds.get(connection);
-    if (!kind) return [];
-    return (kind === "agent" && !ids.length ? [""] : ids).map(model => ({ connection, model }));
-  });
-}
-type View = { open: boolean; thread: string; catalogue: Catalogue[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
-export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; discovery?: Discovery | undefined; write?: Receipt | undefined; view: View };
-export const closedPicker: PickerState = { view: { open: false, thread: "", catalogue: [], catalogErrors: [], loading: false, saving: false } };
+type View = { open: boolean; thread: string; choices: Choice[]; catalogErrors: CatalogueError[]; loading: boolean; saving: boolean; error?: string | undefined };
+export type PickerState = { session?: Receipt | undefined; listings?: ReadonlyMap<string, Listing>; discovery?: Discovery | undefined; selectedConnection?: string | null | undefined; write?: Receipt | undefined; view: View };
+export const closedPicker: PickerState = { view: { open: false, thread: "", choices: [], catalogErrors: [], loading: false, saving: false } };
 type Event = { type: "scope"; scope: PickerScope | undefined } | { type: "open"; scope: PickerScope } | { type: "close" }
   | { type: "list"; scope: PickerScope | undefined; demand: Demand; settings?: Settings | undefined }
   | { type: "listed"; scope: PickerScope | undefined; receipt: ListReceipt; demand: Demand; outcome: ListingOutcome; settings?: Settings | undefined }
@@ -40,25 +32,29 @@ function sameScope(a: PickerScope, b: PickerScope | undefined) {
 }
 
 function listState(previous: PickerState, listings: ReadonlyMap<string, Listing>, demand: Demand, settings: Settings | undefined): PickerState {
+  const selectedConnection = settings ? settings.connection ?? null : previous.selectedConnection;
   const selected = settings?.connection ? listings.get(settings.connection) : undefined;
-  const receipt = selected?.outcome && "ids" in selected.outcome && selected.outcome.ids.length === 0
-    && demand.kinds.get(selected.receipt.connection) === "agent" ? selected.receipt : undefined;
+  const receipt = selected?.provisional && demand.kinds.get(selected.receipt.connection) === "agent" ? selected.receipt : undefined;
   const active = previous.discovery;
   const discovery = receipt && settings ? active?.receipt === receipt && active.settings.isCurrent() ? active : { receipt, settings } : undefined;
-  const catalogue: Catalogue[] = [], catalogErrors: CatalogueError[] = [];
+  const choices: Choice[] = [], catalogErrors: CatalogueError[] = [];
   let loading = false;
-  for (const [connection, entry] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
-    let outcome = entry.outcome;
-    if (outcome && "ids" in outcome && !outcome.ids.length && demand.kinds.get(connection) === "agent") {
-      // Without settings, an empty agent list might be the selected one awaiting discovery.
-      if (!settings) continue;
-      if (entry.receipt === discovery?.receipt) outcome = discovery.outcome;
+  for (const [connection, { outcome, provisional }] of [...listings].sort(([a], [b]) => a.localeCompare(b))) {
+    const kind = demand.kinds.get(connection);
+    if (!outcome || provisional && connection === selectedConnection) loading = true;
+    else if ("error" in outcome) catalogErrors.push(outcome.error);
+    else if (kind && (!provisional || selectedConnection !== undefined)) {
+      const ids = kind === "agent" && !outcome.ids.length ? [""] : outcome.ids;
+      for (const model of ids) choices.push({ connection, model });
     }
-    if (!outcome) loading = true;
-    else if ("ids" in outcome) catalogue.push({ connection, ids: outcome.ids });
-    else catalogErrors.push(outcome.error);
   }
-  return { ...previous, listings, discovery, view: { ...previous.view, catalogue, catalogErrors, loading } };
+  return { ...previous, listings, discovery, selectedConnection, view: { ...previous.view, choices, catalogErrors, loading } };
+}
+
+function pendingDiscovery(state: PickerState, ticket: Discovery, demand: Demand, scope: PickerScope | undefined) {
+  const { connection, definition } = ticket.receipt;
+  return state.discovery === ticket && ticket.settings.isCurrent() && sameScope(ticket.receipt.scope, scope) === true
+    && demand.qualified && demand.kinds.get(connection) === "agent" && demand.definitions.get(connection) === definition;
 }
 
 function normalizeOutcome(outcome: ListingOutcome, kind: "agent" | "http" | undefined): ListingOutcome {
@@ -70,7 +66,7 @@ function normalizeOutcome(outcome: ListingOutcome, kind: "agent" | "http" | unde
 export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes } } {
   if (event.type === "open") return { state: { session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
-    return { state: previous.session ? { view: { ...previous.view, open: false, catalogue: [], catalogErrors: [] } } : previous };
+    return { state: previous.session ? { view: { ...previous.view, open: false, choices: [], catalogErrors: [] } } : previous };
   }
   const { view, session } = previous;
   if (!session) return { state: previous };
@@ -78,12 +74,15 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     case "scope": return { state: previous };
     case "list": {
       if (!event.demand.qualified || event.demand.owner !== session.scope.owner) {
-        return { state: previous.discovery && !previous.discovery.outcome ? { ...previous, discovery: undefined } : previous };
+        return { state: previous.discovery ? { ...previous, discovery: undefined } : previous };
       }
       const listings = new Map<string, Listing>();
       for (const [connection, definition] of event.demand.definitions) {
+        const kind = event.demand.kinds.get(connection);
+        if (!kind) continue;
         const existing = previous.listings?.get(connection);
-        listings.set(connection, existing?.receipt.definition === definition ? existing : { receipt: { scope: session.scope, connection, definition } });
+        listings.set(connection, existing?.receipt.definition === definition && existing.receipt.kind === kind
+          ? existing : { receipt: { scope: session.scope, connection, definition, kind } });
       }
       return { state: listState(previous, listings, event.demand, event.settings) };
     }
@@ -91,17 +90,17 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
       if (previous.listings?.get(event.receipt.connection)?.receipt !== event.receipt
         || event.demand.qualified && event.demand.definitions.get(event.receipt.connection) !== event.receipt.definition) return { state: previous };
       const { connection } = event.receipt;
-      const outcome = normalizeOutcome(event.outcome, event.demand.kinds.get(connection));
-      const listings = new Map(previous.listings).set(connection, { receipt: event.receipt, outcome });
+      const outcome = normalizeOutcome(event.outcome, event.receipt.kind);
+      const provisional = event.receipt.kind === "agent" && "ids" in outcome && !outcome.ids.length;
+      const listings = new Map(previous.listings).set(connection, { receipt: event.receipt, outcome, provisional });
       return { state: event.demand.qualified ? listState(previous, listings, event.demand, event.settings) : { ...previous, listings } };
     }
     case "discovered": {
       const { discovery, settings, demand } = event;
-      const { connection, definition } = discovery.receipt;
-      if (previous.discovery !== discovery || discovery.outcome || !discovery.settings.isCurrent() || settings?.connection !== connection
-        || !demand.qualified || demand.kinds.get(connection) !== "agent" || demand.definitions.get(connection) !== definition) return { state: previous };
-      const completed = { ...discovery, outcome: normalizeOutcome(event.outcome, "agent") };
-      return { state: listState({ ...previous, discovery: completed }, previous.listings!, demand, settings) };
+      if (!pendingDiscovery(previous, discovery, demand, event.scope)) return { state: previous };
+      const { connection } = discovery.receipt;
+      const listings = new Map(previous.listings).set(connection, { receipt: discovery.receipt, outcome: normalizeOutcome(event.outcome, "agent") });
+      return { state: listState(previous, listings, demand, settings) };
     }
     case "write": {
       if (!event.permitted || !event.demand.qualified || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
@@ -110,12 +109,8 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
       if (choice.kind === "catalog") {
         const connection = choice.choice.connection;
         const entry = previous.listings?.get(connection);
-        const selectedAgent = connection === event.connection && event.demand.kinds.get(connection) === "agent";
-        const discovery = previous.discovery;
-        if (selectedAgent && entry?.outcome && "ids" in entry.outcome && !entry.outcome.ids.length
-          && (!discovery?.outcome || discovery.receipt !== entry.receipt || !discovery.settings.isCurrent())) return { state: previous };
         if (!entry || entry.receipt.definition !== event.demand.definitions.get(connection)
-          || !catalogueChoices(view.catalogue, event.demand.kinds).some(row => row.connection === connection && row.model === choice.choice.model)) return { state: previous };
+          || !view.choices.some(row => row.connection === connection && row.model === choice.choice.model)) return { state: previous };
         changes = choice.choice;
       } else if (choice.kind === "typed") {
         const model = choice.id.trim();
@@ -171,9 +166,9 @@ export class ModelPicker {
     : this.session.value && !this.settings.value ? "model.submitSettingsPending" as const : undefined);
   readonly view = computed(() => {
     const state = this.state.value, demand = this.demand.value;
-    const catalogue = !demand.qualified ? state.view.catalogue : state.view.catalogue.filter(row =>
+    const choices = !demand.qualified ? state.view.choices : state.view.choices.filter(row =>
       state.listings?.get(row.connection)?.receipt.definition === demand.definitions.get(row.connection));
-    return { ...state.view, catalogue, submitBlocked: this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
+    return { ...state.view, choices, submitBlocked: this.submitBlocked.value, kinds: demand.kinds, qualified: demand.qualified, configStatus: demand.configStatus };
   });
   private readonly session = computed(() => this.state.value.session);
   private readonly requests = new Map<ListReceipt, Cancel>();
@@ -249,20 +244,15 @@ export class ModelPicker {
     if (this.discoveryRequest?.discovery === discovery) return;
     this.discoveryRequest?.cancel.cancel();
     this.discoveryRequest = undefined;
-    if (!discovery || discovery.outcome) return;
+    if (!discovery) return;
     const cancel = new Cancel();
     this.discoveryRequest = { discovery, cancel };
     void this.checkSelectedAgent(discovery, cancel);
   }
   private async checkSelectedAgent(discovery: Discovery, cancel: Cancel) {
-    const { connection, scope, definition } = discovery.receipt;
+    const { connection, scope } = discovery.receipt;
     const instance = scope.owner.state === "connected" ? scope.owner.info.instance_id : undefined;
-    const current = () => {
-      const demand = this.demand.peek();
-      return !cancel.cancelled && discovery.settings.isCurrent() && sameScope(scope, this.scope()) === true
-        && this.state.peek().discovery === discovery && demand.qualified && demand.kinds.get(connection) === "agent"
-        && demand.definitions.get(connection) === definition;
-    };
+    const current = () => !cancel.cancelled && pendingDiscovery(this.state.peek(), discovery, this.demand.peek(), this.scope());
     if (!instance || !current()) return;
     const check = await this.data.operations.agentConnectionTest(connection, { selectedInstance: instance, canSend: current, onSent() {} });
     if (!current()) return;
@@ -270,7 +260,7 @@ export class ModelPicker {
       : !check.value.launchable ? { connection, reason: "agentConnection.checkUnavailable" }
       : !check.value.protocolSupported ? { connection, reason: "agentConnection.unsupportedProtocol" } : undefined;
     const outcome = refusal ? { error: refusal } : this.listingOutcome(discovery.receipt, await this.data.operations.modelList(
-      { thread_id: scope.handle.threadId, connection }, { cancel, selectedInstance: instance }));
+      { thread_id: scope.handle.threadId, connection }, { cancel, selectedInstance: instance, canSend: current }));
     if (current()) this.advance({ type: "discovered", discovery, scope: this.scope(), demand: this.demand.peek(), settings: this.settings.peek(), outcome });
   }
   private currentSettings() {
