@@ -8,7 +8,7 @@ export interface HistoryViewportSpan {
   readonly firstOrdinal: number;
   readonly lastOrdinal: number;
 }
-/** Internal adapter input; the Core codec will translate it to the published wire contract. */
+/** Measured History demand, translated to Core ordinal spans at the data boundary. */
 export interface HistorySpanDemand {
   readonly revision: number;
   readonly spans: readonly HistoryViewportSpan[];

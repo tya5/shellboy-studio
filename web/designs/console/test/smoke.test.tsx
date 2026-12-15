@@ -1723,42 +1723,54 @@ describe("Branches", () => {
     });
     expect(text(el.querySelector(".lanes-actions")!)).toContain("Made the new branch Forked.");
   });
-  it("shows a rowless divergence on its preceding visible message", async () => {
+  it("shows a rowless divergence on its preceding visible message and clears it on the owner hint", async () => {
     const callbacks: ResizeObserverCallback[] = [];
     vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { callbacks.push(callback); } observe() {} unobserve() {} disconnect() {} });
     const clock = animationClock();
-    const { model, t } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
+    const { model, t, data, db } = await fixtureModel({ route: "conversation", threadId: "lead", configure: db => {
       // Seed the branch point before the first accepted positional snapshot is read.
       db.history.lead = [{ node_id: "n100", kind: "assistant_response", excerpt: "Here it splits", items: [{ item_identity: "split-text", kind: "text", text: "Here it splits", text_complete: true }], execution_count: 0, provenance: { created_at: "2026-11-07T10:19:00.000000+00:00", sender: { kind: "assistant" } }, selection: { ordinal: 0 } }, { node_id: "n101", kind: "model_context", items: [], selection: { ordinal: 1 } }];
     } });
-    const page = t.request("thread.branches", call => {
-      const args = call.args as { spans?: unknown[] };
-      if (!args.spans) throw new Error("Conversation may only request page marks");
-      return true;
-    });
-    const el = draw(model, {}, undefined, clock.scheduler);
-    const scrollport = el.querySelector<HTMLElement>(".scroll")!;
-    const row = el.querySelector<HTMLElement>("[data-viewport-key]")!;
-    Object.defineProperty(scrollport, "clientHeight", { value: 600 });
-    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 36));
-    const link = () => row.querySelector('a[href="#/branches/lead/n101"]');
-    const published = domPublication(row, () => !!link());
-    await act(async () => {
-      for (const callback of callbacks) callback([{ target: row, contentRect: row.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], {} as ResizeObserver);
-      clock.deliver();
-      const request = await page;
-      const spans = [{ first_ordinal: 0, last_ordinal: 1 }];
-      expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans });
-      t.okRaw(request.id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...spans[0], marks: [
-        { node_id: "n100", role: "child", alternatives_count: 1 },
-        { node_id: "n101", role: "fork", alternatives_count: 2 },
-      ] }] });
-
-    });
-    await published.promise;
-    expect(row.textContent).toContain("Here it splits");
-    expect(link()?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 3 }));
-    model.dispose();
+    try {
+      respondAsOwner(t, db, call => call.command !== "thread.branches");
+      const nextPage = () => t.request("thread.branches", call => {
+        const args = call.args as { thread_id?: string; revision?: number; spans?: unknown[] };
+        if (!args.spans) throw new Error("Conversation may only request page marks");
+        return args.thread_id === "lead" && args.revision === 1;
+      });
+      const page = nextPage();
+      const el = draw(model, {}, undefined, clock.scheduler);
+      const scrollport = el.querySelector<HTMLElement>(".scroll")!;
+      const row = el.querySelector<HTMLElement>("[data-viewport-key]")!;
+      Object.defineProperty(scrollport, "clientHeight", { value: 600 });
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 36));
+      const link = () => el.querySelector('a[href="#/branches/lead/n101"]');
+      const published = domPublication(el, () => !!link());
+      await act(async () => {
+        for (const callback of callbacks) callback([{ target: row, contentRect: row.getBoundingClientRect(), borderBoxSize: [], contentBoxSize: [], devicePixelContentBoxSize: [] }], {} as ResizeObserver);
+        clock.deliver();
+        const request = await page;
+        const spans = [{ first_ordinal: 0, last_ordinal: 1 }];
+        expect(request.args).toEqual({ thread_id: "lead", revision: 1, spans });
+        t.okRaw(request.id, { thread_id: "lead", revision: 1, status: "current", spans: [{ ...spans[0], marks: [
+          { node_id: "n100", role: "child", alternatives_count: 1 },
+          { node_id: "n101", role: "fork", alternatives_count: 2 },
+        ] }] });
+      });
+      await published.promise;
+      expect(row.textContent).toContain("Here it splits");
+      expect(link()?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 3 }));
+      // #690 names the surviving child, even when its selection revision is unchanged.
+      const revisedPage = nextPage();
+      await act(async () => { t.push({ t: "changed", thread_ids: ["deleted-parent", "lead"], config_changed: false, list: true }); });
+      const revised = await revisedPage;
+      expect(link()).not.toBeNull();
+      const removed = domPublication(el, () => !link());
+      await act(async () => t.okRaw(revised.id, { thread_id: "lead", revision: 1, status: "current",
+        spans: [{ first_ordinal: 0, last_ordinal: 1, marks: [] }] }));
+      await removed.promise;
+      expect(el.textContent).toContain("Here it splits");
+    } finally { model.dispose(); data.stop(); }
   });
   it("speaks Japanese", async () => {
     const { el, model } = await open();
