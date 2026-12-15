@@ -48,6 +48,14 @@ it("filters declared agent rows in the shared picker and follows accepted select
   expect(row("team-api / Example")).toBeUndefined();
   expect(row("custom-local")).toBeUndefined();
   expect(hasEffort()).toBe(false);
+  act(() => { status.value = "ready"; kinds.value = new Map([["team-api", "http"]]); });
+  const reading = host.querySelector('.model-picker-list [role="status"]');
+  expect(reading?.textContent).toBe(t("common.loading"));
+  act(() => { status.value = "pending"; });
+  expect(host.querySelector('.model-picker-list [role="status"]')?.textContent).toBe(t("common.loading"));
+  act(() => { status.value = "unavailable"; });
+  expect(refusal()).toBeDefined();
+  expect(host.querySelector('.model-picker-list [role="status"]')?.textContent).toBe(t("model.empty"));
   act(() => { status.value = "ready"; kinds.value = new Map([["team-api", "http"], ["claude-local", "agent"], ["custom-local", "agent"]]); });
   expect(hasEffort()).toBe(true);
   expect(refusal()).toBeUndefined();

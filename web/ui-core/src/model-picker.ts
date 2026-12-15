@@ -1,5 +1,5 @@
 import { computed, effect, signal, untracked } from "@preact/signals-core";
-import { Cancel, type Operations, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
+import { Cancel, type Operations, type Outcome, type OwnerView, type ShellboyData, type ThreadHandle } from "../../data/src";
 import { CAPABILITY_CONFIG, type ConfigEditor } from "./config";
 import type { Route } from "./route";
 import type { ReadonlySignal } from "@preact/signals-core";
@@ -7,6 +7,7 @@ import type { ReadonlySignal } from "@preact/signals-core";
 type Choice = { connection: string; model: string };
 type Changes = Parameters<Operations["setThreadModel"]>[1];
 export type PickerScope = { route: Route; owner: OwnerView; handle: Pick<ThreadHandle, "threadId"> };
+type WriteTarget = { connection: string; definition: string; kind: "agent" | "http"; selected: boolean; catalogue?: Choice };
 type Receipt = { scope: PickerScope };
 type ConfigStatus = ReturnType<ConfigEditor["loadedConnections"]>["status"];
 type Demand = { owner: OwnerView; qualified: boolean; configStatus: ConfigStatus; definitions: ReadonlyMap<string, string>; kinds: Kinds };
@@ -62,13 +63,21 @@ function discoveryQualified(ticket: Discovery, demand: Demand, settings: Setting
     && demand.qualified && demand.kinds.get(connection) === "agent" && demand.definitions.get(connection) === definition;
 }
 
+export function classifyDiscoveryDispatch<T extends Outcome<unknown>>(sent: boolean, outcome: T, decode: (outcome: T) => Discovery["phase"]): Discovery["phase"] | "unsent" {
+  return !sent && !outcome.ok && outcome.error.kind === "cancelled" ? "unsent" : decode(outcome);
+}
+
 function normalizeOutcome(outcome: ListingOutcome, kind: "agent" | "http" | undefined): ListingOutcome {
   if ("error" in outcome) return outcome;
   const ids = [...new Set(outcome.ids)];
   return { ids: kind === "agent" ? ids : ids.sort() };
 }
 
-export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes } } {
+function hasChoice(view: View, choice: Choice) {
+  return view.choices.some(row => row.connection === choice.connection && row.model === choice.model);
+}
+
+export function transitionModelPicker(previous: PickerState, event: Event): { state: PickerState; write?: { receipt: Receipt; thread: string; changes: Changes; target: WriteTarget } } {
   if (event.type === "open") return { state: { session: { scope: event.scope }, view: { ...closedPicker.view, open: true, thread: event.scope.handle.threadId } } };
   if (event.type === "close" || previous.session && !sameScope(previous.session.scope, event.scope)) {
     return { state: previous.session ? { view: { ...previous.view, open: false, choices: [], catalogErrors: [] } } : previous };
@@ -110,25 +119,29 @@ export function transitionModelPicker(previous: PickerState, event: Event): { st
     case "write": {
       if (!event.permitted || event.demand.configStatus === "unavailable" || event.demand.owner !== session.scope.owner || previous.write) return { state: previous };
       const { choice } = event;
+      const selected = choice.kind === "effort" || choice.kind === "typed" && choice.connection === undefined;
+      const connection = choice.kind === "catalog" ? choice.choice.connection
+        : choice.kind === "typed" ? choice.connection ?? event.connection : event.connection;
+      if (!connection) return { state: previous };
+      const kind = event.demand.kinds.get(connection), definition = event.demand.definitions.get(connection);
+      if (!kind || !definition) return { state: previous };
       let changes: Changes;
-      if (choice.kind === "catalog") {
-        const connection = choice.choice.connection;
-        const entry = previous.listings?.get(connection);
-        if (!entry || entry.receipt.definition !== event.demand.definitions.get(connection)
-          || !view.choices.some(row => row.connection === connection && row.model === choice.choice.model)) return { state: previous };
-        changes = choice.choice;
+      const catalogue = choice.kind === "catalog" ? choice.choice : undefined;
+      if (catalogue) {
+        if (previous.listings?.get(connection)?.receipt.definition !== definition
+          || !hasChoice(view, catalogue)) return { state: previous };
+        changes = catalogue;
       } else if (choice.kind === "typed") {
         const model = choice.id.trim();
-        const connection = choice.connection ?? event.connection;
-        if (!model || !connection || event.demand.kinds.get(connection) !== "http") return { state: previous };
+        if (!model || kind !== "http") return { state: previous };
         changes = { connection, model };
-      } else {
+      } else if (choice.kind === "effort") {
         // An agent applies effort through its own thought-level option before the next prompt.
-        if (!event.connection || !event.demand.kinds.has(event.connection)) return { state: previous };
         changes = { effort: choice.effort };
-      }
+      } else return { state: previous };
       const receipt = { scope: session.scope };
-      return { state: { ...previous, write: receipt, view: { ...view, error: undefined } }, write: { receipt, thread: view.thread, changes } };
+      const target = { connection, definition, kind, selected, ...(catalogue ? { catalogue } : {}) };
+      return { state: { ...previous, write: receipt, view: { ...view, error: undefined } }, write: { receipt, thread: view.thread, changes, target } };
     }
     case "written": return { state: previous.write === event.receipt ? { ...previous, write: undefined,
       view: { ...view, error: event.error } } : previous };
@@ -268,13 +281,12 @@ export class ModelPicker {
     let next: Discovery["phase"] | "unsent";
     if (phase === "check") {
       const check = await this.data.operations.agentConnectionTest(connection, hooks);
-      next = !check.ok ? { error: `${connection}: ${check.error.message}` }
+      next = classifyDiscoveryDispatch(sent, check, check => !check.ok ? { error: `${connection}: ${check.error.message}` }
         : !check.value.launchable ? { error: { connection, reason: "agentConnection.checkUnavailable" } }
-        : !check.value.protocolSupported ? { error: { connection, reason: "agentConnection.unsupportedProtocol" } } : "catalogue";
-      if (!sent && !check.ok && check.error.kind === "cancelled") next = "unsent";
+        : !check.value.protocolSupported ? { error: { connection, reason: "agentConnection.unsupportedProtocol" } } : "catalogue");
     } else {
       const listing = await this.data.operations.modelList({ thread_id: scope.handle.threadId, connection }, { ...hooks, cancel });
-      next = !sent && !listing.ok && listing.error.kind === "cancelled" ? "unsent" : this.listingOutcome(discovery.receipt, listing);
+      next = classifyDiscoveryDispatch(sent, listing, reply => this.listingOutcome(discovery.receipt, reply));
     }
     if (this.discoveryRequest?.cancel !== cancel) return;
     this.discoveryRequest = undefined;
@@ -295,7 +307,7 @@ export class ModelPicker {
     const { write } = this.advance({ type: "write", scope, demand, permitted: permitted(), connection: shown.connection, choice });
     if (!write) return;
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
-    const target = choice.kind === "catalog" ? choice.choice.connection : choice.kind === "typed" ? choice.connection ?? shown.connection : shown.connection;
+    const { target } = write;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
     const configPublication = demand.configStatus === "pending" ? this.config.settleLoadedConnections() : undefined;
     const settingsPublication = handle.savedSettingsPublication();
@@ -304,11 +316,10 @@ export class ModelPicker {
     const settings = this.currentSettings();
     const fresh = this.demand.peek();
     const current = () => active() && this.demand.peek() === fresh && permitted();
-    if (!settings || !current() || !fresh.qualified || !target
-      || fresh.definitions.get(target) !== demand.definitions.get(target) || fresh.kinds.get(target) !== demand.kinds.get(target)
-      || choice.kind === "catalog" && !this.state.peek().view.choices.some(row => row.connection === target && row.model === choice.choice.model)) { finish({ kind: "unavailable" }); return; }
-    const dependsOnConnection = choice.kind === "effort" || choice.kind === "typed" && choice.connection === undefined;
-    if (dependsOnConnection && settings.connection !== shown.connection) {
+    if (!settings || !current() || !fresh.qualified) { finish({ kind: "unavailable" }); return; }
+    if (fresh.definitions.get(target.connection) !== target.definition || fresh.kinds.get(target.connection) !== target.kind
+      || target.catalogue && !hasChoice(this.state.peek().view, target.catalogue)
+      || target.selected && settings.connection !== target.connection) {
       finish({ kind: "changed" });
       return;
     }
