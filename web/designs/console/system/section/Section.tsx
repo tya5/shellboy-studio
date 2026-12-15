@@ -151,7 +151,7 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
   if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
     {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
       aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
-    {editor.inherit && <Button disabled={editor.disabled || editor.current === undefined} disabledReason={editor.disabled ? editor.reason : t("config.alreadyInherited")}
+    {editor.inherit && <Button reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={editor.disabled ? editor.reason : t("config.alreadyInherited")}
       aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
   </ButtonGroup>;
   if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
