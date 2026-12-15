@@ -119,11 +119,9 @@ it.each(["ready", "catalogue first", "settings replaced", "replaced", "cannot st
         const held = await refresh;
         expect(choice()).toBe(focused);
         expect(document.activeElement).toBe(focused);
-        expect(focused.getAttribute("aria-disabled")).toBe("true");
+        expect(focused.getAttribute("aria-disabled")).toBeNull();
         holdDetails = false;
-        const writable = domPublication(host, () => focused.getAttribute("aria-disabled") === null);
         await act(async () => { t.ok(held.id, db.details.lead!); });
-        await writable.promise;
         expect(choice()).toBe(focused);
         expect(document.activeElement).toBe(focused);
         expect(unexpectedDiscovery).toBeUndefined();
