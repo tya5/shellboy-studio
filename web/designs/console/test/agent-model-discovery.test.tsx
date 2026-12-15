@@ -11,7 +11,7 @@ import { ModelPicker } from "../system/components/ModelPicker";
 const capabilities = ["thread.settings", "config.edit"];
 const checkResult = { stage: "handshake", disposition: "reported", launchable: true, protocol_supported: true,
   auth: "unknown", capabilities: { resume: false, cwd_change: false } };
-const namesConnection = (call: { args: unknown }, connection: string) => typeof call.args === "object" && call.args !== null
+const namesConnection = (call: { args?: unknown }, connection: string) => typeof call.args === "object" && call.args !== null
   && "connection" in call.args && call.args.connection === connection;
 const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agent", models });
 
