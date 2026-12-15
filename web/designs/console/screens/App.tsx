@@ -131,7 +131,7 @@ function AppSurface({ context }: { context: DesignContext }) {
   const model = context.model;
   const remote = context.owners?.selected.value ? context.owners : undefined;
   const layout = useInstalledLayoutApps(context.layoutFiles?.arrangement.value ?? defaultConsoleLayout, model.data, model.apps, !remote);
-  const renameThread = useRef<() => void>(null);
+  const renameThread = useRef<(admit: () => ReturnType<NonNullable<typeof model.handle.value>["captureSavedSettings"]>) => void>(null);
   const instructionsOwner = model.data.owner.value;
   const instructionsScope = { thread: model.handle.value?.threadId,
     instance: instructionsOwner.state === "connected" ? instructionsOwner.info.instance_id : undefined };
@@ -512,7 +512,10 @@ function AppSurface({ context }: { context: DesignContext }) {
           {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
             <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
             <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => renameThread.current?.()} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
+              const handle = model.handle.peek();
+              renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
+            }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
             </SectionLayoutContext.Provider>
           </section>}
           </ConsoleRegion>

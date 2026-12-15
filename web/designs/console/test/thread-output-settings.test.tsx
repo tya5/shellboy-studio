@@ -165,9 +165,13 @@ it('retains the accepted Settings values without a support notice while the refr
  const context: DesignContext = { model:r.model, prefs:signal(loadPrefs({read:()=>null,write:()=>{}},[{name:'console',themes:[{name:'light'}]}])), setPrefs:()=>{}, designs:[], submitToken:async()=>false };
  const row = (field: string) => host.querySelector(`[data-setting-id="thread.${field}"]`);
  const title = () => row('title')?.textContent;
- const change = () => row('max_tokens')!.querySelector('button')!;
+ const t = r.model.t.value;
+ const named = (root: ParentNode | null, label: string) => [...root?.querySelectorAll<HTMLButtonElement>('button') ?? []]
+  .find(button => (button.getAttribute('aria-label') ?? button.textContent) === label);
+ const change = () => named(row('max_tokens'), t('threadSettings.changeNamed', {field:t('config.conn.max_tokens')}));
+ const enabled = (button: HTMLButtonElement | undefined) => !!button && !button.disabled && button.getAttribute('aria-disabled') !== 'true';
  try {
-  const ready = domPublication(host, () => title()?.includes('Accepted title') === true && change().getAttribute('aria-disabled') === null);
+  const ready = domPublication(host, () => title()?.includes('Accepted title') === true && enabled(change()));
   await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); });
   await ready.promise;
   const request = r.t.request('thread.get', call => (call.args as {thread_id?:string}).thread_id === 'lead');
@@ -175,14 +179,30 @@ it('retains the accepted Settings values without a support notice while the refr
   const held = await request;
   expect(title()).toContain('Accepted title');
   expect(row('max_tokens')?.querySelector('[title="8,192"]')).not.toBeNull();
-  expect(r.model.handle.value?.captureSavedSettings()).toBeUndefined();
-  const reason = change().getAttribute('aria-describedby');
+  expect(enabled(change())).toBe(true);
+  const reason = change()!.getAttribute('aria-describedby');
   expect((reason && document.getElementById(reason)?.textContent) ?? '').not.toContain(r.model.t.value('threadSettings.unavailable'));
   expect(row('max_tokens')?.textContent).not.toContain(r.model.t.value('threadSettings.unavailable'));
+  act(() => change()!.click());
+  const input = row('max_tokens')!.querySelector('input')!;
+  expect(input.value).toBe('8192');
+  await act(async () => {
+   input.value = '4096';
+   input.dispatchEvent(new Event('input', { bubbles:true }));
+   named(row('max_tokens'), t('threadSettings.save'))!.click();
+  });
+  expect(r.t.calls('thread.set')).toHaveLength(0);
+  expect(row('max_tokens')!.querySelector('input')?.value).toBe('4096');
+  act(() => named(row('max_tokens'), t('threadSettings.cancel'))!.click());
+  act(() => named(row('title'), t('threadSettings.changeNamed', {field:t('threadSettings.title')}))!.click());
+  const rename = host.querySelector('dialog[open]');
+  expect(rename?.querySelector('input')?.value).toBe('Accepted title');
+  await act(async () => { named(rename,t('header.resetTitle'))!.click(); });
+  expect(r.t.calls('thread.set')).toHaveLength(0);
   const replaced = domPublication(host, () => title()?.includes('Replacement title') === true);
   r.db.details.lead = { ...r.db.details.lead!, title:'Replacement title' };
   await act(async () => { r.t.ok(held.id,r.db.details.lead!); });
   await replaced.promise;
-  expect(change().getAttribute('aria-disabled')).toBeNull();
+  expect(enabled(change())).toBe(true);
  } finally { render(null,host); host.remove(); r.model.dispose(); r.data.stop(); }
 });

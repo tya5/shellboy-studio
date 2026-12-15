@@ -1072,8 +1072,8 @@ export class Operations {
     return this.read("model.list", args, outcomeDecoder(decodeModelList), read, undefined);
   }
   /** One field at a time. In particular, cwd and title must be standalone owner calls. */
-  setThreadSetting(threadId: string, field: "title" | "cwd" | "agents" | "connection" | "model" | "effort" | "max_tokens" | "auto_compact_at" | "auto_compact_target_percent" | "summary_max_chars" | "spill", value: string): Promise<Outcome<ThreadDetails>> {
-    return this.mutate("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), {});
+  setThreadSetting(threadId: string, field: "title" | "cwd" | "agents" | "connection" | "model" | "effort" | "max_tokens" | "auto_compact_at" | "auto_compact_target_percent" | "summary_max_chars" | "spill", value: string, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {
+    return this.mutate("thread.set", { thread_id: threadId, [field]: value }, outcomeDecoder(decodeDetails), { dispatch });
   }
   /** Update only model settings for this Thread; owner validates values. */
   setThreadModel(threadId: string, changes: { model?: string; connection?: string; effort?: string; agents?: string; auto_compact_at?: string; max_tokens?: string }, dispatch?: DispatchHooks): Promise<Outcome<ThreadDetails>> {

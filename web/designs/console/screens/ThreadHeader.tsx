@@ -1,3 +1,4 @@
+import type { SavedSettingsAction } from "../../../data/src";
 import { useThreadSettingsEntry } from "./thread-settings-destination";
 import { visibleFocusTarget } from "../system/focus";
 import type { ThreadActions } from "../../../ui-core/src/branching";
@@ -15,11 +16,13 @@ import type { MenuEntry } from "../system/components/Menu";
 import { ThreadTrim } from "./ThreadTrim";
 import { threadMenuEntries } from "../system/components/thread-menu";
 
+type RenameAdmission = () => SavedSettingsAction | undefined;
+
 type HeaderModel = Pick<AppModel, "t" | "selectedRow"> & { data: Pick<AppModel["data"], "capabilities"> };
 type HeaderActions = Pick<ThreadActions, "run" | "claimFeedback"> & { scope: Pick<ThreadActions["scope"], "key" | "admit"> };
 
 export function ThreadHeader({ model, trimModel, actions, fallback, settings, onSettings, onList, listButtonRef, phonePanelToggle, onDelete, onEditTags, onMove, renameRef }: {
-  renameRef?: Ref<() => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
+  renameRef?: Ref<(admit: RenameAdmission) => void>; phonePanelToggle?: ComponentChildren; model: HeaderModel; trimModel?: AppModel; actions: HeaderActions; fallback: () => HTMLElement | null; settings: boolean; onSettings: () => void; onList: () => void; listButtonRef: Ref<HTMLButtonElement>; onDelete: (id: string, opener: HTMLElement | null) => void; onEditTags: (id: string, opener: HTMLElement | null) => void; onMove: (id: string, title: string | undefined, parent: string | undefined, opener: HTMLElement | null) => void;
 }) {
   const t = model.t.value;
   const selected = model.selectedRow.value;
@@ -53,12 +56,12 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-  const open = (kind: EditorKind, from?: HTMLElement | null) => {
+  const open = (kind: EditorKind, from?: HTMLElement | null, admit?: RenameAdmission) => {
     actions.scope.admit(() => {
-      if (id) editor.current?.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current);
+      if (id) editor.current?.open(kind, id, kind === "title" ? title : "", from ?? titleButton.current, admit);
     });
   };
-  useImperativeHandle(renameRef ?? null, () => () => open("title"));
+  useImperativeHandle(renameRef ?? null, () => admit => open("title", undefined, admit));
   const settingsEntry = useThreadSettingsEntry(t, id);
   const entries: MenuEntry[] = id ? [
     ...(settingsEntry ? [settingsEntry] : []),
@@ -82,25 +85,29 @@ export function ThreadHeader({ model, trimModel, actions, fallback, settings, on
 }
 
 type EditorKind = "title" | "cwd";
-type HeaderEditorHandle = { open: (kind: EditorKind, threadId: string, value: string, opener: HTMLElement | null) => void };
+type HeaderEditorHandle = { open: (kind: EditorKind, threadId: string, value: string, opener: HTMLElement | null, admit?: RenameAdmission) => void };
 
 // The header's invoking controls survive owner replacement; only this draft and sheet retire.
 function HeaderEditor({ handle, cwd, title, model, actions, titleButton, fallback }: { handle: Ref<HeaderEditorHandle>; cwd?: string; title: string; model: HeaderModel; actions: HeaderActions; titleButton: RefObject<HTMLButtonElement>; fallback: () => HTMLElement | null }) {
   const t = model.t.value;
-  const [edit, setDraft] = useState<{ threadId: string; opener: HTMLElement | null; kind: EditorKind; value: string; busy?: boolean; error?: string }>();
+  const [edit, setDraft] = useState<{ threadId: string; opener: HTMLElement | null; kind: EditorKind; value: string; admit?: RenameAdmission; busy?: boolean; error?: string }>();
   const editor = edit?.kind;
   const value = edit?.value ?? "";
   const error = edit?.error;
   const busy = edit?.busy;
   const close = () => setDraft(undefined);
-  useImperativeHandle(handle, () => ({ open: (kind, threadId, value, opener) => setDraft({ kind, threadId, value, opener }) }), []);
+  useImperativeHandle(handle, () => ({ open: (kind, threadId, value, opener, admit) => setDraft({ kind, threadId, value, opener, admit }) }), []);
   const submit = async (reset = false) => {
     if (!edit || edit.busy || edit.kind !== "title" || (!reset && !edit.value.trim())) return;
     if (!reset && edit.value.trim() === title.trim()) { close(); return; }
+    const receipt = edit.admit?.();
+    if (edit.admit && (receipt?.threadId !== edit.threadId || !receipt.isCurrent())) return;
     const attempt = { ...edit, busy: true, error: undefined };
     await actions.run(ops => {
       setDraft(attempt);
-      return ops.threadSetTitle(attempt.threadId, reset ? "" : attempt.value.trim());
+      const title = reset ? "" : attempt.value.trim();
+      return receipt ? ops.setThreadSetting(attempt.threadId, "title", title, { canSend: receipt.isCurrent, onSent() {} })
+        : ops.threadSetTitle(attempt.threadId, title);
     }, result => setDraft(current => current !== attempt ? current : result.ok ? undefined : { ...attempt, busy: false, error: result.error.message }));
   };
   const opener = edit?.opener;
