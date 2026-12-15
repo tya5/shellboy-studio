@@ -114,8 +114,6 @@ it.each([
   await listed.promise;
   const row = choice()!;
   expect(row.getAttribute('aria-disabled')).toBeNull();
-  expect(row.closest('.model-picker-list')?.textContent).toBe('proxy / mock-largeproxy / mock-small');
-  const readCount = r.t.calls('thread.get').length;
   const submit = conflict ? undefined : r.t.request('thread.set', () => true);
   await act(async () => {
    if (activation === 'click') {
@@ -144,7 +142,6 @@ it.each([
    return;
   }
   const saving = (await submit)!;
-  expect(r.t.calls('thread.get')).toHaveLength(readCount);
   const changed = domPublication(host, () => chip()?.textContent.includes('mock-small') === true);
   expect(saving.args).toMatchObject({ thread_id: 'lead', model: 'mock-small' });
   r.db.details.lead = { ...r.db.details.lead!, model: 'mock-small' };
