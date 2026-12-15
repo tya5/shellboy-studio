@@ -76,34 +76,29 @@ describe("PageRun continuation", () => {
     } finally { pages.close(); }
   });
 
-  it("keeps mounted cuts outside the LRU and requalifies after released-cut eviction", async () => {
+  it.each([false, true])("pins mounted rows and only requalifies a released cut that survives cooling (%s)", async survives => {
     const data = readyData();
     const pages = new PageRun<string>(data, row => row, "bad cursor", undefined, undefined, {});
     let reads = 0;
-    pages.observe(() => ({ close() {} }), async () => {
-      reads++;
-      return { ok: true, value: { page: { items: ["baseline"] } } };
-    });
+    pages.observe(() => ({ close() {} }), async () => ({ ok: true, value: { page: { items: [`baseline-${++reads}`] } } }));
     await flush();
     const budget = data.retainedBudget;
     try {
       budget.setLimit(0);
-      const prior = budget.usage.peek().used;
-      pages.applyExact(() => ["committed"]);
-      expect(pages.state.value.items).toEqual(["committed"]);
-      expect(budget.usage.peek().used).toBe(prior);
+      pages.applyExact(() => ["committed".repeat(100)]);
+      expect(pages.state.value.items).toEqual(["committed".repeat(100)]);
+      expect(budget.usage.peek().pinned).toBeGreaterThan(1000);
       expect(reads).toBe(1);
-      budget.setLimit(prior + 4096);
-      pages.cool();
-      expect(pages.state.value.items).toEqual(["committed"]);
-      expect(budget.usage.peek().used).toBeGreaterThan(prior);
+      if (survives) budget.setLimit(budget.usage.peek().used);
+      pages.cool(true);
+      await flush();
+      expect(reads).toBe(survives ? 2 : 1);
+      expect(pages.state.value.items).toEqual(survives ? ["baseline-2"] : []);
       budget.setLimit(0);
       expect(pages.state.value.loaded).toBe(false);
-      expect(reads).toBe(1);
       expect(pages.resume()).toBe(true);
       await flush();
-      expect(pages.state.value.items).toEqual(["baseline"]);
-      expect(reads).toBe(2);
+      expect(pages.state.value.items).toEqual([`baseline-${survives ? 3 : 2}`]);
     } finally { pages.close(); }
   });
 

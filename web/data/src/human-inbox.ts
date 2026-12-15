@@ -156,7 +156,10 @@ export class HumanInbox implements PendingAdapter {
   private readonly attempts = new InboxOutcomeLedger<InboxOutcome & { question: string; action: HeldInboxAction["action"]; input: ReplyInput | undefined; owner: string; operationId?: string | undefined; result?: Promise<Outcome<unknown>> | undefined }>();
   constructor(private readonly data: ShellboyData) {
     this.pages = new PageRun(data, row => row.message_id, "Invalid human inbox continuation", (cut, firstPage) => {
-      if (firstPage && cut.header && this.namedWatch) this.join?.baseline(cut.header);
+      if (firstPage && cut.header) {
+        if (this.namedWatch) this.join?.baseline(cut.header);
+        else this.join?.close();
+      }
       const handoff = this.handoffSource;
       if (handoff && cut.complete && !cut.items.some(row => row.message_id === handoff.item.id)) this.clearHandoff();
     }, undefined, { extra: () => this.join?.retainedUnit, evicted: () => this.join?.close() });
@@ -305,9 +308,10 @@ export class HumanInbox implements PendingAdapter {
     if (!watch || !this.join) return;
     this.namedWatch = undefined;
     watch.close();
+    const unproven = !this.join.ready;
     this.join.suspend();
     if (!this.pages.state.peek().loaded) this.join.close();
-    this.pages.cool();
+    this.pages.cool(unproven);
   }
 
   /** A terminal fact retires the matching handoff here, inside or outside the accepted prefix. */
@@ -334,7 +338,7 @@ export class HumanInbox implements PendingAdapter {
     if (this.hint) { if (!this.namedWatch) this.hint(); return; }
     this.pages.observe(notify => {
       this.hint = notify;
-      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread()) : undefined;
+      this.join = exact ? new NamedPageJoin<ExactRow>(fence => this.namedWatch?.replace({ fence }), units => this.applyUnits(units), () => this.pages.reread(), unit => this.pages.holdCrossing(unit)) : undefined;
       this.attachNamed();
       return { close: () => { this.namedWatch?.close(); this.namedWatch = undefined; this.join?.close(); this.join = undefined; this.hint = undefined; } };
     }, async (cursor, cancel) => {

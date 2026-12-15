@@ -44,7 +44,8 @@ type Event<C> =
   | { type: "reply"; demand: Demand<C>; result: ReadResult<C> }
   | { type: "cancel"; unavailable?: boolean }
   | { type: "ready"; request?: Request<C>; replaced?: boolean }
-  | { type: "cool" }
+  | { type: "cool"; request?: Request<C> }
+  | { type: "read-retained"; token: object; request: Request<C> }
   | { type: "warm"; request?: Request<C> }
   | { type: "retire"; denied?: boolean }
   | { type: "evicted"; token: object }
@@ -57,7 +58,7 @@ type Effect<C> =
   | { type: "finish"; request: Request<C>; value?: C }
   | { type: "cancel"; demand: Demand<C> }
   | { type: "close" | "warm"; leases: readonly DisplayLease[] }
-  | { type: "cool"; cut: Accepted<C> }
+  | { type: "cool"; cut: Accepted<C>; request?: Request<C> }
   | { type: "commit" | "discard"; result: Extract<ReadResult<C>, { kind: "accepted" }> };
 
 function imageCut<C>(state: Lifecycle<C>): Accepted<C> | undefined {
@@ -85,8 +86,8 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     if (next.cut) effects.push({ type: "close", leases: cutLeases(next.cut) });
     update({ cut: undefined, error: undefined, invalidated: undefined }, !!(next.cut || next.error));
   };
-  const start = (request: Request<C>, replanning = false) => {
-    if (!canStart(next.mode) || (request.intent === "more" && next.cut?.cursor === undefined)) { finish(request); return; }
+  const start = (request: Request<C>, replanning = false, retained = false) => {
+    if (!(canStart(next.mode) || retained && next.mode.readiness === "ready") || (request.intent === "more" && next.cut?.cursor === undefined)) { finish(request); return; }
     const demand = startRequest({ request, cancel: new Cancel(), cut: next.cut, replanning });
     update({ current: demand });
     effects.push({ type: "start", demand });
@@ -133,6 +134,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
         const keyed = editLeases(next.cut?.keyed ?? new Map(), result.edits ?? new Map());
         update({ error: undefined, invalidated: undefined, cut: { ...acceptCut(result.value, result.depth, result.complete, result.cursor), token: {}, leases, keyed: keyed.leases } });
         effects.push({ type: "commit", result }, { type: "close", leases: [...released, ...keyed.released] });
+        if (next.mode.attachment === "cooled") effects.push({ type: "cool", cut: next.cut! });
       } else if (result.kind === "failed") {
         const expired = result.error.kind === "owner" && result.error.code === "cursor_expired";
         update({ error: result.error, ...(expired && next.cut && { cut: { ...next.cut, ...expireCursor(next.cut) } }) });
@@ -157,7 +159,10 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
     case "cool":
       if (next.mode.attachment !== "active") break;
       detach(); update({ mode: stepMode(next.mode, "cool") });
-      if (next.cut) effects.push({ type: "cool", cut: next.cut });
+      if (next.cut) effects.push({ type: "cool", cut: next.cut, request: event.request });
+      break;
+    case "read-retained":
+      if (!next.current && next.mode.attachment === "cooled" && next.cut?.token === event.token) start(event.request, false, true);
       break;
     case "warm":
       if (next.mode.attachment !== "cooled") break;
@@ -170,7 +175,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       detach(); drop(); update({ mode: stepMode(next.mode, event.denied ? "deny" : "retire") });
       break;
     case "evicted":
-      if (next.mode.attachment === "cooled" && next.cut?.token === event.token) drop();
+      if (next.mode.attachment === "cooled" && next.cut?.token === event.token) { detach(); drop(); }
       break;
     case "named-unit": {
       if (!canStart(next.mode) || !next.cut) break;
@@ -296,7 +301,12 @@ export class ReadLifecycle<C> {
       case "finish": effect.request.done?.(effect.value); break;
       case "close": for (const lease of effect.leases) lease.close(); break;
       case "warm": for (const lease of effect.leases) lease.warm(); break;
-      case "cool": for (const lease of [...effect.cut.leases, ...effect.cut.keyed.values()]) lease.cool(() => this.dispatch({ type: "evicted", token: effect.cut.token })); break;
+      case "cool": {
+        const { cut, request } = effect;
+        for (const lease of [...cut.leases, ...cut.keyed.values()]) lease.cool(() => this.dispatch({ type: "evicted", token: cut.token }));
+        if (request) this.dispatch({ type: "read-retained", token: cut.token, request });
+        break;
+      }
       case "discard": effect.result.discard?.(); for (const lease of [...effect.result.leases, ...effect.result.edits?.values() ?? []]) lease?.close(); break;
       case "commit": break;
     }
