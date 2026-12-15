@@ -171,7 +171,8 @@ it('retains the accepted Settings values without a support notice while the refr
   await act(async () => { render(<App context={context}/>,host); r.model.setPanelTab('thread'); });
   await ready.promise;
   const request = r.t.request('thread.get', call => (call.args as {thread_id?:string}).thread_id === 'lead');
-  const held = await act(async () => { r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false }); return await request; });
+  await act(async () => { r.t.push({ t:'changed', thread_ids:['lead'], list:false, config_changed:false }); await request; });
+  const held = await request;
   expect(title()).toContain('Accepted title');
   expect(row('max_tokens')?.querySelector('[title="8,192"]')).not.toBeNull();
   expect(r.model.handle.value?.captureSavedSettings()).toBeUndefined();
