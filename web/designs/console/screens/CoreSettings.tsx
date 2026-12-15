@@ -42,12 +42,6 @@ export function CoreStatusLink({ model }: { model: AppModel }) {
   return <a class="nav-link" href={coreHref}><StatusMark feedback status={phase === "running" ? "completed" : phase === "failed" || phase === "stopped" ? "recovery" : "waiting"} label={label} />{stageLabel ? `: ${stageLabel}` : ""}{model.config.pendingRestart.value.length ? <span> ({t("core.pendingShort")})</span> : null}</a>;
 }
 
-export function CoreBanner({ model }: { model: AppModel }) {
-  const { phase, label, stageLabel } = coreState(model);
-  if (!model.data.coreManagement.value || phase === "running" || phase === "connecting") return null;
-  return <Notice banner tone={phase === "failed" ? "bad" : "wait"} actions={<a class="nav-link" href={coreHref}>{model.t.value("core.open")}</a>}>{label}{stageLabel ? `: ${stageLabel}` : ""}</Notice>;
-}
-
 type CoreSettingsInput = Pick<AppModel, "t" | "lang" | "coreShutdownRefusal" | "coreActivityThread" | "navigate">
   & { config: Pick<AppModel["config"], "pendingRestart">;
       data: Pick<AppModel["data"], "owner" | "launcher" | "startupStage" | "coreManagement" | "desktop" | "coreWork" | "dataDir" | "watchCoreStatus">

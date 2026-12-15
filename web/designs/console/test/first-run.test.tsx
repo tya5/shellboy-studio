@@ -339,9 +339,11 @@ it('keeps mounted History, Pinned and Archived rows until a managed restart repl
       });
       expect(shown()).toBe(true);
       expect(host.querySelector('footer')?.textContent).toContain(f.model.t.value('conn.disconnected'));
+      expect(host.querySelector('.alerts > .notice-banner')).toBeNull();
       await act(async () => { f.t.push({ t: 'launcher_state', state: { ...launcher, phase: 'starting' } }); });
       expect(shown()).toBe(true);
       expect(node()?.textContent).toContain(saved.excerpt);
+      expect(host.querySelector('.alerts > .notice-banner')).toBeNull();
       f.db.history.lead = [replacement];
       f.db.threads.archived = replacementArchive;
       const acceptedArchive = signalArrival(() => f.data.archivedList.value.acceptedRows

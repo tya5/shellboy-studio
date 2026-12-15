@@ -20,7 +20,7 @@ import { projectAppConnection, transitionAppConnection, type AppConnectionState 
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
-import { CoreBanner, CoreStatusLink } from "./CoreSettings";
+import { CoreStatusLink } from "./CoreSettings";
 import threadListLimits from "../../../data/src/core-thread-list-limits.json";
 import { PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/store";
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
@@ -501,7 +501,6 @@ function AppSurface({ context }: { context: DesignContext }) {
           <div class="alerts">
             <ReleaseNotice context={context} t={t} />
             {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
-            <CoreBanner model={model} />
             {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
             {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
             {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
