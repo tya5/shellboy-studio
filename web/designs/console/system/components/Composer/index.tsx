@@ -84,7 +84,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
         {feedback ? <span class="composer-hint" role="status">{feedback}</span> : null}
         <div class="right">
           {props.context}
-          <Button tooltipSlot icon label={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
+          <Button tooltipSlot icon label={props.stop.label} actionTooltip={props.stop.label} variant="stop" disabled={!props.stop.run} disabledReason={props.stop.disabledReason} onClick={props.stop.run}>
             <Icon role="action.stop" size="small" />
           </Button>
           {send}
