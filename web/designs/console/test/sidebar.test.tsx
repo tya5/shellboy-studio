@@ -1864,11 +1864,12 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     act(publish);
     const fold = () => host.querySelector<HTMLButtonElement>('button[aria-expanded][aria-label]:not([aria-haspopup])')!;
     const label = () => buttonAccessibleName(fold());
-    const runningMark = () => fold().querySelector('[data-status="running"]');
+    const urgency = () => fold().parentElement?.getAttribute("data-urgency");
+    expect(fold().textContent).toBe("");
     expect(fold().getAttribute("aria-expanded")).toBe("false");
     expect(label()).toContain(countLabel);
     expect(label()).toContain(active);
-    expect(runningMark()).not.toBeNull();
+    expect(urgency()).toBe("running");
     for (const expanded of [true, false]) {
       act(() => fold().click());
       expect(fold().getAttribute("aria-expanded")).toBe(String(expanded));
@@ -1878,19 +1879,19 @@ it.each(["en", "ja"] as const)("renders independent child totals through fold an
     act(publish);
     expect(label()).toContain(countLabel);
     expect(label()).toContain(stopped);
-    expect(runningMark()).toBeNull();
+    expect(urgency()).toBeNull();
     totals = { count: 2 };
     act(publish);
     expect(label()).toContain(countLabel);
     expect(label()).not.toContain(stopped);
     expect(label()).not.toContain(active);
-    expect(runningMark()).toBeNull();
+    expect(urgency()).toBeNull();
     totals = { running: 1 };
     act(publish);
     expect(label()).toContain(available);
     expect(label()).toContain(active);
     expect(label()).not.toContain(zero);
-    expect(runningMark()).not.toBeNull();
+    expect(urgency()).toBe("running");
     totals = undefined;
     act(publish);
     expect(label()).toContain(available);

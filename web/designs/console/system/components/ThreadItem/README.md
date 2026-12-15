@@ -42,7 +42,7 @@ In sidebar selection mode (#36), place the shared RowCheckbox before the link.
 The checkbox toggles inclusion without navigating; pinned and ordinary copies
 reflect the same Thread ID. Do not show it outside selection mode.
 
-The Thread title beside its status mark follows [Icon alignment](../Icon/README.md).
+The status mark in the metadata cluster follows [Icon alignment](../Icon/README.md).
 
 
 The child fold may be uncounted when the accepted scoped list row says `has_children` but has not supplied count evidence. Never render zero in that state. The child continuation uses the shared borderless `Button` list-action variant. It is a separate `role=treeitem` placed last inside its owning group; it participates in SidebarTree arrow navigation and is not a tabbable control outside the tree. Its inset uses the same capped depth classes and spacing tokens as the direct child rows. Band-level continuation controls do not use this inset.
@@ -62,7 +62,7 @@ the group stays open, focus returns to the parent, not to a stale action.
 For sidebar parent disclosures (#393), the count and running mark use the
 selected owner's exact direct-child totals for the current archive scope, whether
 folded or open. Omit an unknown count and show the existing running mark only
-for a positive running total. The chip is not a count of the loaded subtree.
+for a positive running total. The tooltip summarizes the available facts, not the loaded subtree.
 
 When the sidebar selects this as its leading row, the link declares its laid-out extent to the shell.
 
@@ -77,17 +77,19 @@ Compact count badges show `9+` for ten or more rather than clipping digits.
 
 The opaque pending CountFact preserves the full localized own-question count in the row name. Its compact badge is capped at 9+ independently of the bold unread marker.
 
-Use the compact density only in the sidebar list at 260 CSS px or narrower and
-in the sidebar's phone layout (#485). The dedicated
-`space-sidebar-thread-depth` step aligns Thread rows, their loading rows and
-continuations. Compact nesting caps the visual inset at one step; tree semantics
-retain the actual depth. Wider desktop sidebars retain the standard step. The compact
-Child chip and fixed own-pending badge lane leave the title enough room to show
-at least the first word even when the running mark, menu and all count lanes
-are present alongside the fixed inline age lane. The sidebar selects this profile once for rows, bands, loading rows and
-continuations. The compact fine-pointer rail reclaims the end inset for both
-row and band; phone and coarse-pointer menus keep a 44 CSS px target on
-their shared axis. Status, title, pending badge,
-child chip, age, and menu occupy separate slots. The title takes the remaining
-link width and ellipsizes within that slot. The own-pending badge keeps its
-separate `9+` cap. Do not opt into compact density from individual screens.
+### Sidebar tree layout (H1, user approved 2026-12-15)
+
+Use the leading branch disclosure, title, pending badge, StatusMark, age and
+menu in that order. The branch track and depth step are both `size-row-action`;
+a child track begins at its parent's title, and a leaf reserves the same
+empty track without an action. Expanded groups paint a thin decorative `line`
+guide below their own disclosure through their descendants. Loading rows and
+continuations share the visual depth step. Do not clip the full-width row ground.
+
+Reserve the capped `9+` pending badge footprint, `size-icon-small` status slot
+and `size-thread-age` age lane even when empty. Use `space-4` between metadata
+slots. The title takes all remaining width, ellipsizing within its own slot.
+Age remains noninteractive, right-aligned and tabular; `formatAge` emits at most
+three glyphs and saturates at `99y`. The trailing menu stays on the band chevron
+axis. On phone the branch disclosure has a `size-touch` target extending into
+the row without changing the visual track or affecting the menu hit area.

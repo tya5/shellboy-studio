@@ -22,9 +22,9 @@ export function ClockTimeValue({ iso, value }: { iso: string; value: string }) {
   return <time data-stable-value="clock-time" dateTime={iso}>{value}</time>;
 }
 
-export function CountBadge({ count, className = "count" }: { count?: CountFact; className?: string }) {
-  const text = cappedBadgeCount(count);
-  return text ? <span class={className} data-count-badge="" title={fullCount(count)}>{text}</span> : null;
+export function CountBadge({ count, className = "count", reserve = false }: { count?: CountFact; className?: string; reserve?: boolean }) {
+  const text = reserve ? "9+" : cappedBadgeCount(count);
+  return text ? <span class={reserve ? "count thread-item-pending-sizer" : className} data-count-badge={reserve ? undefined : ""} aria-hidden={reserve || undefined} title={reserve ? undefined : fullCount(count)}>{text}</span> : null;
 }
 
 export function CountValue({ fact, className, locale = "en", caption, numeralOnly = false, narrowCap }: { fact?: CountFact; className?: string; locale?: string; caption?: (numeral: string) => string; numeralOnly?: boolean; narrowCap?: 99 }) {

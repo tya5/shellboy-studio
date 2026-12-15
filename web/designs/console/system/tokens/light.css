@@ -182,6 +182,8 @@
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */
   --size-stable-elapsed: 64px;
+  /* Fixed tabular age slot for the widest compact three-glyph Thread caption. */
+  --size-thread-age: 28px;
   /* Compact children chip height. */
   --size-chip-height: 20px;
   /* Icon footprint inside a compact children chip. */
@@ -190,20 +192,6 @@
   --size-chip-text: 11px;
   /* Equal inline padding inside a compact children chip. */
   --space-chip-inline: 7px;
-  /* Fixed three-character child count lane in compact sidebar rows. */
-  --size-sidebar-child-numeral: 23px;
-  /* Symmetric inset for the compact sidebar child chip. */
-  --space-sidebar-child-chip-inline: 2px;
-  /* Gap between compact sidebar child chip facts. */
-  --space-sidebar-child-chip-gap: 1px;
-  /* One nesting step shared by compact rows, loading rows, and continuations. */
-  --space-sidebar-thread-depth: 1px;
-  /* Leading inset for the compact Thread sidebar. */
-  --space-sidebar-thread-start: 0px;
-  /* Fixed own-pending badge lane on compact sidebar rows. */
-  --size-sidebar-thread-pending: 22px;
-  /* Fixed inline caption lane for age on compact sidebar rows. */
-  --size-sidebar-thread-age: 30px;
   /* Shared right inset between row/band content and the trailing action column. */
   --space-row-inset: 12px;
   /* Fixed index and timestamp column in Branches message rows. */
@@ -399,6 +387,8 @@
   --size-stable-status: 112px;
   /* Reserved width for a tabular elapsed caption. */
   --size-stable-elapsed: 64px;
+  /* Fixed tabular age slot for the widest compact three-glyph Thread caption. */
+  --size-thread-age: 28px;
   /* Compact children chip height. */
   --size-chip-height: 20px;
   /* Icon footprint inside a compact children chip. */
@@ -407,20 +397,6 @@
   --size-chip-text: 11px;
   /* Equal inline padding inside a compact children chip. */
   --space-chip-inline: 7px;
-  /* Fixed three-character child count lane in compact sidebar rows. */
-  --size-sidebar-child-numeral: 23px;
-  /* Symmetric inset for the compact sidebar child chip. */
-  --space-sidebar-child-chip-inline: 2px;
-  /* Gap between compact sidebar child chip facts. */
-  --space-sidebar-child-chip-gap: 1px;
-  /* One nesting step shared by compact rows, loading rows, and continuations. */
-  --space-sidebar-thread-depth: 1px;
-  /* Leading inset for the compact Thread sidebar. */
-  --space-sidebar-thread-start: 0px;
-  /* Fixed own-pending badge lane on compact sidebar rows. */
-  --size-sidebar-thread-pending: 22px;
-  /* Fixed inline caption lane for age on compact sidebar rows. */
-  --size-sidebar-thread-age: 30px;
   /* Shared right inset between row/band content and the trailing action column. */
   --space-row-inset: 12px;
   /* Fixed index and timestamp column in Branches message rows. */
