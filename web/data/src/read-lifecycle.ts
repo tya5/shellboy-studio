@@ -235,7 +235,8 @@ export function indexAction<C>(state: Lifecycle<C>, readable: boolean, boundaryQ
 export function readActivity<C>(state: Lifecycle<C>, empty: (value: C) => boolean) {
   const intent = state.queued?.intent ?? state.current?.work.request.intent;
   return { loading: !!state.current, loadingMore: intent === "more" || intent === "extend", refreshing: intent === "restart" || intent === "reconcile",
-    emptyAllowed: canStart(state.mode) && !state.current && !state.error && !state.invalidated && isCompleteEmpty(state.cut, empty) };
+    // An admitted refresh does not change the accepted display cut.
+    emptyAllowed: canStart(state.mode) && !state.error && !state.invalidated && isCompleteEmpty(state.cut, empty) };
 }
 
 export class ReadLifecycle<C> {

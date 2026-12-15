@@ -1914,7 +1914,7 @@ it("publishes sidebar Empty only for the settled complete accepted cut", async (
     await empty.promise;
     const refresh = reserveIndex(t, "main");
     const revalidating = data.refreshThreadList();
-    expect(view()).toMatchObject({ loading: true, loaded: true, complete: true, emptyAllowed: false });
+    expect(view()).toMatchObject({ loading: true, loaded: true, complete: true, emptyAllowed: true });
     t.ok((await refresh).id, { items: [], next_cursor: "empty-prefix" });
     await revalidating;
     expect(view()).toMatchObject({ complete: false, emptyAllowed: false, nextCursor: "empty-prefix" });

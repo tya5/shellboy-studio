@@ -27,7 +27,7 @@ import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
-import { panelReadStatus } from "./panel-read";
+import { panelPageState, panelReadStatus } from "./panel-read";
 import { SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
@@ -792,8 +792,7 @@ function attachmentListSection({ t, state, disconnected, headingRef, rows = [], 
   t: AppModel["t"]["value"]; state: AppModel["attachmentSection"]["state"]["value"]; disconnected: boolean;
   headingRef?: Ref<HTMLHeadingElement>; rows?: readonly ListRowSpec[]; onMore?(): void;
 }): InspectorSection {
-  const read = panelReadStatus({ value: state.loaded ? state.items : undefined, loading: state.loading, error: state.error }, disconnected, state.loaded && !state.complete);
-  const display: SectionState = read === "loading" ? "loading" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : read === "refreshFailed" ? "stale" : state.emptyAllowed ? "empty" : "ready";
+  const display = panelPageState(state, disconnected);
   const more: ContinuationSpec | undefined = state.cursor !== undefined && onMore ? { hidden: "unknown", blocked: pageContinuationBlock(state), pending: state.loadingMore, open: onMore } : undefined;
   return { t, subject: "attachments", spec: { title: t("panel.attachments"), count: state.loaded ? acceptedCount(state.items.length, state.complete === true) : undefined,
     state: display, rows, headingRef, more } };
@@ -841,9 +840,7 @@ function contextCommandsViewSection({ t, state, disconnected, rows = [], more }:
   t: AppModel["t"]["value"]; state: AppModel["contextCommands"]["state"]["value"]; disconnected: boolean;
   rows?: readonly ListRowSpec[]; more?: ContinuationSpec;
 }): InspectorSection {
-  const read = panelReadStatus({ value: state.loaded ? state.items : undefined, loading: state.loading || !state.loaded && !state.error, error: state.error }, disconnected, state.loaded && !state.complete);
-  const sectionState: SectionState = read === "loading" ? "loading" : read === "refreshFailed" ? "stale" : read === "unavailable" ? disconnected ? "unavailable" : "failed"
-    : state.emptyAllowed ? "empty" : "ready";
+  const sectionState = panelPageState(state, disconnected, state.loading || !state.loaded && !state.error);
   return { t, subject: "context-commands", spec: { title: t("contextCommands.heading"), state: sectionState, rows, more,
     count: state.loaded ? countFact(state.items.length, state.complete === true) : undefined } };
 }
