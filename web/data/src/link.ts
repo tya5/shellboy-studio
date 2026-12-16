@@ -109,7 +109,10 @@ export class Link {
       },
       onClose: () => this.onClose(),
       onEnrolledChanges: changes => this.emit({ kind: "enrolled_changes", changes }),
-      onInvalidFrame: (reason) => this.emit({ kind: "invalid_frame", reason }),
+      onInvalidFrame: (reason, call) => {
+        if (call !== undefined) this.onUnreadableResult(call, reason);
+        this.emit({ kind: "invalid_frame", reason });
+      },
       onFrame: (frame) => {
         if (frame.t === "result" || frame.t === "measurement_retired") this.onResult(frame);
         else if (frame.t === "operation_id") this.onOperationId(frame);
@@ -287,6 +290,18 @@ export class Link {
         ok: false,
         error: { kind: "invalid_response", message: "result without response or error" },
       });
+    this.pump();
+  }
+
+  /** A result for this call arrived but cannot be read: the call settles, it is not left waiting. */
+  private onUnreadableResult(id: number, reason: string): void {
+    const p = this.inFlight.get(id);
+    if (!p) return;
+    this.inFlight.delete(id);
+    this.waiting.delete(id);
+    p.resolve({ ok: false, error: p.mutation && p.sent
+      ? unconfirmed(p, `unreadable reply (${reason}); the mutation may have been applied`)
+      : { kind: "invalid_response", message: reason } });
     this.pump();
   }
 

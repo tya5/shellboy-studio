@@ -1,5 +1,6 @@
 import type { PendingReply, ThreadDetails, ThreadSummary, ClientFrame, OwnerResponse, OwnerState, ServerFrame } from "../src/protocol";
 import { refuseOwnerArgs } from "./owner-limits";
+import { parseServerFrame } from "../src/protocol";
 import type { Transport, TransportHandlers } from "../src/transport";
 
 export type CallFrame = Extract<ClientFrame, { t: "call" }>;
@@ -84,6 +85,12 @@ export class FakeTransport implements Transport {
   }
   push(frame: ServerFrame): void {
     this.handlers!.onFrame(frame);
+  }
+  /** Deliver wire text through the same decoder as the WebSocket transport. */
+  pushRaw(text: string): void {
+    const parsed = parseServerFrame(text);
+    if (parsed.ok) this.handlers!.onFrame(parsed.frame);
+    else this.handlers!.onInvalidFrame(parsed.reason, parsed.call);
   }
 
   calls(command?: string): CallFrame[] {

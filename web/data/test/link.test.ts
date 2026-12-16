@@ -97,6 +97,20 @@ describe("Link", () => {
     if (!outcome.ok && outcome.error.kind === "unconfirmed") expect(outcome.error).not.toHaveProperty("operationId");
   });
 
+  it("settles a call whose result cannot be read and frees its slot", async () => {
+    const { t, link } = setup();
+    const replies = Array.from({ length: MAX_IN_FLIGHT + 1 }, (_, n) => link.call("thread.list", { n }));
+    const [first] = t.calls();
+    t.pushRaw(JSON.stringify({ t: "result", id: first!.id, response: null }));
+    expect(await replies[0]!.promise).toEqual({ ok: false, error: { kind: "invalid_response", message: expect.any(String) } });
+    expect(t.calls()).toHaveLength(MAX_IN_FLIGHT + 1);
+    const write = link.call("thread.set", {}, { mutation: true });
+    t.ok(t.calls()[1]!.id, {});
+    const sent = t.calls("thread.set")[0]!;
+    t.pushRaw(JSON.stringify({ t: "result", id: sent.id }));
+    expect(await write.promise).toMatchObject({ ok: false, error: { kind: "unconfirmed" } });
+  });
+
   it("cancel: queued call is dropped silently, sent call gets a cancel frame and its reply is discarded", async () => {
     const { t, link } = setup();
     const sent = link.call("thread.get", { a: 1 });

@@ -58,6 +58,12 @@ describe("parseServerFrame", () => {
       expect(r.ok, bad).toBe(false);
     }
   });
+
+  it("names the call an unreadable result answers, so that call can settle", () => {
+    expect(parseServerFrame(j({ t: "result", id: 7, response: null, error: null }))).toMatchObject({ ok: false, call: 7 });
+    expect(parseServerFrame(j({ t: "result", id: "7" }))).not.toHaveProperty("call");
+    expect(parseServerFrame(j({ t: "result", id: 0.5 }))).not.toHaveProperty("call");
+  });
 });
 
 import {vi} from 'vitest';

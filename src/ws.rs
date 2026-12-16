@@ -242,7 +242,12 @@ pub async fn session<O: Owner>(
                 let frame = match decode_frame(&text) {
                     Ok(frame) => frame,
                     Err(message) => {
-                        if !send(&mut socket, &error_frame("invalid_frame", &message)).await { break; }
+                        // A call the client is waiting on settles under its own ID.
+                        let reply = undecodable_call_id(&text).map_or_else(
+                            || error_frame("invalid_frame", &message),
+                            |id| result_error(id, BridgeError::new("invalid_call", "cannot decode call frame")),
+                        );
+                        if !send(&mut socket, &reply).await { break; }
                         continue;
                     }
                 };
@@ -282,14 +287,8 @@ pub async fn session<O: Owner>(
                     break;
                 }
             }
-            Some(TaskFrame { call, task, frame, stop }) = results_rx.recv() => {
-                if !handles.get(&call).is_some_and(|handle| handle.id() == task) { continue; }
-                if matches!(frame, ServerFrame::Result { .. } | ServerFrame::MeasurementRetired { .. }) {
-                    handles.remove(&call);
-                    measures.remove(&call);
-                }
-                if let Some(stop) = stop && !send(&mut socket, &stop).await { break; }
-                if !send(&mut socket, &frame).await { break; }
+            Some(frame) = results_rx.recv() => {
+                if !deliver(&mut socket, &mut handles, &mut measures, frame).await { break; }
             }
             _ = guard.wake.notified() => {
                 let (pending, owner, live) = state.hub.take_delivery(&guard);
@@ -344,7 +343,28 @@ pub async fn session<O: Owner>(
                 }
                 if !open { break }
             }
-            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            Some(joined) = tasks.join_next_with_id(), if !tasks.is_empty() => {
+                let task = match &joined {
+                    Ok((task, ())) => *task,
+                    Err(error) => error.id(),
+                };
+                // A task queues its frames before it ends: publish them first.
+                let mut open = true;
+                while let Ok(frame) = results_rx.try_recv() {
+                    open = deliver(&mut socket, &mut handles, &mut measures, frame).await;
+                    if !open { break }
+                }
+                if !open { break }
+                // A call whose task ended without a result is still awaited by the client.
+                let lost = handles.iter().find(|(_, handle)| handle.id() == task).map(|(call, _)| *call);
+                if let Some(call) = lost {
+                    handles.remove(&call);
+                    let stop = measures.remove(&call).and_then(|measure| measure.stop_id);
+                    let error = || BridgeError::new("call_lost", "the call ended without a result");
+                    if let Some(stop) = stop && !send(&mut socket, &result_error(stop, error())).await { break }
+                    if !send(&mut socket, &result_error(call, error())).await { break }
+                }
+            }
         }
     }
     state.apps.close_embedded_scope(&embedded_scope);
@@ -388,6 +408,43 @@ fn result_error(id: u64, error: BridgeError) -> ServerFrame {
         response: None,
         error: Some(error),
     }
+}
+
+/// Publish one task frame if its task still owns the call ID. False when the socket failed.
+async fn deliver(
+    socket: &mut WebSocket,
+    handles: &mut HashMap<u64, AbortHandle>,
+    measures: &mut HashMap<u64, MeasurementCall>,
+    TaskFrame {
+        call,
+        task,
+        frame,
+        stop,
+    }: TaskFrame,
+) -> bool {
+    if !handles.get(&call).is_some_and(|handle| handle.id() == task) {
+        return true;
+    }
+    if matches!(
+        frame,
+        ServerFrame::Result { .. } | ServerFrame::MeasurementRetired { .. }
+    ) {
+        handles.remove(&call);
+        measures.remove(&call);
+    }
+    if let Some(stop) = stop
+        && !send(socket, &stop).await
+    {
+        return false;
+    }
+    send(socket, &frame).await
+}
+
+/// The numeric ID of a `call` frame that does not decode, so its caller can settle.
+fn undecodable_call_id(text: &str) -> Option<u64> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    (value.get("t")? == "call").then_some(())?;
+    value.get("id")?.as_u64()
 }
 
 fn decode_frame(text: &str) -> Result<ClientFrame, String> {

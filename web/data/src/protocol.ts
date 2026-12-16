@@ -165,7 +165,8 @@ export type ServerFrame =
   | { t: "startup_stage"; stage: StartupStage | null; progress?: StartupProgressRecord | null }
   | { t: "launcher_diagnostic"; message: string | null };
 
-export type ParsedFrame = { ok: true; frame: ServerFrame } | { ok: false; reason: string; code?: "frame_too_large" };
+/** `call` names the client call a rejected result frame answers, so the caller still settles. */
+export type ParsedFrame = { ok: true; frame: ServerFrame } | { ok: false; reason: string; code?: "frame_too_large"; call?: number };
 
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -236,8 +237,8 @@ export function parseServerFrame(text: string): ParsedFrame {
       if (!Number.isSafeInteger(v.id)) return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
     case "result":
-      if (typeof v.id !== "number" || (!isObject(v.response) && !isObject(v.error)))
-        return bad("bad fields");
+      if (typeof v.id !== "number") return bad("bad fields");
+      if (!isObject(v.response) && !isObject(v.error)) return { ...bad("bad fields"), ...(Number.isSafeInteger(v.id) && { call: v.id }) };
       return { ok: true, frame: v as unknown as ServerFrame };
     case "named_requests":
       if (!isObject(v.offer) || typeof v.offer.reset !== "boolean") return bad("bad named request offer");

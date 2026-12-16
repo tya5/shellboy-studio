@@ -497,6 +497,58 @@ describe("resync, restart and loss", () => {
     } finally { children.close(); list.close(); data.stop(); }
   });
 
+  it("settles every dispatched child page across socket replacement, cache clear, owner replacement and an unreadable reply", async () => {
+    // Invariant (#392): a child page that shows loading has an unanswered call on the current socket;
+    // otherwise it shows rows, Retry, or the reconnect status. Never a pending read nobody will answer.
+    const { data, t, db } = await setup();
+    respondAsOwner(t, db);
+    const key = childPageKey("parent", "exclude");
+    const page = () => data.childLists.value.get(key);
+    const answered = new Set<number>();
+    const push = t.push.bind(t);
+    t.push = frame => { if (frame.t === "result") answered.add(frame.id); push(frame); };
+    let socketStart = 0;
+    const live = () => t.sent.slice(socketStart).filter((frame): frame is Extract<typeof frame, { t: "call" }> => {
+      const args = frame.t === "call" ? frame.args as { parent?: string; count_only?: boolean } : undefined;
+      return frame.t === "call" && args?.parent === "parent" && !args.count_only && !answered.has(frame.id) && !t.cancels().includes(frame.id);
+    });
+    const settledOrLive = (step: string) => {
+      const state = page();
+      if (state?.loading) expect(live().length, `${step}: loading without a live call`).toBeGreaterThan(0);
+      else expect(state?.loaded && !state.error || state?.action === "retry" || state?.action === "offline", `${step}: ${JSON.stringify(state)}`).toBe(true);
+    };
+    const next = () => t.request("thread.list", ({ args }) => (args as { parent?: string; count_only?: boolean }).parent === "parent" && !(args as { count_only?: boolean }).count_only);
+    const reopen = (owner = connected) => { t.open(); socketStart = t.sent.length; t.push({ t: "hello", bridge_version: "0.1.0", owner }); };
+    const list = data.trackThreadList();
+    let reserved = next();
+    const children = data.trackParentChildren(data.threadContext("parent"), "exclude");
+    try {
+      await reserved; await flush(); settledOrLive("dispatched");
+
+      reserved = next(); t.drop(); await flush(); settledOrLive("socket closed");
+      reopen(); await reserved; await flush(); settledOrLive("replacement socket");
+
+      reserved = next(); t.push({ t: "resync" }); await reserved; await flush(); settledOrLive("cache cleared");
+
+      reserved = next();
+      t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities: [] } } });
+      const replaced = await reserved; await flush(); settledOrLive("owner replaced");
+
+      answered.add(replaced.id);
+      t.pushRaw(JSON.stringify({ t: "result", id: replaced.id, response: null }));
+      await flush(); settledOrLive("unreadable reply");
+      expect(page()).toMatchObject({ action: "retry", loading: false, error: { kind: "invalid_response" } });
+
+      reserved = next();
+      const retried = data.loadMoreParentChildren(data.threadContext("parent"), "exclude", "retry");
+      const retry = await reserved; settledOrLive("retry dispatched");
+      t.ok(retry.id, { items: [summary("child", { parent_thread_id: "parent" })] });
+      expect(await retried).toEqual(["child"]);
+      settledOrLive("accepted");
+      expect(page()).toMatchObject({ items: ["child"], loading: false, error: undefined });
+    } finally { children.close(); list.close(); data.stop(); }
+  });
+
   it("keeps one accepted child page until both inspector and sidebar release it", async () => {
     const { t, data, db } = await setup();
     db.threads.child = summary("child", { parent_thread_id: "parent" });

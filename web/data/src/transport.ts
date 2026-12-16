@@ -10,8 +10,8 @@ export interface TransportHandlers {
   onOpen(): void;
   onFrame(frame: ServerFrame): void;
   onClose(): void;
-  /** A frame that could not be decoded; reported, never dropped silently. */
-  onInvalidFrame(reason: string): void;
+  /** A frame that could not be decoded; reported, never dropped silently. `call` is the call it answered. */
+  onInvalidFrame(reason: string, call?: number): void;
 }
 
 export interface Transport {
@@ -152,7 +152,7 @@ export class WebSocketTransport implements Transport {
             try { socket.close(); } finally { close?.(); }
           }
         }
-      } else this.handlers?.onInvalidFrame(parsed.reason);
+      } else this.handlers?.onInvalidFrame(parsed.reason, parsed.call);
     };
     socket.onclose = () => {
       if (this.socket !== socket) return;
