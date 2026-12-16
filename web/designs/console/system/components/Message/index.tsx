@@ -1,4 +1,5 @@
-import { Button } from "../Button";
+import { isImeKeydown } from "../../../../../ui-core/src";
+import { IconButton } from "../Button";
 import type { MenuEntry } from "../Menu";
 import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
@@ -45,32 +46,32 @@ export const MessageFileLinks = createContext<{
   inertImageReason: string;
 } | undefined>(undefined);
 
-export function MessageFileAction({ path, available, busy, activate, noBase, error, children }: {
-  path?: string; available: boolean; busy: boolean; activate: () => void; noBase: string;
-  error?: string; children: ComponentChildren;
+export function MessageFileAction({ path, available, busy, activate, folder, noBase, error, children }: {
+  path?: string; available: boolean; busy: boolean; activate: (origin: HTMLElement) => void; noBase: string;
+  folder?: { label: string; activate: (origin: HTMLElement) => void }; error?: string; children: ComponentChildren;
 }) {
-  return <>{path && available ? <button type="button" class="message-file-link" title={path} aria-busy={busy}
-    onClick={activate}>{children}</button> : <span title={path ?? noBase}>{children}</span>}
+  return <>{path && available ? <span class="message-file-actions">
+    <button type="button" class="message-file-link" title={path} aria-busy={busy} onClick={event => activate(event.currentTarget)}>{children}</button>
+    {folder && <IconButton glyph="artifact.reveal" label={folder.label} class="message-file-folder" compactIcon onClick={event => folder.activate(event.currentTarget)} />}
+  </span> : <span title={path ?? noBase}>{children}</span>}
     {error ? <span role="alert" class="caption"> {error}</span> : null}</>;
 }
 
-export function MessageFileNotice({ status, path, reveal }: {
-  status?: string; path?: string; reveal?: { label: string; activate: (handoff: () => void) => void };
-}) {
-  const target = useRef<HTMLDivElement>(null);
-  const retiring = useRef<HTMLButtonElement>();
-  useLayoutEffect(() => {
-    const button = retiring.current;
-    retiring.current = undefined;
-    const active = document.activeElement;
-    if (button && !reveal && (active === button || active === document.body)) target.current?.focus({ preventScroll: true });
-  }, [reveal, status]);
-  return <div class={status ? "message-file-toast" : undefined}>
-    <div role="status" ref={target} tabIndex={status ? -1 : undefined}>{status}{path ? <div dir="auto">{path}</div> : null}</div>
-    {reveal ? <Button variant="ghost" onClick={event => {
-      const button = event.currentTarget;
-      reveal.activate(() => { if (document.activeElement === button) retiring.current = button; });
-    }}>{reveal.label}</Button> : null}
+type FileNoticeView = { status: string; path: string; label: string; dismiss: (ownsFocus: boolean) => void };
+export function MessageFileNotice({ notice }: { notice?: FileNoticeView }) {
+  const surface = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event) || document.querySelector(":modal")) return;
+      notice.dismiss(!!surface.current?.contains(document.activeElement));
+    };
+    window.addEventListener("keydown", dismissOnEscape);
+    return () => window.removeEventListener("keydown", dismissOnEscape);
+  }, [notice]);
+  return <div ref={surface} class={notice ? "message-file-toast" : undefined}>
+    <div role="status">{notice && <>{notice.status}<div dir="auto">{notice.path}</div></>}</div>
+    {notice && <IconButton glyph="settings.close" label={notice.label} aria-keyshortcuts="Escape" compactIcon onClick={() => notice.dismiss(!!surface.current?.contains(document.activeElement))} />}
   </div>;
 }
 

@@ -6,7 +6,7 @@ import { expect, it, vi } from "vitest";
 import type { OwnerState, ThreadDetails } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
 import { render } from "../../../test/mounted-render";
-import { bindFileLink, ConversationFileFeedback, ConversationFileLinks, fileLinkFeedback, type FileLinkPort } from "../screens/ConversationFileLink";
+import { bindFileLink, ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
 
@@ -18,7 +18,6 @@ it("binds saved cwd before exact selected-Thread fallback and discloses the admi
   expect(saved.path).toBe("/message-time/src/survey.ts");
   expect(saved.target?.instance).toBe("owner");
   expect(saved.target?.path).toBe(saved.path);
-  expect(saved.target?.intent).toBe("open");
   const legacy = bindFileLink(href, {}, "lead", details, "owner");
   expect(legacy.path).toBe("/current/src/survey.ts");
   expect(legacy.target?.path).toBe(legacy.path);
@@ -26,114 +25,103 @@ it("binds saved cwd before exact selected-Thread fallback and discloses the admi
   expect(bindFileLink("/plan.md", {}, "other", details, null).path).toBe("/plan.md");
 });
 
-it("turns accepted bridge results into exact reveal, download or refusal feedback", () => {
-  const target = { instance: "owner", path: "/plan.md", intent: "open" } as const;
-  const file = new Blob(["plan"]);
-  const opened = fileLinkFeedback(target, { kind: "opened" });
-  if (opened.kind !== "success") throw new Error("Expected an accepted open");
-  expect(opened.outcome).toBe("opened");
-  expect(opened.reveal?.intent).toBe("reveal");
-  expect(opened.reveal?.path).toBe(target.path);
-  const download = fileLinkFeedback(target, { kind: "open_failed_download", file, name: "plan.md" });
-  if (download.kind !== "success") throw new Error("Expected a fallback download");
-  expect(download.outcome).toBe("open_failed_download");
-  expect(download.download?.file).toBe(file);
-  const refusal = fileLinkFeedback(target, { kind: "refused", reason: "native_completion_unconfirmed" });
-  if (refusal.kind !== "refusal") throw new Error("Unconfirmed open must not download");
-  expect(refusal.reason).toBe("native_completion_unconfirmed");
-});
-
-it("shows reveal only on the current open notice and leaves a refusal beside its link", async () => {
+function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"] = vi.fn()) {
   const host = document.body.appendChild(document.createElement("div"));
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
     connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
     data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
   };
-  const perform = vi.fn<FileLinkPort["perform"]>(async (owner, path, intent) => {
-    expect(owner).toBe("owner");
-    if (path === "/saved/plan.md") return { kind: intent === "open" ? "opened" : "revealed" };
-    expect(intent).toBe("open");
-    return path === "/folder.ts" ? { kind: "revealed" } : { kind: "refused", reason: "missing_file" };
+  const port = { perform, save };
+  const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>
+    <button type="button">Other action</button>
+    <ConversationFileLinks model={model} node={{ cwd: "/saved" }}>
+      <Markdown text={plan ? "[Plan](plan.md) [Other](other.md)" : "[Other](other.md)"} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
+    </ConversationFileLinks>
+  </ConversationFileFeedback>, host));
+  const t = model.t.peek();
+  const button = (name: string) => [...host.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === name);
+  const click = (node?: HTMLButtonElement) => act(async () => { expect(node).toBeDefined(); node!.click(); });
+  const escape = (node: HTMLElement, isComposing = false) => act(async () => {
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing }));
   });
-  const click = (button?: HTMLButtonElement | null) => act(async () => { expect(button).toBeTruthy(); button!.click(); });
-  const byTitle = (path: string) => host.querySelector<HTMLButtonElement>(`button[title="${path}"]`);
-  const status = () => host.querySelector("[role=status]")!;
-  const reveal = () => [...host.querySelectorAll("button")].find(button => button.textContent === model.t.peek()("fileLink.showInFolder"));
+  show(true);
+  return { host, show, button, click, escape, t, status: () => host.querySelector('[role="status"]')?.textContent,
+    dispose() { act(() => render(null, host)); host.remove(); } };
+}
+
+it("opens and reveals from separate actions without a success notice", async () => {
+  const perform = vi.fn<FileLinkPort["perform"]>(async (_owner, _path, intent) => ({ kind: intent === "open" ? "opened" : "revealed" }));
+  const f = mountLinks(perform);
   try {
-    act(() => render(<ConversationFileFeedback model={model} port={{ perform, save: vi.fn() }}>
-      <ConversationFileLinks model={model} node={{ cwd: "/saved" }}>
-        <Markdown text="[Plan](plan.md) [Folder](/folder.ts) [Missing](/missing.md)" copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
-      </ConversationFileLinks>
-    </ConversationFileFeedback>, host));
-    expect(reveal()).toBeUndefined();
-    await click(byTitle("/saved/plan.md"));
-    expect(status().textContent).toContain("/saved/plan.md");
-    const firstReveal = reveal();
-    expect(firstReveal).toBeDefined();
-    firstReveal!.focus();
-    await click(firstReveal);
-    expect(reveal()).toBeUndefined();
-    expect(document.activeElement).toBe(status());
-    await click(byTitle("/saved/plan.md"));
-    await click(byTitle("/folder.ts"));
-    expect(reveal()).toBeUndefined();
-    expect(status().textContent).toContain("/folder.ts");
-    await click(byTitle("/missing.md"));
-    expect(byTitle("/missing.md")?.parentElement?.querySelector("[role=alert]")?.textContent).toContain(model.t.peek()("fileLink.missing_file"));
-    expect(status().textContent).toContain("/folder.ts");
-  } finally {
-    act(() => render(null, host));
-    host.remove();
-  }
+    await f.click(f.button("Plan"));
+    expect(f.status()).toBe("");
+    await f.click(f.button(f.t("fileLink.showInFolder")));
+    expect(perform.mock.calls.map(([instance, path, intent]) => [instance, path, intent])).toEqual([
+      ["owner", "/saved/plan.md", "open"], ["owner", "/saved/plan.md", "reveal"],
+    ]);
+    expect(f.status()).toBe("");
+    expect(f.button(f.t("fileLink.dismiss"))).toBeUndefined();
+  } finally { f.dispose(); }
 });
 
+it("keeps a reveal failure until dismissal or the next action, without stealing focus", async () => {
+  const f = mountLinks(async (_owner, _path, intent) => intent === "reveal" ? { kind: "refused", reason: "reveal_failed" } : { kind: "opened" });
+  try {
+    const folder = f.button(f.t("fileLink.showInFolder"))!;
+    await f.click(folder);
+    expect(f.status()).toContain(f.t("fileLink.reveal_failed"));
+    expect(f.status()).toContain("/saved/plan.md");
+    const other = f.button("Other action")!;
+    other.focus();
+    await f.escape(other, true);
+    expect(f.button(f.t("fileLink.dismiss"))).toBeDefined();
+    await f.escape(other);
+    expect(f.status()).toBe("");
+    expect(document.activeElement).toBe(other);
+    await f.click(folder);
+    const close = f.button(f.t("fileLink.dismiss"))!;
+    close.focus();
+    await f.click(close);
+    expect(f.status()).toBe("");
+    expect(document.activeElement).toBe(folder);
+    await f.click(folder);
+    await f.click(f.button("Other"));
+    expect(f.status()).toBe("");
+  } finally { f.dispose(); }
+});
 
-it.each(["refusal", "focus elsewhere"] as const)("settles reveal after its origin retires: %s", async mode => {
-  const host = document.body.appendChild(document.createElement("div"));
-  const model = {
-    t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
-    connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
-    data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
-  };
+it.each([false, true])("settles a detached reveal failure without moving focus (new action: %s)", async intervenes => {
   let finish!: (result: Awaited<ReturnType<FileLinkPort["perform"]>>) => void;
   const pending = new Promise<Awaited<ReturnType<FileLinkPort["perform"]>>>(resolve => { finish = resolve; });
-  const perform: FileLinkPort["perform"] = (instance, path, intent) => {
-    expect(instance).toBe("owner");
-    expect(path).toBe("/plan.md");
-    return intent === "open" ? Promise.resolve({ kind: "opened" }) : pending;
-  };
-  const port = { perform, save: vi.fn() };
-  const show = (showOrigin: boolean) => render(<ConversationFileFeedback model={model} port={port}>
-    <button type="button">Other action</button>
-    {showOrigin ? <ConversationFileLinks model={model} node={{}}><Markdown text="[Plan](/plan.md)"
-      copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} /></ConversationFileLinks> : null}
-  </ConversationFileFeedback>, host);
-  const find = (title: string) => [...host.querySelectorAll("button")].find(button => button.textContent === title)!;
-  const t = model.t.peek();
+  const f = mountLinks(async (_owner, _path, intent) => intent === "reveal" ? pending : { kind: "opened" });
   try {
-    act(() => show(true));
-    await act(async () => find("Plan").click());
-    const action = find(t("fileLink.showInFolder"));
-    action.focus();
-    act(() => action.click());
-    act(() => show(false));
-    expect(find("Plan")).toBeUndefined();
-    const other = find("Other action");
-    if (mode === "focus elsewhere") other.focus();
-    await act(async () => {
-      finish(mode === "refusal" ? { kind: "refused", reason: "reveal_failed" } : { kind: "revealed" });
-      await pending;
-    });
-    const status = host.querySelector("[role=status]");
-    expect(status?.textContent).toContain(t(mode === "refusal" ? "fileLink.reveal_failed" : "fileLink.revealed"));
-    expect(status?.textContent).toContain("/plan.md");
-    if (mode === "focus elsewhere") {
-      expect(document.activeElement).toBe(other);
-      expect(find(t("fileLink.showInFolder"))).toBeUndefined();
-    }
-  } finally {
-    act(() => render(null, host));
-    host.remove();
-  }
+    await f.click(f.button(f.t("fileLink.showInFolder")));
+    f.show(false);
+    expect(f.button("Plan")).toBeUndefined();
+    const other = f.button("Other action")!;
+    other.focus();
+    if (intervenes) await f.click(f.button("Other"));
+    await act(async () => { finish({ kind: "refused", reason: "reveal_failed" }); await pending; });
+    if (intervenes) expect(f.status()).toBe("");
+    else expect(f.status()).toContain("/saved/plan.md");
+    expect(document.activeElement).toBe(other);
+  } finally { f.dispose(); }
+});
+
+it("keeps an open refusal inline but reports a failed native open with its download fallback", async () => {
+  const save = vi.fn<FileLinkPort["save"]>();
+  const file = new Blob(["plan"]);
+  const f = mountLinks(async (_owner, path) => path.endsWith("/plan.md")
+    ? { kind: "refused", reason: "native_completion_unconfirmed" }
+    : { kind: "open_failed_download", file, name: "other.md" }, save);
+  try {
+    await f.click(f.button("Plan"));
+    expect(f.host.querySelector('[role="alert"]')?.textContent).toContain(f.t("fileLink.native_completion_unconfirmed"));
+    expect(f.status()).toBe("");
+    expect(save).not.toHaveBeenCalled();
+    await f.click(f.button("Other"));
+    expect(save).toHaveBeenCalledWith(file, "other.md");
+    expect(f.status()).toContain(f.t("fileLink.open_failed_download"));
+  } finally { f.dispose(); }
 });

@@ -35,6 +35,14 @@
 
 .message-action-menu{display:flex;flex:none;align-self:center;margin-inline-start:auto;--row-action-button-size:var(--size-touch);--row-action-hit-inset:0}
 .message-file-link{display:inline;background:none;border:0;padding:0;cursor:pointer;font:inherit;color:var(--accent);text-decoration:underline;text-align:start}
-.message-file-toast{overflow-wrap:anywhere;position:fixed;z-index:var(--z-popover);inset-block-start:var(--space-12);inset-inline-end:var(--space-12);max-inline-size:calc(100% - 2 * var(--space-12));background:var(--raised);color:var(--fg);border-radius:var(--radius-s);padding:var(--space-8) var(--space-12)}
+.message-file-toast{display:flex;align-items:flex-start;gap:var(--space-8);box-sizing:border-box;overflow-wrap:anywhere;position:fixed;z-index:var(--z-popover);inset-block-start:var(--space-12);inset-inline-end:var(--space-12);max-inline-size:calc(100% - 2 * var(--space-12));background:var(--raised);color:var(--fg);border-radius:var(--radius-s);padding:var(--space-8) var(--space-12)}
+
+.message-file-actions{display:inline-flex;align-items:center;gap:var(--space-4);max-inline-size:100%;vertical-align:middle}
+.message-file-actions>.message-file-link{min-inline-size:0;overflow-wrap:anywhere}
+.message-file-toast>.tooltip-anchor,.message-file-actions>.tooltip-anchor{flex:none}
+@media (hover:hover) and (pointer:fine){
+  .message-file-folder{opacity:0;pointer-events:none}
+  .message-file-actions:is(:hover,:focus-within) .message-file-folder{opacity:1;pointer-events:auto}
+}
 
 .message-markdown img{max-inline-size:100%;block-size:auto;vertical-align:middle}
