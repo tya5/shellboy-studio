@@ -35,19 +35,6 @@ function writeScrollPosition(box: HTMLElement, target: number | undefined, diagn
   viewportTrace?.record(box, "write", { ...diagnostic, before, target, offset });
 }
 
-function mountedSlotHeight(node: HTMLElement): number {
-  const height = node.getBoundingClientRect().height;
-  if (!node.hasAttribute("data-windowed-heading")) return height;
-  const group = node.parentElement;
-  const frame = group?.parentElement;
-  if (!group || !frame) return height;
-  // Account for the Work frame once, even when its first or last member is outside the mounted range.
-  const outline = getComputedStyle(group);
-  const wrapper = getComputedStyle(frame);
-  return height + [outline.borderBlockStartWidth, outline.borderBlockEndWidth,
-    wrapper.paddingBlockStart, wrapper.paddingBlockEnd].reduce((sum, edge) => sum + (parseFloat(edge) || 0), 0);
-}
-
 function revealPosition(box: HTMLElement, node: HTMLElement): number {
   const viewportTop = box.getBoundingClientRect().top + box.clientTop;
   const rect = node.getBoundingClientRect();
@@ -57,17 +44,19 @@ function revealPosition(box: HTMLElement, node: HTMLElement): number {
   return box.scrollTop + (start < 0 ? Math.max(start, end) : end > 0 ? Math.min(start, end) : 0);
 }
 
+type MountedRow = { key: string; measureHeight?: () => number };
+
 type HeldRef<T> = { current: T };
 
 /** Context can outlive a render; none of these functions closes over its reader or scroll port. */
 function useMountedViewport(inputs: Omit<import("./conversationViewport").ConversationViewport, "commit" | "mount">,
-  active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, string>>,
+  active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, MountedRow>>,
   byKey: HeldRef<Map<string, HTMLElement>>, dirty: HeldRef<Set<HTMLElement>>, resize: HeldRef<ResizeObserver | undefined>) {
-  const mount = useCallback((key: string, element: HTMLElement | null) => {
+  const mount = useCallback((key: string, element: HTMLElement | null, measureHeight?: () => number) => {
     const old = byKey.current.get(key);
     if (old) { resize.current?.unobserve(old); mounted.current.delete(old); dirty.current.delete(old); byKey.current.delete(key); }
     if (element) {
-      mounted.current.set(element, key); byKey.current.set(key, element); dirty.current.add(element);
+      mounted.current.set(element, { key, measureHeight }); byKey.current.set(key, element); dirty.current.add(element);
       resize.current?.observe(element);
     }
   }, []);
@@ -105,7 +94,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
   const measurementContext = win.acceptedView.currentCapability;
   const fallbackProbe = useRef<HTMLDivElement>(null);
   const [fallback, setFallback] = useState(0);
-  const mounted = useRef(new Map<Element, string>());
+  const mounted = useRef(new Map<Element, MountedRow>());
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
@@ -198,9 +187,10 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
           if (current) {
             measurements = [];
             for (const node of dirty.current) {
-              const key = mounted.current.get(node);
-              if (key !== undefined) {
-                const height = mountedSlotHeight(node);
+              const row = mounted.current.get(node);
+              if (row) {
+                const { key } = row;
+                const height = row.measureHeight?.() ?? node.getBoundingClientRect().height;
                 measurements.push([key, height]);
                 if (viewportTrace) {
                   const beforeHeight = viewportTrace.height(node, height);
@@ -235,8 +225,9 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 request: request === undefined ? undefined : request.target + start,
                 origin: origin.current === undefined || origin.current === start ? undefined : box.scrollTop + start - origin.current,
               };
+              const replacementAnchor = current && planner.result.peek()?.cut !== current.cut ? current.anchor : undefined;
               const moved = current ? planner.accept(current.cut, { measurements, observation, correction,
-                ...(current.anchor && planner.result.peek()?.cut !== current.cut ? { anchor: current.anchor } : {}),
+                ...(replacementAnchor ? { anchor: replacementAnchor } : {}),
               })
                 : revealed ? (planner.observePosition(box), false) : planner.observeUnbound(box, observation.mayFollow);
               if (moved) {
@@ -264,9 +255,19 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
                 if (movedToReveal) planner.submit("detach");
               } else {
                 const committedReading = current && !heading ? readingAnchor.current.correction(box, context) : undefined;
-                selected = committedReading === undefined
-                  ? current ? plan?.nativeTarget : planner.correctionTarget(correction)
-                  : planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading }, "reading-after-spacers");
+                if (committedReading !== undefined) {
+                  selected = planner.correctionTarget({ ...correction, reading: box.scrollTop + committedReading }, "reading-after-spacers");
+                } else {
+                  selected = current ? plan?.nativeTarget : planner.correctionTarget(correction);
+                  if (selected?.source === "keyed-anchor" && replacementAnchor) {
+                    const row = byKey.current.get(replacementAnchor.key);
+                    const rect = row && box.contains(row) ? row.getBoundingClientRect() : undefined;
+                    if (rect && rect.height > 0) {
+                      const top = box.getBoundingClientRect().top + box.clientTop;
+                      selected = { source: "keyed-anchor", target: box.scrollTop + rect.top - top + (replacementAnchor.insideRow ?? 0) - replacementAnchor.viewportOffset };
+                    }
+                  }
+                }
               }
               const target = selected?.target;
               writeScrollPosition(box, target === "end" ? box.scrollHeight : target, viewportTrace && selected ? {

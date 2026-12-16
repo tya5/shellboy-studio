@@ -46,41 +46,49 @@ try {
       };
       requestAnimationFrame(ready);
     }));
-    const wheel = deltaY => call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY, deltaX: 0 });
-    await wheel(point.deltaY);
-    const group = await evaluate(mode => new Promise(resolve => {
-      const ready = () => {
-        if (!document.querySelector('.jump-newest button')) return requestAnimationFrame(ready);
-        const summary = document.querySelector('summary[data-windowed-heading][data-node="group"]');
-        if (mode === 'tail') return resolve(null);
-        if (!summary) return requestAnimationFrame(ready);
-        const details = summary.closest('details');
-        details.open = true;
-        resolve(details.dataset.workGroup);
-      };
-      requestAnimationFrame(ready);
-    }), mode);
-    if (group) await evaluate(group => new Promise(resolve => {
-      const opened = () => [...document.querySelectorAll('details[data-work-group][open]')].some(node => node.dataset.workGroup === group)
-        ? resolve(true) : requestAnimationFrame(opened);
-      requestAnimationFrame(opened);
-    }), group);
-    await wheel(-8);
-    await evaluate(() => new Promise(resolve => {
-      const box = document.querySelector('.convo .scroll');
-      let previous, unchanged = 0;
+    const wheel = async deltaY => {
+      await evaluate(deltaY => {
+        const box = document.querySelector('.convo .scroll');
+        window.readerScroll = new Promise(resolve => {
+          box.addEventListener('wheel', () => {
+            const start = box.scrollTop;
+            const end = () => {
+              if (box.scrollTop > start + deltaY + 1) return;
+              box.removeEventListener('scrollend', end);
+              resolve(true);
+            };
+            box.addEventListener('scrollend', end);
+          }, { once: true, capture: true, passive: true });
+        });
+      }, deltaY);
+      await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY, deltaX: 0 });
+      await evaluate(() => window.readerScroll);
+    };
+    const waitFor = (read, ...args) => evaluate((src, values) => new Promise(resolve => {
+      const predicate = (0, eval)(`(${src})`);
       const frame = () => {
-        const geometry = [box.scrollTop, box.scrollHeight, ...[...box.querySelectorAll('[data-viewport-key]')].map(row => row.getBoundingClientRect().top)].join();
-        unchanged = previous === geometry ? unchanged + 1 : 0;
-        previous = geometry;
-        if (unchanged >= 4) resolve(true); else requestAnimationFrame(frame);
+        const result = predicate(...values);
+        if (result) resolve(result); else requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
-    }));
+    }), String(read), args);
+    await wheel(point.deltaY);
+    await waitFor(() => !!document.querySelector('.jump-newest button'));
+    if (mode !== 'tail') {
+      const group = await waitFor(() => document.querySelector('summary[data-windowed-heading][data-node="group"]')?.closest('details').dataset.workGroup);
+      await evaluate(group => {
+        const details = [...document.querySelectorAll('details[data-work-group]')].find(node => node.dataset.workGroup === group);
+        details.querySelector('summary').click();
+      }, group);
+      await waitFor(group => [...document.querySelectorAll('details[data-work-group][open]')].some(node =>
+        node.dataset.workGroup === group && node.querySelector('[data-work-item-key]')?.getBoundingClientRect().height > 0), group);
+    }
+    await wheel(-8);
     const anchor = await evaluate(watchReadingAnchor, '[data-viewport-key]', 0, true);
     for (let index = 0; index < 12; index++) {
       await evaluate(index => window.appendAnchorFixture(index), index);
-      await evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+      assert(await evaluate(() => !!document.querySelector('.jump-newest button')), 'Append must not reattach the reader');
+      await evaluate(checkReadingAnchor);
     }
     const held = await evaluate(checkReadingAnchor, true);
     const detached = await evaluate(() => !!document.querySelector('.jump-newest button'));

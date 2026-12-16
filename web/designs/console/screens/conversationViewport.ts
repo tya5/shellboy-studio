@@ -19,6 +19,6 @@ export interface ConversationViewport {
   readonly focusedKey: string | undefined;
   readonly anchor?: (() => ViewportAnchor | undefined) | undefined;
   commit: (viewport: MountedViewport | undefined) => void;
-  mount: (key: string, element: HTMLElement | null) => void;
+  mount: (key: string, element: HTMLElement | null, measureHeight?: () => number) => void;
 }
 export const conversationViewport = createContext<ConversationViewport | undefined>(undefined);

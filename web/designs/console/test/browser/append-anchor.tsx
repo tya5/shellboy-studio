@@ -1,6 +1,7 @@
 import { render } from 'preact';
+import type { WindowAcceptedSnapshot } from '../../../../ui-core/src/window';
 import type { HistoryItem } from '../../../../data/src/protocol';
-import { flush, respondAsOwner } from '../../../../data/test/harness';
+import { respondAsOwner } from '../../../../data/test/harness';
 import { fixtureModel } from '../../../../ui-core/test/fixture';
 import { SavedWindowContent } from '../../screens/Conversation';
 import { WindowedScroll } from '../../screens/WindowedScroll';
@@ -35,7 +36,16 @@ const f = await fixtureModel({ route: 'conversation', threadId: 'lead', capabili
 } });
 const win = f.model.longReader.peek()!;
 respondAsOwner(f.t, f.db);
+let waiting: { id: string; revision: number; committed: () => void } | undefined;
+function viewportCommitted(snapshot: WindowAcceptedSnapshot) {
+  const receipt = waiting;
+  if (receipt && snapshot.revision === receipt.revision && snapshot.rows.some(row => row.node_id === receipt.id)) {
+    waiting = undefined;
+    receipt.committed();
+  }
+}
 render(<main class="convo" style="height:100dvh"><WindowedScroll model={f.model} win={win}
+  onVisibleNodes={viewportCommitted}
   renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot} />} /></main>, document.body);
 Object.assign(window, { appendAnchorFixture: async (index: number) => {
   if (!index && mode !== 'tail') nodes[groupOrdinal] = tool('group', 29);
@@ -51,11 +61,8 @@ Object.assign(window, { appendAnchorFixture: async (index: number) => {
   const call = await request;
   const reply = f.db.answer(call);
   if (!reply.ok) throw Error(`History append ${id} was refused`);
+  const committed = new Promise<void>(resolve => { waiting = { id, revision, committed: resolve }; });
   f.db.answered.add(call.id);
   f.t.ok(call.id, reply.result);
-  await flush();
-  const accepted = win.acceptedView.peek();
-  if (accepted.revision !== revision || !accepted.rows.some(row => row.node_id === id))
-    throw Error(`History append ${id} was not accepted`);
-  return true;
+  await committed;
 } });
