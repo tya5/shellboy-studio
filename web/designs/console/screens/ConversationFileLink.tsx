@@ -33,14 +33,14 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
 }) {
   const owner = model.data.owner.value;
   const thread = model.selectedId.value;
-  const [notice, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; reason: Failure; path: string; origin: HTMLElement }>();
+  const [failure, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; reason: Failure; path: string; origin: HTMLElement }>();
   const latest = useRef<symbol>();
   const revealing = useRef<AbortController>();
   useLayoutEffect(() => {
     setNotice(undefined);
     return () => { latest.current = undefined; revealing.current?.abort(); revealing.current = undefined; };
   }, [owner, thread]);
-  const current = notice?.owner === owner && notice.thread === thread ? notice : undefined;
+  const current = failure?.owner === owner && failure.thread === thread ? failure : undefined;
   const begin = useCallback((target: Target, origin: HTMLElement) => {
     const action = latest.current = Symbol();
     setNotice(undefined);
@@ -64,7 +64,7 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
   }
   const t = model.t.value;
   return <FileFeedback.Provider value={{ port, begin, reveal }}>
-    {children}<MessageFileNotice notice={current ? {
+    {children}<MessageFileNotice failure={current ? {
       status: t(`fileLink.${current.reason}`), path: current.path, label: t("fileLink.dismiss"),
       dismiss: ownsFocus => {
         setNotice(undefined);
