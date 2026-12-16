@@ -24,12 +24,14 @@ afterEach(() => {
 });
 
 const foregroundCommand = "cargo build";
+const runModel = "Verification model";
 const started = "2026-11-07T10:20:00Z";
 const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", turn_id: "turn-1", started_at: started });
 
-async function open(lang: Lang = "en", phone = false) {
+async function open(lang: Lang = "en", phone = false, modelStep = false) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
-    db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1" });
+    db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1", model: runModel });
+    if (modelStep) db.threads.lead = { ...db.threads.lead!, activity: "awaiting_model" };
     db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { ...work("exec-fg"), command_excerpt: foregroundCommand }, work("exec-bg"), work("exec-unknown")];
     db.history.lead = [{ node_id: "shell-node", kind: "assistant_response", items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: ["exec-fg"] }], executions: [{ execution_id: "exec-fg", kind: "shell", state: "running" }] }];
     db.shells.lead = [
@@ -245,7 +247,7 @@ it("uses the Japanese words 前面 and 裏", async () => {
 });
 
 it("coalesces hold demand and preserves uncovered holders until a newer complete offer", async () => {
-  const f = await open();
+  const f = await open("en", false, true);
   try {
     respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort"].includes(call.command));
     type Holder = "shell" | "run" | "none";
@@ -256,7 +258,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
       const holder = pending.querySelector('[data-section-slot="holder"]');
       const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === t("panel.openExecution"));
       if (expected === "none") return !holder && !hasAction;
-      const label = expected === "shell" ? foregroundCommand : t("panel.holderRun");
+      const label = expected === "shell" ? foregroundCommand : runModel;
       const text = holder?.textContent ?? "";
       return text.includes(t("panel.heldBy")) && text.includes(label) && hasAction === (expected === "shell");
     };
@@ -302,6 +304,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     expectHolders({ "own-1": "shell" });
     await act(() => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), { message_id: "own-2", held_by: { kind: "run_completion" } }] } }));
     await send("Second queued update", "own-2");
+    expect(row("model-step").textContent).toContain(runModel);
     expectHolders({ "own-1": "shell", "own-2": "run" });
 
     const reconcile = async (sequence: number, total: number, expected: Record<string, Holder>) => {

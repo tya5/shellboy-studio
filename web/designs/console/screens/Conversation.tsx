@@ -1302,6 +1302,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
     ? { model: detail?.model ?? undefined } : undefined;
   const execution = model.executionFor(context.threadId);
   const runId = execution ? execution.execution?.run_id ?? undefined : detail?.run_id;
+  const runModel = runId && detail?.run_id === runId ? detail.model ?? undefined : undefined;
   const shells = handle?.panelReads.shellRows.value ?? new Map();
   const workRead = handle?.work.value;
   const work = workRegions(workRead?.value, shells, model.t.value("output.shellSummary"), model.acceptedSavedMessageIds(context), handle?.workBodies.value);
@@ -1315,7 +1316,7 @@ function projectInspectorActivity(model: AppModel, context: ThreadContext, membe
   const childRows = [...direct.values()];
   const childCoverage = childPartial ? childPage?.error ? "sidebar.childReadFailed" as const : childPage?.loading ? "common.loading" as const : "panel.partial" as const : undefined;
   return { runId, childCoverage: !ownerReady ? "common.notReadable" as const : childCoverage, hasChildren, childAction: childPage?.action,
-    work: { work, shells, modelStep, count, state }, cards: {
+    work: { work, shells, modelStep, runModel, count, state }, cards: {
     children: membership("children", !!childRows.length, ownerReady && !childPartial && !childPage?.loading) ? {
       rows: childRows, questions, action: childPage?.action,
       count: acceptedCount(childRows.length, ownerReady && !childPartial),
@@ -1425,8 +1426,10 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   const runId = runtime.publication?.activity.runId;
   const open = (id: string, opener: HTMLButtonElement) => model.openInPanel({ kind: "step", id }, panelFocusReturn(opener), true);
   const rows: ListRowSpec[] = [];
+  const modelStepTitle = t("work.modelResponding");
+  const runLabel = card?.modelStep ? card.modelStep.model || modelStepTitle : card?.runModel;
   if (card?.modelStep) {
-    rows.push({ family: "list", id: "model-step", title: t("work.modelResponding"), mark: { kind: "thread-status", state: "running" },
+    rows.push({ family: "list", id: "model-step", title: modelStepTitle, mark: { kind: "thread-status", state: "running" },
       line2: card.modelStep.model ? { left: { kind: "scope", name: card.modelStep.model } } : undefined, target: { kind: "none" } });
   }
   for (const row of card?.work.running ?? []) {
@@ -1442,7 +1445,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
     const holder = live ? model.panelMessageHolder(context, row.id) : undefined;
     const executionId = holder?.kind === "foreground_shell" ? holder.execution_id : undefined;
     const heldBy = executionId ? { kind: "shell" as const, label: card?.work.running.find(item => item.id === executionId)?.label }
-      : holder?.kind === "run_completion" ? { kind: "run" as const } : undefined;
+      : holder?.kind === "run_completion" && runLabel ? { kind: "run" as const, label: runLabel } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label || t("work.pending"), mark: { kind: "thread-status", state: "waiting" },
       pendingInput: { holder: heldBy },
       line2: !heldBy || row.startedAt ? { left: !heldBy ? { kind: "delivery", state: row.state } : undefined,
@@ -1451,7 +1454,7 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
       target: live ? { kind: "open", open: () => jumpQueued(row.id) } : { kind: "none" } });
   }
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
-    title: t("panel.liveWork"), count: card?.count, rows, state: card?.state ?? "loading",
+    title: t("panel.liveWork"), count: card?.count, listLanes: "own-actions", rows, state: card?.state ?? "loading",
     headingAction: live && runId ? { kind: "menu", label: t("activity.runningActions"), items: [{ id: "stop-run", label: t("action.stopEverythingConfirm"), icon: "action.stop", destructive: true,
       run: (opener: HTMLElement | null) => { if (opener) runtime.requestRunStop?.({ runId, opener }); } }] } : undefined,
   } } as const;

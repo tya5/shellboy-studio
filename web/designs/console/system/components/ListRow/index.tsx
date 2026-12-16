@@ -25,7 +25,7 @@ type PanelRowBase = {
   readonly id: string;
   readonly settingId?: string;
   readonly sectionFamily?: "list";
-  readonly titleLane?: "fill" | "pending-input";
+  readonly titleLane?: "fill" | "compact";
   /** Noninteractive holder fact, before the separate subtitle and action. */
   readonly holder?: ComponentChildren;
   readonly title: string;
@@ -75,7 +75,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
   const menu = useRowMenu(options);
   const marked = leading !== undefined;
-  const pendingInput = titleLane === "pending-input";
+  const compact = titleLane === "compact";
   const hasFacts = !!holder || !!subtitle || !!children;
   const sub = subtitle ? <span class="panel-list-subtitle">{subtitle}</span> : null;
   const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
@@ -83,7 +83,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
     {command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
-    {stacked ? (!pendingInput || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
+    {stacked ? (!compact || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
       {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
