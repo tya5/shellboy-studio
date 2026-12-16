@@ -8,7 +8,7 @@ Changes since Studio v0.13.0.
 
 - Update Studio and Shellboy Core together. Studio requires native IPC 123; it cannot connect to the IPC 111 owner paired with Studio v0.13.0 ([#508](https://github.com/tya5/shellboy-studio/issues/508)).
 - Keep your place in Conversation when the managed Core connection drops or returns. Studio shows the connection state in its status area without inserting a banner above the conversation ([#493](https://github.com/tya5/shellboy-studio/issues/493)).
-- Follow a branch link from the message it belongs to. Conversation shows branch marks for the History in view, including branches whose starting point has no visible row. Collapsed Work headings do not take those marks ([#491](https://github.com/tya5/shellboy-studio/issues/491)).
+- Opening a Conversation no longer reads every branch in its History family; branch marks are read only for the History in view. Follow a branch link from the message it belongs to, even when the branch point has no visible row. Collapsed Work headings do not take those marks ([#491](https://github.com/tya5/shellboy-studio/issues/491)).
 - When an action can’t be used, its reason appears once as a notice after its controls. This applies in Settings, the Thread list’s paging controls, Instructions, and Embeddings setup ([#507](https://github.com/tya5/shellboy-studio/issues/507)).
 
 ### Core pairing and verification
@@ -23,7 +23,7 @@ Studio v0.13.0 からの変更点です。
 
 - Studio と Shellboy Core は一緒に更新してください。Studio にはネイティブ IPC 123 が必要です。Studio v0.13.0 と組み合わせていた IPC 111 のオーナーには接続できません（[#508](https://github.com/tya5/shellboy-studio/issues/508)）。
 - Studio が管理する Core との接続が切れたり復旧したりしても、会話を読んでいる位置がずれません。接続状態はステータス欄に表示され、会話の上にバナーは挿入されません（[#493](https://github.com/tya5/shellboy-studio/issues/493)）。
-- 分岐リンクを、対応するメッセージから開けます。会話では、表示範囲内の履歴に分岐マークが付きます。分岐点に表示行がない場合も対象で、折りたたまれた **Work** の見出しにマークが付くことはありません（[#491](https://github.com/tya5/shellboy-studio/issues/491)）。
+- 会話を開くときに、履歴の分岐をすべて読み込むことはなくなりました。分岐マークは、表示範囲内の履歴についてのみ読み込みます。分岐点に表示行がない場合も、対応するメッセージから分岐リンクを開けます。折りたたまれた **Work** の見出しにマークが付くことはありません（[#491](https://github.com/tya5/shellboy-studio/issues/491)）。
 - 操作できないときは、その理由が操作欄の後に通知として一度だけ表示されます。Settings、スレッド一覧のページ切り替え、Instructions、Embeddings の設定が対象です（[#507](https://github.com/tya5/shellboy-studio/issues/507)）。
 
 ### Core の組み合わせと検証
