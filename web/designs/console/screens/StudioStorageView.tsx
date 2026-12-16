@@ -1,10 +1,12 @@
 import type { Ref } from "preact";
+import { useId } from "preact/hooks";
 import { studioStorageGroups, type StudioStorageTotal as Total, type StudioStorageTotals } from "../../../data/src";
 import { formatBytes } from "../../../ui-core/src";
 import type { Translate } from "../../../ui-core/src/i18n";
 import { deleteAction, type DeletableGroup, type StudioStorageIntent, type StudioStorageState } from "./studio-storage-state";
 import { Button } from "../system/components/Button";
 import { Notice } from "../system/components/Notice";
+import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
 import { Section } from "../system/section/Section";
 import type { ListRowSpec } from "../system/section/spec";
 import { countFact } from "../system/components/StableValue";
@@ -18,6 +20,7 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
   const { state, totals, t } = view;
   const { feedback, selection, failure } = state;
   const pending = !!state.deletion;
+  const deleteNotice = useId();
   const amount = (total: Total) => t("studioStorage.amount", { count: total.count, size: formatBytes(total.bytes) });
   const rows = studioStorageGroups.map((group): ListRowSpec => {
     const total = totals?.[group];
@@ -37,7 +40,8 @@ export function StudioStorageView({ view, heading, returnFocus, onIntent }: {
     title={failure ? t(failure.title) : t("studioStorage.confirm", { group: t(`studioStorage.${selection.group}`) })}
     close={{ label: t(failure ? "common.close" : "core.cancel"), placement: "compact-footer", focus: { transition: failure ? "failure" : "confirm" } }}
     onClose={() => onIntent({ type: "close" })} getReturnFocusTarget={() => returnFocus(selection.group)}
-    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => onIntent({ type: "delete" })}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}>
+    footerActions={<Button variant={failure ? "warn" : "stop-confirm"} disabled={pending} blockedBy={deleteNotice} onClick={() => onIntent({ type: "delete" })}>{t(failure ? "studioStorage.retry" : "studioStorage.delete")}</Button>}
+    afterFooterActions={<BlockedActionNotice id={deleteNotice} reason={pending ? t("activity.actionPending") : undefined} />}>
     {failure ? <Notice tone="bad">{failure.reason}</Notice> : <p>{t("studioStorage.confirmBody", { amount: amount(selection.total) })}</p>}
   </WorkSheet>}</>;
 }

@@ -38,7 +38,10 @@ Conversation panel placement: when the sheet body directly contains the Conversa
 
 Use `footerActions` to put the provided action beside the sheet's Cancel
 button in a confirmation. Cancel replaces the heading control and remains
-the focus target when `close.focus` requests it.
+the focus target when `close.focus` requests it. Keep these actions compact and
+right-aligned. In a non-Picker footer, use `afterFooterActions` for an approved
+action-owned Notice rather than putting a blocked caption inside the action row.
+Only the blocked action refers to that Notice; Cancel stays available.
 
 The `close` control describes its label, placement, and focus.
 Use `compact-footer` when confirmation and refusal share the compact title,

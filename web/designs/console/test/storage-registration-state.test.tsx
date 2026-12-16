@@ -46,7 +46,15 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   const removing = transitionStudioStorage(selecting, initial, { type: "delete" });
   expect(removing.deletion?.group).toBe("rescue");
   draw(removing, remaining);
-  expect(button(dialog(host), t("studioStorage.delete"))?.getAttribute("aria-disabled")).toBe("true");
+  const deleteButton = button(dialog(host), t("studioStorage.delete"))!;
+  expect(deleteButton.getAttribute("aria-disabled")).toBe("true");
+  const cancel = button(dialog(host), t("core.cancel"))!;
+  expect(cancel.disabled).toBe(false);
+  expect(cancel.hasAttribute("aria-disabled")).toBe(false);
+  const notice = document.getElementById(deleteButton.getAttribute("aria-describedby")!);
+  expect(notice?.textContent).toBe(t("activity.actionPending"));
+  expect(deleteButton.parentElement?.nextElementSibling).toBe(notice);
+  expect(dialog(host).textContent?.split(t("activity.actionPending"))).toHaveLength(2);
   const partial = transitionStudioStorage(removing, remaining, { type: "result", request: removing.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
   draw(partial, remaining);
   expect(name(dialog(host))).toBe(t("studioStorage.partial"));
