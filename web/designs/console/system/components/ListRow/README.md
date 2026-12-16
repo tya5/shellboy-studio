@@ -44,7 +44,7 @@ When a panel row has a leading icon and one title line, center the icon on
 the title's capital height. Title-plus-command rows keep their existing
 alignment: the icon centers on the text block, and neither line is trimmed.
 
-Keep the established elapsed-width slot for a full timestamp in a wide Section list: align it at the trailing edge and truncate it within that slot. Only the narrow anatomy releases that width so the same semantic time can wrap in the space before its end-aligned status. The status aligns with the first line of the timestamp, never on a separate line.
+Keep the established elapsed-width slot for a full timestamp in a wide Section list: align it at the trailing edge and truncate it within that slot with its full date in the tooltip. Wall-clock and elapsed values keep their own presentation. Only the narrow anatomy releases that width so the same semantic time can wrap in the space before its end-aligned status. The status aligns with the first line of the timestamp, never on a separate line.
 
 In narrow Section lists, give the title the remaining width after the leading mark and real trailing slots. An empty value slot takes no space, and a disclosure uses only its own width. Let the title use up to two lines. Align an independent switch with the title, without changing its hit target. This is the shared row anatomy, not a caller flag.
 

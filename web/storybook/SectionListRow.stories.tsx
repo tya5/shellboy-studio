@@ -20,12 +20,14 @@ const rows: ListRowSpec[] = [
   { ...base, id: 'value-b', value: { kind: 'definition-state', enabled: false } },
   { ...base, ...secondary, id: 'instructions', control: on, target: open, line2: { left: { kind: 'path', path: '/workspace/AGENTS.md' } } },
   { ...base, ...secondary, id: 'instructions-peer', control: on, target: open, line2: { left: { kind: 'path', path: '/workspace/AGENTS.md' } } },
-  { ...base, id: 'schedule', title: 'Periodic checks', ...secondary, target: open, menu, line2: { ...command, right: { kind: 'time', iso: '2026-11-07T10:20:00Z' } } },
-  { ...base, id: 'schedule-no-time', title: 'Periodic checks', ...secondary, target: open, menu, line2: command },
+  { ...base, id: 'schedule', title: 'Periodic checks', valuePlacement: 'secondary', value: { kind: 'definition-state', enabled: true }, target: open, menu, line2: { ...command, right: { kind: 'time', iso: '2026-11-07T10:20:00Z' } } },
+  { ...base, id: 'schedule-no-time', title: 'Periodic checks', valuePlacement: 'secondary', value: { kind: 'definition-state', enabled: false }, target: open, menu, line2: command },
   { ...base, id: 'execution', title: 'Verification', mark: { kind: 'execution', icon: 'work.terminal', status: 'running', command: 'cargo test --locked' }, target: open, menu },
 ];
 
 const elapsedReference: ListRowSpec = { ...base, id: 'elapsed-reference', title: 'Elapsed reference', line2: { right: { kind: 'duration', ms: 42_000 } } };
+
+const wallClock: ListRowSpec = { ...base, id: 'wall-clock', title: 'Wall clock', line2: { right: { kind: 'clock-time', iso: '2026-11-07T10:20:00Z' } } };
 
 const meta = { title: 'Console/SectionListRow', decorators: [Story => <OverlayHost><Story /></OverlayHost>] } satisfies Meta;
 export default meta;
@@ -46,7 +48,7 @@ function near(a: number, b: number, fact: string) {
 }
 export const NarrowTracks: StoryObj = {
   render: () => <div data-catalogue-play="pending">{[268, 320, 358].map(width => <div key={width} data-witness-dock={width} style={{ width, maxWidth: '100%' }}>
-    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows: width === 358 ? [...rows, elapsedReference] : rows }} />
+    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows: width === 358 ? [...rows, elapsedReference, wallClock] : rows }} />
   </div>)}</div>,
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
@@ -63,6 +65,12 @@ export const NarrowTracks: StoryObj = {
         throw Error('Wide date must use the existing bounded time slot');
       }
       near(wideDate.getBoundingClientRect().width, wideElapsed.getBoundingClientRect().width, 'wide date and elapsed slots share a width');
+      const wideTime = wideDate.querySelector('time');
+      if (!wideTime?.title || wideTime.title !== wideTime.textContent) throw Error('Wide date has no full-date tooltip');
+      const clock = wide.querySelector<HTMLElement>('[data-panel-row-id=wall-clock] time');
+      const clockSlot = clock?.parentElement;
+      if (!clock || !clockSlot || clock.clientWidth <= 0 || clockSlot.scrollWidth > clockSlot.clientWidth + 1 ||
+        clock.getBoundingClientRect().right > clockSlot.getBoundingClientRect().right + 1) throw Error('Wide wall clock is clipped');
       for (const root of canvasElement.querySelectorAll('[data-witness-dock]:not([data-witness-dock="358"])')) {
         const row = (id: string) => {
           const found = root.querySelector(`[data-panel-row-id="${id}"]`);

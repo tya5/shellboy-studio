@@ -79,9 +79,8 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.name;
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
   const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
-  const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
-    : right.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
-    : right.kind === "duration" ? formatDuration(right.ms) : right.kind === "size" ? formatBytes(right.bytes)
+  const rightText = right?.kind === "compact-date" ? new Date(right.iso).toLocaleDateString(language, { month: "numeric", day: "numeric" })
+    : right?.kind === "duration" ? formatDuration(right.ms) : right?.kind === "size" ? formatBytes(right.bytes)
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
@@ -97,11 +96,11 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     </span> : undefined,
     facts: line || row.valuePlacement === "secondary" ? {
       left: leftText,
-      right: right?.kind === "time" ? <time dateTime={right.iso}>{rightText}</time>
-        : right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} />
-        : right?.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} />
-        : right && <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />,
-      timestamp: right?.kind === "time",
+      right: right?.kind === "time" ? { kind: "full-timestamp", iso: right.iso, label: new Date(right.iso).toLocaleString(language) }
+        : right && { kind: "value", content: right.kind === "exact" || right.kind === "lower-bound"
+          ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} />
+          : right.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} />
+          : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} /> },
       status: row.valuePlacement === "secondary" ? { label: value } : undefined,
     } : undefined,
     feedback: row.artifactReveal && <>
