@@ -82,7 +82,7 @@ it.each([
     expect(next.getAttribute("loading")).toBe("lazy");
     expect(next.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
     act(() => { next.dispatchEvent(new Event("load")); });
-    act(() => { model.data.owner.value = { state: "unknown" }; });
+    act(() => { model.data.owner.value = { state: "unreachable" }; });
     expect(host.querySelector('img[alt="Local"]')).toBe(next);
     expect(host.textContent).not.toContain(model.t.peek()("convo.imageUnavailable"));
     act(() => fallback.click());
