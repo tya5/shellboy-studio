@@ -17,7 +17,7 @@ import { composeConversationDisplayPlan, conversationCohortKey, type Conversatio
 import { batch, signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
 
-import { admitBucketReply, admitsBucketPlacement, Bucket, ordinalOf, stageBucketPage, touchedBuckets, WINDOW_NODES } from "./window-bucket-page";
+import { admitsBucketPlacement, Bucket, ordinalOf, residentRange, stageBucketPage, touchedBuckets, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
 export { WINDOW_NODES };
 /** Window reads running at once (a tail or verify read is one more). */
 export const READS_IN_FLIGHT = 2;
@@ -272,19 +272,7 @@ export class ConversationWindow {
   }
   /** The contiguous loaded run around the current anchor, or the newest loaded run. */
   renderRange(buckets = this.buckets, candidate = this.lastAnchor?.ordinal, total = this.total): { first: number; last: number } | undefined {
-    const loaded = (i: number) => buckets.bucket(Math.floor(i / WINDOW_NODES))?.items[i % WINDOW_NODES] !== undefined;
-    let ordinal = candidate !== undefined && loaded(candidate) ? candidate : -1;
-    if (ordinal < 0) {
-      for (const [bucket, held] of buckets) {
-        const items = held.ref.peek()?.items ?? [];
-        for (let i = 0; i < items.length; i++) if (items[i] !== undefined) ordinal = Math.max(ordinal, bucket * WINDOW_NODES + i);
-      }
-    }
-    if (ordinal < 0) return undefined;
-    let first = ordinal, last = ordinal;
-    while (first > 0 && loaded(first - 1)) first--;
-    while (last + 1 < total && loaded(last + 1)) last++;
-    return { first, last };
+    return residentRange(total, candidate, buckets.keys(), index => buckets.bucket(index));
   }
   /** The scroll offset as last told or corrected. */
   get scrollTop(): number {
@@ -747,13 +735,19 @@ export class ConversationWindow {
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
     if (this.disposed || this.ownerNeedsCut || capability !== this.acceptedView.currentCapability) return;
+    this.publishViewport({ rows: this.rangeItems(), range: this.renderRange(), total: this.total,
+      revision: this.revision, pending: this.status.peek() === "loading" }, capability, ownerRead, afterCommit, adopted, page);
+  }
+
+  private publishViewport(viewport: Pick<WindowAcceptedSnapshot, "rows" | "range" | "total" | "revision" | "pending">,
+    capability: AcceptedCapability, ownerRead: boolean, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
+    if (this.disposed || this.ownerNeedsCut || capability !== this.acceptedView.currentCapability) return;
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
-    const accepted = this.acceptedView.peek(), rows = this.rangeItems();
+    const accepted = this.acceptedView.peek(), { rows } = viewport;
     const canonicalInput = accepted.canonicalInput && accepted.revision === this.revision
       && accepted.rows.length === rows.length && accepted.rows.every((row, index) => row === rows[index])
       ? accepted.canonicalInput : undefined;
-    const snapshot = this.snapshotForSelection({ generation, epoch, rows, range: this.renderRange(),
-      total: this.total, revision: this.revision, pending: this.status.peek() === 'loading' }, canonicalInput, page);
+    const snapshot = this.snapshotForSelection({ ...viewport, generation, epoch }, canonicalInput, page);
     const staged = this.prepareAccepted(snapshot, capability, ownerRead, adopted);
     if (staged && !this.disposed && epoch === this.epoch && generation === this.acceptedGeneration) {
       if (this.commitAccepted(staged, afterCommit)) this.version.value++;
@@ -987,13 +981,10 @@ export class ConversationWindow {
       request ?? { ordinal: b * WINDOW_NODES, before: 0, after: WINDOW_NODES - 1, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true },
       cancel,
     );
-    const decision = admitBucketReply({
-      current: !this.disposed && capability === this.acceptedView.currentCapability && epoch === this.epoch && this.inflight.get(b)?.cancel === cancel,
-      revision: this.revision,
-    }, out.ok ? out.value.revision : undefined);
-    if (decision === "retired") return;
-    this.inflight.delete(b);
+    const current = !this.disposed && capability === this.acceptedView.currentCapability && epoch === this.epoch && this.inflight.get(b)?.cancel === cancel;
     if (!out.ok) {
+      if (!current) return;
+      this.inflight.delete(b);
       if (out.error.kind === "owner" && out.error.code === "cursor_expired") void this.verify();
       else if (out.error.kind !== "cancelled") {
         this.failed.add(b);
@@ -1003,11 +994,30 @@ export class ConversationWindow {
       this.pump();
       return;
     }
-    if (decision === "verify") {
+    const buckets = new Map<number, Bucket>();
+    if (current) for (const [index] of this.buckets) {
+      const bucket = this.buckets.bucket(index);
+      if (bucket) buckets.set(index, bucket);
+    }
+    const anchor = this.lastAnchor?.ordinal;
+    const decision = transitionOlderPage({ accepted: this.acceptedView.peek(), epoch: this.epoch,
+      total: this.total, revision: this.revision, anchor, buckets, tailKnown: this.tailKnown }, { current, page: out.value });
+    if (decision.kind === "retired") return;
+    this.inflight.delete(b);
+    if (decision.kind === "verify") {
       void this.verify(); // the reply may predate or follow a rewrite; check before trusting it
       return;
     }
-    this.install(out.value, capability);
+    if (decision.kind === "accept") {
+      this.applyBucketPage(decision.staged);
+      this.finishPage(() => {
+        // A synchronous eviction while updating leases can change the resident run.
+        const stillResident = anchor === this.lastAnchor?.ordinal && decision.resident.size === this.buckets.size
+          && [...decision.resident].every(([index, bucket]) => this.buckets.bucket(index) === bucket);
+        if (stillResident) this.publishViewport(decision.viewport, capability, true, undefined, undefined, out.value);
+        else this.bump(capability, true, undefined, undefined, out.value);
+      });
+    }
     if (capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.disposed) return;
     this.pump();
   }
@@ -1267,25 +1277,32 @@ export class ConversationWindow {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     const prior = this.acceptedView.peek();
     if (!admitsBucketPlacement(this.epoch, prior, result.placement)) return false;
+    const buckets = new Map<number, Bucket>();
+    for (const index of touchedBuckets(this.total, result.items)) {
+      const bucket = this.buckets.bucket(index);
+      if (bucket) buckets.set(index, bucket);
+    }
+    this.applyBucketPage(stageBucketPage({ total: this.total, buckets, tailKnown: this.tailKnown }, result.items));
+    this.finishPage(() => this.bump(capability, true, afterCommit, adopted, result));
+    return true;
+  }
+
+  private applyBucketPage(next: ReturnType<typeof stageBucketPage>): void {
     this.applyHeights(() => {
-      const buckets = new Map<number, Bucket>();
-      for (const index of touchedBuckets(this.total, result.items)) {
-        const bucket = this.buckets.bucket(index);
-        if (bucket) buckets.set(index, bucket);
-      }
-      const next = stageBucketPage({ total: this.total, buckets, tailKnown: this.tailKnown }, result.items);
       for (const [index, bucket] of next.buckets) this.storeBucket(index, bucket);
       this.tailKnown = next.tailKnown;
       this.updateBucketPins();
       return true;
     }, false);
+  }
+
+  private finishPage(publish: () => void): void {
     batch(() => {
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
-      this.bump(capability, true, afterCommit, adopted, result);
+      publish();
     });
-    return true;
   }
 
   /** Runs a height change with the anchor row held in place. */
