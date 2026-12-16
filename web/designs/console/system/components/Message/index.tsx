@@ -58,20 +58,20 @@ export function MessageFileAction({ path, available, busy, activate, folder, noB
 }
 
 type FileNoticeView = { status: string; path: string; label: string; dismiss: (ownsFocus: boolean) => void };
-export function MessageFileNotice({ notice }: { notice?: FileNoticeView }) {
+export function MessageFileNotice({ failure }: { failure?: FileNoticeView }) {
   const surface = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!notice) return;
+    if (!failure) return;
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event) || document.querySelector(":modal")) return;
-      notice.dismiss(!!surface.current?.contains(document.activeElement));
+      failure.dismiss(!!surface.current?.contains(document.activeElement));
     };
     window.addEventListener("keydown", dismissOnEscape);
     return () => window.removeEventListener("keydown", dismissOnEscape);
-  }, [notice]);
-  return <div ref={surface} class={notice ? "message-file-toast" : undefined}>
-    <div role="status">{notice && <>{notice.status}<div dir="auto">{notice.path}</div></>}</div>
-    {notice && <IconButton glyph="settings.close" label={notice.label} aria-keyshortcuts="Escape" compactIcon onClick={() => notice.dismiss(!!surface.current?.contains(document.activeElement))} />}
+  }, [failure]);
+  return <div ref={surface} class={failure ? "message-file-toast" : undefined}>
+    <div role="status">{failure && <>{failure.status}<div dir="auto">{failure.path}</div></>}</div>
+    {failure && <IconButton glyph="settings.close" label={failure.label} aria-keyshortcuts="Escape" compactIcon onClick={() => failure.dismiss(!!surface.current?.contains(document.activeElement))} />}
   </div>;
 }
 
