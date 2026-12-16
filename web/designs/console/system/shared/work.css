@@ -3,8 +3,8 @@
 .step .log{border-top:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius)}
 .step{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);min-width:0}
 .step[open]:where(:not([data-work-group])){border-color:var(--accent)}
-.step summary{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:var(--space-8);flex-wrap:wrap;padding:var(--space-4) var(--space-12);cursor:pointer;list-style:none}
-.step summary:where(:not([data-work-heading])){min-height:var(--size-tool-row-min)}
+.step summary{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:var(--space-8);flex-wrap:wrap;cursor:pointer;list-style:none}
+.step summary:where(:not([data-work-heading])){min-height:var(--size-tool-row-min);padding:var(--space-4) var(--space-12)}
 .step summary::-webkit-details-marker{display:none}
 .step .cmd{font:var(--type-code);min-width:0;overflow-wrap:anywhere}
 .step .meta{margin-left:auto;display:flex;gap:var(--space-12);font:var(--type-caption);color:var(--muted)}

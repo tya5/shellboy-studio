@@ -208,8 +208,15 @@ describe("screens use the system only", () => {
 it("compact Work rows use the same DS gutter and gap as tool summaries",()=>{
  const css=readSystemCss("components.css");
  const summary=css.match(/\.step summary\{([^}]+)\}/)![1]!;
+ const ordinary=css.match(/\.step summary:where\(:not\(\[data-work-heading\]\)\)\{([^}]+)\}/)![1]!;
  const row=css.match(/\.work-inner-line\{([^}]+)\}/)![1]!;
- for(const rule of ["gap:var(--space-8)","padding:var(--space-4) var(--space-12)"]){expect(summary).toContain(rule);expect(row).toContain(rule);}
+ const padding="padding:var(--space-4) var(--space-12)";
+ expect(summary).toContain("gap:var(--space-8)");
+ expect(summary).not.toContain("padding:");
+ expect(ordinary).toContain(padding);
+ expect(row).toContain("gap:var(--space-8)");
+ expect(row).toContain(padding);
+ expect(readSystemCss("components/WorkGroupHeading/style.css")).toContain(padding);
  expect(row).toContain("box-sizing:border-box");
 });
 
