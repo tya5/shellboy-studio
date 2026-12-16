@@ -69,7 +69,7 @@ Approved by the user on 2026-11-23 with the v2 sheet (shellboy-studio #97). Thes
 |---|---|
 | `size-icon` 18px, `size-icon-small` 15px, `size-icon-menu` 16px | Line icons, stroke 1.7, `currentColor` |
 | `size-control` 32px | Ordinary controls and content rows |
-| `size-touch` 44px | Minimum hit target at phone width; see [ChildrenChip](components/ChildrenChip/README.md) for the vertical-only disclosure exception. |
+| `size-touch` 44px | Minimum hit target at phone width; the [ChildrenChip](components/ChildrenChip/README.md) disclosure is a width exception: it stays on its own 24 px track and extends to `size-touch` in height for coarse pointers. |
 | `size-header` 48px | Header bar, including its bottom line |
 | `size-chip-height` 20px | Compact count chips and tag badges |
 | `size-row-action` 24px | Row action column (`size-row-action-touch` at phone width) |
