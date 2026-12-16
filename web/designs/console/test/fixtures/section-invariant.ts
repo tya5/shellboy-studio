@@ -8,8 +8,11 @@ export function expectSectionAnatomy(scope: ParentNode, minimum: number) {
     expect(section.matches("section[data-section][data-section-state]")).toBe(true);
     for (const child of section.childNodes) {
       if (child.nodeType === 3 && !child.textContent?.trim()) continue;
-      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"]')).toBe(true);
+      expect(child instanceof Element && child.matches('[data-section-body], [data-section-slot="heading"], button[data-section-slot="back"], [data-blocked-action-notice]')).toBe(true);
     }
+    const notices = section.querySelectorAll(":scope > [data-blocked-action-notice]");
+    expect(notices.length).toBeLessThanOrEqual(1);
+    if (notices.length) expect(section.lastElementChild).toBe(notices[0]);
     expect(section.getAttribute("aria-label")).toBeTruthy();
     expect(section.querySelectorAll(':scope > [data-section-slot="heading"] h3')).toHaveLength(1);
     expect(section.querySelector("section")).toBeNull();

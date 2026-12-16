@@ -140,3 +140,38 @@ it("does not use a lower bound to create a numbered drill-in; an exact amount st
     expect(host.textContent).toContain(continuationRow.title);
   } finally { render(null, host); }
 });
+
+it("keeps paging and heading controls in one shared wait notice", () => {
+  const host = document.createElement("div");
+  const open = vi.fn(), add = vi.fn();
+  const show = (blocked: boolean) => act(() => render(<Section t={t} subject="instructions" spec={{
+    title: "Instructions", state: "ready", rows: [],
+    more: { hidden: "unknown", pending: blocked, open },
+    headingAction: { kind: "action", label: "Add instruction", disabled: blocked, disabledReason: t("common.loadingRows"), run: add },
+  }} />, host));
+  try {
+    show(false);
+    expect(host.querySelector(".notice")).toBeNull();
+    expect(host.querySelector('[data-section-slot="status"]')?.textContent).toBe("");
+    show(true);
+    const notices = host.querySelectorAll<HTMLElement>(".notice.wait");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.textContent).toBe("Loading");
+    expect(host.querySelector('[data-section-slot="status"][role="status"]')?.textContent).toBe("Reading");
+    const controls = [...host.querySelectorAll<HTMLButtonElement>('button[aria-disabled="true"]')];
+    expect(controls.map(button => button.textContent)).toEqual(["Add instruction", "Show more"]);
+    for (const button of controls) {
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute("aria-describedby")).toBe(notices[0]?.parentElement?.id);
+      button.click();
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-section-slot="continuation"]')?.getAttribute("aria-busy")).toBe("true");
+    show(false);
+    expect(host.querySelector(".notice")).toBeNull();
+    expect(host.querySelector('[data-section-slot="status"]')?.textContent).toBe("");
+  } finally {
+    act(() => render(null, host));
+  }
+});
