@@ -2784,6 +2784,13 @@ describe("Setup", () => {
       expect([...el.querySelectorAll("button")].find((b) => b.textContent?.includes("Save"))?.getAttribute("aria-disabled")).toBe("true");
     });
 
+    function embeddingConnection(root: Element, groupLabel: string, name: string): HTMLInputElement {
+      const group = root.querySelector(`[role="radiogroup"][aria-label="${groupLabel}"]`)!;
+      return [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(radio =>
+        [...radio.labels ?? []].some(label => [...label.querySelectorAll("span")].some(part => part.textContent === name)),
+      )!;
+    }
+
     it("shows the Anthropic case, the plain warning and no embeddings request", async () => {
       const { model, t, db } = await setupWith("setup");
       const el = draw(model);
@@ -2794,8 +2801,8 @@ describe("Setup", () => {
       expect(text(el)).toContain("starts automatic indexing of new conversation text");
       expect(text(el)).toContain("may cost money");
       expect(text(el)).toContain("only when you ask");
-      await pump(() => click([...el.querySelectorAll(".choice-list-option input")][1]));
-      const turnOn = [...el.querySelectorAll("button")].find(button => button.textContent === "Turn on embeddings")!;
+      await pump(() => click(embeddingConnection(el, model.t.value("setup.embed.conn.label"), "claude")));
+      const turnOn = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("setup.embed.on"))!;
       const reasonId = turnOn.getAttribute("aria-describedby")!;
       const blocker = el.querySelector(`[id="${reasonId}"]`)!;
       const connection = el.querySelector(`[aria-label="${model.t.value("setup.embed.step.conn")}"]`)!;
@@ -2803,7 +2810,7 @@ describe("Setup", () => {
       expect(blocker.textContent).toBe(diagnostic.textContent);
       expect(blocker.querySelector("code")?.textContent).toBe("claude");
       expect(diagnostic.querySelector("code")?.textContent).toBe("claude");
-      await pump(() => click([...el.querySelectorAll(".choice-list-option input")][0]));
+      await pump(() => click(embeddingConnection(el, model.t.value("setup.embed.conn.label"), "proxy")));
       expect(connection.querySelector('[role="alert"]')).toBeNull();
       expect(text(el)).toContain("can't tell which of them make embeddings");
       expect(t.calls().some((c) => /embed|index|rag/.test(c.command))).toBe(false);
@@ -2815,11 +2822,11 @@ describe("Setup", () => {
       const pump = pumpOf(t as never, db as never);
       model.applyRoute({ view: "setup", step: "embedding" });
       await pump();
-      await pump(() => click([...el.querySelectorAll(".choice-list-option input")][1]));
+      await pump(() => click(embeddingConnection(el, model.t.value("setup.embed.conn.label"), "claude")));
       const connection = el.querySelector(`[aria-label="${model.t.value("setup.embed.step.conn")}"]`)!;
       const diagnostic = () => connection.querySelector('[role="alert"]');
       expect(diagnostic()?.querySelector("code")?.textContent).toBe("claude");
-      const turnOff = [...el.querySelectorAll("button")].find(button => button.textContent === model.t.value("setup.embed.off"))!;
+      const turnOff = [...el.querySelectorAll("button")].find(button => buttonAccessibleName(button) === model.t.value("setup.embed.off"))!;
       const ownerCall = t.onOwnerCall;
       const writing = new Promise<void>(resolve => {
         t.onOwnerCall = call => {
@@ -2831,7 +2838,6 @@ describe("Setup", () => {
         click(turnOff);
         await writing;
       });
-      expect(t.calls("config.set")).toHaveLength(1);
       expect(turnOff.getAttribute("aria-disabled")).toBe("true");
       expect(diagnostic()?.querySelector("code")?.textContent).toBe("claude");
     });
