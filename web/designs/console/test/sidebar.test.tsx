@@ -1132,78 +1132,71 @@ it("shows an archived pin only in Archive (#126)", async () => {
 it("keeps sidebar rows and child totals through an owner replacement", async () => {
   const capabilities = ["thread.tags"];
   const parent = summary("parent", { title: "Original parent", tags: ["pin"] });
-  const child = summary("child", { parent_thread_id: "parent", state: "running", activity: "running" });
-  let hold = false;
-  const f = await fixtureModel({ route: "inbox", capabilities, ownerResponds: call => {
-    const args = call.args as ThreadListArgs & { count_only?: boolean };
-    return !hold || call.command !== "thread.list" || (!args.tags?.includes("pin") && !args.count_only);
-  }, configure(db) {
+  const child = summary("child", { title: "Expanded child", parent_thread_id: "parent", state: "running", activity: "running" });
+  const f = await fixtureModel({ route: "inbox", capabilities, ownerResponds: () => true, configure(db) {
     db.threads = { parent, child };
   } });
   const host = document.createElement("div"); document.body.append(host);
   const prefs = signal({ ...loadPrefs({ read: () => null, write() {} }, DESIGNS), sidebarOpenParents: [JSON.stringify(["pins", "parent"])] });
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
-  const link = (id: string) => host.querySelector(`section[aria-label="Pinned"] a[href="#/conversation/${id}"]`);
-  const fold = () => treeItem(link("parent"))?.querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])') ?? null;
-  const countRead = () => f.t.request("thread.list", call => {
+  const parentLink = () => host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]');
+  const parentRow = () => treeItem(parentLink());
+  const childLink = () => parentRow()?.querySelector(':scope > [role="group"] a[href="#/conversation/child"]');
+  const fold = () => parentRow()?.querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])');
+  const t = f.model.t.value;
+  const shown = (title: string, running: boolean) => {
+    const button = fold();
+    if (!button) return false;
+    const label = buttonAccessibleName(button);
+    return parentLink()?.textContent?.includes(title) === true
+      && childLink()?.textContent?.includes("Expanded child") === true
+      && button.getAttribute("aria-expanded") === "true"
+      && label.includes(t("sidebar.children", { n: "1" }))
+      && label.includes(t("sidebar.childrenRunning", { n: "1" })) === running
+      && (button.closest('[data-urgency="running"]') !== null) === running;
+  };
+  const show = async (ready: () => boolean, action: () => void) => {
+    const publication = domPublication(host, ready);
+    try { act(action); await publication.promise; } finally { publication.dispose(); }
+  };
+  const countRead = (state?: "running") => f.t.request("thread.list", call => {
     const args = call.args as ThreadListArgs & { count_only?: boolean };
-    return args.parent === "parent" && args.archived === "exclude" && args.count_only === true && args.state === undefined;
+    return args.parent === "parent" && args.archived === "exclude" && args.count_only === true && args.state === state;
   });
+  const holdCounts = () => ({ total: countRead(), running: countRead("running") });
+  const answer = (call: Awaited<ReturnType<typeof countRead>>) => {
+    const result = f.db.answer(call);
+    if (!result.ok) throw new Error(result.code);
+    f.t.ok(call.id, result.result);
+  };
   try {
-    await act(async () => { render(<App context={context} />, host); await settle(f.t, f.db); });
-    await act(async () => { await settle(f.t, f.db); });
-    const parentLink = link("parent"), childLink = link("child"), chip = fold();
-    expect(parentLink?.textContent).toContain("Original parent");
-    expect(childLink).not.toBeNull();
-    expect(chip?.getAttribute("aria-expanded")).toBe("true");
-    const label = buttonAccessibleName(chip!);
-    const badgeText = chip!.textContent;
-    const t = f.model.t.value;
-    expect(label).toContain(t("sidebar.children", { n: "1" }));
-    expect(label).toContain(t("sidebar.childrenRunning", { n: "1" }));
-    const sameRowsAndChip = () => {
-      expect(link("parent")).toBe(parentLink);
-      expect(link("child")).toBe(childLink);
-      expect(fold()).toBe(chip);
-    };
+    const initial = holdCounts();
+    act(() => { render(<App context={context} />, host); });
+    answer(await initial.total);
+    const initialRunning = await initial.running;
+    await show(() => shown("Original parent", true), () => answer(initialRunning));
 
-    hold = true;
     await act(async () => { f.t.drop(); });
-    sameRowsAndChip();
-    expect(buttonAccessibleName(fold()!)).toBe(label);
-    expect(fold()?.textContent).toBe(badgeText);
+    expect(shown("Original parent", true)).toBe(true);
 
     f.db.threads = { parent: { ...parent, title: "Replacement parent" }, child: { ...child, state: "completed", activity: "completed" } };
     const pins = f.t.request("thread.list", call => (call.args as ThreadListArgs).tags?.includes("pin") === true);
-    const count = countRead();
+    const replacement = holdCounts();
     await act(async () => {
       f.t.open();
       f.t.push({ t: "hello", bridge_version: "0.0.1", data_dir: "/temp/owner-b", owner: { state: "connected", info: { protocol_version: 5, instance_id: "i2", capabilities } } });
       await pins;
-      await count;
+      await replacement.total;
     });
-    sameRowsAndChip();
-    expect(parentLink?.textContent).toContain("Original parent");
-    expect(buttonAccessibleName(fold()!)).toBe(label);
-    expect(fold()?.textContent).toBe(badgeText);
+    expect(shown("Original parent", true)).toBe(true);
 
     const pinCall = await pins;
-    const pinResult = f.db.answer(pinCall);
-    if (!pinResult.ok) throw new Error(pinResult.code);
-    f.db.answered.add(pinCall.id);
-    const updated = signalArrival(() => f.data.pinnedThreads.value.some(row => row.title === "Replacement parent") ? true : undefined);
-    try { await act(async () => { f.t.ok(pinCall.id, pinResult.result); await updated.promise; }); }
-    finally { updated.dispose(); }
-    sameRowsAndChip();
-    expect(parentLink?.textContent).toContain("Replacement parent");
-    expect(buttonAccessibleName(fold()!)).toBe(label);
-    expect(fold()?.textContent).toBe(badgeText);
+    await show(() => shown("Replacement parent", true), () => answer(pinCall));
 
-    hold = false;
-    await act(async () => { await settle(f.t, f.db); });
-    sameRowsAndChip();
-    expect(buttonAccessibleName(fold()!)).toContain(t("sidebar.children", { n: "1" }));
-    expect(buttonAccessibleName(fold()!)).not.toContain(t("sidebar.childrenRunning", { n: "1" }));
+    answer(await replacement.total);
+    const replacementRunning = await replacement.running;
+    expect(shown("Replacement parent", true)).toBe(true);
+    await show(() => shown("Replacement parent", false), () => answer(replacementRunning));
   } finally {
     await act(async () => { render(null, host); });
     host.remove(); f.model.dispose(); f.data.stop();
