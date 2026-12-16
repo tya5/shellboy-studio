@@ -84,6 +84,7 @@ async function capture(dist, side) {
           if (!response?.ok()) throw Error(`Could not open ${id}`);
           const root = page.locator(`[data-catalogue-story="${id}"]`);
           await root.waitFor({ state: 'visible' });
+          await root.locator('[data-catalogue-play="pending"]').waitFor({ state: 'detached' });
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           const boxes = await root.evaluate((story, id) => {
             const selector = element => {

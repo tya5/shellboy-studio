@@ -94,9 +94,16 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     subtitle: storage ? <span class="section-storage-facts" data-section-slot="line2">
       <span>{storage.unavailable !== undefined ? storage.unavailable : <CountPhrase locale={language} pattern={t("studioStorage.items")} facts={{ count: storage.count }} />}</span>
       <ByteSizeValue bytes={storage.bytes} />
-    </span> : line && <span class="section-r0-line" data-section-slot="line2"><span>{leftText}</span>
-      {right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} /> : right?.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} /> : <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />}</span>,
-    children: row.valuePlacement === "secondary" && <span class="section-secondary-value" data-section-slot="value" title={value}>{value}</span>,
+    </span> : undefined,
+    facts: line || row.valuePlacement === "secondary" ? {
+      left: leftText,
+      right: right?.kind === "time" ? <time dateTime={right.iso}>{rightText}</time>
+        : right?.kind === "exact" || right?.kind === "lower-bound" ? <CountValue fact={countFact(right.n, right.kind === "exact")} locale={language} />
+        : right?.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} />
+        : right && <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />,
+      timestamp: right?.kind === "time",
+      status: row.valuePlacement === "secondary" ? value : undefined,
+    } : undefined,
     feedback: row.artifactReveal && <>
       <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>
         {row.artifactReveal.status === "revealed" ? t("artifact.reveal.revealed") : null}
@@ -279,7 +286,7 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
-    <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
+    <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
