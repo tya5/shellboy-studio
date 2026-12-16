@@ -16,8 +16,10 @@ export type EmbeddingSave =
   | { kind: "failed"; message: string }
   | { kind: "saved"; change: "on" | "off"; connection: string; model: string; restart: "required" | "none" | "unreported" };
 
+type UnsupportedEmbedding = { key: "setup.embed.noApi"; slots: { name: { kind: "code"; text: string } } };
+
 export type EmbeddingBlock =
-  | { key: "setup.embed.noApi"; slots: { name: { kind: "code"; text: string } } }
+  | UnsupportedEmbedding
   | { key: "activity.actionPending" | "setup.embed.alreadySaved" | "setup.embed.model.wait" | "setup.save.chooseModel" };
 
 type ReasonPart = { kind: "text" | "code"; text: string };
@@ -43,7 +45,7 @@ export class EmbeddingSetup {
   /** What the file says now. */
   readonly current: ReadonlySignal<{ connection: string; model: string } | undefined>;
   /** The chosen connection's dialect has no Embeddings API: another connection is needed. */
-  readonly unsupported: ReadonlySignal<boolean>;
+  readonly unsupportedReason: ReadonlySignal<UnsupportedEmbedding | undefined>;
   readonly models: ReadonlySignal<string[]>;
   readonly saveBlock: ReadonlySignal<EmbeddingBlock | undefined>;
   readonly canSave: ReadonlySignal<boolean>;
@@ -65,10 +67,11 @@ export class EmbeddingSetup {
       const { connection, model } = p.embedding;
       return connection !== undefined && model !== undefined ? { connection, model } : undefined;
     });
-    this.unsupported = computed(() => {
-      const c = this.connection.value;
+    this.unsupportedReason = computed<UnsupportedEmbedding | undefined>(() => {
+      const name = this.connection.value;
       const p = this.setup.probe.value;
-      return c !== undefined && p.state === "ready" && !dialectHasEmbeddings(p.known[c]?.api);
+      if (name === undefined || p.state !== "ready" || dialectHasEmbeddings(p.known[name]?.api)) return undefined;
+      return { key: "setup.embed.noApi", slots: { name: { kind: "code", text: name } } };
     });
     this.models = computed(() => {
       const t = this.list.value;
@@ -80,8 +83,7 @@ export class EmbeddingSetup {
       if (state === "saved") return { key: "setup.embed.alreadySaved" };
       const name = this.connection.value;
       if (name === undefined) return { key: "setup.embed.model.wait" };
-      if (this.unsupported.value) return { key: "setup.embed.noApi", slots: { name: { kind: "code", text: name } } };
-      return this.modelDraft.value.trim() === "" ? { key: "setup.save.chooseModel" } : undefined;
+      return this.unsupportedReason.value ?? (this.modelDraft.value.trim() === "" ? { key: "setup.save.chooseModel" } : undefined);
     });
     this.canSave = computed(() => this.saveBlock.value === undefined);
   }
@@ -104,7 +106,7 @@ export class EmbeddingSetup {
       this.saveState.value = { kind: "idle" };
       this.list.value = { kind: "idle" };
     });
-    if (this.unsupported.peek()) return;
+    if (this.unsupportedReason.peek()) return;
     this.list.value = { kind: "testing" };
     void (async () => {
       const out = await this.ops.connectionTest({ connection: name }, { cancel });

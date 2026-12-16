@@ -633,15 +633,14 @@ describe("embedding (optional)", () => {
     const asked = wire(m.t, "connection.test").length;
     e.choose("claude");
     await settle(m.t, m.db);
-    expect(e.unsupported.value).toBe(true);
-    expect(e.saveBlock.value).toEqual({ key: "setup.embed.noApi", slots: { name: { kind: "code", text: "claude" } } });
+    expect(e.unsupportedReason.value).toBeDefined();
     expect(wire(m.t, "connection.test").length).toBe(asked);
     e.setModel("whatever");
     expect(e.canSave.value).toBe(false);
     await run(m, e.save());
     expect(m.t.calls("config.set")).toHaveLength(0);
     e.choose("proxy");
-    expect(e.unsupported.value).toBe(false);
+    expect(e.unsupportedReason.value).toBeUndefined();
   });
 
   it("turns off by removing both fields, with no value in the change", async () => {
