@@ -11,6 +11,7 @@ import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer
 import { InstructionLayers } from "./instruction-layers";
 import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
+import { definitionActionReason, transitionDefinitionAction } from "./definition-action";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import type { MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
@@ -1657,19 +1658,20 @@ export class AppModel {
     if (next) this.panelOperations.value = next;
   }
 
-  definitionActionReason(kind: DefinitionKind, threadId: string, target: ShellDefinition | string) {
+  private definitionActionState(kind: DefinitionKind) {
     const handle = this.handle.value;
-    if (this.data.owner.value.state !== "connected") return "activity.actionDisconnected";
-    const facts = handle?.definitions[kind].value;
-    const id = typeof target === "string" ? target : target.id;
-    const current = facts?.value?.get(id);
-    if (handle?.threadId !== threadId || !facts || facts.stale || facts.loading || facts.error || !current || (typeof target !== "string" && current !== target)) return "activity.actionRefused";
+    const connected = this.data.owner.value.state === "connected";
+    return { connected, threadId: handle?.threadId, facts: connected ? handle?.definitions[kind].value : undefined };
+  }
+
+  definitionActionReason(kind: DefinitionKind, threadId: string, target: ShellDefinition | string) {
+    return definitionActionReason(this.definitionActionState(kind), threadId, target);
   }
 
   async runDefinitionAction(kind: DefinitionKind, threadId: string, target: ShellDefinition | string, action: DefinitionAction) {
-    if (this.definitionActionReason(kind, threadId, target)) return { ok: false, refused: true } as const;
-    const id = typeof target === "string" ? target : target.id;
-    return action === "start" || action === "stop" ? this.ops.serviceAction(action, id) : this.ops.scheduleAction(action, id);
+    const { command } = transitionDefinitionAction(this.definitionActionState(kind), threadId, target, action);
+    if (!command) return { ok: false, refused: true } as const;
+    return command.kind === "service" ? this.ops.serviceAction(command.action, command.id) : this.ops.scheduleAction(command.action, command.id);
   }
 
   panelAction(id: string, action: PanelAction) {
