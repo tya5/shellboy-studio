@@ -886,10 +886,29 @@ describe('right panel purpose',()=>{
    await act(async () => f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    await observePublication(f.host, () => section()?.getAttribute('data-section-state') === 'empty');
    expect(row()).toBeNull();
+   f.db.shells.lead = [{ execution_id: shell.id, state: 'running', foreground: false, started_at: '2026-11-21T00:00:00Z' }];
    await cut([firstTurn, shell]); shown();
    await cut([shell], shown); shown(); // The completed Turn is absent from the active page.
-   await cut([{ ...firstTurn, id: 'turn-2', run_id: 'run-2' }, shell], shown); shown();
-   await cut([{ ...firstTurn, id: 'turn-2', run_id: 'run-2' }], shown);
+   const secondTurn = { ...firstTurn, id: 'turn-2', run_id: 'run-2' };
+   await cut([secondTurn, shell], shown); shown();
+   await observePublication(f.host, () => row()?.querySelector('[data-section-slot="placement"]')?.getAttribute('aria-label') === f.model.t.value('work.background')
+     && !!row()?.querySelector('.execution-line__time')?.textContent);
+   expect(f.model.canActOnShell(shell.id)).toBe(true);
+   const action = f.model.t.value('action.shellStop');
+   await interact(() => row()!.querySelector<HTMLButtonElement>(`button[aria-label="${f.model.t.value('action.shellMenu')}"]`)!.click());
+   await interact(() => [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(item => item.textContent?.trim() === action)!.click());
+   const stop = f.t.request('shell.stop', call => (call.args as { execution_id: string }).execution_id === shell.id);
+   await interact(() => [...document.body.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(button => button.textContent?.trim() === action)!.click());
+   const mutation = await stop;
+   expect(mutation.args).toEqual({ execution_id: shell.id });
+   await act(async () => f.t.ok(mutation.id, { accepted: true }));
+   shown(); // An accepted stop request is not a committed end.
+   const owner = f.data.owner.peek();
+   const reopened = threadRead(f, 'status');
+   await interact(() => { f.t.drop(); f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
+   const resumed = await reopened;
+   expect(row()).not.toBeNull();
+   await act(async () => f.t.ok(resumed.id, { items: [secondTurn] }));
    await observePublication(f.host, () => section()?.getAttribute('data-section-state') === 'empty');
    expect(row()).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }

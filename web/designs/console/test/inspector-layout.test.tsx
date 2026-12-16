@@ -276,10 +276,7 @@ it("keeps Work loading, failure and partial coverage distinct from accepted empt
     const next = f.t.request("status", isWork);
     act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["other"], list: false }));
     const refresh = await next;
-    f.db.work.other = [{ kind: "shell", id: "unclassified", execution_id: "unclassified", thread_id: "other", run_id: "run-other", state: "running" }];
-    const result = f.db.answer(refresh);
-    if (!result.ok) throw Error("Fixture refused Work");
-    act(() => f.t.ok(refresh.id, result.result));
+    act(() => f.t.ok(refresh.id, { items: [], next_cursor: "more" }));
     await published(host, t("panel.partial"));
     expect(section()?.querySelector('[role="status"]')?.textContent).toBe(t("panel.partial"));
     expect(section()?.querySelector('.sect-count[title], [data-section-slot=continuation]')).toBeNull();
