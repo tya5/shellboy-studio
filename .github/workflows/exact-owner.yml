@@ -123,6 +123,7 @@ jobs:
       - name: Run explicit exact-pair integration suite (temporary data and local mock)
         if: ${{ !cancelled() && steps.verify-owner.outcome == 'success' }}
         env:
+          GH_TOKEN: ${{ github.token }}
           SHELLBOY_BIN: ${{ runner.temp }}/exact-owner-bin/shellboy
         run: |
           features=real-owner-tests
