@@ -85,6 +85,8 @@ async function capture(dist, side) {
           const root = page.locator(`[data-catalogue-story="${id}"]`);
           await root.waitFor({ state: 'visible' });
           await root.locator('[data-catalogue-play="pending"]').waitFor({ state: 'detached' });
+          const playFailure = await root.evaluate(el => el.querySelector('[data-catalogue-play]')?.getAttribute('data-catalogue-play'));
+          if (playFailure) throw Error(`${id}: ${playFailure}`);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
           const boxes = await root.evaluate((story, id) => {
             const selector = element => {
