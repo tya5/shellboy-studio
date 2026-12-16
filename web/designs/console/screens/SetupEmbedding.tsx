@@ -28,7 +28,6 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
     saving: "activity.actionPending", saved: "setup.embed.alreadySaved", connection: "setup.embed.model.wait", model: "setup.save.chooseModel",
   } as const)[saveBlock]) : undefined;
   const saveNotice = useId();
-  const saveWait = saveBlock === "saving" || saveBlock === "connection" || saveBlock === "model" ? saveReason : undefined;
   const needle = filter.trim().toLowerCase();
   const matching = e.models.value.filter((m) => m.toLowerCase().includes(needle));
   const shown = matching.slice(0, MODELS_SHOWN);
@@ -107,10 +106,10 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
               </Notice>
               {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
               <div class="setup-actions">
-                <Button variant="primary" disabled={!e.canSave.value} blockedBy={saveWait ? saveNotice : undefined} disabledReason={saveReason} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
+                <Button variant="primary" disabled={!e.canSave.value} blockedBy={saveReason ? saveNotice : undefined} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
               </div>
-              <BlockedActionNotice id={saveNotice} reason={saveWait} />
+              <BlockedActionNotice id={saveNotice} reason={saveReason} />
             </div>
 
             {current ? (
