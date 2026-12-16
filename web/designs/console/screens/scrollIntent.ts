@@ -124,7 +124,7 @@ export class ReadingAnchor {
         const element = attempt && !item.closest('[hidden]') ? item : canonicalElement(item, context);
         if (!element) continue;
         const rect = element.getBoundingClientRect();
-        if (rect.height <= 0 || rect.bottom <= top) continue;
+        if (rect.height <= 0 || rect.bottom <= top || rect.top >= viewport.bottom) continue;
         if (!context.isCurrent()) return;
         const anchor = { key, offset: rect.top - top, epoch: context.epoch, capability: context.capability };
         if (attempt) {

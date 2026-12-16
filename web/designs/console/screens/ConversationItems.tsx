@@ -22,7 +22,7 @@ export interface ConversationToolSummary {
   executionIds: readonly string[];
 }
 export interface WindowedWorkGroup {
-  readonly headingRef?: RefCallback<HTMLElement>;
+  readonly mountHeading: (heading: HTMLElement | null, members: () => HTMLElement | null) => void;
 }
 interface Props<Group extends WorkGroup> {
   savedById?: ReadonlyMap<string, import("../../../data/src/protocol").HistoryItem>;
@@ -222,7 +222,16 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
             children.push(spacer(previous + 1, next));
             groupRow(member);
           }
-          slice.push(<div key={`work:${group.key}`} class="conversation-row steps">{normalizedRenderWorkGroup(group, children, viewport ? { headingRef: measure(slot.key) } : undefined)}</div>);
+          let frame: HTMLDivElement | null = null;
+          const windowed = mount ? {
+            mountHeading(heading: HTMLElement | null, members: () => HTMLElement | null) {
+              // The heading owns the Work frame, but not the member slice or its spacers.
+              mount(slot.key, heading, () => frame ? frame.getBoundingClientRect().height - (members()?.getBoundingClientRect().height ?? 0) : heading?.getBoundingClientRect().height ?? 0);
+            },
+          } : undefined;
+          slice.push(<div key={`work:${group.key}`} class="conversation-row steps" ref={node => { frame = node; }}>
+            {normalizedRenderWorkGroup(group, children, windowed)}
+          </div>);
           continue;
         }
         const item = slot.item;

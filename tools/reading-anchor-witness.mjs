@@ -20,13 +20,14 @@ export function watchReadingAnchor(selector = '.conversation-row', minimumVisibl
     view.addEventListener('scroll', sample);
   }
   const frame = () => { sample(); if (window.tailAnchor) requestAnimationFrame(frame); };
-  window.tailAnchor = { witness, stop: () => { observer.disconnect(); view.removeEventListener('scroll', sample); delete window.tailAnchor; } };
+  window.tailAnchor = { witness, sample, stop: () => { observer.disconnect(); view.removeEventListener('scroll', sample); delete window.tailAnchor; } };
   requestAnimationFrame(frame);
   return { node: witness.node, initial: witness.initial };
 }
 
 export function checkReadingAnchor(done = false) {
-  const { witness, stop } = window.tailAnchor;
+  const { witness, sample, stop } = window.tailAnchor;
+  sample();
   if (done) stop();
   return witness;
 }
