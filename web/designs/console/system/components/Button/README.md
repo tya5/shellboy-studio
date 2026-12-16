@@ -23,7 +23,7 @@ Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. 
 focus (for example, the Cancel action of an alert dialog) without replacing Button's
 styles and semantics with a raw button.
 
-Use `blockedBy` only when an approved settings editor or Undo, RemoteThreadList Refresh or continuation, Instructions Add, or Setup Embeddings action is blocked by the owner's visible wait Notice. Supply the Notice ID for that action only. The button stays focusable, declines activation, and adds the Notice to its accessible description. No per-control reason is shown when the shared Notice explains the same blocker.
+Use `blockedBy` only when an approved settings editor or Undo, RemoteThreadList Refresh or continuation, Instructions Add, Setup Embeddings action, or Studio Storage delete confirmation is blocked by the owner's visible wait Notice. Supply the Notice ID for that action only. The button stays focusable, declines activation, and adds the Notice to its accessible description. No per-control reason is shown when the shared Notice explains the same blocker.
 
 Use `disabledReason` for a distinct or standalone reason: text actions retain their caption and icon actions their reason tooltip. For example, Inherit keeps its own explanation when already inherited. Without either reason, `disabled` keeps native semantics. `reasonSlot` preserves an existing text-action wrapper even when there is no caption; do not introduce a wrapper or reserve space for the Notice.
 

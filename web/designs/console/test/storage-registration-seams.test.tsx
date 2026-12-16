@@ -57,6 +57,36 @@ it.each([
   } finally { close(); }
 });
 
+it("dismisses the pending Studio delete without canceling its request or losing its refusal", async () => {
+  const rescue = signal<RescueState | null>({ starting: false, closing: false, session: null, thread: null,
+    problem: null, seed_problem: null, totals: { reports: null, rescue: { count: 1, bytes: 42 }, logs: { count: 2, bytes: 91 }, guides: null } });
+  const cancelRequest = vi.fn();
+  let completeDelete!: (reply: CallReply) => void;
+  const call = vi.fn<AppModel["data"]["link"]["call"]>((_command, args) =>
+    (args as { action: string }).action === "delete"
+      ? { promise: new Promise(resolve => { completeDelete = resolve; }), cancel: cancelRequest }
+      : { promise: Promise.resolve(accepted), cancel() {} });
+  const { host, close } = mount(<StudioStorage model={{ t: signal(t), data: { connection: signal<ConnectionState>("open"), rescue, link: { call } } }} />);
+  try {
+    const opener = findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.rescue") }));
+    click(opener);
+    click(findButton(sheet(host), t("studioStorage.delete")));
+    expect(call).toHaveBeenLastCalledWith("bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true });
+    click(findButton(sheet(host), t("core.cancel")));
+    expect(sheet(host)).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(cancelRequest).not.toHaveBeenCalled();
+    click(findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.logs") })));
+    click(findButton(sheet(host), t("studioStorage.delete")));
+    expect(call.mock.calls.filter(([, , options]) => options?.mutation)).toHaveLength(1);
+    const message = "Rescue removal was refused";
+    await act(async () => { completeDelete({ ok: false, error: { kind: "bridge", code: "busy", message } }); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(message);
+    expect(sheet(host).querySelector('[role="alert"]')).toBeNull();
+    expect(findButton(sheet(host), t("studioStorage.delete")).getAttribute("aria-disabled")).toBeNull();
+  } finally { close(); }
+});
+
 it("passes the selected Guide source and expected path through its Remove command boundary", () => {
   const source = { name: "handbook", path: "/docs/exact expected path", readOnly: false };
   const { call, ops } = commandSink();

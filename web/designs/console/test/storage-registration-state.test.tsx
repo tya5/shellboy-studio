@@ -53,8 +53,7 @@ it("keeps published Studio totals independent of refusal or acknowledgement and 
   expect(cancel.hasAttribute("aria-disabled")).toBe(false);
   const notice = document.getElementById(deleteButton.getAttribute("aria-describedby")!);
   expect(notice?.textContent).toBe(t("activity.actionPending"));
-  expect(deleteButton.parentElement?.nextElementSibling).toBe(notice);
-  expect(dialog(host).textContent?.split(t("activity.actionPending"))).toHaveLength(2);
+  expect(notice?.querySelector('[role="status"]')).not.toBeNull();
   const partial = transitionStudioStorage(removing, remaining, { type: "result", request: removing.deletion!, error: refusal("inventory_partially_removed", "Some items remain") });
   draw(partial, remaining);
   expect(name(dialog(host))).toBe(t("studioStorage.partial"));
