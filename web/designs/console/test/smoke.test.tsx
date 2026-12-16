@@ -2422,8 +2422,7 @@ describe("Phone tabs", () => {
     act(() => links[3]!.click());
     expect(el.querySelector(".more-panel")).toBeNull();
     act(() => button.click());
-    button.focus();
-    act(() => { button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(el.querySelector(".more-panel")).toBeNull();
   });
   it.each([["en", "Inbox"], ["ja", "受信箱"]] as const)("uses the Inbox label in the %s nav and page title", (lang, inbox) => {

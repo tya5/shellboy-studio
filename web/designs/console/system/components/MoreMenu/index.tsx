@@ -1,5 +1,4 @@
-import { useOverlayOwner } from "../OverlayHost";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 
 /** The last phone tab: views that don't earn a tab of their own. */
@@ -13,14 +12,18 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
     const press = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
     document.addEventListener("pointerdown", press);
-    return () => document.removeEventListener("pointerdown", press);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", press);
+      document.removeEventListener("keydown", key);
+    };
   }, [open]);
-  const overlay = useOverlayOwner();
-  useLayoutEffect(() => {
-    if (!open || !root.current) return;
-    return overlay?.register({ slot: root.current, close: () => setOpen(false), returnFocus: () => trigger.current });
-  }, [open, overlay]);
   return (
     <div class="more-tab" ref={root} onFocusOut={(event) => { if (!root.current?.contains(event.relatedTarget as Node)) setOpen(false); }}>
       <button ref={trigger} type="button" class="nav-item" aria-controls={panelId} aria-expanded={open} aria-current={items.some((item) => item.current) ? "page" : undefined} onClick={() => setOpen(!open)}>

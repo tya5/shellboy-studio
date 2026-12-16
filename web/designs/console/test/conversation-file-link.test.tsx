@@ -6,8 +6,6 @@ import { expect, it, vi } from "vitest";
 import type { OwnerState, ThreadDetails } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
 import { render } from "../../../test/mounted-render";
-import { OverlayHost } from "../system/components/OverlayHost";
-import { MoreMenu } from "../system/components/MoreMenu";
 import { bindFileLink, ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
@@ -35,13 +33,13 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
     data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
   };
   const port = { perform, save };
-  const show = (plan: boolean) => act(() => render(<OverlayHost><ConversationFileFeedback model={model} port={port}>
+  const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>
     <button type="button">Other action</button>
-    <MoreMenu label="More" items={[{ key: "apps", href: "#apps", role: "nav.apps", label: "Apps", current: false }]} />
+    <aside aria-label="Side panel"><button type="button">Panel action</button></aside>
     <ConversationFileLinks model={model} node={{ cwd: "/saved" }}>
       <Markdown text={plan ? "[Plan](plan.md) [Other](other.md)" : "[Other](other.md)"} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     </ConversationFileLinks>
-  </ConversationFileFeedback></OverlayHost>, host));
+  </ConversationFileFeedback>, host));
   const t = model.t.peek();
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === name);
   const click = (node?: HTMLButtonElement) => act(async () => { expect(node).toBeDefined(); node!.click(); });
@@ -75,13 +73,12 @@ it("keeps a reveal failure until dismissal or the next action, without stealing 
     await f.click(folder);
     expect(f.status()).toContain(f.t("fileLink.reveal_failed"));
     expect(f.status()).toContain("/saved/plan.md");
-    const other = f.button("Other action")!;
-    other.focus();
-    await f.escape(other, true);
+    folder.focus();
+    await f.escape(folder, true);
     expect(f.button(f.t("fileLink.dismiss"))).toBeDefined();
-    await f.escape(other);
+    await f.escape(folder);
     expect(f.status()).toBe("");
-    expect(document.activeElement).toBe(other);
+    expect(document.activeElement).toBe(folder);
     await f.click(folder);
     const close = f.button(f.t("fileLink.dismiss"))!;
     close.focus();
@@ -94,19 +91,30 @@ it("keeps a reveal failure until dismissal or the next action, without stealing 
   } finally { f.dispose(); }
 });
 
-it("gives the open More menu the first Escape without clearing file feedback", async () => {
+it("dismisses the notice with Escape on the focused link", async () => {
+  const f = mountLinks(async (_owner, _path, intent) => intent === "reveal" ? { kind: "refused", reason: "reveal_failed" } : { kind: "opened" });
+  try {
+    await f.click(f.button(f.t("fileLink.showInFolder")));
+    const link = f.button("Plan")!;
+    link.focus();
+    await f.escape(link);
+    expect(f.status()).toBe("");
+  } finally { f.dispose(); }
+});
+
+it("leaves the notice when Escape comes from focus outside the file action", async () => {
   const f = mountLinks(async () => ({ kind: "refused", reason: "reveal_failed" }));
   try {
     await f.click(f.button(f.t("fileLink.showInFolder")));
-    const more = f.button("More")!;
-    await f.click(more);
-    const item = f.host.querySelector<HTMLAnchorElement>('a[href="#apps"]')!;
-    item.focus();
-    await f.escape(item);
-    expect(f.host.querySelector('a[href="#apps"]')).toBeNull();
-    expect(document.activeElement).toBe(more);
-    expect(f.status()).toContain(f.t("fileLink.reveal_failed"));
-    await f.escape(more);
+    for (const name of ["Other action", "Panel action"]) {
+      const outside = f.button(name)!;
+      outside.focus();
+      await f.escape(outside);
+      expect(f.status()).toContain(f.t("fileLink.reveal_failed"));
+    }
+    const close = f.button(f.t("fileLink.dismiss"))!;
+    close.focus();
+    await f.escape(close);
     expect(f.status()).toBe("");
   } finally { f.dispose(); }
 });

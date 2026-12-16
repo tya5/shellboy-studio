@@ -10,7 +10,6 @@ const modalSelector = 'dialog[data-overlay-modal][open]';
 
 function createOwner() {
   const layers: (Child & { scope: Element | null })[] = [];
-  const unclaimed = new Set<() => void>();
   const escape = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event)) return;
     const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -26,17 +25,6 @@ function createOwner() {
   };
   return {
     escape,
-    unclaimedEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event) || document.querySelector(modalSelector)) return;
-      const dismiss = [...unclaimed].at(-1);
-      if (!dismiss) return;
-      event.preventDefault();
-      dismiss();
-    },
-    onUnclaimedEscape(dismiss: () => void) {
-      unclaimed.add(dismiss);
-      return () => { unclaimed.delete(dismiss); };
-    },
     register(child: Child) {
       const entry = { ...child, scope: child.slot.closest(modalSelector) };
       layers.push(entry);
@@ -59,11 +47,7 @@ export function OverlayHost({ children }: { children: ComponentChildren }) {
   const [owner] = useState(createOwner);
   useLayoutEffect(() => {
     document.addEventListener("keydown", owner.escape, true);
-    window.addEventListener("keydown", owner.unclaimedEscape);
-    return () => {
-      document.removeEventListener("keydown", owner.escape, true);
-      window.removeEventListener("keydown", owner.unclaimedEscape);
-    };
+    return () => document.removeEventListener("keydown", owner.escape, true);
   }, [owner]);
   return <Host.Provider value={{ root, owner }}>{children}<div data-overlay-root ref={setRoot} /></Host.Provider>;
 }
