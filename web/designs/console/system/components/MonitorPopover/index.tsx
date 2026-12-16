@@ -21,7 +21,7 @@ export function MonitorPopover({ label, children, className = "", preview = fals
   useLayoutEffect(() => {
     if (!open && !hover) return;
     const press = (e: Event) => { if (!root.current?.contains(e.target as Node)) { if (close) close(); else setOpen(false); } };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !isImeKeydown(e)) { setHover(false); if (open) { if (close) close(); else setOpen(false); root.current?.querySelector("button")?.focus(); } } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !isImeKeydown(e)) { setHover(false); if (open) { e.preventDefault(); if (close) close(); else setOpen(false); root.current?.querySelector("button")?.focus(); } } };
     document.addEventListener("pointerdown", press); document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key); };
   }, [open, hover, close]);

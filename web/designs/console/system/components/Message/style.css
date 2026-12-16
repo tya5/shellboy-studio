@@ -46,3 +46,7 @@
 }
 
 .message-markdown img{max-inline-size:100%;block-size:auto;vertical-align:middle}
+
+@media (any-pointer:coarse){
+  .message-file-actions .message-file-folder{opacity:1;pointer-events:auto}
+}

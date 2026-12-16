@@ -1,4 +1,4 @@
-import { isImeKeydown } from "../../../../../ui-core/src";
+import { useOverlayOwner } from "../OverlayHost";
 import { IconButton } from "../Button";
 import type { MenuEntry } from "../Menu";
 import { useRowMenu } from "../useRowMenu";
@@ -60,15 +60,11 @@ export function MessageFileAction({ path, available, busy, activate, folder, noB
 type FileNoticeView = { status: string; path: string; label: string; dismiss: (ownsFocus: boolean) => void };
 export function MessageFileNotice({ failure }: { failure?: FileNoticeView }) {
   const surface = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const overlay = useOverlayOwner();
+  useLayoutEffect(() => {
     if (!failure) return;
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isImeKeydown(event) || document.querySelector(":modal")) return;
-      failure.dismiss(!!surface.current?.contains(document.activeElement));
-    };
-    window.addEventListener("keydown", dismissOnEscape);
-    return () => window.removeEventListener("keydown", dismissOnEscape);
-  }, [failure]);
+    return overlay?.onUnclaimedEscape(() => failure.dismiss(!!surface.current?.contains(document.activeElement)));
+  }, [failure, overlay]);
   return <div ref={surface} class={failure ? "message-file-toast" : undefined}>
     <div role="status">{failure && <>{failure.status}<div dir="auto">{failure.path}</div></>}</div>
     {failure && <IconButton glyph="settings.close" label={failure.label} aria-keyshortcuts="Escape" compactIcon onClick={() => failure.dismiss(!!surface.current?.contains(document.activeElement))} />}

@@ -6,6 +6,8 @@ import { expect, it, vi } from "vitest";
 import type { OwnerState, ThreadDetails } from "../../../data/src";
 import { translator } from "../../../ui-core/src";
 import { render } from "../../../test/mounted-render";
+import { OverlayHost } from "../system/components/OverlayHost";
+import { MoreMenu } from "../system/components/MoreMenu";
 import { bindFileLink, ConversationFileFeedback, ConversationFileLinks, type FileLinkPort } from "../screens/ConversationFileLink";
 import { Markdown } from "../system/components/Message";
 import { createRenderer } from "../system/components/Message/markdown";
@@ -33,12 +35,13 @@ function mountLinks(perform: FileLinkPort["perform"], save: FileLinkPort["save"]
     data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
   };
   const port = { perform, save };
-  const show = (plan: boolean) => act(() => render(<ConversationFileFeedback model={model} port={port}>
+  const show = (plan: boolean) => act(() => render(<OverlayHost><ConversationFileFeedback model={model} port={port}>
     <button type="button">Other action</button>
+    <MoreMenu label="More" items={[{ key: "apps", href: "#apps", role: "nav.apps", label: "Apps", current: false }]} />
     <ConversationFileLinks model={model} node={{ cwd: "/saved" }}>
       <Markdown text={plan ? "[Plan](plan.md) [Other](other.md)" : "[Other](other.md)"} copyLabel="Copy" copiedLabel="Copied" renderer={createRenderer} />
     </ConversationFileLinks>
-  </ConversationFileFeedback>, host));
+  </ConversationFileFeedback></OverlayHost>, host));
   const t = model.t.peek();
   const button = (name: string) => [...host.querySelectorAll("button")].find(node => (node.getAttribute("aria-label") ?? node.textContent) === name);
   const click = (node?: HTMLButtonElement) => act(async () => { expect(node).toBeDefined(); node!.click(); });
@@ -88,6 +91,37 @@ it("keeps a reveal failure until dismissal or the next action, without stealing 
     await f.click(folder);
     await f.click(f.button("Other"));
     expect(f.status()).toBe("");
+  } finally { f.dispose(); }
+});
+
+it("gives the open More menu the first Escape without clearing file feedback", async () => {
+  const f = mountLinks(async () => ({ kind: "refused", reason: "reveal_failed" }));
+  try {
+    await f.click(f.button(f.t("fileLink.showInFolder")));
+    const more = f.button("More")!;
+    await f.click(more);
+    const item = f.host.querySelector<HTMLAnchorElement>('a[href="#apps"]')!;
+    item.focus();
+    await f.escape(item);
+    expect(f.host.querySelector('a[href="#apps"]')).toBeNull();
+    expect(document.activeElement).toBe(more);
+    expect(f.status()).toContain(f.t("fileLink.reveal_failed"));
+    await f.escape(more);
+    expect(f.status()).toBe("");
+  } finally { f.dispose(); }
+});
+
+it("admits another reveal while the previous one is pending and shows only the latest failure", async () => {
+  const resolve = new Map<string, (result: Awaited<ReturnType<FileLinkPort["perform"]>>) => void>();
+  const f = mountLinks(async (_owner, path) => new Promise(done => { resolve.set(path, done); }));
+  try {
+    const folders = [...f.host.querySelectorAll<HTMLButtonElement>('button[aria-label]')].filter(button => button.getAttribute("aria-label") === f.t("fileLink.showInFolder"));
+    await f.click(folders[0]);
+    await f.click(folders[1]);
+    await act(async () => { resolve.get("/saved/other.md")!({ kind: "refused", reason: "reveal_failed" }); });
+    expect(f.status()).toContain("/saved/other.md");
+    await act(async () => { resolve.get("/saved/plan.md")!({ kind: "refused", reason: "reveal_failed" }); });
+    expect(f.status()).toContain("/saved/other.md");
   } finally { f.dispose(); }
 });
 
