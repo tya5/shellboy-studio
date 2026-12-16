@@ -1,5 +1,4 @@
-.step-group:has(> summary[data-work-heading]){border-color:var(--line)}
-.step-group > summary[data-work-heading]{height:auto;min-height:var(--size-row-action);font:var(--type-caption);color:var(--muted);box-shadow:inset 0 -1px var(--line);flex-wrap:wrap;white-space:normal}
+.step-group > summary[data-work-heading]{height:auto;padding:var(--space-4) var(--space-12);font:var(--type-caption);color:var(--muted);box-shadow:inset 0 -1px var(--line);flex-wrap:wrap;white-space:normal}
 .work-heading-chevron{display:flex;flex:none}
 .step-group[open] > summary > .work-heading-chevron{transform:rotate(90deg)}
 .work-heading-facts{display:inline-flex;align-items:center;flex-wrap:wrap;gap:var(--space-4) var(--space-8)}
