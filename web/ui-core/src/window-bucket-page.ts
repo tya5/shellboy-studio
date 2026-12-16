@@ -33,18 +33,9 @@ function bucketPosition(total: number, item: HistoryItem) {
   return ordinal === undefined || ordinal >= total ? undefined : { index: Math.floor(ordinal / WINDOW_NODES), slot: ordinal % WINDOW_NODES };
 }
 
-export function touchedBuckets(total: number, items: readonly HistoryItem[]) {
-  const indices = new Set<number>();
-  for (const item of items) {
-    const position = bucketPosition(total, item);
-    if (position) indices.add(position.index);
-  }
-  return indices;
-}
-
 type BucketPageState = {
   total: number;
-  buckets: ReadonlyMap<number, Bucket>;
+  bucketAt: (index: number) => Bucket | undefined;
   tailKnown: { ordinal: number; nodeId: string } | undefined;
 };
 
@@ -58,7 +49,7 @@ export function stageBucketPage(state: BucketPageState, items: readonly HistoryI
     let bucket = buckets.get(index);
     if (!bucket) {
       bucket = new Bucket();
-      const prior = state.buckets.get(index);
+      const prior = state.bucketAt(index);
       if (prior) { bucket.items = [...prior.items]; bucket.filled = prior.filled; }
       buckets.set(index, bucket);
     }
@@ -94,37 +85,28 @@ export function residentRange(total: number, anchor: number | undefined, indices
   return { first, last };
 }
 
-type ViewportFacts = {
-  readonly rows: readonly HistoryItem[];
-  readonly range: Readonly<{ first: number; last: number }> | undefined;
-  readonly total: number;
-  readonly revision: number | undefined;
-  readonly pending: boolean;
-};
-
-type OlderViewport = BucketPageState & {
-  accepted: ViewportFacts & { epoch: number; placement?: Placement };
-  epoch: number;
-  revision: number | undefined;
-  anchor: number | undefined;
-};
-
-/** The owner's sole admission and viewport transition for a completed older read. */
-export function transitionOlderPage(state: OlderViewport, reply: { current: boolean; page: HistoryWindowResult }) {
-  const { current, page } = reply;
-  if (!current) return { kind: "retired", viewport: state.accepted } as const;
-  if (state.revision !== undefined && page.revision !== state.revision) return { kind: "verify", viewport: state.accepted } as const;
-  if (!admitsBucketPlacement(state.epoch, state.accepted, page.placement)) return { kind: "obsolete", viewport: state.accepted } as const;
-
-  const staged = stageBucketPage(state, page.items);
-  const resident = new Map(state.buckets);
-  for (const [index, bucket] of staged.buckets) resident.set(index, bucket);
-  const range = residentRange(state.total, state.anchor, resident.keys(), index => resident.get(index));
+/** Project the viewport from leases that actually survived installation. */
+export function projectResidentViewport(total: number, anchor: number | undefined, indices: Iterable<number>, bucketAt: (index: number) => Bucket | undefined) {
+  const range = residentRange(total, anchor, indices, bucketAt);
   const rows: HistoryItem[] = [];
   if (range) for (let i = range.first; i <= range.last; i++) {
-    const item = resident.get(Math.floor(i / WINDOW_NODES))?.items[i % WINDOW_NODES];
+    const item = bucketAt(Math.floor(i / WINDOW_NODES))?.items[i % WINDOW_NODES];
     if (item) rows.push(item);
   }
-  const viewport: ViewportFacts = { rows, range, total: state.total, revision: state.revision, pending: false };
-  return { kind: "accept", viewport, staged, resident } as const;
+  return { rows, range };
+}
+
+type OlderReplyState = BucketPageState & {
+  accepted: { epoch: number; placement?: Placement };
+  epoch: number;
+  revision: number | undefined;
+};
+
+/** Admit and stage a completed older read without changing leases or published facts. */
+export function transitionOlderPage(state: OlderReplyState, reply: { current: boolean; page: HistoryWindowResult }) {
+  const { current, page } = reply;
+  if (!current) return { kind: "retired" } as const;
+  if (state.revision !== undefined && page.revision !== state.revision) return { kind: "verify" } as const;
+  if (!admitsBucketPlacement(state.epoch, state.accepted, page.placement)) return { kind: "obsolete" } as const;
+  return { kind: "accept", staged: stageBucketPage(state, page.items) } as const;
 }

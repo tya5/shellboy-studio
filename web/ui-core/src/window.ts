@@ -17,7 +17,7 @@ import { composeConversationDisplayPlan, conversationCohortKey, type Conversatio
 import { batch, signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
 
-import { admitsBucketPlacement, Bucket, ordinalOf, residentRange, stageBucketPage, touchedBuckets, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
+import { admitsBucketPlacement, Bucket, ordinalOf, projectResidentViewport, residentRange, stageBucketPage, transitionOlderPage, WINDOW_NODES } from "./window-bucket-page";
 export { WINDOW_NODES };
 /** Window reads running at once (a tail or verify read is one more). */
 export const READS_IN_FLIGHT = 2;
@@ -144,6 +144,7 @@ export class ConversationWindow {
   private viewTop = 0;
   private viewHeight = 0;
   private wanted = new Set<number>();
+  private installingPage = false;
   private lastAnchor: Anchor | undefined;
   private scrollRequest: number | undefined;
   private scrollHandle: WindowScrollRequest | undefined;
@@ -231,10 +232,12 @@ export class ConversationWindow {
   }
   /** Items in the render range that are held, ascending. */
   rangeItems(): HistoryItem[] {
-    const r = this.renderRange();
-    const out: HistoryItem[] = [];
-    if (r) for (let i = r.first; i <= r.last; i++) { const it = this.itemAt(i); if (it) out.push(it); }
-    return out;
+    return this.residentViewport().rows;
+  }
+
+  private residentViewport() {
+    const buckets = this.buckets;
+    return projectResidentViewport(this.total, this.lastAnchor?.ordinal, buckets.keys(), index => buckets.bucket(index));
   }
   /** Held items with shell executions, wherever they are (for finding a selected step). */
   heldSteps(): HistoryItem[] {
@@ -735,13 +738,8 @@ export class ConversationWindow {
 
   private bump(capability: AcceptedCapability = this.acceptedView.currentCapability, ownerRead = false, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
     if (this.disposed || this.ownerNeedsCut || capability !== this.acceptedView.currentCapability) return;
-    this.publishViewport({ rows: this.rangeItems(), range: this.renderRange(), total: this.total,
-      revision: this.revision, pending: this.status.peek() === "loading" }, capability, ownerRead, afterCommit, adopted, page);
-  }
-
-  private publishViewport(viewport: Pick<WindowAcceptedSnapshot, "rows" | "range" | "total" | "revision" | "pending">,
-    capability: AcceptedCapability, ownerRead: boolean, afterCommit?: () => void, adopted?: AdoptedBeforeRead, page?: HistoryWindowResult): void {
-    if (this.disposed || this.ownerNeedsCut || capability !== this.acceptedView.currentCapability) return;
+    const viewport = { ...this.residentViewport(), total: this.total, revision: this.revision,
+      pending: this.status.peek() === "loading" };
     const epoch = this.epoch, generation = this.nextAcceptedGeneration();
     const accepted = this.acceptedView.peek(), { rows } = viewport;
     const canonicalInput = accepted.canonicalInput && accepted.revision === this.revision
@@ -994,14 +992,8 @@ export class ConversationWindow {
       this.pump();
       return;
     }
-    const buckets = new Map<number, Bucket>();
-    if (current) for (const [index] of this.buckets) {
-      const bucket = this.buckets.bucket(index);
-      if (bucket) buckets.set(index, bucket);
-    }
-    const anchor = this.lastAnchor?.ordinal;
     const decision = transitionOlderPage({ accepted: this.acceptedView.peek(), epoch: this.epoch,
-      total: this.total, revision: this.revision, anchor, buckets, tailKnown: this.tailKnown }, { current, page: out.value });
+      ...this.bucketPageState(), revision: this.revision }, { current, page: out.value });
     if (decision.kind === "retired") return;
     this.inflight.delete(b);
     if (decision.kind === "verify") {
@@ -1009,14 +1001,7 @@ export class ConversationWindow {
       return;
     }
     if (decision.kind === "accept") {
-      this.applyBucketPage(decision.staged);
-      this.finishPage(() => {
-        // A synchronous eviction while updating leases can change the resident run.
-        const stillResident = anchor === this.lastAnchor?.ordinal && decision.resident.size === this.buckets.size
-          && [...decision.resident].every(([index, bucket]) => this.buckets.bucket(index) === bucket);
-        if (stillResident) this.publishViewport(decision.viewport, capability, true, undefined, undefined, out.value);
-        else this.bump(capability, true, undefined, undefined, out.value);
-      });
+      this.installBucketPage(decision.staged, () => this.bump(capability, true, undefined, undefined, out.value));
     }
     if (capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.disposed) return;
     this.pump();
@@ -1233,8 +1218,10 @@ export class ConversationWindow {
     const entry: BorrowedBucket = { ref, unpin, unlisten: ref.onEvict(() => {
       if (this.buckets !== owner || owner.get(index) !== entry || this.disposed) return;
       this.applyHeights(() => { this.dropBucket(index); return true; }, false);
-      this.reconcileBodyPositions();
-      this.bump();
+      if (!this.installingPage) {
+        this.reconcileBodyPositions();
+        this.bump();
+      }
     }) };
     owner.set(index, entry);
     if (prior) this.releaseBucket(prior);
@@ -1277,27 +1264,30 @@ export class ConversationWindow {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     const prior = this.acceptedView.peek();
     if (!admitsBucketPlacement(this.epoch, prior, result.placement)) return false;
-    const buckets = new Map<number, Bucket>();
-    for (const index of touchedBuckets(this.total, result.items)) {
-      const bucket = this.buckets.bucket(index);
-      if (bucket) buckets.set(index, bucket);
-    }
-    this.applyBucketPage(stageBucketPage({ total: this.total, buckets, tailKnown: this.tailKnown }, result.items));
-    this.finishPage(() => this.bump(capability, true, afterCommit, adopted, result));
+    this.installBucketPage(stageBucketPage(this.bucketPageState(), result.items),
+      () => this.bump(capability, true, afterCommit, adopted, result));
     return true;
   }
 
-  private applyBucketPage(next: ReturnType<typeof stageBucketPage>): void {
-    this.applyHeights(() => {
-      for (const [index, bucket] of next.buckets) this.storeBucket(index, bucket);
-      this.tailKnown = next.tailKnown;
-      this.updateBucketPins();
-      return true;
-    }, false);
+  private bucketPageState() {
+    const buckets = this.buckets;
+    return { total: this.total, tailKnown: this.tailKnown, bucketAt: (index: number) => buckets.bucket(index) };
   }
 
-  private finishPage(publish: () => void): void {
+  private installBucketPage(next: ReturnType<typeof stageBucketPage>, publish: () => void): void {
     batch(() => {
+      // Lease release can synchronously evict a bucket. Publish only after all lease changes.
+      this.installingPage = true;
+      try {
+        this.applyHeights(() => {
+          for (const [index, bucket] of next.buckets) this.storeBucket(index, bucket);
+          this.tailKnown = next.tailKnown;
+          this.updateBucketPins();
+          return true;
+        }, false);
+      } finally {
+        this.installingPage = false;
+      }
       this.reconcileBodyPositions();
       this.status.value = "ready";
       this.error.value = undefined;
