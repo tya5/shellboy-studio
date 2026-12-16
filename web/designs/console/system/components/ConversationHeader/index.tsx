@@ -1,7 +1,7 @@
 import { StableValue } from "../StableValue";
 import type { ComponentChildren } from "preact";
 import type { MenuEntry } from "../Menu";
-import { useRowMenu } from "../useRowMenu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 
 export function ConversationHeader({ folder, title, status, actions, phonePanelToggle, label, entries, children }: {
   folder?: string; title: ComponentChildren; status?: ComponentChildren; actions?: ComponentChildren; phonePanelToggle?: ComponentChildren; label: string; entries: MenuEntry[]; children?: ComponentChildren;
@@ -10,6 +10,6 @@ export function ConversationHeader({ folder, title, status, actions, phonePanelT
   return <header class="top conversation-header" data-conversation-header>
     {children}
     <div class="conversation-header-title">{folder ? <span class="conversation-header-folder">{folder} /</span> : null}{title}<StableValue kind="status" className="conversation-header-status" value={status} /></div>
-    <div class="right"><span class="conversation-header-actions">{actions}</span>{phonePanelToggle ? <span class="conversation-header-panel-toggle">{phonePanelToggle}</span> : null}{menu.trigger}{menu.menu}</div>
+    <div class="right"><span class="conversation-header-actions">{actions}</span>{phonePanelToggle ? <span class="conversation-header-panel-toggle">{phonePanelToggle}</span> : null}<RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></div>
   </header>;
 }

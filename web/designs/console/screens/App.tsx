@@ -1,4 +1,3 @@
-import type { SidebarSlots } from "../layout/sidebar-parts";
 import { ConsoleRegion, sidebarAppSlots } from "../layout/console-regions";
 import { useInstalledLayoutApps } from "../layout/installed-apps";
 
@@ -13,7 +12,7 @@ import { initialFrame, projectFrame, rememberSidebarLink, sidebarFocusLink, tran
 import { OverlayHost } from "../system/components/OverlayHost";
 import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-rescue";
 import { useSignal } from "@preact/signals";
-import { type ComponentChildren, type ComponentType } from "preact";
+import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
 import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
@@ -26,7 +25,7 @@ import { PAGE_LIMIT, type ListFilter, type Handle } from "../../../data/src/stor
 import { DEFAULT_CLOSED_SIDEBAR_BANDS } from "../../../ui-core/src/prefs";
 import { sidebarTree, type SidebarOccurrence } from "../../../ui-core/src/sidebar";
 import { threadMenuEntries } from "../system/components/thread-menu";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MutableRef } from "preact/hooks";
 import { isImeKeydown, CAPABILITY_TAGS, CAPABILITY_CWDS, CAPABILITY_REPARENT, formatRoute, readSidebarWidth, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, viewShortcut, navShortcut, panelShortcut, type AppModel, type DesignContext, type ThreadPresentation, type ViewName } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { Field } from "../system/components/Field";
@@ -41,7 +40,7 @@ import { ThreadItemContinuation, ThreadItemLoadingAnnouncement, ThreadItemLoadin
 import { ThreadTagEditor } from "../system/components/ThreadTagEditor";
 import { ThreadMovePicker } from "../system/components/ThreadMovePicker";
 import { ShellFooter, ShellToggle } from "../system/components/ShellToggle";
-import { useSidebarThreadSelection } from "../system/components/SidebarThreadSelection";
+import { SidebarSelectionBar, SidebarSelectionCheckbox, SidebarSelectionDialog, SidebarSelectionStart, useSidebarThreadSelection, type SidebarThreadSelectionState } from "../system/components/SidebarThreadSelection";
 import { countFact, type CountFact } from "../system/components/StableValue";
 import { ReleaseNotice } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
@@ -398,7 +397,6 @@ function AppSurface({ context }: { context: DesignContext }) {
   }, [conn, managedDesktop, remote]);
   const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
-  const statusFooter = <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />;
 
   const rescue = model.data.rescue.value;
   const rescueChat = rescue ? <AppRescue key="rescue" t={t} state={rescue} mainReady={conn === "connected"} scope={model}
@@ -418,124 +416,174 @@ function AppSurface({ context }: { context: DesignContext }) {
   if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
-  const sidebarSlots: SidebarSlots = {
-    "thread-tools": () => <>
-      <AppSidebarTools>
-        <div class="side-controls">
-          <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
-          <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={countFact(activeFilters.length)} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
-          <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
-        </div>
-        <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
-      </AppSidebarTools>
-      {threadSelection.bar()}
-    </>,
-    "thread-list": () =>
-      <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
-        const target = event.target as HTMLElement;
-        const link = target.closest<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? (target.tagName === "BUTTON" && target.getAttribute("role") === "treeitem" ? null : sidebarItem(target))?.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]');
-        if (!link) return;
-        rememberSidebarPosition(link.id);
-        lastSidebarFocus.current = link.id;
-      }} onFocusOut={(event) => {
-        const next = event.relatedTarget;
-        if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
-      }}>
-        {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
-        <div class="tree">
-          {groups.map(group => {
-            const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
-            const open = group.open;
-            const pages = group.key === "archive" ? archive : list;
-            const roots = group.roots;
-            const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren, firstLoading: boolean) => {
-              const { occurrence } = node;
-              const { summary: live } = presentation;
-              const id = live.thread_id;
-              const unread = model.sidebarUnread(live);
-              return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} firstLoading={firstLoading} selected={sidebarSelected} t={t} lang={model.lang.value}
-                unread={unread} group={descendants} age={sidebarAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.checkbox(id, live.title, live.archived_at !== undefined)}
-                onFold={value => setFold("sidebarOpenParents", occurrence, value)}
-                onSelect={() => setDrawer(false)}
-                menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
-                  (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, live.parent_thread_id, opener) } : {}) })] }} />;
-            };
-            return <AppSidebarBand key={group.key} label={label} count={pages.loaded ? countFact(group.count, !group.partial) : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
-              onFold={add => setFold("sidebarClosedBands", group.key, add)}
-              rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
-              continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
-                <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => {
-                  const action = pages.action;
-                  if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
-                }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;
-          })}
-        </div>
-        <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.emptyAllowed === true} filtered={!!(query || activeFilters.length)} t={t} />
-      </div>,
-  };
+  const sidebar: AppSidebarFacts = { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
+    setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list, firstSidebarRow, sidebarSelected, sidebarClock,
+    setFold, actions, editThreadTags, moveThread, instance };
+  const shell: AppShellFacts = { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems,
+    threadSelection, layout, route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags,
+    moveThread, title, conn, launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned,
+    deleteThread, resolveSidebarLink, shellRef, chrome, managedDesktop, sidebar };
 
-  const sidebarAppsHidden = !narrow && !!context.prefs.value.navCollapsed;
-
-  const normal = () => (
-      <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value)} shellRef={shellRef}>
-        {!remote && <InboxBadgeDemand model={model} />}
-        <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
-          width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
-          disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
-        <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
-          destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
-          selection={remote ? undefined : threadSelection.start()}
-          appsHidden={sidebarAppsHidden}
-          apps={sidebarAppSlots(layout, context)}
-          footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
-          <ConsoleRegion name="leftSidebar" layout={layout} slots={sidebarSlots} context={context} close={closeDrawer} />
-        </AppSidebar>
-        <div class="main">
-          <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
-            <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
-            <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
-            {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
-          </header>}</ConsoleRegion>
-          {!remote && <>
-          {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
-          <div class="alerts">
-            <ReleaseNotice context={context} t={t} />
-            {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
-            {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
-            {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
-            {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
-            {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
-            {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
-            {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
-          </div>
-          {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
-          {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
-          {threadSelection.dialog(id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title)}
-          {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
-          </>}
-          <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : statusFooter}>
-          {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
-            <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
-            <AppsHost context={context} />
-            {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
-              const handle = model.handle.peek();
-              renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
-            }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
-            </SectionLayoutContext.Provider>
-          </section>}
-          </ConsoleRegion>
-          {!remote && <nav class="tabbar" aria-label={t("nav.views")}>
-            <NavItem {...inboxNav} />
-            <NavItem {...conversationNav} />
-            <MoreMenu label={t("nav.more")} items={moreItems} />
-          </nav>}
-        </div>
-      </AppFrame>
-  );
   return <div class="app" ref={appRef}>
     {layoutNotice}
     <ThreadInstructionsBinding scope={instructionsScope}>
-      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={normal} />
+      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={<AppShell shell={shell} />} />
     </ThreadInstructionsBinding>
   </div>;
+}
+
+type AppSidebarFacts = {
+  model: AppModel; t: AppModel["t"]["value"]; route: AppModel["route"]["value"]; query: string; frameIntent: (intent: Parameters<typeof transitionFrame>[1]) => void;
+  filterEntries: ComponentProps<typeof FilterMenu>["entries"]; activeFilters: { key: string; label: string; icon?: IconRole; remove(): void }[];
+  canTag: boolean; canCwd: boolean; setDrawer(open: boolean): void; threadSelection: SidebarThreadSelectionState;
+  setSidebarPane(node: HTMLDivElement | null): void; rememberSidebarPosition(id: string): void; lastSidebarFocus: MutableRef<string | undefined>;
+  sidebarListRef: RefObject<HTMLDivElement>; groups: ReturnType<typeof sidebarTree>["groups"]; archive: AppModel["data"]["archivedList"]["value"];
+  list: AppModel["data"]["threadList"]["value"]; firstSidebarRow?: string; sidebarSelected?: string; sidebarClock?: AppModel["coarseNow"];
+  setFold(field: "sidebarClosedBands" | "sidebarOpenParents", id: string, add: boolean): void; actions: AppModel["threadActions"]["value"];
+  editThreadTags(id: string, opener: HTMLElement | null): void; moveThread(id: string, title: string | undefined, parentId: string | undefined, opener: HTMLElement | null): void;
+  instance: AppModel["data"]["sidebarOwner"]["value"];
+};
+
+// Sidebar slots and the shell render from data and handlers (system/patterns/render-lifetime.md).
+function AppThreadTools({ sidebar }: { sidebar: AppSidebarFacts }) {
+  const { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection } = sidebar;
+  return <>
+  <AppSidebarTools>
+    <div class="side-controls">
+      <Field ariaLabel={t("threads.search")} placeholder={t("threads.search")} leading={<Icon role="thread.search" size="small" />} value={query} onInput={e => frameIntent({ type: "query", value: e.currentTarget.value })} />
+      <FilterMenu key={formatRoute(route)} label={t("sidebar.filters")} count={countFact(activeFilters.length)} entries={filterEntries} data={model.data} canTag={canTag} canCwd={canCwd} />
+      <Button variant="ghost" icon label={t("threads.new")} title={t("threads.new")} onClick={() => { setDrawer(false); void model.createThread(); }}><Icon role="thread.create" size="small" /></Button>
+    </div>
+    <FilterChips items={activeFilters.map(item => ({ ...item, removeLabel: t("sidebar.remove", { name: item.label }) }))} clearLabel={t("sidebar.clear")} onClear={() => frameIntent({ type: "clear" })} />
+  </AppSidebarTools>
+  <SidebarSelectionBar selection={threadSelection} />
+</>;
+}
+
+function AppThreadList({ sidebar }: { sidebar: AppSidebarFacts }) {
+  const { model, t, query, activeFilters, threadSelection, setSidebarPane, rememberSidebarPosition, lastSidebarFocus, sidebarListRef, groups, archive, list,
+    firstSidebarRow, sidebarSelected, sidebarClock, setFold, setDrawer, actions, canTag, editThreadTags, moveThread, instance } = sidebar;
+  return (
+    <div class="side-list" ref={setSidebarPane} onFocusIn={(event) => {
+      const target = event.target as HTMLElement;
+      const link = target.closest<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]') ?? (target.tagName === "BUTTON" && target.getAttribute("role") === "treeitem" ? null : sidebarItem(target))?.querySelector<HTMLAnchorElement>('a[id^="thread-link-sidebar-"]');
+      if (!link) return;
+      rememberSidebarPosition(link.id);
+      lastSidebarFocus.current = link.id;
+    }} onFocusOut={(event) => {
+      const next = event.relatedTarget;
+      if (!(next instanceof Node) || !sidebarListRef.current?.contains(next)) lastSidebarFocus.current = undefined;
+    }}>
+      {model.data.pinnedError.value ? <div class="side-search"><Notice tone="bad">{t("common.readError", { message: model.data.pinnedError.value.message })}</Notice></div> : null}
+      <div class="tree">
+        {groups.map(group => {
+          const label = t(group.key === "pins" ? "sidebar.pinned" : group.key === "archive" ? "sidebar.archive" : "sidebar.all");
+          const open = group.open;
+          const pages = group.key === "archive" ? archive : list;
+          const roots = group.roots;
+          const renderRow = (node: SidebarOccurrence, presentation: ThreadPresentation, descendants: ComponentChildren, firstLoading: boolean) => {
+            const { occurrence } = node;
+            const { summary: live } = presentation;
+            const id = live.thread_id;
+            const unread = model.sidebarUnread(live);
+            return <AppSidebarOccurrence key={occurrence} shellLeading={occurrence === firstSidebarRow} node={node} presentation={presentation} firstLoading={firstLoading} selected={sidebarSelected} t={t} lang={model.lang.value}
+              unread={unread} group={descendants} age={sidebarAge(sidebarClock, live.updated_at)} beforeLink={threadSelection.selecting ? <SidebarSelectionCheckbox selection={threadSelection} id={id} title={live.title} archived={live.archived_at !== undefined} /> : undefined}
+              onFold={value => setFold("sidebarOpenParents", occurrence, value)}
+              onSelect={() => setDrawer(false)}
+              menu={{ label: t("thread.rowMenu"), entries: [{ key: "read-state", icon: unread ? "thread.markRead" : "thread.markUnread", label: t(unread ? "sidebar.markRead" : "sidebar.markUnread"), disabled: !live.last_end_message?.node_id, onSelect: () => actions.scope.admit(() => model.markSidebarUnread(live, !unread)) }, ...threadMenuEntries(model, live,
+                (target, opener) => { actions.deletion.value = { threadId: target.thread_id, rowKey: occurrence, opener }; }, actions, { ...(canTag ? { onEditTags: opener => editThreadTags(id, opener) } : {}), ...(model.data.capabilities.value.includes(CAPABILITY_REPARENT) ? { onMove: opener => moveThread(id, live.title, live.parent_thread_id, opener) } : {}) })] }} />;
+          };
+          return <AppSidebarBand key={group.key} label={label} count={pages.loaded ? countFact(group.count, !group.partial) : undefined} lang={model.lang.value} partial={group.key === "all" && model.data.activePartial.value} loading={!pages.loaded && pages.loading} open={open} t={t}
+            onFold={add => setFold("sidebarClosedBands", group.key, add)}
+            rows={roots.length ? roots.map(node => <SidebarOccurrenceNode key={node.occurrence} present={model.sidebarRow} scope={model.data} instance={instance} requestPage={({ parent, archiveMode }, action) => model.data.loadMoreParentChildren(model.data.threadContext(parent), archiveMode, action)} node={node} renderRow={renderRow} labels={{ loaded: t("sidebar.childrenLoaded"), loading: t("common.loadingRows"), retry: t("action.retry"), more: t("threads.more"), failure: t("sidebar.childReadFailed"), offline: t("sidebar.childRetryOffline") }} />) : undefined}
+            continuation={open && group.key !== "pins" && (pages.action === "more" || pages.action === "refresh" || pages.action === "retry") ? <div class="side-note">
+              <Button variant={pages.action === "more" ? "list-action" : "ghost"} disabled={pages.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => {
+                const action = pages.action;
+                if (action === "more" || action === "refresh" || action === "retry") void model.data.readThreadListAction(group.key === "archive" ? "archive" : "main", action);
+              }}>{t(pages.action === "more" ? "threads.more" : pages.action === "retry" ? "action.retry" : "common.refresh")}</Button></div> : null} />;
+        })}
+      </div>
+      <AppSidebarListStatus loading={!list.loaded && list.loading} empty={list.emptyAllowed === true} filtered={!!(query || activeFilters.length)} t={t} />
+    </div>);
+}
+
+type NavFact = { key: string; href: string; role: IconRole; label: string; current: boolean; count?: CountFact };
+type AppShellFacts = {
+  context: DesignContext; model: AppModel; remote?: NonNullable<DesignContext["owners"]>; t: AppModel["t"]["value"]; narrow: boolean; showDestinations: boolean;
+  dialog: ReturnType<typeof useWorkSheetDialog>; drawerClose: RefObject<HTMLButtonElement>; closeDrawer(): void;
+  conversationNav: NavFact; inboxNav: NavFact; moreItems: NavFact[];
+  threadSelection: SidebarThreadSelectionState; layout: ReturnType<typeof useInstalledLayoutApps>; route: AppModel["route"]["value"];
+  renameThread: RefObject<(admit: () => ReturnType<NonNullable<AppModel["handle"]["value"]>["captureSavedSettings"]>) => void>; selected?: string; fallback(): HTMLElement | null; actions: AppModel["threadActions"]["value"];
+  settings: boolean; panelView: ReturnType<typeof useConversationPanel>; frameIntent: (intent: Parameters<typeof transitionFrame>[1]) => void;
+  drawerOpener: RefObject<HTMLButtonElement>; setDrawer(open: boolean): void; editThreadTags: AppSidebarFacts["editThreadTags"]; moveThread: AppSidebarFacts["moveThread"];
+  title?: string; conn: AppModel["connection"]["value"]; launcher: AppModel["data"]["launcher"]["value"]; desktopDiagnostic: AppModel["data"]["desktopDiagnostic"]["value"];
+  tagDraft: AppModel["threadActions"]["value"]["tagDraft"]["value"]; tagOpener: AppModel["threadActions"]["value"]["tagOpener"];
+  moveOpener: AppModel["threadActions"]["value"]["moveOpener"]; visibleSidebarTarget(target: HTMLElement | null | undefined): HTMLElement | null;
+  move: AppModel["threadActions"]["value"]["move"]["value"]; listed: AppModel["data"]["threadList"]["value"]["acceptedRows"];
+  archived: AppModel["data"]["archivedList"]["value"]["acceptedRows"]; pinned: AppModel["data"]["pinnedThreads"]["value"];
+  deleteThread: AppModel["threadActions"]["value"]["deletion"]["value"]; resolveSidebarLink(linkId: string, threadId?: string): HTMLElement | null | undefined;
+  shellRef: RefObject<HTMLDivElement>; chrome: ReturnType<typeof projectAppConnection>; managedDesktop: boolean; sidebar: AppSidebarFacts;
+};
+
+function AppShell({ shell }: { shell: AppShellFacts }) {
+  const { context, model, remote, t, narrow, showDestinations, dialog, drawerClose, closeDrawer, conversationNav, inboxNav, moreItems, threadSelection, layout,
+    route, renameThread, selected, fallback, actions, settings, panelView, frameIntent, drawerOpener, setDrawer, editThreadTags, moveThread, title, conn,
+    launcher, desktopDiagnostic, tagDraft, tagOpener, moveOpener, visibleSidebarTarget, move, listed, archived, pinned, deleteThread, resolveSidebarLink,
+    shellRef, chrome, managedDesktop, sidebar } = shell;
+  return (
+    <AppFrame collapsed={context.prefs.value.navCollapsed} style={layoutWidthStyle(context.prefs.value)} shellRef={shellRef}>
+      {!remote && <InboxBadgeDemand model={model} />}
+      <LayoutSeparator side="left" label={t("threads.resizeSidebar")} controls="thread-sidebar"
+        width={readSidebarWidth(context.prefs.value.sidebarWidth)} min={SIDEBAR_WIDTH_MIN} max={SIDEBAR_WIDTH_MAX}
+        disabled={context.prefs.value.navCollapsed} onWidth={sidebarWidth => context.setPrefs({ sidebarWidth })} />
+      <AppSidebar narrow={narrow} showDestinations={showDestinations} dialog={dialog} t={t} closeRef={drawerClose} onClose={closeDrawer}
+        destinations={remote ? [] : [conversationNav, inboxNav, ...moreItems]}
+        selection={remote ? undefined : <SidebarSelectionStart selection={threadSelection} />}
+        appsHidden={!narrow && !!context.prefs.value.navCollapsed}
+        apps={sidebarAppSlots(layout, context)}
+        footer={<ShellFooter side="left"><ShellToggle panel={false} expanded={!context.prefs.value.navCollapsed} label={context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} title={`${context.prefs.value.navCollapsed ? t("nav.expand") : t("nav.collapse")} (Cmd/Ctrl+B)`} onClick={() => context.setPrefs({ navCollapsed: !context.prefs.value.navCollapsed })} /></ShellFooter>}>
+        <ConsoleRegion name="leftSidebar" layout={layout} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
+      </AppSidebar>
+      <div class="main">
+        <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+          <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
+          <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
+          {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
+        </header>}</ConsoleRegion>
+        {!remote && <>
+        {settings ? <Settings context={context} onClose={() => frameIntent({ type: "settings", action: "close" })} /> : null}
+        <div class="alerts">
+          <ReleaseNotice context={context} t={t} />
+          {conn === "authNeeded" ? <AuthPrompt context={context} /> : null}
+          {conn === "ownerDown" && !model.data.coreManagement.value ? <Notice tone="wait">{t("banner.ownerDown")}</Notice> : null}
+          {conn === "connected" && launcher?.setup_warning ? <SetupWarning t={t} warning={launcher.setup_warning} dataDir={model.data.dataDir.value} log={launcher.studio_log} /> : null}
+          {desktopDiagnostic ? <Notice tone="wait">{desktopDiagnostic}</Notice> : null}
+          {model.threadOpenError.value ? <Notice tone="wait">{model.threadOpenError.value}</Notice> : null}
+          {actions.feedback.value ? <Notice tone={actions.feedback.value.kind === "error" ? "bad" : undefined}>{actions.feedback.value.text}</Notice> : null}
+          {model.actionError.value ? <Notice tone={model.actionError.value.kind === "error" ? "bad" : undefined}>{model.actionError.value.text}</Notice> : null}
+        </div>
+        {tagDraft.open && tagDraft.target ? <ThreadTagEditor key={`${actions.scope.key}:${tagDraft.id}`} model={model} actions={actions} threadId={tagDraft.target} opener={() => visibleSidebarTarget(tagOpener)} fallback={fallback} /> : null}
+        {move.kind !== "idle" ? <ThreadMovePicker key={`${actions.scope.key}:${move.threadId}`} model={model} actions={actions} opener={() => visibleSidebarTarget(moveOpener)} fallback={fallback} /> : null}
+        <SidebarSelectionDialog selection={threadSelection} titleOf={id => model.data.threadRows.value.get(id)?.title ?? [...(listed ?? []), ...(archived ?? []), ...pinned].find(row => row.thread_id === id)?.title} />
+        {deleteThread ? <ThreadDeleteDialog key={deleteThread.threadId} model={model} actions={actions} target={deleteThread} getReturnFocusTarget={id => (deleteThread.rowKey ? visibleSidebarTarget(resolveSidebarLink(sidebarLinkId(deleteThread.rowKey), id)) : visibleSidebarTarget(deleteThread.opener)) ?? fallback()} onClose={() => { if (actions.deletion.peek() === deleteThread) actions.deletion.value = undefined; }} /> : null}
+        </>}
+        <ConsoleRegion name="main" layout={layout} context={context} footer={remote ? null : <AppConnectionFooter key={narrow ? "phone" : "desktop"} phone={narrow} view={chrome} t={t} coreStatus={managedDesktop ? <CoreStatusLink model={model} /> : undefined} />}>
+        {remote ? <section class="view" aria-label={remote.title.value ?? t("view.conversation")}><RemoteConversation context={context} owners={remote} /></section> : <section class="view" aria-label={title}>
+          <SectionLayoutContext.Provider value={{ narrow, prefs: context.prefs, setPrefs: patch => context.setPrefs(patch), t }}>
+          <AppsHost context={context} />
+          {route.view === "apps" ? null : route.view === "conversation" ? <Conversation ownerLabel={context.owners?.remote.value ? t("owners.local") : undefined} inspectorLayout={layout.rightSidebar} layoutContext={context} onExpandDockedPanel={() => context.setPrefs({ panelCollapsed: false })} phoneLayout={narrow} onRenameThread={() => {
+            const handle = model.handle.peek();
+            renameThread.current?.(() => handle === model.handle.peek() ? handle?.captureSavedSettings() : undefined);
+          }} model={model} panelCollapsed={context.prefs.value.panelCollapsed} rightPanelWidth={context.prefs.value.rightPanelWidth} onPanelWidth={rightPanelWidth => context.setPrefs({ rightPanelWidth })} panelView={panelView} /> : route.view === "inbox" ? <Inbox model={model} /> : route.view === "analytics" ? <Analytics context={context} /> : route.view === "branches" ? <Branches model={model} /> : route.view === "setup" ? <Setup context={context} /> : <SettingsView context={context} />}
+          </SectionLayoutContext.Provider>
+        </section>}
+        </ConsoleRegion>
+        {!remote && <nav class="tabbar" aria-label={t("nav.views")}>
+          <NavItem {...inboxNav} />
+          <NavItem {...conversationNav} />
+          <MoreMenu label={t("nav.more")} items={moreItems} />
+        </nav>}
+      </div>
+    </AppFrame>
+  );
 }

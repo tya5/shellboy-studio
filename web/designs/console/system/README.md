@@ -190,6 +190,8 @@ The approved Thread row menu mark is the vertical three-dot `more` icon; row-own
 
 The shared row-action pattern and its references are recorded in `patterns/row-actions.md`.
 
+Hooks return data and handlers, and element bindings stay in their own render: see `patterns/render-lifetime.md`, enforced by `check-render-lifetime.mjs` in `npm run check`.
+
 ### Brand surfaces and theme ownership
 
 - The sidebar header (expanded or collapsed) and the phone thread drawer show the same inline `BrandLogo`. Its tile and details use the resolved palette; no separate mobile artwork, filters, or image swaps.

@@ -102,8 +102,17 @@ function useInstructionList({ model, instance, thread, focus, rows, loading = fa
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: !!reason || !instance,
       disabledReason: reason ?? (!instance ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },
   } };
-  const overlay = <>
-    {failure && !rows?.some(row => layerIdentity(row) === failure.target) ? <Notice tone="bad">{failureText}</Notice> : null}
+  const overlay: InstructionOverlayProps = { model, instance, intent, close, returnFocus, reason, submit, intentChanged, failure: failure && !rows?.some(row => layerIdentity(row) === failure.target) ? failureText : undefined };
+  return { section, overlay, heading, paneTitle: usePaneHeading ? t('instructions.title') : undefined };
+}
+
+type InstructionOverlayProps = { model: ViewModel; instance?: string; intent?: Intent; close(): void; returnFocus(): HTMLElement | null; reason?: string; submit(change: LayerWrite): void; intentChanged: boolean; failure?: string };
+
+/** The unplaced failure and the open intent's sheet, rendered from useInstructionList's data. */
+export function InstructionOverlay({ model, instance, intent, close, returnFocus, reason, submit, intentChanged, failure }: InstructionOverlayProps) {
+  const t = model.t.value;
+  return <>
+    {failure !== undefined ? <Notice tone="bad">{failure}</Notice> : null}
     {intent && instance && (intent.kind === 'preview' ? <Preview {...{ model, instance, intent, close, returnFocus }} />
       : intent.kind === 'remove' ? <WorkSheet open role="alertdialog" title={t('instructions.confirm', { name: nameOf(intent.row) })}
         close={{ label: t('core.cancel'), focus: 'initial' }} onClose={close} getReturnFocusTarget={returnFocus}
@@ -112,7 +121,6 @@ function useInstructionList({ model, instance, thread, focus, rows, loading = fa
         {intentChanged && <Notice tone="bad">{t('instructions.targetChanged')}</Notice>}
       </WorkSheet> : <EditLayer {...{ model, intent, close, returnFocus, reason, submit, intentChanged }} />)}
   </>;
-  return { section, overlay, heading, paneTitle: usePaneHeading ? t('instructions.title') : undefined };
 }
 
 export function InstructionList(props: InstructionListProps) {
@@ -120,7 +128,7 @@ export function InstructionList(props: InstructionListProps) {
   return <div class="stack" data-setting-id="thread.instructions" tabIndex={-1}>
     {paneTitle && <PageHeader title={paneTitle} />}
     <Section {...section} />
-    {overlay}
+    <InstructionOverlay {...overlay} />
   </div>;
 }
 

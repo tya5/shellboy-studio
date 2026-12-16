@@ -31,7 +31,7 @@ import { SectionLanguage } from "./language";
 import { SectionPage } from "./navigation";
 import { INDEX_CONTENT } from "./spec";
 import { StatusMark } from "../components/StatusMark";
-import { useRowMenu } from "../components/useRowMenu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../components/useRowMenu";
 import { Switch } from "../components/Switch";
 import type { ListRowSpec, PropertyValue, PropertyRowSpec, SectionSpec, ViewSpec } from "./spec";
 import "./list-section.css";
@@ -279,7 +279,7 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
     ? headingAction.href === undefined
       ? <Button blockedBy={blockedActions?.heading ? blockedBy : undefined} variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
-    : headingAction?.kind === "menu" ? <span data-row-menu-owner="">{menu.trigger}{menu.menu}</span> : undefined;
+    : headingAction?.kind === "menu" ? <span data-row-menu-owner=""><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span> : undefined;
   if (page?.active && !full) return null;
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}

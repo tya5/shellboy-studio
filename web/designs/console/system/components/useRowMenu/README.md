@@ -5,6 +5,8 @@
 - **Why:** Local ownership keeps placement and focus return tied to the row and routes dismissal through one Popover layer.
 - **Source:** [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
+`useRowMenu` returns data and handlers only: `open`, `rowHandlers` for the row element, and the menu's control data. Render `<RowMenuTrigger menu={menu} />` where the trigger belongs and `<RowMenu menu={menu} />` once in the row; both render nothing when the row has no menu. Never store their elements on the hook result or in a callback ([Render lifetime](../../patterns/render-lifetime.md)).
+
 Each row keeps local open and placement-anchor state; no shared registry or
 ref-based placement anchor is used. A pointer button click opens at its trigger; native keyboard activation (click
 `detail === 0`, including Enter/Space) uses keyboard-open focus. Right-click

@@ -85,10 +85,10 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
 
 export function ThreadSettingsPanel(props: Parameters<typeof useThreadSettingsPanel>[0]) {
   const { section, picker } = useThreadSettingsPanel(props);
-  return <><Section {...section} />{picker}</>;
+  return <><Section {...section} /><SettingPathPicker picker={picker} /></>;
 }
 
-function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: ComponentChildren } {
+function useThreadSetting({ model, row, details, saved, action, enabled, unavailable, cwdSupported, highlight }: { model: ThreadSettingsModel; row: Row<InlineField>; details: ThreadDetails; saved: SavedThreadSettings; action?: SavedSettingsAction; enabled: boolean; unavailable?: string; cwdSupported?: boolean; highlight?: FieldName | "instructions" }): { spec: PropertyRowSpec; picker?: SettingPathPick } {
   const thread = details.thread_id;
   const t = model.t.value;
   const label = t(row.label);
@@ -177,6 +177,13 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
         browseUnavailable: pathField && !local ? t(pathPickerUnavailable(model)) : undefined, pickerOpen: picking },
     },
   };
-  return { spec, picker: pathField && picking && editing ? <CorePathPicker model={model} kind="folder" initial={edit}
-    onChoose={selected => setEdit(selected.path)} onClose={() => setPicking(false)} returnFocus={() => picker.current} /> : undefined };
+  return { spec, picker: pathField && picking && editing ? { model, initial: edit, choose: setEdit, close: () => setPicking(false), returnFocus: () => picker.current } : undefined };
+}
+
+type SettingPathPick = { model: ThreadSettingsModel; initial: string; choose(path: string): void; close(): void; returnFocus(): HTMLButtonElement | null };
+
+/** The folder picker a path setting opened, rendered from useThreadSetting's data. */
+export function SettingPathPicker({ picker }: { picker?: SettingPathPick }) {
+  return picker ? <CorePathPicker model={picker.model} kind="folder" initial={picker.initial}
+    onChoose={selected => picker.choose(selected.path)} onClose={picker.close} returnFocus={picker.returnFocus} /> : null;
 }
