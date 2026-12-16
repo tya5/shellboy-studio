@@ -28,8 +28,6 @@
 .list-row[data-panel-row-stacked] .panel-list-title:not(.mono) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
 .list-row[data-panel-row-stacked] .panel-list-facts { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-8); align-items:center; min-width:0; }
 .list-row[data-panel-row-stacked] .panel-list-subtitle { margin-left:0; min-inline-size:0; overflow:hidden; text-overflow:ellipsis; }
-/* Pending input has a disclosure cue instead of a fixed-width value. */
-.list-row[data-row-title-lane="pending-input"] > .panel-list-main { grid-template-columns:var(--size-icon) minmax(0,1fr) auto; }
 .panel-list-holder { display:block; color:var(--muted); font:var(--type-caption); overflow-wrap:anywhere; }
 .list-row[data-panel-row-stacked] > .list-row-action { align-self:start; margin-block-start:var(--space-4); visibility:visible; }
 
@@ -69,4 +67,41 @@ div.panel-list-main { cursor:default; }
 .panel-list-meta { font:var(--type-caption); color:var(--muted); overflow-wrap:anywhere; }
 @container app (max-width:899px) {
   .list-row[data-panel-row-marked] > .btn-icon { min-height:var(--size-touch); min-width:var(--size-touch); }
+}
+
+/* A wide Section row keeps the established comparison track. */
+.list-row[data-row-family="list"][data-card-row] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
+.list-row[data-row-family="list"][data-card-row][data-row-title-lane="fill"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr)}
+.list-row[data-row-family="list"][data-card-row][data-row-title-lane="pending-input"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
+.list-row[data-row-family="list"][data-card-row] .panel-list-subtitle{flex:1}
+.list-row[data-row-family="list"] [data-row-control]{display:flex;inline-size:var(--size-touch);justify-content:center}
+.list-row[data-row-family="list"][data-card-row] .panel-list-title:not(.mono){display:block;min-inline-size:0;white-space:nowrap;overflow-wrap:normal;text-overflow:ellipsis}
+.list-row[data-row-family="list"][data-card-row] .panel-list-main{padding:var(--space-4) 0}
+.list-row[data-row-family="list"][data-card-row] .panel-list-facts{grid-column:2 / -1;display:block}
+.list-row[data-row-family="list"][data-card-row] .panel-list-subtitle{display:block}
+.list-row[data-row-family="list"][data-card-row] .panel-list-chevron{grid-column:3;grid-row:1}
+.list-row[data-row-family="list"][data-card-row] .panel-list-value{grid-column:3;grid-row:1;color:var(--muted);font:var(--type-caption);white-space:nowrap;text-align:end}
+.list-row[data-row-family="list"][data-card-row] .panel-list-main{min-block-size:var(--size-tool-row-min)}
+.list-row[data-row-family="list"][data-card-row][data-panel-row-stacked] .panel-list-title:not(.mono){display:block;white-space:nowrap;overflow-wrap:normal}
+.list-row[data-row-family="list"][data-card-row] .panel-list-value{inline-size:var(--size-stable-status);overflow:hidden;text-overflow:ellipsis}
+.panel-list-secondary-line{display:flex;align-items:center;gap:var(--space-8);min-inline-size:0;inline-size:100%;color:var(--muted);font:var(--type-caption)}
+.panel-list-fact-left{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.panel-list-fact-right{margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.panel-list-secondary-status{display:block;min-block-size:1lh;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* The Section body can be narrow in either the dock or the phone sheet. */
+@container section-list (max-width:20rem) {
+  .list-row[data-row-family="list"][data-card-row] > .panel-list-main:not(:has(> [data-execution-line], > .panel-list-value)){grid-template-columns:var(--size-icon) minmax(0,1fr)}
+  .list-row[data-row-family="list"][data-card-row] > .panel-list-main:has(> .panel-list-chevron):not(:has(> [data-execution-line])){grid-template-columns:var(--size-icon) minmax(0,1fr) max-content}
+  .list-row[data-row-family="list"][data-card-row] > .panel-list-main > .panel-list-title:not(.mono){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+  .list-row[data-row-family="list"][data-card-row] .panel-list-facts{display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--space-8);align-items:baseline;min-width:0}
+  .panel-list-facts > :is(.panel-list-holder,.panel-list-subtitle:only-child){grid-column:1 / -1}
+  .panel-list-facts:has(> .panel-list-secondary-status) > .panel-list-subtitle,
+  .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-secondary-line{display:contents}
+  .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-fact-left{grid-column:1;color:var(--muted);font:var(--type-caption)}
+  .panel-list-facts:has(> .panel-list-secondary-status) [data-row-timestamp] > .panel-list-fact-left{grid-column:1 / -1}
+  .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-fact-right{grid-column:1;margin-inline-start:0;min-inline-size:0}
+  .panel-list-fact-right:has(> time){white-space:normal;overflow-wrap:anywhere}
+  .panel-list-facts > .panel-list-secondary-status{grid-column:2;justify-self:end;color:var(--muted);font:var(--type-caption)}
+  .list-row[data-row-family="list"] > [data-row-control="switch"]{align-self:start}
 }

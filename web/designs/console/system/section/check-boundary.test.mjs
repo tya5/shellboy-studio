@@ -1,6 +1,6 @@
-import { equal, match } from "node:assert/strict";
+import { deepEqual, equal, match } from "node:assert/strict";
 import test from "node:test";
-import { boundaryProblems } from "./check-boundary.mjs";
+import { boundaryProblems, listTrackProblems } from "./check-boundary.mjs";
 
 const check = text => boundaryProblems("Screen.tsx", text);
 test("rejects aliased and indirect imports of internal rows", () => {
@@ -24,4 +24,11 @@ test("permits typed descriptors and ordinary layout classes", () => {
   equal(check('import { Section as TypedSection } from "../system/section/Section";').length, 0);
   match(check('import * as Row from "../system/section/Section";')[0], /row primitives/);
   equal(check('import type { SectionSpec } from "../system/section/spec"; const x = <main class="settings" />;').length, 0);
+});
+
+
+test("Section CSS does not select ListRow title tracks", () => {
+  match(listTrackProblems("[data-section-body] > .panel-list-main { display:grid }")[0], /ListRow owns/);
+  match(listTrackProblems("@container (max-width:20rem) { [data-row-title-lane] { padding:0 } }")[0], /ListRow owns/);
+  deepEqual(listTrackProblems("/* .panel-list-main */ [data-section-body] { container-type:inline-size }"), []);
 });

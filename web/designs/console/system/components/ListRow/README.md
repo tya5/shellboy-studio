@@ -1,11 +1,11 @@
 # ListRow
 
-- **Use for:** Give list items a shared shell with a reserved in-flow action column; compose Thread links and checkboxes as siblings, or use a button for panel selection.
+- **Use for:** Give list items a shared shell with a row-owned action column when the row has a menu; compose Thread links and checkboxes as siblings, or use a button for panel selection.
 - **Do not use for:** Use Message for conversation bodies and ThreadGroup for section bands.
-- **Why:** The row owns its menu through `useRowMenu`; the panel action slot reserves the full hit area so the existing one-line title can truncate without horizontal scroll. Reserved space prevents title shifts, and touch always exposes the action.
+- **Why:** The row owns its menu through `useRowMenu`; the panel action slot reserves the full hit area so the existing one-line title can truncate without horizontal scroll. Reserve that space on the menu row even when its trigger is hidden, so the title does not shift. Touch always exposes the action. Rows without a menu do not reserve menu space.
 - **Source:** [Studio Thread list (Orca, shadcn/ui, APG)](../../patterns/thread-list.md); [Studio row actions (shadcn/ui, Radix, APG)](../../patterns/row-actions.md)
 
-Shared list shell for one item with a reserved, in-flow action slot. It owns the row
+Shared list shell for one item with an in-flow action slot when that item has a menu. It owns the row
 menu state, placement and keyboard handling through `useRowMenu`. Actions reveal
 on hover, row focus, selection or while open; touch always shows the action.
 
@@ -43,6 +43,8 @@ Outside the sidebar, align row action icons with the 24px section-band chevron c
 When a panel row has a leading icon and one title line, center the icon on
 the title's capital height. Title-plus-command rows keep their existing
 alignment: the icon centers on the text block, and neither line is trimmed.
+
+In narrow Section lists, give the title the remaining width after the leading mark and real trailing slots. An empty value slot takes no space, and a disclosure uses only its own width. Let the title use up to two lines. Align an independent switch with the title, without changing its hit target. This is the shared row anatomy, not a caller flag.
 
 A stacked panel row places its title before supporting facts and keeps its menu visible at the row’s top trailing edge. Running shells use it for elapsed time, state, and shell actions. Schedule rows use a title of up to two lines, then the next run and muted On/Off state, with toggle and removal actions in the same top-trailing menu.
 
@@ -85,4 +87,4 @@ For a narrow output card, stack title and subtitle. The card subtitle ellipsizes
 Conversation panel rows (#457) may supply a leading status mark, title, metadata, and an optional trailing control using the existing ListRow surface. A static fact is not a button. Follow the Apple inspector/logical list pattern: one flat row per item, with the action separate from its navigation target.
 
 For the [Work pending input](https://github.com/tya5/shellboy-studio/issues/512), use the stacked layout with `titleLane: "pending-input"`: the title can ellipsize in the available space beside the existing disclosure cue. Publish the holder in its own noninteractive slot below the title, never in `subtitle` or an action slot. It can wrap independently of ordinary metadata. Keep holder actions separate from the row target; do not opt execution or ordinary metadata rows into this lane.
-ListRow owns the pending-input grid and omits the facts wrapper when there is no holder or supporting content. Section reserves sibling menu/control space for alignment on ordinary rows. Pending-input rows alone are exempt from those placeholders; they keep their own actions in flow.
+ListRow owns the pending-input grid and omits the facts wrapper when there is no holder or supporting content. Only comparable controls retain sibling alignment; pending input keeps its own actions in flow without borrowing a sibling control placeholder.

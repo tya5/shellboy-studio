@@ -35,6 +35,7 @@ type PanelRowBase = {
    * it must not hold controls or links.
    */
   readonly subtitle?: ComponentChildren;
+  readonly facts?: { readonly left?: ComponentChildren; readonly right?: ComponentChildren; readonly timestamp?: boolean; readonly status?: string };
   /** When present, place the title above the metadata. The label can truncate before the subtitle. */
   readonly stacked?: boolean | { readonly label?: string };
   readonly command?: string | undefined;
@@ -68,7 +69,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
+function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, facts, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -76,8 +77,13 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const menu = useRowMenu(options);
   const marked = leading !== undefined;
   const pendingInput = titleLane === "pending-input";
-  const hasFacts = !!holder || !!subtitle || !!children;
-  const sub = subtitle ? <span class="panel-list-subtitle">{subtitle}</span> : null;
+  const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.timestamp || undefined}>
+    {facts.left != null && <span class="panel-list-fact-left">{facts.left}</span>}
+    {facts.right != null && <span class="panel-list-fact-right">{facts.right}</span>}
+  </span> : null;
+  const status = facts?.status !== undefined ? <span class="panel-list-secondary-status" data-section-slot="value" title={facts.status}>{facts.status}</span> : null;
+  const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
+  const sub = subtitle || line ? <span class="panel-list-subtitle">{subtitle ?? line}</span> : null;
   const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
   const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {command || meta ? <span class="panel-list-copy">{titleLine}
@@ -85,11 +91,11 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
     {stacked ? (!pendingInput || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
-      {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{children}</span> : <>{sub}{children}</>}
+      {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{status}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
     {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-has-row-menu={!!options || undefined} data-panel-row-marked={marked || undefined}
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-panel-row-marked={marked || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected ? "true" : undefined} {...menu.rowHandlers}>

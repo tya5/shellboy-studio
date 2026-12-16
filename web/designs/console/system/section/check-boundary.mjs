@@ -52,6 +52,12 @@ export function boundaryProblems(path, text) {
   return issues;
 }
 
+export function listTrackProblems(css) {
+  const selectors = css.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+(?=\{)/g) ?? [];
+  return selectors.filter(selector => /\.panel-list-main\b|\bdata-row-title-lane\b/.test(selector))
+    .map(selector => `list-section.css: ListRow owns its title tracks (${selector.trim()})`);
+}
+
 function* files(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
@@ -63,5 +69,6 @@ function* files(dir) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const screens = fileURLToPath(new URL("../../screens/", import.meta.url));
   const issues = [...files(screens)].flatMap(path => boundaryProblems(path, readFileSync(path, "utf8")));
+  issues.push(...listTrackProblems(readFileSync(new URL("./list-section.css", import.meta.url), "utf8")));
   if (issues.length) { console.error(issues.join("\n")); process.exitCode = 1; }
 }
