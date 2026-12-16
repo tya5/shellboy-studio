@@ -71,6 +71,8 @@ it("labels running shells from the typed foreground fact and puts shell actions 
     expect(placementLabel("exec-fg")).toBe("Foreground");
     expect(placementLabel("exec-bg")).toBe("Background");
     expect(placementLabel("exec-unknown")).toBe("");
+    const exactReads = () => f.t.calls("shell.get").map(call => call.args);
+    expect(exactReads()).toEqual([{ execution_id: "exec-unknown" }]);
     const items = await openActions(row("exec-fg"));
     const background = items.find(item => item.textContent?.trim() === "Move to background");
     expect(background).toBeDefined();
@@ -84,10 +86,10 @@ it("labels running shells from the typed foreground fact and puts shell actions 
       ? { ok: true, result: { execution_id: "exec-fg", thread_id: "lead", state: "running", foreground: false } }
       : ordinary(call);
     await act(async () => { placement(f, "exec-fg", 1, "other"); await settle(f.t, f.db); });
-    expect(f.t.calls("shell.get")).toHaveLength(0);
+    expect(exactReads()).toEqual([{ execution_id: "exec-unknown" }]);
     expect(placementLabel("exec-fg")).toBe("Foreground");
     await act(async () => { placement(f); await settle(f.t, f.db); });
-    expect(f.t.calls("shell.get").map(call => call.args)).toEqual([{ execution_id: "exec-fg" }]);
+    expect(exactReads()).toEqual([{ execution_id: "exec-unknown" }, { execution_id: "exec-fg" }]);
     expect(f.t.calls("shell.list")).toHaveLength(reads);
     expect(placementLabel("exec-fg")).toBe("Background");
     expect(placementLabel("exec-unknown")).toBe("");
@@ -116,6 +118,7 @@ it("recovers placement after resync without a change to Work or History", async 
 it("coalesces placement hints and keeps accepted exact facts when an older list returns", async () => {
   const f = await open();
   try {
+    const fgReads = () => f.t.calls("shell.get").filter(call => (call.args as {execution_id: string}).execution_id === "exec-fg");
     let heldList: ReturnType<typeof f.t.calls>[number] | undefined;
     f.t.onCall = call => {
       if (call.command === "shell.list") heldList = call;
@@ -129,17 +132,17 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
       ? { ...shell, command_excerpt: "cargo check --locked" } : shell);
     const stale = f.db.answer(heldList!);
     await act(async () => { placement(f, "exec-fg", 1); placement(f, "exec-fg", 2); placement(f, "exec-fg", 3); await settle(f.t, f.db); });
-    expect(f.t.calls("shell.get")).toHaveLength(1);
-    const reply = (i: number, foreground: boolean) => f.t.ok(f.t.calls("shell.get")[i]!.id, { thread_id: "lead", execution_id: "exec-fg", state: "running", foreground });
+    expect(fgReads()).toHaveLength(1);
+    const reply = (i: number, foreground: boolean) => f.t.ok(fgReads()[i]!.id, { thread_id: "lead", execution_id: "exec-fg", state: "running", foreground });
     await act(async () => { reply(0, true); await settle(f.t, f.db); });
-    expect(f.t.calls("shell.get")).toHaveLength(2);
+    expect(fgReads()).toHaveLength(2);
     expect(placementLabel("exec-fg")).toBe("Foreground");
     await act(async () => { reply(1, false); await settle(f.t, f.db); });
     expect(placementLabel("exec-fg")).toBe("Background");
     expect(stale.ok).toBe(true);
     await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
     expect(placementLabel("exec-fg")).toBe("Background");
-    expect(f.t.calls("shell.get")).toHaveLength(2);
+    expect(fgReads()).toHaveLength(2);
     await act(async () => { f.model.openInPanel({ kind: "step", id: "exec-fg" }); await settle(f.t, f.db); });
     const actions = host!.querySelector<HTMLButtonElement>('[data-panel-detail] button[aria-label="Shell actions"]')!;
     await act(async () => { actions.click(); await flush(); });
