@@ -725,7 +725,6 @@ describe('right panel purpose',()=>{
  it('publishes loading, accepted rows, and accepted empty in the named Context commands section', async () => {
   const f = await setupExposedPanelWithCapabilities();
   const owner = f.data.owner.peek();
-   if (owner.state !== "connected") throw new Error("Expected the fixture owner to be connected");
   expect(owner.state).toBe('connected');
   const t = f.model.t.value;
   const subject = () => namedRegion(f.host, t('contextCommands.heading'));
