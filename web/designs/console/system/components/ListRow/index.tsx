@@ -89,7 +89,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
     {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
     {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
-  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-has-row-control={!!afterActions || undefined} data-has-row-menu={!!options || undefined} data-panel-row-marked={marked || undefined}
+  return <><div class="list-row" data-row-menu-owner="" data-panel-row-id={id} data-setting-id={settingId} data-row-family={sectionFamily} data-row-title-lane={titleLane} data-panel-row-marked={marked || undefined}
     data-panel-row-navigation={navigation || undefined} data-card-row={card || undefined} data-panel-row-stacked={!!stacked || undefined}
     data-waiting={waiting || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined}
     aria-current={selected ? "true" : undefined} {...menu.rowHandlers}>
