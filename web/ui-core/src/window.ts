@@ -17,8 +17,8 @@ import { composeConversationDisplayPlan, conversationCohortKey, type Conversatio
 import { batch, signal } from "@preact/signals-core";
 import { Cancel, type HistoryItem, type HistoryWindowArgs, type HistoryWindowResult, type Outcome, HISTORY_WINDOW_EXCERPT_CHARS } from "../../data/src";
 
-/** Positions in one window of the path. */
-export const WINDOW_NODES = 100;
+import { admitBucketReply, admitsBucketPlacement, Bucket, ordinalOf, stageBucketPage, touchedBuckets, WINDOW_NODES } from "./window-bucket-page";
+export { WINDOW_NODES };
 /** Window reads running at once (a tail or verify read is one more). */
 export const READS_IN_FLIGHT = 2;
 /** Fast scrolling must pause this long before a window is requested. */
@@ -78,25 +78,6 @@ export interface Anchor {
 /** The scroll offset that keeps the anchor row where it was after rows above it changed height. */
 export const correctedScrollTop = (scrollTop: number, anchorOffsetBefore: number, anchorOffsetAfter: number): number =>
   scrollTop + (anchorOffsetAfter - anchorOffsetBefore);
-
-const ordinalOf = (item: HistoryItem): number | undefined => item.selection?.ordinal;
-
-// A response-budget omission is a transport downgrade, not a deletion of a known body.
-const mergeHistoryItem = (previous: HistoryItem | undefined, incoming: HistoryItem): HistoryItem => {
-  if (previous?.node_id !== undefined && previous.node_id === incoming.node_id
-    && previous.selection?.ordinal === incoming.selection?.ordinal
-    && incoming.items == null && incoming.items_unavailable_reason === "response_budget"
-    && previous.items != null && previous.items.length > 0) {
-    const { items_unavailable_reason: _downgrade, ...metadata } = incoming;
-    return { ...metadata, items: previous.items };
-  }
-  return incoming;
-};
-
-class Bucket {
-  items: (HistoryItem | undefined)[] = new Array(WINDOW_NODES).fill(undefined);
-  filled = 0;
-}
 
 type BorrowedBucket = { ref: ReadRef<Bucket>; unpin?: () => void; unlisten: () => void };
 
@@ -1006,7 +987,11 @@ export class ConversationWindow {
       request ?? { ordinal: b * WINDOW_NODES, before: 0, after: WINDOW_NODES - 1, excerpt_chars: HISTORY_WINDOW_EXCERPT_CHARS, items: true },
       cancel,
     );
-    if (this.disposed || capability !== this.acceptedView.currentCapability || epoch !== this.epoch || this.inflight.get(b)?.cancel !== cancel) return; // scrolled away or reset: dropped
+    const decision = admitBucketReply({
+      current: !this.disposed && capability === this.acceptedView.currentCapability && epoch === this.epoch && this.inflight.get(b)?.cancel === cancel,
+      revision: this.revision,
+    }, out.ok ? out.value.revision : undefined);
+    if (decision === "retired") return;
     this.inflight.delete(b);
     if (!out.ok) {
       if (out.error.kind === "owner" && out.error.code === "cursor_expired") void this.verify();
@@ -1018,7 +1003,7 @@ export class ConversationWindow {
       this.pump();
       return;
     }
-    if (this.revision !== undefined && out.value.revision !== this.revision) {
+    if (decision === "verify") {
       void this.verify(); // the reply may predate or follow a rewrite; check before trusting it
       return;
     }
@@ -1281,36 +1266,16 @@ export class ConversationWindow {
   private install(result: HistoryWindowResult, capability = this.acceptedView.currentCapability, afterCommit?: () => void, adopted?: AdoptedBeforeRead): boolean {
     if (capability !== this.acceptedView.currentCapability || this.disposed) return false;
     const prior = this.acceptedView.peek();
-    if (result.placement && prior.epoch === this.epoch && prior.placement?.instance_id === result.placement.instance_id
-      && prior.placement.read_sequence > result.placement.read_sequence) return false;
+    if (!admitsBucketPlacement(this.epoch, prior, result.placement)) return false;
     this.applyHeights(() => {
-      const staged = new Map<number, Bucket>();
-      for (const item of result.items) {
-        const o = ordinalOf(item);
-        if (o === undefined || o >= this.total) continue;
-        const b = Math.floor(o / WINDOW_NODES), slot = o % WINDOW_NODES;
-        const prior = this.buckets.bucket(b);
-        let bucket = staged.get(b);
-        if (!bucket) {
-          bucket = new Bucket();
-          if (prior) {
-            bucket.items = [...prior.items]; bucket.filled = prior.filled;
-          }
-          staged.set(b, bucket);
-        }
-        const previous = bucket.items[slot];
-        const merged = mergeHistoryItem(previous, item);
-        bucket.items[slot] = merged;
-        if (previous === undefined) bucket.filled++;
+      const buckets = new Map<number, Bucket>();
+      for (const index of touchedBuckets(this.total, result.items)) {
+        const bucket = this.buckets.bucket(index);
+        if (bucket) buckets.set(index, bucket);
       }
-      for (const [b, bucket] of staged) {
-        this.storeBucket(b, bucket);
-        for (const item of bucket.items) {
-          if (!item?.node_id) continue;
-          const ordinal = ordinalOf(item)!;
-          if (this.tailKnown === undefined || ordinal >= this.tailKnown.ordinal) this.tailKnown = { ordinal, nodeId: item.node_id };
-        }
-      }
+      const next = stageBucketPage({ total: this.total, buckets, tailKnown: this.tailKnown }, result.items);
+      for (const [index, bucket] of next.buckets) this.storeBucket(index, bucket);
+      this.tailKnown = next.tailKnown;
       this.updateBucketPins();
       return true;
     }, false);
