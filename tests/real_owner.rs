@@ -29,13 +29,8 @@ struct Serve {
 }
 
 impl Serve {
-    const HANG_WATCHDOG: Duration = Duration::from_secs(10);
-
     async fn wait_for_exit(&mut self) -> std::process::ExitStatus {
-        tokio::time::timeout(Self::HANG_WATCHDOG, self.child.wait())
-            .await
-            .expect("owner exit watchdog")
-            .expect("wait for owner exit")
+        self.child.wait().await.expect("wait for owner exit")
     }
 }
 
@@ -126,21 +121,18 @@ async fn start_owner_with(bin: &Path, root: &Path, data: &Path, base_url: &str) 
     };
     // Guard from the moment of spawn: any panic below still kills the child.
     let mut lines = tokio::io::BufReader::new(serve.child.stdout.take().unwrap()).lines();
-    let ready: Value = tokio::time::timeout(Serve::HANG_WATCHDOG, async {
-        loop {
-            let line = lines
-                .next_line()
-                .await
-                .expect("serve stdout")
-                .expect("line");
-            let value: Value = serde_json::from_str(&line).expect("serve prints JSON rows");
-            if value["event"] == "ready" {
-                break value;
-            }
+    // Readiness, EOF and child exit are observable; the job timeout backs up a real hang.
+    let ready = loop {
+        let line = tokio::select! {
+            biased;
+            line = lines.next_line() => line.expect("serve stdout").expect("serve stdout closed before ready"),
+            exit = serve.child.wait() => panic!("serve exited before ready: {}", exit.expect("wait for owner exit")),
+        };
+        let value: Value = serde_json::from_str(&line).expect("serve prints JSON rows");
+        if value["event"] == "ready" {
+            break value;
         }
-    })
-    .await
-    .expect("owner ready watchdog");
+    };
     // Keep draining stdout so the owner never blocks on a full pipe.
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
     assert_eq!(
@@ -5239,11 +5231,7 @@ async fn enrolled_read_is_session_scoped_and_revocable_between_disposable_pairs(
         .unwrap();
     let a_server = tokio::spawn(serve(a_listener, a_state, fast_poll(), cancel.clone()));
     let b_server = tokio::spawn(serve(b_listener, b_state, fast_poll(), cancel.clone()));
-    let http = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Serve::HANG_WATCHDOG)
-        .build()
-        .unwrap();
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
     let a_cookie = login(&http, &a, &a_token).await;
     let another_a_cookie = login(&http, &a, &a_token).await;
     let b_cookie = login(&http, &b, &b_token).await;
@@ -5254,13 +5242,7 @@ async fn enrolled_read_is_session_scoped_and_revocable_between_disposable_pairs(
     request
         .headers_mut()
         .insert(header::COOKIE, a_cookie.parse().unwrap());
-    let (ws, _) = tokio::time::timeout(
-        Serve::HANG_WATCHDOG,
-        tokio_tungstenite::connect_async(request),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let (ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     let mut local = Client { ws, next: 0 };
     assert_eq!(a_threads(&mut local).await, [ids[0].clone()]);
 
@@ -5335,11 +5317,7 @@ async fn enrolled_read_is_session_scoped_and_revocable_between_disposable_pairs(
     drop(local);
     cancel.cancel();
     for server in [a_server, b_server] {
-        tokio::time::timeout(Serve::HANG_WATCHDOG, server)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        server.await.unwrap().unwrap();
     }
     stop_owner(&bin, &a_data, a_core).await;
     stop_owner(&bin, &b_data, b_core).await;
