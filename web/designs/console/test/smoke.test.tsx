@@ -2792,7 +2792,15 @@ describe("Setup", () => {
       expect(text(el)).toContain("may cost money");
       expect(text(el)).toContain("only when you ask");
       await pump(() => click([...el.querySelectorAll(".choice-list-option input")][1]));
-      expect(text(el)).toContain("Anthropic's API has no embeddings");
+      const turnOn = [...el.querySelectorAll("button")].find(button => button.textContent === "Turn on embeddings")!;
+      const reasonId = turnOn.getAttribute("aria-describedby")!;
+      const blocker = el.querySelector(`[id="${reasonId}"]`)!;
+      const diagnostic = [...el.querySelectorAll('[role="alert"]')].find(notice => notice.textContent?.includes("Anthropic's API has no embeddings"))!;
+      const reason = "Anthropic's API has no embeddings, so connection claude can't be used for them. Choose another connection, or add one.";
+      expect(blocker.textContent).toBe(reason);
+      expect(diagnostic.textContent).toBe(reason);
+      expect(blocker.querySelector("code")?.textContent).toBe("claude");
+      expect(diagnostic.querySelector("code")?.textContent).toBe("claude");
       await pump(() => click([...el.querySelectorAll(".choice-list-option input")][0]));
       expect(text(el)).not.toContain("Anthropic's API has no embeddings");
       expect(text(el)).toContain("can't tell which of them make embeddings");

@@ -5,6 +5,7 @@ import { Section } from '../designs/console/system/section/Section';
 import { RemoteThreadList } from '../designs/console/screens/OwnerSwitch';
 import { InstructionList } from '../designs/console/screens/Instructions';
 import { SetupEmbedding } from '../designs/console/screens/SetupEmbedding';
+import type { EmbeddingBlock } from '../ui-core/src/embedding';
 import { translator } from '../ui-core/src/i18n';
 
 const t = translator('en');
@@ -49,8 +50,11 @@ function Instructions({ blocked }: { blocked: boolean }) {
 function Embeddings({ blocker }: { blocker?: 'model' | 'unsupported' }) {
   const unsupported = blocker === 'unsupported';
   const connection = unsupported ? 'Anthropic connection' : 'Local connection';
+  const reason: EmbeddingBlock | undefined = unsupported
+    ? { key: 'setup.embed.noApi', slots: { name: { kind: 'code', text: connection } } }
+    : blocker === 'model' ? { key: 'setup.save.chooseModel' } : undefined;
   const embedding = { connection: signal(connection), connections: signal([connection]), list: signal({ kind: 'idle' }),
-    current: signal(undefined), unsupported: signal(unsupported), saveBlock: signal(blocker), saveState: signal({ kind: 'idle' }),
+    current: signal(undefined), unsupported: signal(unsupported), saveBlock: signal(reason), saveState: signal({ kind: 'idle' }),
     canSave: signal(!blocker), models: signal(unsupported ? [] : ['local-embedding']), modelDraft: signal(blocker ? '' : 'local-embedding'),
     setModel: noop, choose: noop, startAdd: noop, save: noop, apiOf: () => unsupported ? 'Anthropic' : 'OpenAI' };
   return <SetupEmbedding context={{ model: { ...model, embedding } } as unknown as Props<typeof SetupEmbedding>['context']} />;

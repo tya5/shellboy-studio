@@ -5,6 +5,7 @@
 // `connection.test`, which is the same one setup already makes. Cost is never estimated.
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations } from "../../data/src";
+import type { Translate } from "./i18n";
 import { fieldOf, readConfigFacts } from "./config";
 import { dialectHasEmbeddings } from "./presets";
 import type { ConnectionSetup, TestState } from "./setup";
@@ -14,6 +15,18 @@ export type EmbeddingSave =
   | { kind: "saving" }
   | { kind: "failed"; message: string }
   | { kind: "saved"; change: "on" | "off"; connection: string; model: string; restart: "required" | "none" | "unreported" };
+
+export type EmbeddingBlock =
+  | { key: "setup.embed.noApi"; slots: { name: { kind: "code"; text: string } } }
+  | { key: "activity.actionPending" | "setup.embed.alreadySaved" | "setup.embed.model.wait" | "setup.save.chooseModel" };
+
+type ReasonPart = { kind: "text" | "code"; text: string };
+
+export function embeddingBlockParts(t: Translate, reason: EmbeddingBlock): ReasonPart[] {
+  const text = t(reason.key);
+  if (reason.key !== "setup.embed.noApi") return [{ kind: "text", text }];
+  return text.split(/(\{name\})/).map(part => part === "{name}" ? reason.slots.name : { kind: "text", text: part });
+}
 
 const errText = (e: OpError): string => e.message;
 
@@ -32,7 +45,7 @@ export class EmbeddingSetup {
   /** The chosen connection's dialect has no Embeddings API: another connection is needed. */
   readonly unsupported: ReadonlySignal<boolean>;
   readonly models: ReadonlySignal<string[]>;
-  readonly saveBlock: ReadonlySignal<"saving" | "saved" | "connection" | "unsupported" | "model" | undefined>;
+  readonly saveBlock: ReadonlySignal<EmbeddingBlock | undefined>;
   readonly canSave: ReadonlySignal<boolean>;
 
   private cancel = new Cancel();
@@ -61,12 +74,14 @@ export class EmbeddingSetup {
       const t = this.list.value;
       return t.kind === "ok" ? t.facts.models : [];
     });
-    this.saveBlock = computed(() => {
+    this.saveBlock = computed<EmbeddingBlock | undefined>(() => {
       const state = this.saveState.value.kind;
-      if (state === "saving" || state === "saved") return state;
-      if (this.connection.value === undefined) return "connection";
-      if (this.unsupported.value) return "unsupported";
-      return this.modelDraft.value.trim() === "" ? "model" : undefined;
+      if (state === "saving") return { key: "activity.actionPending" };
+      if (state === "saved") return { key: "setup.embed.alreadySaved" };
+      const name = this.connection.value;
+      if (name === undefined) return { key: "setup.embed.model.wait" };
+      if (this.unsupported.value) return { key: "setup.embed.noApi", slots: { name: { kind: "code", text: name } } };
+      return this.modelDraft.value.trim() === "" ? { key: "setup.save.chooseModel" } : undefined;
     });
     this.canSave = computed(() => this.saveBlock.value === undefined);
   }

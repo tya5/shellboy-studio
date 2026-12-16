@@ -200,3 +200,7 @@ The phone Conversation header opens the same right-panel sheet and regains focus
 `useConversationPanel` projects a single panel value from the CSS-backed frame and the admitted and requested Thread IDs. A sheet mounts one opener in its assigned slot; only the open value carries the required Close and focus-return actions. App still owns the Thread-scoped open intent and the existing owners retain panel data and desktop preferences.
 
 Apps uses the shared SectionNav phone slot in the list head or open-app toolbar (#387). Keep the iframe outside the toolbar and mounted across view changes.
+
+## Setup Embeddings (#511)
+
+The connection diagnostic and Turn on blocker render the same owner-supplied reason. The chosen connection name is a code slot, not part of a Markdown string.
