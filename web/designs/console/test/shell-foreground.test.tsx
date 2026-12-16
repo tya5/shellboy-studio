@@ -258,7 +258,7 @@ it.each([true, false])("coalesces hold demand and retires a Run hold (model step
       const holder = pending.querySelector('[data-section-slot="holder"]');
       const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === t("panel.openExecution"));
       if (expected === "none") return !holder && !hasAction;
-      const label = expected === "shell" ? foregroundCommand : modelStep ? runModel : t("panel.holderRun");
+      const label = expected === "shell" ? foregroundCommand : modelStep ? runModel : t("core.run");
       const text = holder?.textContent ?? "";
       return text.includes(t("panel.heldBy")) && text.includes(label) && hasAction === (expected === "shell");
     };
