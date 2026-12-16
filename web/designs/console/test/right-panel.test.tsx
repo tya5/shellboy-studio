@@ -725,6 +725,7 @@ describe('right panel purpose',()=>{
  it('publishes loading, accepted rows, and accepted empty in the named Context commands section', async () => {
   const f = await setupExposedPanelWithCapabilities();
   const owner = f.data.owner.peek();
+   if (owner.state !== "connected") throw new Error("Expected the fixture owner to be connected");
   expect(owner.state).toBe('connected');
   const t = f.model.t.value;
   const subject = () => namedRegion(f.host, t('contextCommands.heading'));
@@ -904,6 +905,7 @@ describe('right panel purpose',()=>{
    await act(async () => f.t.ok(mutation.id, { accepted: true }));
    shown(); // An accepted stop request is not a committed end.
    const owner = f.data.owner.peek();
+   if (owner.state !== "connected") throw new Error("Expected the fixture owner to be connected");
    const reopened = threadRead(f, 'status');
    await interact(() => { f.t.drop(); f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
    const resumed = await reopened;
