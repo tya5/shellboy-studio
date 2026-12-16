@@ -2786,9 +2786,12 @@ describe("Setup", () => {
 
     function embeddingConnection(root: Element, groupLabel: string, name: string): HTMLInputElement {
       const group = root.querySelector(`[role="radiogroup"][aria-label="${groupLabel}"]`)!;
-      return [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(radio =>
-        [...radio.labels ?? []].some(label => [...label.querySelectorAll("span")].some(part => part.textContent === name)),
-      )!;
+      // Fixture names are distinct prefixes; the label can include a provider note.
+      const options = [...group.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter(radio =>
+        [...radio.labels ?? []].some(label => label.textContent?.trim().startsWith(name)),
+      );
+      expect(options).toHaveLength(1);
+      return options[0]!;
     }
 
     it("shows the Anthropic case, the plain warning and no embeddings request", async () => {
