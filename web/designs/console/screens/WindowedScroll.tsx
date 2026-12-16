@@ -35,6 +35,19 @@ function writeScrollPosition(box: HTMLElement, target: number | undefined, diagn
   viewportTrace?.record(box, "write", { ...diagnostic, before, target, offset });
 }
 
+function mountedSlotHeight(node: HTMLElement): number {
+  const height = node.getBoundingClientRect().height;
+  if (!node.hasAttribute("data-windowed-heading")) return height;
+  const group = node.parentElement;
+  const frame = group?.parentElement;
+  if (!group || !frame) return height;
+  // Account for the Work frame once, even when its first or last member is outside the mounted range.
+  const outline = getComputedStyle(group);
+  const wrapper = getComputedStyle(frame);
+  return height + [outline.borderBlockStartWidth, outline.borderBlockEndWidth,
+    wrapper.paddingBlockStart, wrapper.paddingBlockEnd].reduce((sum, edge) => sum + (parseFloat(edge) || 0), 0);
+}
+
 function revealPosition(box: HTMLElement, node: HTMLElement): number {
   const viewportTop = box.getBoundingClientRect().top + box.clientTop;
   const rect = node.getBoundingClientRect();
@@ -187,7 +200,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
             for (const node of dirty.current) {
               const key = mounted.current.get(node);
               if (key !== undefined) {
-                const height = node.getBoundingClientRect().height;
+                const height = mountedSlotHeight(node);
                 measurements.push([key, height]);
                 if (viewportTrace) {
                   const beforeHeight = viewportTrace.height(node, height);
