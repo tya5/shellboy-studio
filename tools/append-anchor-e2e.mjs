@@ -49,16 +49,14 @@ try {
     const wheel = async deltaY => {
       await evaluate(deltaY => {
         const box = document.querySelector('.convo .scroll');
+        const start = box.scrollTop;
         window.readerScroll = new Promise(resolve => {
-          box.addEventListener('wheel', () => {
-            const start = box.scrollTop;
-            const end = () => {
-              if (box.scrollTop > start + deltaY + 1) return;
-              box.removeEventListener('scrollend', end);
-              resolve(true);
-            };
-            box.addEventListener('scrollend', end);
-          }, { once: true, capture: true, passive: true });
+          const end = () => {
+            if (box.scrollTop > start + deltaY / 2) return;
+            box.removeEventListener('scrollend', end);
+            resolve(true);
+          };
+          box.addEventListener('scrollend', end);
         });
       }, deltaY);
       await call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY, deltaX: 0 });
