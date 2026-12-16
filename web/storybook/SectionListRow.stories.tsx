@@ -45,57 +45,58 @@ function near(a: number, b: number, fact: string) {
   if (Math.abs(a - b) > 1) throw Error(`${fact}: ${a} versus ${b}`);
 }
 export const NarrowTracks: StoryObj = {
-  render: () => <div data-catalogue-play="pending">{[268, 320, 340].map(width => <div key={width} data-witness-dock={width} style={{ width, maxWidth: '100%' }}>
-    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows: width === 340 ? [...rows, elapsedReference] : rows }} />
+  render: () => <div data-catalogue-play="pending">{[268, 320, 358].map(width => <div key={width} data-witness-dock={width} style={{ width, maxWidth: '100%' }}>
+    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows: width === 358 ? [...rows, elapsedReference] : rows }} />
   </div>)}</div>,
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
-    const wide = canvasElement.querySelector('[data-witness-dock="340"]');
-    if (!wide) throw Error('Missing wide reference row group');
-    const switchReference = rect(wide, '[role=switch]');
-    const menuSelector = '[data-row-action] button';
-    const menuReference = rect(wide, `[data-panel-row-id=execution] ${menuSelector}`);
-    if (menuReference.width <= 0 || menuReference.height <= 0) throw Error('Wide execution menu has no hit area');
-    const wideDate = wide.querySelector<HTMLElement>('[data-panel-row-id=schedule] .panel-list-fact-right');
-    const wideElapsed = wide.querySelector<HTMLElement>('[data-panel-row-id=elapsed-reference] [data-stable-value=elapsed]');
-    if (!wideDate || !wideElapsed || wideDate.clientWidth <= 0 || wideDate.scrollWidth <= wideDate.clientWidth) {
-      throw Error('Wide date must use the existing bounded time slot');
-    }
-    near(wideDate.getBoundingClientRect().width, wideElapsed.getBoundingClientRect().width, 'wide date and elapsed slots share a width');
-    try { for (const root of canvasElement.querySelectorAll('[data-witness-dock]:not([data-witness-dock="340"])')) {
-      const row = (id: string) => {
-        const found = root.querySelector(`[data-panel-row-id="${id}"]`);
-        if (!found) throw Error(`Missing row ${id}`);
-        return found;
-      };
-      const title = (id: string) => rect(row(id), '[data-row-title]');
-      const main = (id: string) => rect(row(id), '.panel-list-main');
-      near(title('plain').right, main('plain').right, 'menu-less and valueless title fills its row');
-      const disclosure = rect(row('disclosure'), '.panel-list-chevron');
-      near(disclosure.right, main('disclosure').right, 'disclosure ends at the trigger edge');
-      const gap = disclosure.left - title('disclosure').right;
-      near(title('plain').width - title('disclosure').width, disclosure.width + gap, 'only the disclosure and its gap reduce width');
-      const menu = rect(row('execution'), menuSelector);
-      near(menu.width, menuReference.width, 'execution menu retains its hit width');
-      near(menu.height, menuReference.height, 'execution menu retains its hit height');
-      near(rect(row('value-a'), '[data-section-slot=value]').width, rect(row('value-b'), '[data-section-slot=value]').width, 'comparable value widths');
-      const control = (id: string) => rect(row(id), '[role=switch]');
-      near(control('instructions').x, control('instructions-peer').x, 'comparable switch column');
-      near(control('instructions').height, switchReference.height, 'switch retains its hit height');
-      near(control('instructions').width, switchReference.width, 'switch retains its hit width');
-      near(control('instructions').top, row('instructions').getBoundingClientRect().top, 'switch aligns with the title edge');
-      const slot = (id: string, selector: string) => rect(row(id), selector);
-      near(textBottom(row('instructions'), '.panel-list-fact-left'), textBottom(row('instructions'), '[data-section-slot=value]'), 'path and status baseline');
-      near(textBottom(row('schedule-no-time'), '.panel-list-fact-left'), textBottom(row('schedule-no-time'), '[data-section-slot=value]'), 'absent timestamp consumes no line');
-      const time = row('schedule').querySelector('time');
-      if (!time || time.clientWidth <= 0 || time.clientHeight <= 0 ||
-        time.scrollWidth > time.clientWidth + 1 || time.scrollHeight > time.clientHeight + 1) throw Error('Full date is absent or clipped');
-      const timeBox = time.getBoundingClientRect();
-      const facts = slot('schedule', '.panel-list-facts');
-      if (textBottom(row('schedule'), 'time') <= textBottom(row('schedule'), '.panel-list-fact-left') ||
-        timeBox.left < facts.left - 1 || timeBox.right > facts.right + 1 ||
-        timeBox.top < facts.top - 1 || timeBox.bottom > facts.bottom + 1) throw Error('Timestamp escapes its facts line');
-    }
+    try {
+      const wide = canvasElement.querySelector('[data-witness-dock="358"]');
+      if (!wide) throw Error('Missing wide reference row group');
+      const switchReference = rect(wide, '[role=switch]');
+      const menuSelector = '[data-row-action] button';
+      const menuReference = rect(wide, `[data-panel-row-id=execution] ${menuSelector}`);
+      if (menuReference.width <= 0 || menuReference.height <= 0) throw Error('Wide execution menu has no hit area');
+      const wideDate = wide.querySelector<HTMLElement>('[data-panel-row-id=schedule] .panel-list-fact-right');
+      const wideElapsed = wide.querySelector<HTMLElement>('[data-panel-row-id=elapsed-reference] [data-stable-value=elapsed]');
+      if (!wideDate || !wideElapsed || wideDate.clientWidth <= 0 || wideDate.scrollWidth <= wideDate.clientWidth) {
+        throw Error('Wide date must use the existing bounded time slot');
+      }
+      near(wideDate.getBoundingClientRect().width, wideElapsed.getBoundingClientRect().width, 'wide date and elapsed slots share a width');
+      for (const root of canvasElement.querySelectorAll('[data-witness-dock]:not([data-witness-dock="358"])')) {
+        const row = (id: string) => {
+          const found = root.querySelector(`[data-panel-row-id="${id}"]`);
+          if (!found) throw Error(`Missing row ${id}`);
+          return found;
+        };
+        const title = (id: string) => rect(row(id), '[data-row-title]');
+        const main = (id: string) => rect(row(id), '.panel-list-main');
+        near(title('plain').right, main('plain').right, 'menu-less and valueless title fills its row');
+        const disclosure = rect(row('disclosure'), '.panel-list-chevron');
+        near(disclosure.right, main('disclosure').right, 'disclosure ends at the trigger edge');
+        const gap = disclosure.left - title('disclosure').right;
+        near(title('plain').width - title('disclosure').width, disclosure.width + gap, 'only the disclosure and its gap reduce width');
+        const menu = rect(row('execution'), menuSelector);
+        near(menu.width, menuReference.width, 'execution menu retains its hit width');
+        near(menu.height, menuReference.height, 'execution menu retains its hit height');
+        near(rect(row('value-a'), '[data-section-slot=value]').width, rect(row('value-b'), '[data-section-slot=value]').width, 'comparable value widths');
+        const control = (id: string) => rect(row(id), '[role=switch]');
+        near(control('instructions').x, control('instructions-peer').x, 'comparable switch column');
+        near(control('instructions').height, switchReference.height, 'switch retains its hit height');
+        near(control('instructions').width, switchReference.width, 'switch retains its hit width');
+        near(control('instructions').top, row('instructions').getBoundingClientRect().top, 'switch aligns with the title edge');
+        const slot = (id: string, selector: string) => rect(row(id), selector);
+        near(textBottom(row('instructions'), '.panel-list-fact-left'), textBottom(row('instructions'), '[data-section-slot=value]'), 'path and status baseline');
+        near(textBottom(row('schedule-no-time'), '.panel-list-fact-left'), textBottom(row('schedule-no-time'), '[data-section-slot=value]'), 'absent timestamp consumes no line');
+        const time = row('schedule').querySelector('time');
+        if (!time || time.clientWidth <= 0 || time.clientHeight <= 0 ||
+          time.scrollWidth > time.clientWidth + 1 || time.scrollHeight > time.clientHeight + 1) throw Error('Full date is absent or clipped');
+        const timeBox = time.getBoundingClientRect();
+        const facts = slot('schedule', '.panel-list-facts');
+        if (textBottom(row('schedule'), 'time') <= textBottom(row('schedule'), '.panel-list-fact-left') ||
+          timeBox.left < facts.left - 1 || timeBox.right > facts.right + 1 ||
+          timeBox.top < facts.top - 1 || timeBox.bottom > facts.bottom + 1) throw Error('Timestamp escapes its facts line');
+      }
     } catch (error) {
       canvasElement.querySelector('[data-catalogue-play]')?.setAttribute('data-catalogue-play', String(error));
       throw error;
