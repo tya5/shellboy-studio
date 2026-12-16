@@ -1077,6 +1077,20 @@ metadata are display-only; reading attachment bodies is outside this section.
 The pinned Core includes #327. The bridge only accepts Thread-scoped bounded
 reads; the legacy bare-array response is not accepted.
 
+### Saved image preview (Studio #521)
+
+A saved image in History carries its attachment ID (Core protocol 87). The
+desktop bridge's preview reads Core's exact `attachment.list` row for that
+Thread and attachment ID, and serves the file at the row's `path` only when the
+row is a managed image with no unavailable reason. Core assigns a new attachment
+ID when a message saves the image, and keeps the file named by its managed_file
+ID (`managed/clipboard/<managed id>.<extension>`), so the attachment ID never
+names the file. The bridge still refuses any path that is not an ordinary
+`<uuid>.<extension>` file directly in the data directory's `managed/clipboard`,
+or whose bytes do not match the extension. A draft attachment is different: it
+is the managed file Core's upload returned, so `draft.submit` admission keeps
+binding the draft attachment ID to the file name.
+
 ### Sidebar Archive band (Studio #126)
 
 | Decision | Reason and impact | Revisit when |

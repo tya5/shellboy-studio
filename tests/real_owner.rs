@@ -4958,8 +4958,124 @@ async fn managed_png_composer_commands_reach_the_pinned_owner() {
     assert_eq!(saved["kind"], "image");
     assert_eq!(saved["managed"], true);
     assert_eq!(saved["path"], image["path"]);
+    // #521: the message saves the image under a new attachment ID; the file keeps its
+    // managed_file ID. History names the attachment ID (Core protocol 87), so the browser
+    // previews that ID and the bridge must resolve the file through Core's exact row.
+    let attachment = saved["attachment_id"].as_str().unwrap();
+    assert_ne!(attachment, image["id"].as_str().unwrap());
+    let png_bytes = saved_image_preview(&serve.instance, &data, &thread, attachment).await;
+    assert_eq!(png_bytes, png);
     stop_owner(&bin, &data, serve).await;
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The desktop bridge's saved-image preview route, against the real owner and data dir.
+#[cfg(feature = "next-shellboy")]
+async fn saved_image_preview(
+    instance: &str,
+    data: &Path,
+    thread: &str,
+    attachment: &str,
+) -> Vec<u8> {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use shellboy_studio::{
+        auth::Auth,
+        envelope::OwnerEvent,
+        hub::{self, EventUpdate, Hub},
+        launcher::{Control, State},
+        server::{ServerConfig, Shared, router},
+    };
+    use tokio::sync::{mpsc, watch};
+    use tower::ServiceExt;
+    const HOST: &str = "127.0.0.1:8751";
+    let hub = Hub::new();
+    hub.apply_events(
+        Some((
+            hub::connected(
+                Some(instance.into()),
+                shellboy::protocol::PROTOCOL_VERSION,
+                None,
+            ),
+            OwnerEvent::Connected,
+        )),
+        [],
+        None,
+        vec![],
+        EventUpdate::default(),
+    );
+    let mut state = Shared::new(
+        Arc::new(IpcOwner::new(data.to_owned())),
+        hub,
+        Auth::new("ab".repeat(32)),
+        ServerConfig {
+            listen: HOST.parse().unwrap(),
+            extra_hosts: Vec::new(),
+            debug: false,
+            data_dir: data.to_owned(),
+            config_dir: data.with_file_name("studio-config"),
+        },
+    );
+    let (_lifecycle, lifecycle) = watch::channel(State::starting());
+    let (_diagnostic, diagnostic) = watch::channel(None);
+    let (_warning, setup_warning) = watch::channel(None);
+    let (requests, _requests) = mpsc::channel(1);
+    Arc::get_mut(&mut state).unwrap().launcher = Some(Control {
+        state: lifecycle,
+        diagnostic,
+        setup_warning,
+        requests,
+        rescue: None,
+        exit_requested: tokio_util::sync::CancellationToken::new(),
+        marker: "real-owner-preview".into(),
+        startup_attempt: None,
+        studio_log: None,
+        core_log: None,
+    });
+    let cancel = state.cancel.clone();
+    let token = state.auth.token().to_owned();
+    let app = router(state);
+    let login = app
+        .clone()
+        .oneshot(
+            Request::post("/auth")
+                .header(header::HOST, HOST)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"token": token}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login.status(), StatusCode::NO_CONTENT);
+    let cookie = login.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let response = app
+        .oneshot(
+            Request::get(format!(
+                "/composer-image-preview/{instance}/{thread}/{attachment}"
+            ))
+            .header(header::HOST, HOST)
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "saved image preview");
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap()
+        .to_vec();
+    cancel.cancel();
+    bytes
 }
 
 #[tokio::test]

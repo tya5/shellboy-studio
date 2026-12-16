@@ -52,19 +52,24 @@ const PREVIEW_FORMATS: &[PreviewFormat] = &[
     },
 ];
 
-fn image_format(path: &Path, id: &str) -> Option<&'static PreviewFormat> {
+/// A Core managed image leaf is `<managed_file id>.<extension>`. Returns that managed
+/// file ID and the format. The managed file ID is Core's storage name; it is not the
+/// attachment ID that Core assigns when a message saves the image.
+fn managed_image(path: &Path) -> Option<(&str, &'static PreviewFormat)> {
     let (stem, suffix) = path.file_name()?.to_str()?.rsplit_once('.')?;
-    if stem != id || !uuid(id) {
+    if !uuid(stem) {
         return None;
     }
-    PREVIEW_FORMATS
+    let format = PREVIEW_FORMATS
         .iter()
-        .find(|format| format.suffix == suffix)
+        .find(|format| format.suffix == suffix)?;
+    Some((stem, format))
 }
 
 fn managed_name(path: &Path, id: &str, kind: &str) -> bool {
     match kind {
-        "image" => image_format(path, id).is_some(),
+        // A draft attachment is the managed file Core's upload returned, so its ID names the file.
+        "image" => managed_image(path).is_some_and(|(managed, _)| managed == id),
         // Core's attachment upload owns filename validation; the bridge binds the managed ID.
         "file" if uuid(id) => path
             .file_name()
@@ -182,9 +187,11 @@ pub(crate) async fn preview<O: Owner>(
                 },
             );
         }
+        // Core's exact row binds this attachment to its managed path. A saved attachment has
+        // its own ID, so the leaf names the managed file, never the attachment.
         let path = preview_path(reply.result.as_ref(), &thread, &attachment)?;
         let root = &state.config.data_dir;
-        let format = image_format(path, &attachment).ok_or(StatusCode::BAD_GATEWAY)?;
+        let (_, format) = managed_image(path).ok_or(StatusCode::BAD_GATEWAY)?;
         if !safe_path(root, path) {
             return Err(StatusCode::BAD_GATEWAY);
         }
@@ -313,6 +320,8 @@ mod tests {
     const INSTANCE: &str = "selected-core";
     const THREAD: &str = "selected-thread";
     const ATTACHMENT: &str = "8dffbb55-2235-4dc5-a218-a74662208f35";
+    // Core stores a saved image under its managed_file ID, which differs from the attachment ID.
+    const MANAGED: &str = "3f0c2a8e-5b7d-4e61-9a2f-0d4c6b8e1a57";
     const HOST: &str = "127.0.0.1:8751";
 
     struct PreviewOwner(Mutex<Result<Value, ApiError>>);
@@ -368,6 +377,9 @@ mod tests {
         let file = format!("{ATTACHMENT}--notes.txt");
         assert!(managed_name(Path::new(&file), ATTACHMENT, "file"));
         assert!(!managed_name(Path::new(&file), ATTACHMENT, "image"));
+        let image = format!("{ATTACHMENT}.png");
+        assert!(managed_name(Path::new(&image), ATTACHMENT, "image"));
+        assert!(!managed_name(Path::new(&image), MANAGED, "image"));
         assert!(!managed_name(
             Path::new(&file),
             "00000000-0000-4000-8000-000000000000",
@@ -383,10 +395,11 @@ mod tests {
             .join(format!("studio-preview-{}", Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let _directory = TestDirectory(root.clone());
+        let root_dir = root.clone();
         let path = root
             .join("managed")
             .join("clipboard")
-            .join(format!("{ATTACHMENT}.png"));
+            .join(format!("{MANAGED}.png"));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==").unwrap();
         fs::write(&path, &png).unwrap();
@@ -492,15 +505,20 @@ mod tests {
                 bytes
             );
         }
-        let other = path.with_file_name("00000000-0000-4000-8000-000000000000.png");
-        fs::write(&other, &png).unwrap();
-        let mut item = ready.clone();
-        item["items"][0]["path"] = json!(other);
-        *owner.0.lock().unwrap() = Ok(item);
-        assert_eq!(
-            preview(true).await.unwrap().status(),
-            StatusCode::BAD_GATEWAY
-        );
+        // Core's row, not the leaf, binds the attachment: the bridge still refuses anything that
+        // is not a managed image in the managed clipboard directory.
+        let unnamed = path.with_file_name("notes.png");
+        let outside = root_dir.join(format!("{MANAGED}.png"));
+        for refused in [&unnamed, &outside] {
+            fs::write(refused, &png).unwrap();
+            let mut item = ready.clone();
+            item["items"][0]["path"] = json!(refused);
+            *owner.0.lock().unwrap() = Ok(item);
+            assert_eq!(
+                preview(true).await.unwrap().status(),
+                StatusCode::BAD_GATEWAY
+            );
+        }
         let wrong_signature = path.with_extension("jpg");
         fs::write(&wrong_signature, &png).unwrap();
         let mut item = ready.clone();
