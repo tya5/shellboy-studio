@@ -39,7 +39,7 @@
 
 .message-file-actions{display:inline-flex;align-items:center;gap:var(--space-4);max-inline-size:100%;vertical-align:middle}
 .message-file-actions>.message-file-link{min-inline-size:0;overflow-wrap:anywhere}
-.message-file-toast>.tooltip-anchor,.message-file-actions>.tooltip-anchor{flex:none}
+.message-file-toast>span,.message-file-actions>span{flex:none}
 @media (hover:hover) and (pointer:fine){
   .message-file-folder{opacity:0;pointer-events:none}
   .message-file-actions:is(:hover,:focus-within) .message-file-folder{opacity:1;pointer-events:auto}
