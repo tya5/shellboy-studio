@@ -62,10 +62,51 @@ pub struct Pending {
         BTreeMap<(String, String), shellboy_protocol::event_reply::EventShellPlacementChange>,
 }
 
+struct ChangedBudget {
+    remaining: usize,
+    has_history: bool,
+}
+
+impl ChangedBudget {
+    fn from_base(frame: &ServerFrame) -> Self {
+        let size = serde_json::to_vec(frame).map_or(MAX_SERVER_FRAME_BYTES, |base| base.len());
+        Self {
+            remaining: MAX_SERVER_FRAME_BYTES.saturating_sub(size),
+            has_history: false,
+        }
+    }
+
+    fn charge(&mut self, size: usize) -> bool {
+        let Some(remaining) = self.remaining.checked_sub(size) else {
+            return false;
+        };
+        self.remaining = remaining;
+        true
+    }
+
+    fn history(&mut self, size: usize) -> bool {
+        let overhead = if self.has_history {
+            1
+        } else {
+            r#","history":[]"#.len()
+        };
+        if !self.charge(overhead + size) {
+            return false;
+        }
+        self.has_history = true;
+        true
+    }
+
+    fn hold(&mut self, size: usize) -> bool {
+        self.charge(r#","pending_hold":"#.len() + size)
+    }
+}
+
 impl Pending {
     fn changed_frame(
         &self,
         history: Vec<Arc<serde_json::value::RawValue>>,
+        hold: Option<Arc<serde_json::value::RawValue>>,
         loss: Vec<String>,
     ) -> ServerFrame {
         ServerFrame::Changed {
@@ -77,16 +118,9 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
-            pending_hold: self
-                .pending_hold
-                .as_ref()
-                .map(|(_, body)| body.json.clone()),
+            pending_hold: hold,
             pending_hold_lost: loss,
         }
-    }
-
-    fn changed_bytes(frame: &ServerFrame) -> usize {
-        serde_json::to_vec(frame).map_or(MAX_SERVER_FRAME_BYTES, |base| base.len())
     }
 
     pub(crate) fn changed_frames(&self) -> impl Iterator<Item = ServerFrame> {
@@ -99,23 +133,26 @@ impl Pending {
             || self.retention_changed;
         let mut rows: Vec<_> = self.history.values().collect();
         rows.sort_unstable_by_key(|row| row.seq);
-        let history_bytes = rows.iter().map(|row| row.json.get().len()).sum::<usize>()
-            + if rows.is_empty() {
-                0
-            } else {
-                r#","history":[]"#.len() + rows.len() - 1
-            };
+        let hold = self
+            .pending_hold
+            .as_ref()
+            .map(|(_, body)| body.json.clone());
         let loss = self.pending_hold_lost.iter().cloned().collect::<Vec<_>>();
-        // Loss keys share the Changed budget when they fit. Otherwise the same
-        // socket drain emits one separate frame, bounded by the watch set.
-        let split = has_body
-            && !loss.is_empty()
-            && Self::changed_bytes(&self.changed_frame(Vec::new(), loss.clone())) + history_bytes
-                > MAX_SERVER_FRAME_BYTES;
-        let overflow = split.then(|| Pending::default().changed_frame(Vec::new(), loss.clone()));
+        // Loss keys share the budget only if every already-admitted body still fits.
+        let split = has_body && !loss.is_empty() && {
+            let mut budget =
+                ChangedBudget::from_base(&self.changed_frame(Vec::new(), None, loss.clone()));
+            !rows.iter().all(|row| budget.history(row.json.get().len()))
+                || hold
+                    .as_ref()
+                    .is_some_and(|hold| !budget.hold(hold.get().len()))
+        };
+        let overflow =
+            split.then(|| Pending::default().changed_frame(Vec::new(), None, loss.clone()));
         let main = (has_body || !loss.is_empty()).then(|| {
             self.changed_frame(
                 rows.into_iter().map(|row| row.json.clone()).collect(),
+                hold,
                 if split { Vec::new() } else { loss },
             )
         });
@@ -127,8 +164,8 @@ impl Pending {
             return;
         }
         let hold = self.pending_hold.take();
-        let base = Self::changed_bytes(&self.changed_frame(Vec::new(), Vec::new()));
-        let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base);
+        let mut budget =
+            ChangedBudget::from_base(&self.changed_frame(Vec::new(), None, Vec::new()));
         let mut rows: Vec<_> = self
             .history
             .iter()
@@ -137,18 +174,13 @@ impl Pending {
         rows.sort_unstable_by_key(|&(seq, _, _)| seq);
         // History keeps its original admission order and budget; hold delivery
         // may only use what is left, never cause a second History fit.
-        let mut first = true;
         for (_, id, size) in rows {
-            let bytes = size + if first { r#","history":[]"#.len() } else { 1 };
-            if bytes <= remaining {
-                remaining -= bytes;
-                first = false;
-            } else {
+            if !budget.history(size) {
                 self.history.remove(&id);
             }
         }
         if let Some((id, body)) = hold {
-            if r#","pending_hold":"#.len() + body.json.get().len() <= remaining {
+            if budget.hold(body.json.get().len()) {
                 self.pending_hold = Some((id, body));
             } else {
                 self.pending_hold_lost.insert(id);
