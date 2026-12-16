@@ -1,6 +1,6 @@
 [package]
 name = "shellboy-studio"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -42,9 +42,9 @@ next-tags = ["next-shellboy"]
 next-cwds = ["next-tags"]
 
 [dependencies]
-# Core main with #697 (IPC 123).
-shellboy = { git = "https://github.com/tya5/shellboy", rev = "6baa5028f87ec0ba48e5f452316c24e813c0c057" }
-shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "6baa5028f87ec0ba48e5f452316c24e813c0c057" }
+# Core v0.28.0 tag (IPC 123).
+shellboy = { git = "https://github.com/tya5/shellboy", rev = "e60211c1663c58b6b98d38aeb84f7724bada9e40" }
+shellboy-protocol = { git = "https://github.com/tya5/shellboy", rev = "e60211c1663c58b6b98d38aeb84f7724bada9e40" }
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal", "process", "fs", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt", "io"] }
