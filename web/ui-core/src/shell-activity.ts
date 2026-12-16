@@ -237,11 +237,24 @@ export class ShellActivity {
       accepted = cut.items;
       this.shellFacts.value = acceptShellList(this.shellFacts.peek(), { handle, epoch }, exactAtStart, cut.items, this.placementDemand.peek());
     });
+    let missing = new Set<string>();
+    const qualifyPlacement = effect(() => {
+      const cut = reads.shells.state.value;
+      const running = this.ports.running();
+      const facts = this.placementCut.value;
+      if (this.connection.value !== "connected" || handle.liveEpochSignal.value !== epoch || this.handle.value !== handle
+        || (!cut.loaded && !cut.error) || cut.loading) return;
+      // The bounded list may omit an accepted execution from an earlier Run.
+      const next = new Set(running.filter(row => typeof facts?.get(row.id)?.foreground !== "boolean").map(row => row.id));
+      const newlyMissing = [...next].filter(id => !missing.has(id));
+      missing = next;
+      if (newlyMissing.length) untracked(() => this.dirtyShellPlacements(handle, newlyMissing));
+    });
     const publish = effect(() => {
       const placement = this.placementCut.value;
       if (this.handle.peek() === handle) reads.publishPlacement(placement ?? new Map());
     });
-    this.shellRead = { scope, close: () => { publish(); stop(); lease(); } };
+    this.shellRead = { scope, close: () => { publish(); qualifyPlacement(); stop(); lease(); } };
   }
 
   private clearPlacementReads(): void {
@@ -265,7 +278,7 @@ export class ShellActivity {
   }
 
   private readonly placementDemand = computed(() => new Set([
-    ...this.ports.running().filter(row => row.state === "running").map(row => row.id),
+    ...this.ports.running().map(row => row.id),
     ...[...this.ports.holds()].filter(id => id !== null),
   ]));
 
