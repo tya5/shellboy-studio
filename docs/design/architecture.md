@@ -263,7 +263,8 @@ Bridge → browser:
 re-reads on the replacement socket where the read is still wanted; or a typed refusal
 under its own `id`. The bridge answers a `call` frame it cannot decode with a `result`
 error (`invalid_call`) when the frame names a numeric `id`, and a call task that ends
-without publishing (panic or early exit) with `call_lost`. The browser settles a
+without publishing (panic or early exit) with `call_lost`; the Link settles `call_lost`
+for a sent mutation as unconfirmed, like a close, and for a read as a failure with Retry. The browser settles a
 `result` it cannot read as `invalid_response` for the call its `id` names. No timer
 or retry stands in for settlement; a Core reply that never arrives on a healthy socket
 is Core's to settle.

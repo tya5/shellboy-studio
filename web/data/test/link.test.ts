@@ -111,6 +111,19 @@ describe("Link", () => {
     expect(await write.promise).toMatchObject({ ok: false, error: { kind: "unconfirmed" } });
   });
 
+  it("settles a lost bridge call as unconfirmed for a sent mutation and as a failure for a read", async () => {
+    const { t, link } = setup();
+    const read = link.call("thread.list", {});
+    const write = link.call("message.send", { text: "draft" }, { mutation: true });
+    const lost = { code: "call_lost", message: "the call ended without a result" };
+    const writeCall = t.calls("message.send")[0]!;
+    t.announce(writeCall.id, "core-announced");
+    t.push({ t: "result", id: writeCall.id, error: lost });
+    t.push({ t: "result", id: t.calls("thread.list")[0]!.id, error: lost });
+    expect(await write.promise).toEqual({ ok: false, error: { kind: "unconfirmed", message: lost.message, operationId: "core-announced" } });
+    expect(await read.promise).toEqual({ ok: false, error: { kind: "bridge", code: "call_lost", message: lost.message } });
+  });
+
   it("cancel: queued call is dropped silently, sent call gets a cancel frame and its reply is discarded", async () => {
     const { t, link } = setup();
     const sent = link.call("thread.get", { a: 1 });
