@@ -22,7 +22,8 @@ export interface ConversationToolSummary {
   executionIds: readonly string[];
 }
 export interface WindowedWorkGroup {
-  readonly mountHeading: (heading: HTMLElement | null, members: () => HTMLElement | null) => void;
+  readonly headingRef: RefCallback<HTMLElement>;
+  readonly membersRef: RefCallback<HTMLDivElement>;
 }
 interface Props<Group extends WorkGroup> {
   savedById?: ReadonlyMap<string, import("../../../data/src/protocol").HistoryItem>;
@@ -223,13 +224,22 @@ export function ConversationItems<Group extends WorkGroup>({ items, toolSummarie
             groupRow(member);
           }
           let frame: HTMLDivElement | null = null;
+          let heading: HTMLElement | null = null;
+          let members: HTMLDivElement | null = null;
+          const register = () => {
+            const outer = frame, list = members;
+            mount?.(slot.key, heading, {
+              boundaries: outer && list ? [outer, list] : [],
+              // The heading owns the Work frame, but not the members or their spacers.
+              height: () => outer?.isConnected && list?.isConnected
+                ? outer.getBoundingClientRect().height - list.getBoundingClientRect().height : undefined,
+            });
+          };
           const windowed = mount ? {
-            mountHeading(heading: HTMLElement | null, members: () => HTMLElement | null) {
-              // The heading owns the Work frame, but not the member slice or its spacers.
-              mount(slot.key, heading, () => frame ? frame.getBoundingClientRect().height - (members()?.getBoundingClientRect().height ?? 0) : heading?.getBoundingClientRect().height ?? 0);
-            },
+            headingRef: (node: HTMLElement | null) => { heading = node; register(); },
+            membersRef: (node: HTMLDivElement | null) => { members = node; register(); },
           } : undefined;
-          slice.push(<div key={`work:${group.key}`} class="conversation-row steps" ref={node => { frame = node; }}>
+          slice.push(<div key={`work:${group.key}`} class="conversation-row steps" ref={windowed ? node => { frame = node; register(); } : undefined}>
             {normalizedRenderWorkGroup(group, children, windowed)}
           </div>);
           continue;

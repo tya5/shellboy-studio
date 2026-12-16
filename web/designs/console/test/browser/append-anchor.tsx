@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import { useLayoutEffect } from 'preact/hooks';
 import type { WindowAcceptedSnapshot } from '../../../../ui-core/src/window';
 import type { HistoryItem } from '../../../../data/src/protocol';
 import { respondAsOwner } from '../../../../data/test/harness';
@@ -44,9 +45,21 @@ function viewportCommitted(snapshot: WindowAcceptedSnapshot) {
     receipt.committed();
   }
 }
-render(<main class="convo" style="height:100dvh"><WindowedScroll model={f.model} win={win}
-  onVisibleNodes={viewportCommitted}
-  renderAcceptedView={snapshot => <SavedWindowContent model={f.model} snapshot={snapshot} />} /></main>, document.body);
+function HistoryFixture({ snapshot }: { snapshot: WindowAcceptedSnapshot }) {
+  useLayoutEffect(() => {
+    if (mode === 'keyed' && snapshot.revision === 2) {
+      document.querySelector('.convo')!.setAttribute('data-fixture-gap', '');
+    }
+  }, [snapshot]);
+  return <SavedWindowContent model={f.model} snapshot={snapshot} />;
+}
+// Remove canonical eligibility only for the keyed case. Insert the test-only
+// gap after the cut has captured its anchor, before the enclosing viewport writes.
+render(<main class="convo" style="height:100dvh" data-anchor-local={mode === 'keyed' ? '' : undefined}>
+  <style>{`.convo[data-fixture-gap] [data-viewport-key][data-node="row-50"] { transform: translateY(16px); }`}</style>
+  <WindowedScroll model={f.model} win={win} onViewportCommitted={viewportCommitted}
+    renderAcceptedView={snapshot => <HistoryFixture snapshot={snapshot} />} />
+</main>, document.body);
 Object.assign(window, { appendAnchorFixture: async (index: number) => {
   if (!index && mode !== 'tail') nodes[groupOrdinal] = tool('group', 29);
   const id = `append-${index}`;
