@@ -32,30 +32,34 @@ const scopeMatches = (issued: ShellScope, handle: object | undefined, epoch: num
 const scopedRows = (facts: ShellFacts, stamp: ShellScope) =>
   facts.stamp && scopeMatches(facts.stamp, stamp.handle, stamp.epoch) ? facts.rows : new Map<string, ShellFact>();
 
-function keepShellFacts(facts: ShellFacts, rows: Map<string, ShellFact>, stamp: ShellScope, demand: ReadonlySet<string>): ShellFacts {
-  for (const id of rows.keys()) {
-    if (rows.size <= SHELL_LIST_LIMIT) break;
-    if (!demand.has(id)) rows.delete(id);
+export function retainShellPlacement(facts: ShellFacts, stamp: ShellScope, demand: ReadonlySet<string>): ShellFacts {
+  if (!facts.stamp || !scopeMatches(facts.stamp, stamp.handle, stamp.epoch)) return facts;
+  let rows: Map<string, ShellFact> | undefined;
+  for (const [id, fact] of facts.rows) {
+    if (!fact.exact || demand.has(id)) continue;
+    rows ??= new Map(facts.rows);
+    if (fact.listed) rows.set(id, { listed: fact.listed });
+    else rows.delete(id);
   }
-  while (rows.size > SHELL_LIST_LIMIT) rows.delete(rows.keys().next().value!);
-  return { ...facts, rows, stamp };
+  return rows ? { ...facts, rows } : facts;
 }
 
 export function acceptShellList(facts: ShellFacts, stamp: ShellScope, exactAtStart: number, items: readonly ShellEntry[], demand: ReadonlySet<string>): ShellFacts {
-  const rows = new Map<string, ShellFact>(items.map(listed => [listed.execution_id, { listed }]));
+  const rows = new Map<string, ShellFact>(items.slice(0, SHELL_LIST_LIMIT).map(listed => [listed.execution_id, { listed }]));
   for (const [id, { exact }] of scopedRows(facts, stamp)) {
     const row = rows.get(id);
     // A list owns membership, but omission cannot negate a demanded exact placement.
-    if (exact && (row ? exact.accepted > exactAtStart : demand.has(id))) rows.set(id, { listed: row?.listed, exact });
+    if (exact && demand.has(id) && (!row || exact.accepted > exactAtStart || typeof row.listed?.foreground !== "boolean")) rows.set(id, { listed: row?.listed, exact });
   }
-  return keepShellFacts(facts, rows, stamp, demand);
+  return { ...facts, rows, stamp };
 }
 
 export function acceptShellPlacement(facts: ShellFacts, stamp: ShellScope, id: string, fields: ShellPlacement, demand: ReadonlySet<string>): ShellFacts {
+  if (!demand.has(id)) return facts;
   const rows = new Map(scopedRows(facts, stamp));
   const accepted = facts.exactRevision + 1;
   rows.set(id, { listed: rows.get(id)?.listed, exact: { accepted, fields } });
-  return keepShellFacts({ ...facts, exactRevision: accepted }, rows, stamp, demand);
+  return { rows, stamp, exactRevision: accepted };
 }
 
 type OutputScope = { handle: Pick<ThreadHandle, "context"> | undefined; epoch: number | undefined };
@@ -123,7 +127,7 @@ export class ShellActivity {
   private readonly watchedOutputs = new Map<string, { count: number; demand: OutputDemand; unpin: () => void }>();
   private readonly retainedOutputs: RetainedMap<string, { completeAt?: string }>;
   private shellRead?: { scope: ShellReadScope; close(): void };
-  private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; reading: boolean };
+  private placementReads?: { handle: ThreadHandle; epoch: number; cancel: Cancel; dirty: Set<string>; attempted: Set<string>; reading: boolean };
   /** A step's output read, cancelled when its row closes. */
   private outputReads = new Map<string, OutputRead>();
   private get data() { return this.ports.data; }
@@ -184,7 +188,7 @@ export class ShellActivity {
   });
 
   retireScope(): void {
-    this.shellFacts.value = { ...this.shellFacts.peek(), stamp: undefined };
+    this.resetFacts();
     const listing = this.shellRead;
     this.shellRead = undefined;
     listing?.close();
@@ -237,18 +241,23 @@ export class ShellActivity {
       accepted = cut.items;
       this.shellFacts.value = acceptShellList(this.shellFacts.peek(), { handle, epoch }, exactAtStart, cut.items, this.placementDemand.peek());
     });
-    let missing = new Set<string>();
     const qualifyPlacement = effect(() => {
+      const demand = this.placementDemand.value;
       const cut = reads.shells.state.value;
-      const running = this.ports.running();
       const facts = this.placementCut.value;
-      if (this.connection.value !== "connected" || handle.liveEpochSignal.value !== epoch || this.handle.value !== handle
-        || (!cut.loaded && !cut.error) || cut.loading) return;
-      // The bounded list may omit an accepted execution from an earlier Run.
-      const next = new Set(running.filter(row => typeof facts?.get(row.id)?.foreground !== "boolean").map(row => row.id));
-      const newlyMissing = [...next].filter(id => !missing.has(id));
-      missing = next;
-      if (newlyMissing.length) untracked(() => this.dirtyShellPlacements(handle, newlyMissing));
+      if (handle.liveEpochSignal.value !== epoch || this.handle.value !== handle) return;
+      const connected = this.connection.value === "connected";
+      untracked(() => {
+        const current = this.shellFacts.peek();
+        const retained = retainShellPlacement(current, scope, demand);
+        if (retained !== current) this.shellFacts.value = retained;
+        const attempted = this.placementReads?.attempted;
+        if (attempted) for (const id of attempted) if (!demand.has(id)) attempted.delete(id);
+        if (!connected || (!cut.loaded && !cut.error) || cut.loading) return;
+        // Exact facts are scoped to demand, not charged to the bounded base page.
+        const missing = [...demand].filter(id => !attempted?.has(id) && typeof facts?.get(id)?.foreground !== "boolean");
+        if (missing.length) this.dirtyShellPlacements(handle, missing);
+      });
     });
     const publish = effect(() => {
       const placement = this.placementCut.value;
@@ -268,12 +277,12 @@ export class ShellActivity {
     let reads = this.placementReads;
     if (reads?.handle !== handle || reads.epoch !== epoch) {
       this.clearPlacementReads();
-      this.placementReads = reads = { handle, epoch, cancel: new Cancel(), dirty: new Set(), reading: false };
+      this.placementReads = reads = { handle, epoch, cancel: new Cancel(), dirty: new Set(), attempted: new Set(), reading: false };
     }
     // Keep dirty work scoped to live Work and current delivery holds, not historical executions.
     const demand = this.placementDemand.peek();
     for (const pending of reads.dirty) if (!demand.has(pending)) reads.dirty.delete(pending);
-    for (const id of ids) if (demand.has(id)) reads.dirty.add(id);
+    for (const id of ids) if (demand.has(id)) { reads.attempted.add(id); reads.dirty.add(id); }
     if (reads.dirty.size && !reads.reading) void this.refreshShellPlacements(reads);
   }
 

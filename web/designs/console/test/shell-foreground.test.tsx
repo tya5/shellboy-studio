@@ -11,7 +11,7 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { details, flush, respondAsOwner, settle } from "../../../data/test/harness";
+import { type FakeOwnerDb, details, flush, respondAsOwner, settle } from "../../../data/test/harness";
 import type { Lang } from "../../../ui-core/src/i18n";
 import { useConversationPanel } from "../screens/ConversationSurfaceView";
 import { Conversation } from "../screens/Conversation";
@@ -28,7 +28,7 @@ const runModel = "Verification model";
 const started = "2026-11-07T10:20:00Z";
 const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", turn_id: "turn-1", started_at: started });
 
-async function open(lang: Lang = "en", phone = false, modelStep = false) {
+async function open(lang: Lang = "en", phone = false, modelStep = false, configure?: (db: FakeOwnerDb) => void) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1", model: modelStep ? runModel : null });
     if (modelStep) db.threads.lead = { ...db.threads.lead!, activity: "awaiting_model" };
@@ -39,6 +39,7 @@ async function open(lang: Lang = "en", phone = false, modelStep = false) {
       { execution_id: "exec-bg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "python -m http.server", foreground: false },
       { execution_id: "exec-unknown", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "sleep 30" },
     ];
+    configure?.(db);
   } });
   host = document.createElement("div");
   document.body.append(host);
@@ -132,14 +133,14 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     const current = await first;
     const second = nextPlacement();
     const reply = (id: number, foreground: boolean) => f.t.ok(id, { thread_id: "lead", execution_id: "exec-fg", state: "running", foreground });
-    await act(async () => { reply(current.id, true); await settle(f.t, f.db); });
-    expect(placementLabel("exec-fg")).toBe("Foreground");
+    await act(() => reply(current.id, true));
     const fresh = await second;
-    await act(async () => { reply(fresh.id, false); await settle(f.t, f.db); });
+    expect(placementLabel("exec-fg")).toBe("Foreground");
+    const background = domPublication(host!, () => placementLabel("exec-fg") === "Background");
+    try { await act(() => reply(fresh.id, false)); await background.promise; } finally { background.dispose(); }
     expect(placementLabel("exec-fg")).toBe("Background");
     expect(stale.ok).toBe(true);
-    await act(async () => { if (stale.ok) f.t.ok(heldList!.id, stale.result); await settle(f.t, f.db); });
-    expect(placementLabel("exec-fg")).toBe("Background");
+    await act(() => { if (stale.ok) f.t.ok(heldList!.id, stale.result); });
     await act(async () => { f.model.openInPanel({ kind: "step", id: "exec-fg" }); await settle(f.t, f.db); });
     const actions = host!.querySelector<HTMLButtonElement>('[data-panel-detail] button[aria-label="Shell actions"]')!;
     await act(async () => { actions.click(); await flush(); });
@@ -243,6 +244,33 @@ it("uses the Japanese words 前面 and 裏", async () => {
   try {
     expect(placementLabel("exec-fg")).toBe("前面");
     expect(placementLabel("exec-bg")).toBe("裏");
+  } finally { f.model.dispose(); f.data.stop(); }
+});
+
+it("keeps visible Work placement when a distinct hold qualifies beside a full page", async () => {
+  const active = Array.from({ length: 200 }, (_, i) => `active-${i}`);
+  const held = "hold-only";
+  const f = await open("en", false, false, db => {
+    db.work.lead = active.map(work);
+    db.shells.lead = active.map(execution_id => ({ execution_id, state: "running", foreground: false }));
+  });
+  try {
+    expect(placementLabel(active[0]!)).toBe("Background");
+    respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort", "shell.get"].includes(call.command));
+    const own = "hold-witness";
+    const dispatch = f.t.request("message.send", call => (call.args as { text: string }).text === own);
+    const pending = f.t.request("history.pending_cohort", call => (call.args as { thread_id: string }).thread_id === "lead");
+    const exact = f.t.request("shell.get", call => (call.args as { execution_id: string }).execution_id === held);
+    let sending!: Promise<boolean>;
+    await act(() => { sending = f.model.send(own); });
+    const send = await dispatch;
+    await act(async () => { f.t.ok(send.id, { message_id: own, thread_id: "lead", delivery_status: "accepted" }); expect(await sending).toBe(true); });
+    const read = await pending;
+    await act(() => f.t.ok(read.id, { read_sequence: 1, pending: { items: [{ message_id: own, held_by: { kind: "foreground_shell", execution_id: held } }], total: 1, total_exact: true } }));
+    const placement = await exact;
+    await act(async () => f.t.ok(placement.id, { thread_id: "lead", execution_id: held, state: "running", foreground: true }));
+    // The held execution is outside Work; resolving it must not evict the first listed row.
+    expect(placementLabel(active[0]!)).toBe("Background");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
