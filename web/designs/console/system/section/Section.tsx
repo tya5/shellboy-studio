@@ -68,7 +68,6 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
   const storage = row.storageTotal;
   const holder = row.pendingInput?.holder;
-  const compact = row.pendingInput || (mark.kind === "thread-status" && mark.state === "running" && row.target.kind === "none");
   const line = row.line2;
   const left = line?.left;
   const right = line?.right;
@@ -86,8 +85,8 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : compact && !value ? "compact" : undefined, trailingValue: topValue ? value : undefined,
-    holder: holder && <>{t("panel.heldBy")}: {holder.label ?? t(holder.kind === "run" ? "panel.holderRun" : "output.shellSummary")}</>,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : row.pendingInput ? "pending-input" : undefined, trailingValue: topValue ? value : undefined,
+    holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? holder.label ?? t("core.run") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
@@ -280,7 +279,7 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
-    <div data-section-body="">
+    <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
