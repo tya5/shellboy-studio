@@ -112,15 +112,27 @@ it("gives the open More menu the first Escape without clearing file feedback", a
 });
 
 it("admits another reveal while the previous one is pending and shows only the latest failure", async () => {
-  const resolve = new Map<string, (result: Awaited<ReturnType<FileLinkPort["perform"]>>) => void>();
-  const f = mountLinks(async (_owner, path) => new Promise(done => { resolve.set(path, done); }));
+  type Result = Awaited<ReturnType<FileLinkPort["perform"]>>;
+  const pending = new Map<string, { reply: Promise<Result>; finish: (result: Result) => void }>();
+  const f = mountLinks((_owner, path) => {
+    let finish!: (result: Result) => void;
+    const reply = new Promise<Result>(resolve => { finish = resolve; });
+    pending.set(path, { reply, finish });
+    return reply;
+  });
+  const refuse = (path: string) => act(async () => {
+    const request = pending.get(path);
+    expect(request).toBeDefined();
+    request!.finish({ kind: "refused", reason: "reveal_failed" });
+    await request!.reply;
+  });
   try {
     const folders = [...f.host.querySelectorAll<HTMLButtonElement>('button[aria-label]')].filter(button => button.getAttribute("aria-label") === f.t("fileLink.showInFolder"));
     await f.click(folders[0]);
     await f.click(folders[1]);
-    await act(async () => { resolve.get("/saved/other.md")!({ kind: "refused", reason: "reveal_failed" }); });
+    await refuse("/saved/other.md");
     expect(f.status()).toContain("/saved/other.md");
-    await act(async () => { resolve.get("/saved/plan.md")!({ kind: "refused", reason: "reveal_failed" }); });
+    await refuse("/saved/plan.md");
     expect(f.status()).toContain("/saved/other.md");
   } finally { f.dispose(); }
 });
