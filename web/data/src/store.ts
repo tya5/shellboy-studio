@@ -1225,16 +1225,23 @@ export class ShellboyData {
         if (!this.authorizeEachRead) this.namedReader?.receive(f.offer);
         break;
       }
+      case "pending_hold": {
+        const observer = this.pendingHoldObserver;
+        if (observer) {
+          const hold = pendingHoldEnvelope(f, observer.threadId);
+          if (hold) observer.publish(hold.cut);
+        }
+        break;
+      }
+      case "pending_hold_lost": {
+        const observer = this.pendingHoldObserver;
+        if (observer && Array.isArray(f.thread_ids) && f.thread_ids.includes(observer.threadId)) observer.publish(undefined);
+        break;
+      }
       case "changed": {
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
         const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
-        const observer = this.pendingHoldObserver;
-        if (observer) {
-          const hold = pendingHoldEnvelope(f.pending_hold, observer.threadId);
-          if (hold) observer.publish(hold.cut);
-          else if (Array.isArray(f.pending_hold_lost) && f.pending_hold_lost.includes(observer.threadId)) observer.publish(undefined);
-        }
         const imageOffered = f.summaries !== undefined;
         const owner = this.session.peek().owner;
         const instance = owner.state === "connected" ? owner.info.instance_id : undefined;

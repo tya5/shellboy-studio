@@ -145,7 +145,9 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; pending_hold?: unknown; pending_hold_lost?: unknown }
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
+  | { t: "pending_hold"; thread_id: string; update: unknown }
+  | { t: "pending_hold_lost"; thread_ids: string[] }
   | { t: "execution_selection"; selection: number; owned: boolean }
   | { t: "execution"; selection: number; execution: ThreadExecution | null }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
@@ -240,6 +242,12 @@ export function parseServerFrame(text: string): ParsedFrame {
     case "named_requests":
       if (!isObject(v.offer) || typeof v.offer.reset !== "boolean") return bad("bad named request offer");
       return { ok: true, frame: { t: "named_requests", offer: v.offer } };
+    case "pending_hold":
+      if (typeof v.thread_id !== "string" || !v.thread_id || !isObject(v.update)) return bad("bad fields");
+      return { ok: true, frame: { t: "pending_hold", thread_id: v.thread_id, update: v.update } };
+    case "pending_hold_lost":
+      if (!isStrings(v.thread_ids)) return bad("bad fields");
+      return { ok: true, frame: { t: "pending_hold_lost", thread_ids: v.thread_ids } };
     case "changed":
       if (!isStrings(v.thread_ids) || typeof v.list !== "boolean" || typeof v.config_changed !== "boolean") return bad("bad fields");
       return { ok: true, frame: v as unknown as ServerFrame };
