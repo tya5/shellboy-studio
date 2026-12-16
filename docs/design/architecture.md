@@ -700,7 +700,7 @@ For the existing macOS/Windows desktop path, each Studio launch or manual Start 
 
 ### Branch comparison reads
 
-Conversation asks for marks for the accepted History cut through `thread.branches` with explicit page-sized node sets. It keeps no family or off-page mark cache and cancels outdated reads. Only the Branches route reads the whole family.
+Conversation asks for marks for the accepted History cut through `thread.branches` with one inclusive viewport ordinal range qualified by the selection revision. It keeps no family or off-page mark cache and cancels outdated reads. Only the Branches route reads the whole family.
 
 When `history.window` is advertised, visible branch rows may request two bounded windows (split and tip), sequentially; the row owns cancellation on exit. Old owners retain the existing branch view. Missing excerpts are not guessed.
 
