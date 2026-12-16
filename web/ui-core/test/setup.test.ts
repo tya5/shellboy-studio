@@ -160,6 +160,43 @@ describe("the flow", () => {
     expect(s.saveState.value).toMatchObject({ kind: "saved", usesStoredKey: true });
   });
 
+  it("does not send a Settings Add key after its file write settles across a same-instance owner epoch swap", async () => {
+    const m = await open({}, "conversation");
+    const { model, t, db, data } = m;
+    const s = model.setup;
+    const owner = (epoch: string) => ({ t: "owner" as const, event: "restarted" as const, owner: {
+      state: "connected" as const, info: { protocol_version: 103, instance_id: "i1", operation_epoch: epoch, capabilities: ["config.edit", "connection.setup"] },
+    } });
+    try {
+      t.push(owner("a"));
+      model.navigate({ view: "settings", section: "connections" });
+      await settle(t, db);
+      expect(model.config.settingsTarget()?.hash).toBe(HASH);
+      s.beginAdd(model.config);
+      model.navigate({ view: "setup" });
+      await settle(t, db);
+      s.choose("openai");
+      await settle(t, db);
+      s.setKeyDraft(KEY);
+      await run(m, s.runTest());
+      s.setModel("model-b");
+      const write = t.request("config.set", call => call.selected_instance === "i1" && (call.args as { expected_hash: string }).expected_hash === HASH);
+      const read = t.request("config.get", () => true);
+      const saving = s.save();
+      const fresh = await read;
+      db.answered.add(fresh.id);
+      t.ok(fresh.id, fileWith({}));
+      const held = await write;
+      db.answered.add(held.id);
+      t.push(owner("b"));
+      t.ok(held.id, { written: true, content_hash: "written-to-a", changes: [] });
+      await run(m, saving);
+      expect(s.saveState.value.kind).toBe("expired");
+      expect(wire(t, "credentials.set")).toEqual([]);
+      expect(model.config.pendingRestart.value).toEqual([]);
+    } finally { model.dispose(); data.stop(); }
+  });
+
   it.each([true, false])("settles an earlier visit's owner writes without taking the new draft (ok: %s)", async ok => {
     const m = await ready();
     const s = m.model.setup;

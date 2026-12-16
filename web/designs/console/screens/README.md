@@ -24,6 +24,16 @@ Leave through the desktop sidebar or the phone bottom navigation. The existing
 Escape shortcut still returns to Conversation; it ignores IME composition and
 already-handled key events. See the [Settings mock](../../../mocks/studio-353/README.md).
 
+General, Storage, and Index file edits, plus Add and Share under Connections,
+use ConfigEditor to qualify the accepted owner and file. A matching file hash
+on a replacement owner is not approval to write there. Replacing the owner
+retires the old editor drafts and receipts; a file write already sent can
+settle, but cannot authorize a follow-on credential write to the replacement.
+The existing connection-detail actions, Instructions layers, and Docs source
+registration keep their own admission paths. Appearance and Studio preferences
+are local; the Core lifecycle controls and first-run Add are separate flows.
+
+
 ## Conversation Analytics and Settings
 
 The selected Thread's Analytics panel reads ungrouped `usage.get` facts and at most

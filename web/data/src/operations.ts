@@ -1363,8 +1363,8 @@ export class Operations {
     return this.mutate("connection.test", { connection, try_reply: true, ...(expectedHash !== undefined && { expected_hash: expectedHash }) }, outcomeDecoder(decodeAgentReply), { dispatch });
   }
   /** Write-only. The value is sent once and never returned. */
-  credentialsSet(connection: string, value: string, operationId?: string): Promise<Outcome<CredentialsSetResult>> {
-    return this.mutate("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId });
+  credentialsSet(connection: string, value: string, operationId?: string, dispatch?: DispatchHooks): Promise<Outcome<CredentialsSetResult>> {
+    return this.mutate("credentials.set", encodeCredentialsSet(connection, value), outcomeDecoder(decodeCredentialsSet), { operationId, dispatch });
   }
   credentialsClear(connection: string, operationId?: string, guard?: { dispatch: DispatchHooks; expectedHash?: string }): Promise<Outcome<CredentialsClearResult>> {
     return this.mutate("credentials.clear", { ...encodeCredentialsClear(connection), ...(guard?.expectedHash !== undefined && { expected_hash: guard.expectedHash }) }, outcomeDecoder(decodeCredentialsClear), { operationId, dispatch: guard?.dispatch });

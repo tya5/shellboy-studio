@@ -66,6 +66,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
   }, [section]);
   useEffect(() => { if (section === "studio") void model.loadPairingHosts(); }, [section, model]);
   const facts = model.config.read.value.value;
+  const target = model.config.settingsTarget() ?? null;
   const editable = canEdit && !model.config.read.value.error && facts?.file.valid === true;
   const pendingSettingFocus = model.pendingSettingFocus.value;
   const fileConfig = facts?.file.values ?? facts?.loaded.values;
@@ -142,7 +143,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
       return [{ ...row, editor: { kind: "config-model", chooserLabel: t(chooserLabel), owner: model.data.owner, ops: model.ops,
         disabled: config.fieldSaving.value, readConnections: () => Object.keys(fileValues()?.connections ?? {}).sort(),
         readChoice: () => ({ connection: text(path), model: text(modelPath) }),
-        change: next => void config.saveModelPair(path, modelPath, next.connection, next.model),
+        change: next => void config.saveModelPair(path, modelPath, next.connection, next.model, target),
       }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];
     };
     const loadingConfig = canEdit && config.read.value.loading && !facts && !config.read.value.error;
@@ -159,7 +160,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         const effort: PropertyRowSpec = effortPath && editable ? { ...effortRow, editor: { kind: "config-effort",
           current: typeof effortValue === "string" ? effortValue : "", disabled: config.fieldSaving.value,
           rejection: rejection?.field === fieldOf(effortPath) ? rejection : undefined,
-          change: next => void config.saveField(effortPath, next, "text"),
+          change: next => void config.saveField(effortPath, next, "text", target),
         }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [effortPath] }) } : effortRow;
         const languagePath = ["ui", "language"];
         const languageRow = configRow("ui.language", "set.coreLanguage", languagePath, "set.coreLanguageNote");
@@ -168,7 +169,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           help: { ...languageRow.help!, link: { href: formatRoute({ view: "settings", section: "appearance" }), label: t("set.section.appearance") } },
           editor: editable ? { kind: "config-choice", current: typeof languageValue === "string" ? languageValue : undefined,
             choices: ["en", "ja"], disabled: config.fieldSaving.value,
-            change: next => void config.saveField(languagePath, next, "choice"),
+            change: next => void config.saveField(languagePath, next, "choice", target),
           } : undefined,
           sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [languagePath] }) : undefined,
         };
@@ -193,7 +194,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           onConfirm={present} /> : null;
         return <>
           {!activeConnection && <PageHeader title={title} description={t("set.sub.connections")} actions={<>
-              <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
+              <Button variant="primary" buttonRef={addConnection} data-setting-id={add.settingId} onClick={() => { model.setup.beginAdd(model.config); model.navigate({ view: "setup" }); }}>{t("setup.add")}</Button>
               <Button variant="ghost" buttonRef={shareConnection} data-setting-id={share.settingId} onClick={() => setShareOpen(true)}>{t("share.title")}</Button>
             </>} />}
           {detached && detached.intent !== confirmation?.intent && <Notice><strong>{detached.intent.name}</strong>: {receiptLabel(model, detached)}</Notice>}
@@ -233,7 +234,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             value: current !== undefined ? key.endsWith("_days") ? { kind: "days", n: current } : { kind: "size", bytes: current }
               : { kind: "scope", name: t(isHidden(actual) ? "config.hiddenValue" : facts ? "config.notSet" : "common.notReadable") },
             editor: editable ? { kind: "config-integer", current, disabled: config.fieldSaving.value, rejection: issue?.field === fieldOf(path) ? issue : undefined,
-              commit: raw => { if (!config.fieldSaving.peek()) void config.saveField(path, raw, "int"); } } : undefined,
+              commit: raw => { if (!config.fieldSaving.peek()) void config.saveField(path, raw, "int", target); } } : undefined,
             sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };
@@ -343,9 +344,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           return { family: "property", id, ...search(id, labelKey), value,
             editor: !editable ? undefined : key === "auto_history"
               ? { kind: "config-boolean", current: typeof automatic === "boolean" ? automatic : undefined, disabled: config.fieldSaving.value,
-                change: on => void config.saveField(path, String(on), "bool") }
+                change: on => void config.saveField(path, String(on), "bool", target) }
               : { kind: "config-index-content", selected, disabled: config.fieldSaving.value,
-                change: next => void config.saveField(path, next.join(","), "kinds") },
+                change: next => void config.saveField(path, next.join(","), "kinds", target) },
             sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };
@@ -370,7 +371,9 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     return true;
   }} searchLabel={t("set.search")} items={SETTINGS_SECTIONS.map((s) => ({ key: s, href: formatRoute({ view: "settings", section: s }), role: ICONS[s], label: t(`set.section.${s}`), description: t(`set.sub.${s}`), searchTerms: (["en", "ja"] as const).flatMap((lang) => { const translate = translator(lang); return [translate(`set.section.${s}`), translate(`set.sub.${s}`)]; }), searchRows: rows.get(s), group: groupFor(s), current: s === section }))}>
     {section !== "core" && section !== "connections" && section !== "instructions" ? <PageHeader title={t(`set.section.${section}`)} description={t(`set.sub.${section}`)} /> : null}
-    {bodies.get(section)}
+    {section === "general" || section === "storage" || section === "index"
+      ? <Fragment key={model.config.settingsRevision.value}>{bodies.get(section)}</Fragment>
+      : bodies.get(section)}
   </SubView>;
 }
 

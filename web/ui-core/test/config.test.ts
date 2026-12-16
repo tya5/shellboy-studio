@@ -24,7 +24,7 @@ const got = (over: Record<string, unknown> = {}) => ({
 });
 
 async function open(answer?: (args: Record<string, unknown>) => unknown) {
-  const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
+  const made = await fixtureModel({ route: "settings", section: "general", operationEpoch: "a", capabilities: ["config.edit"] });
   const before = made.db.answer;
   let read = got();
   made.db.answer = (c) => {
@@ -96,10 +96,10 @@ describe("config editing", () => {
     const mark = () => t.push({ t: "changed", thread_ids: [], list: false, config_changed: true });
     const reads = t.calls("config.get").length;
     const cancels = t.cancels().length;
-    mark();
-    const h0 = t.calls("config.get").at(-1)!;
     const writing = model.config.saveField(["default_model"], "model-b", "text");
     await flush();
+    mark();
+    const h0 = t.calls("config.get").at(-1)!;
     const write = t.calls("config.set").at(-1)!;
     db.answered.add(write.id);
     t.ok(write.id, { written: true, content_hash: "h1" });
@@ -271,4 +271,33 @@ describe("on-the-spot config settings", () => {
     expect(editor.fieldError.peek()).toEqual({ field: "default_model", reason: "blocked by Core policy" });
     expect(model.config.read.value.value?.file.values?.default_model).toBe("model-a");
   });
+});
+
+it("does not transfer a settings approval to a replacement with the same name and file hash", async () => {
+  const { model, t, data } = await fixtureModel({
+    route: "settings", section: "general", capabilities: ["config.edit"], operationEpoch: "a",
+    ownerResponds: call => call.command !== "config.get" && call.command !== "config.set",
+  });
+  try {
+    t.ok(t.calls("config.get").at(-1)!.id, got());
+    await model.config.settleLoadedConnections();
+    const approved = model.config.settingsTarget()!;
+    expect(approved.hash).toBe(HASH);
+    const changes = [{ field: "default_model", value: "next-model" }];
+    const replacement = t.request("config.get", () => true);
+    t.push({ t: "owner", event: "restarted", owner: { state: "connected", info: {
+      instance_id: "i2", operation_epoch: "b", protocol_version: 103, capabilities: ["config.edit"],
+    } } });
+    const held = await replacement;
+    expect(await model.config.applyChanges(HASH, changes, approved)).toEqual({ kind: "not-submitted" });
+    t.ok(held.id, got());
+    await model.config.settleLoadedConnections();
+    expect(await model.config.applyChanges(HASH, changes, approved)).toEqual({ kind: "not-submitted" });
+    expect(model.config.settingsDispatch(approved).canSend()).toBe(false);
+    const current = model.config.settingsTarget()!;
+    const write = t.request("config.set", call => call.selected_instance === "i2" && (call.args as { expected_hash: string }).expected_hash === HASH);
+    const result = model.config.applyChanges(HASH, changes, current);
+    t.ok((await write).id, { written: true, content_hash: "accepted-b" });
+    expect(await result).toEqual({ kind: "admitted", hash: "accepted-b" });
+  } finally { model.dispose(); data.stop(); }
 });

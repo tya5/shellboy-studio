@@ -161,6 +161,7 @@ export function Setup({ context }: { context: DesignContext }) {
             <Field label={t("setup.name.label")} class="mono" placeholder={t("setup.name.label")} autoComplete="off" spellcheck={false} value={s.nameDraft.value ?? s.suggestedName.value} onInput={(e) => s.setName(e.currentTarget.value)} help={<Rich text={t("setup.name.hint")} />} />
             {s.nameProblem.value ? <Notice tone="bad"><Rich text={t(`setup.name.${s.nameProblem.value}` as MessageKey)} /></Notice> : null}
             {s.replaces.value && !s.nameProblem.value ? <Notice tone="wait"><Rich text={t("setup.name.replaces", { name: s.connectionName.value })} /><Check checked={s.confirmReplace.value} onChange={(on) => s.setConfirmReplace(on)}>{t("setup.name.confirm", { name: s.connectionName.value })}</Check></Notice> : null}
+            {save.kind === "expired" ? <Notice tone="wait">{t("config.targetExpired")}</Notice> : null}
             {save.kind === "failed" ? <Notice tone="bad">{t("setup.save.failed", { message: save.message })}</Notice> : null}
             <div class="setup-actions"><Button variant="primary" disabled={!!saveBlock} reasonSlot disabledReason={saveBlock ? t(saveBlock) : ""} onClick={() => void s.save()}>{save.kind === "saving" ? t("setup.save.saving") : t("setup.save.run")}</Button></div>
           </> : null}

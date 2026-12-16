@@ -1,3 +1,4 @@
+import type { ConfigEditor, SettingsTarget } from "./config";
 // First-run connection setup: pick a service, give a key, test, pick a model, save. The steps
 // are the operations of Shellboy #269 (`connection.test`, `credentials.set`, `config.set`), which
 // sit behind the `connection.setup` capability. Nothing here is optimistic, and nothing here
@@ -63,6 +64,7 @@ export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
   | { kind: "failed"; message: string }
+  | { kind: "expired" }
   | { kind: "saved"; connection: string; model: string; madeDefault: boolean; replaced: boolean; keyPath: string | undefined; usesStoredKey: boolean; restart: "required" | "none" | "unreported" };
 
 /** Only a preset's own address is asked about its variable; a key from the environment never goes to a typed address unasked. */
@@ -112,7 +114,7 @@ export class ConnectionSetup {
   readonly testBlock: ReadonlySignal<"setup.test.chooseService" | "activity.actionPending" | "setup.test.enterAddress" | "setup.test.enterKey" | undefined>;
   readonly canTest: ReadonlySignal<boolean>;
   readonly catalogMissing: ReadonlySignal<boolean>;
-  readonly saveBlock: ReadonlySignal<"activity.actionPending" | "setup.save.alreadySaved" | "setup.save.testFirst" | "setup.save.chooseModel" | "setup.save.checkName" | "setup.save.confirmReplacement" | undefined>;
+  readonly saveBlock: ReadonlySignal<"activity.actionPending" | "setup.save.alreadySaved" | "config.targetExpired" | "setup.save.testFirst" | "setup.save.chooseModel" | "setup.save.checkName" | "setup.save.confirmReplacement" | undefined>;
   readonly canSave: ReadonlySignal<boolean>;
 
   private key = "";
@@ -120,6 +122,8 @@ export class ConnectionSetup {
   private cancel = new Cancel();
   private seq = 0;
   private visit = 0;
+
+  private settingsAdd: { target: SettingsTarget | null; editor: ConfigEditor } | undefined;
 
   constructor(private readonly ops: Operations) {
     this.needed = computed(() => {
@@ -162,6 +166,7 @@ export class ConnectionSetup {
     });
     this.saveBlock = computed(() => {
       if (this.saveInFlight.value) return "activity.actionPending";
+      if (this.saveState.value.kind === "expired") return "config.targetExpired";
       if (this.saveState.value.kind === "saved") return "setup.save.alreadySaved";
       if (this.test.value.kind !== "ok" && !this.catalogMissing.value) return "setup.save.testFirst";
       if (this.makeDefault.value && !this.model.value.trim()) return "setup.save.chooseModel";
@@ -220,8 +225,9 @@ export class ConnectionSetup {
   }
 
   /** Start a fresh connection: nothing of an earlier save or choice stays. */
-  beginAdd(): void {
+  beginAdd(editor?: ConfigEditor): void {
     this.leave();
+    this.settingsAdd = editor ? { editor, target: editor.settingsTarget() ?? null } : undefined;
     this.entered = false;
     this.enter();
   }
@@ -382,6 +388,12 @@ export class ConnectionSetup {
     const p = this.probe.peek();
     if (!s || p.state !== "ready" || !this.canSave.peek()) return;
     const visit = this.visit;
+    const settings = this.settingsAdd;
+    const settingsCurrent = () => !settings || visit === this.visit && !!settings.target && settings.editor.ownsSettingsTarget(settings.target);
+    const expire = () => {
+      if (visit === this.visit) { this.wipeKey(); this.saveState.value = { kind: "expired" }; }
+    };
+    if (!settingsCurrent()) { expire(); return; }
     // Admitted writes can finish after navigation; only their own visit may publish UI results.
     const fail = (message: string) => {
       if (visit === this.visit) this.saveState.value = { kind: "failed", message };
@@ -413,6 +425,7 @@ export class ConnectionSetup {
       let fresh = p;
       for (let attempt = 0; attempt < 2; attempt++) {
         const read = await this.ops.configGet();
+        if (!settingsCurrent()) { expire(); return; }
         if (!read.ok) {
           fail(errText(read.error));
           return;
@@ -437,7 +450,11 @@ export class ConnectionSetup {
           .filter(k => k === "api_key_env" || k === "api_key_header")
           .map(k => ({ field: fieldOf(["connections", name, k]) }))
           .filter(({ field }) => !changes.some(change => change.field === field));
-        result = await this.ops.configSet(facts.file.contentHash, [...changes, ...cleanup]);
+        if (settings?.target && facts.file.contentHash !== settings.target.hash) { expire(); return; }
+        result = settings?.target
+          ? await this.ops.configSet(facts.file.contentHash, [...changes, ...cleanup], undefined, settings.editor.settingsDispatch(settings.target))
+          : await this.ops.configSet(facts.file.contentHash, [...changes, ...cleanup]);
+        if (!settingsCurrent()) { expire(); return; }
         if (result.ok || result.error.kind !== "owner" || result.error.code !== "operation_conflict") break;
       }
       if (!result || !result.ok) {
@@ -445,7 +462,10 @@ export class ConnectionSetup {
         return;
       }
       if (!useEnv && key !== "") {
-        const stored = await this.ops.credentialsSet(name, key);
+        const stored = settings?.target
+          ? await this.ops.credentialsSet(name, key, undefined, settings.editor.settingsDispatch(settings.target))
+          : await this.ops.credentialsSet(name, key);
+        if (!settingsCurrent()) { expire(); return; }
         if (!stored.ok) {
           fail(errText(stored.error));
           return;
@@ -479,6 +499,7 @@ export class ConnectionSetup {
 
   /** Leaving the screen drops every in-flight read and every held key. */
   leave(): void {
+    this.settingsAdd = undefined;
     this.visit++;
     this.cancel.cancel();
     this.cancel = new Cancel();

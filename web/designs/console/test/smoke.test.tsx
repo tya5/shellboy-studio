@@ -1911,7 +1911,7 @@ describe("Settings controls previously colocated with Threads", () => {
 
 
   it("Settings saves a preset effort immediately as one config field", async () => {
-    const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
+    const made = await fixtureModel({ operationEpoch: "settings", route: "settings", section: "general", capabilities: ["config.edit"] });
     const before = made.db.answer;
     const values = { default_model: "model-a", default_connection: "proxy", connections: { proxy: { default_effort: "" } } };
     const side = { present: true, content_hash: "effort-hash", valid: true, error: null, values, redacted_fields: [] };
@@ -2048,7 +2048,7 @@ describe("Settings controls previously colocated with Threads", () => {
   });
 
   it("saves a typed Core storage limit with the current file hash", async () => {
-    const { model, t, db } = await fixtureModel({ route: "settings", section: "storage", capabilities: ["config.edit"], configure(db) {
+    const { model, t, db } = await fixtureModel({ operationEpoch: "settings", route: "settings", section: "storage", capabilities: ["config.edit"], configure(db) {
       const answer = db.answer.bind(db);
       let file = { present: true, valid: true, content_hash: "before", values: { limits: { data_warning_bytes: 1024 } } };
       db.answer = call => {
@@ -2078,7 +2078,7 @@ describe("Settings controls previously colocated with Threads", () => {
   });
 
   it("Settings saves a connection/model choice atomically, rereads, and undoes both fields", async () => {
-    const made = await fixtureModel({ route: "settings", section: "general", capabilities: ["config.edit"] });
+    const made = await fixtureModel({ operationEpoch: "settings", route: "settings", section: "general", capabilities: ["config.edit"] });
     const before = made.db.answer;
     const values = { default_connection: "proxy", default_model: "old-model", connections: { proxy: {}, second: {} } };
     let side = { present: true, content_hash: "h1", valid: true, error: null, values, redacted_fields: [] };

@@ -1,8 +1,9 @@
 import { RestartAfterSetup } from "./SetupParts";
 import type { ComponentChildren } from "preact";
 import { useSignal } from "@preact/signals";
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { CAPABILITY_CONFIG, formatRoute, type AppModel, type MessageKey } from "../../../ui-core/src";
+import type { SettingsTarget } from "../../../ui-core/src/config";
 import { exportableSettings, parseSharedSettings, SETTINGS_FILE_LIMIT, type ConfigPreviewValue, type SettingsImportLimit } from "../../../ui-core/src/settings-share";
 import { Button } from "../system/components/Button";
 import { Check } from "../system/components/Check";
@@ -25,24 +26,30 @@ type ShareProps = { model: AppModel; firstRun?: boolean; settingId?: string };
 
 export function SettingsShare(props: ShareProps) {
   const owner = props.model.data.owner.value;
-  return <ShareForm key={owner.state === "connected" ? owner.info.instance_id : owner.state} {...props} />;
+  const epoch = owner.state === "connected" && props.model.connection.value === "connected" ? JSON.stringify([owner.info.instance_id, owner.info.operation_epoch]) : "offline";
+  return <ShareForm key={epoch} {...props} />;
 }
 
 function ShareForm({ model, firstRun = false, settingId }: ShareProps) {
   return <SettingsShareBinding firstRun={firstRun} settingId={settingId} t={model.t.value}
     facts={() => ({ read: model.config.read.value, connected: model.connection.value === "connected", supported: model.data.capabilities.value.includes(CAPABILITY_CONFIG),
       saving: model.config.fieldSaving.value, saved: model.config.lastSaved.value })}
-    applyChanges={(hash, changes) => model.config.applyChanges(hash, changes)} ops={model.ops}
+    applyChanges={(hash, changes, target) => model.config.applyChanges(hash, changes, target)} ops={model.ops}
+    target={() => model.config.settingsTarget()}
+    keyDispatch={(target, hash) => model.config.settingsDispatch(target, hash)}
     onStart={() => model.setup.takeAutoShow()}
     restartControl={<RestartAfterSetup model={model} />} />;
 }
 
-export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, onStart, restartControl }: {
+export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChanges, ops, target, keyDispatch, onStart, restartControl }: {
   firstRun: boolean; settingId?: string; t: AppModel["t"]["value"]; facts(): ShareFacts;
   applyChanges: AppModel["config"]["applyChanges"]; ops: Pick<AppModel["ops"], "credentialsSet">;
+  target?(): SettingsTarget | undefined;
+  keyDispatch?(target: SettingsTarget, hash: string): ReturnType<AppModel["config"]["settingsDispatch"]>;
   onStart(): void; restartControl?: ComponentChildren;
 }) {
   const state = useSignal(initShare(firstRun));
+  const previewTarget = useRef<SettingsTarget>();
   function advance(event: ShareEvent) {
     const next = transitionShare(state.peek(), facts(), event);
     state.value = next;
@@ -73,15 +80,22 @@ export function SettingsShareBinding({ firstRun, settingId, t, facts, applyChang
     const { id } = request;
     if (intent.type === "pick" && request.kind === "file") {
       const { file } = intent;
+      previewTarget.current = target?.();
       void parseSharedSettings(file).then(result => advance({ type: "fileResult", id, name: file.name, result }), () => advance({ type: "failed", id }));
     } else if (intent.type === "apply" && request.kind === "apply") {
       const changes = request.plan.operations.map(({ change }) => change);
+      const approved = previewTarget.current;
+      if (target && (!approved || approved.owner !== target()?.owner || approved.hash !== request.plan.hash)) { advance({ type: "failed", id }); return; }
       if (!changes.length) advance({ type: "applyResult", id });
-      else void applyChanges(request.plan.hash, changes).then(result => advance({ type: "applyResult", id, result }), () => advance({ type: "failed", id }));
+      else void (approved ? applyChanges(request.plan.hash, changes, approved) : applyChanges(request.plan.hash, changes)).then(result => advance({ type: "applyResult", id, result }), () => advance({ type: "failed", id }));
     } else if (intent.type === "key" && request.kind === "key" && intent.input) {
       const value = intent.input.value;
       intent.input.value = "";
-      void ops.credentialsSet(request.name, value).then(
+      const approved = previewTarget.current;
+      const hash = state.peek().receipt?.hash;
+      if (target && (!approved || !hash || approved.owner !== target()?.owner)) { advance({ type: "failed", id }); return; }
+      const dispatch = approved && hash ? keyDispatch?.(approved, hash) : undefined;
+      void (dispatch ? ops.credentialsSet(request.name, value, undefined, dispatch) : ops.credentialsSet(request.name, value)).then(
         result => advance({ type: "keyResult", id, stored: result.ok && result.value.stored === true }),
         () => advance({ type: "failed", id }));
     }

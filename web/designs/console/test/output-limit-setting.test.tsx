@@ -94,7 +94,7 @@ it.each(['responses','chat_completions','anthropic_messages'])('saves only max_t
  let value:number|undefined;
  const extra={provider_flag:true};
  const values=()=>({connections:{proxy:{api,base_url:'https://example.invalid/v1',extra_body:extra,...(value===undefined?{}:{max_tokens:value})}}});
- const m=await fixtureModel({route:'settings',section:'connections',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>{
+ const m=await fixtureModel({route:'settings',section:'connections',operationEpoch:'settings-epoch',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>{
   if(c.command==='config.get')return {ok:true,result:{loaded:{values:values()},file:{present:true,valid:true,content_hash:String(value),values:values()},differs:false}};
   if(c.command==='config.set'){const changes=(c.args as {changes:{field:string,value?:number}[]}).changes;expect(changes).toHaveLength(1);expect(changes[0]!.field).toBe('connections.proxy.max_tokens');value=changes[0]!.value;return {ok:true,result:{written:true,content_hash:String(value),restart_required:true,changes:[]}};}
   return before(c);
@@ -113,7 +113,7 @@ it.each(['responses','chat_completions','anthropic_messages'])('saves only max_t
 });
 
 it('retains owner validation and refuses malformed integers without automatic writes',async()=>{
- const m=await fixtureModel({route:'settings',section:'connections',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>{
+ const m=await fixtureModel({route:'settings',section:'connections',operationEpoch:'settings-epoch',capabilities:['config.edit'],configure(db){const before=db.answer.bind(db);db.answer=c=>{
   if(c.command==='config.get')return {ok:true,result:{loaded:{values:{connections:{proxy:{api:'responses',max_tokens:16}}}},file:{present:true,valid:true,content_hash:'synthetic',values:{connections:{proxy:{api:'responses',max_tokens:16}}}}}};
   if(c.command==='config.set')return {ok:false,code:'invalid_request',message:'Owner rejected maximum output tokens'};
   return before(c);

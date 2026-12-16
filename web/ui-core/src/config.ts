@@ -195,6 +195,8 @@ function settingValue(raw: string, kind: ConfigKind | "secret" | "secret-json"):
 
 export type ConnectionActionKind = "check" | "clear" | "remove" | "edit" | "undo" | "agent-save" | "agent-check" | "agent-try";
 export type ConnectionAdmission = "ready" | "waiting" | "unavailable" | "expired" | "busy";
+export type SettingsTarget = Readonly<{ owner: object; instance: string; hash: string }>;
+
 type ConnectionStamp = Readonly<{ owner: object; instance: string; hash: string; loadedHash: string; credential: unknown; agentDefinition?: string | undefined }>;
 export type ConnectionIntent = Readonly<{
   kind: ConnectionActionKind;
@@ -267,9 +269,10 @@ export class ConfigEditor {
 
   trackConfigWrite(fields: readonly string[]): ((result: Record<string, unknown>) => void) | undefined {
     const instance = this.pendingInstance;
+    const owner = this.settingsOwner.peek();
     if (!instance) return;
     return result => {
-      if (instance !== this.pendingInstance || result.written === false) return;
+      if (instance !== this.pendingInstance || owner !== this.settingsOwner.peek() || result.written === false) return;
       const changed = Array.isArray(result.changes) ? result.changes.map(record) : [];
       const keys = fields.filter(field => {
         const exact = changed.find(change => change?.field === field)?.restart_required;
@@ -447,6 +450,7 @@ export class ConfigEditor {
   }
 
   private readonly settingsOwner = signal<{ instance: string; epoch: string }>();
+  readonly settingsRevision = signal(0);
   private settingsPublishedOwner: object | undefined;
   private readonly closedConnectionIntents = new WeakSet<ConnectionIntent>();
 
@@ -469,6 +473,16 @@ export class ConfigEditor {
     if (before?.instance === context?.instance && before?.epoch === context?.epoch) return;
     batch(() => {
       this.settingsOwner.value = context;
+      this.settingsRevision.value++;
+      this.pendingRestart.value = [];
+      if (this.confirmation) {
+        this.confirmation = undefined;
+        this.pendingField.value = undefined;
+        this.fieldSaving.value = false;
+      }
+      this.lastSaved.value = undefined;
+      this.fieldError.value = undefined;
+      this.changedElsewhere.value = undefined;
       this.retireOpeningIntents();
       this.detachRetiredAttempt();
     });
@@ -476,6 +490,27 @@ export class ConfigEditor {
       this.connectionGeneration.value++;
       void this.refresh();
     }
+  }
+
+  settingsTarget(): SettingsTarget | undefined {
+    const owner = this.settingsOwner.value;
+    const read = this.read.value;
+    const generation = this.connectionGeneration.value;
+    if (!owner || this.settingsPublishedOwner !== owner || this.connectionPublished !== generation
+        || read.loading || read.error || !read.value?.file.valid || !read.value.file.contentHash) return;
+    return { owner, instance: owner.instance, hash: read.value.file.contentHash };
+  }
+
+  ownsSettingsTarget(target: SettingsTarget): boolean {
+    return target.owner === this.settingsOwner.value;
+  }
+
+  settingsDispatch(target: SettingsTarget, hash?: string): DispatchHooks {
+    return {
+      selectedInstance: target.instance,
+      canSend: () => this.ownsSettingsTarget(target) && (hash === undefined || this.settingsTarget()?.hash === hash),
+      onSent: () => {},
+    };
   }
 
   private detachRetiredAttempt() {
@@ -739,8 +774,8 @@ export class ConfigEditor {
   }
 
   /** Save a single setting using the same write/read path as a model pair. */
-  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json"): Promise<void> {
-    if (this.fieldSaving.peek()) return;
+  async saveField(path: readonly string[], raw: string, kind: ConfigKind | "secret" | "secret-json", target: SettingsTarget | null | undefined = this.settingsTarget()): Promise<void> {
+    if (!target || this.fieldSaving.peek()) return;
     const field = fieldOf(path);
     const sensitive = kind === "secret" || kind === "secret-json";
     if (sensitive && !raw) return;
@@ -749,18 +784,19 @@ export class ConfigEditor {
     if (!parsed.ok) { this.fieldError.value = { field, reason: parsed.error }; return; }
     const { value } = parsed;
     if (!sensitive && same(before, value)) return;
-    await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before));
+    await this.writeSetting(path, [configWrite(field, value)], !sensitive && !isHidden(before), [path], false, this.settingsDispatch(target, target.hash));
   }
 
-  async saveModelPair(connectionPath: readonly string[], modelPath: readonly string[], connection: string, model: string): Promise<void> {
-    if (isHidden(connection) || isHidden(model)) return;
+  async saveModelPair(connectionPath: readonly string[], modelPath: readonly string[], connection: string, model: string, target: SettingsTarget | null | undefined = this.settingsTarget()): Promise<void> {
+    if (!target || isHidden(connection) || isHidden(model)) return;
     const values = this.read.peek().value?.file.values;
     if (valueAt(values, connectionPath) === connection && valueAt(values, modelPath) === model) return;
-    await this.writeSetting(connectionPath, [configWrite(fieldOf(connectionPath), connection), configWrite(fieldOf(modelPath), model)], true, [connectionPath, modelPath]);
+    await this.writeSetting(connectionPath, [configWrite(fieldOf(connectionPath), connection), configWrite(fieldOf(modelPath), model)], true, [connectionPath, modelPath], false, this.settingsDispatch(target, target.hash));
   }
 
   async removeField(path: readonly string[]): Promise<void> {
-    await this.writeSetting(path, [{ field: fieldOf(path) }], false);
+    const target = this.settingsTarget();
+    if (target) await this.writeSetting(path, [{ field: fieldOf(path) }], false, [path], false, this.settingsDispatch(target, target.hash));
   }
 
   private reserveGuardedWrite() {
@@ -770,17 +806,19 @@ export class ConfigEditor {
     return read.value.file;
   }
 
-  async applyChanges(hash: string, changes: readonly ConfigWrite[]): Promise<ConfigWriteOutcome> {
-    if (this.read.peek().value?.file.contentHash !== hash || !changes.length) return { kind: "not-submitted" };
-    return this.writeSetting(["connections.share"], [...changes], false, undefined, true);
+  async applyChanges(hash: string, changes: readonly ConfigWrite[], target: SettingsTarget | null | undefined = this.settingsTarget()): Promise<ConfigWriteOutcome> {
+    if (!target || target.hash !== hash || !this.settingsDispatch(target, hash).canSend() || !changes.length) return { kind: "not-submitted" };
+    return this.writeSetting(["connections.share"], [...changes], false, undefined, true, this.settingsDispatch(target, hash));
   }
 
   async undoLast(): Promise<void> {
     const saved = this.lastSaved.peek();
-    if (saved?.undo.length) await this.writeSetting(saved.path, saved.undo, false);
+    const target = this.settingsTarget();
+    if (target && saved?.undo.length && saved.hash === target.hash) await this.writeSetting(saved.path, saved.undo, false, [saved.path], false, this.settingsDispatch(target, target.hash));
   }
 
   private async writeSetting(path: readonly string[], changes: ConfigWrite[], undoable: boolean, paths = [path], reportOutcome = false, dispatch?: DispatchHooks, onConfirmed?: () => void): Promise<ConfigWriteOutcome> {
+    if (dispatch && !dispatch.canSend()) return { kind: "not-submitted" };
     const file = this.reserveGuardedWrite();
     if (!file) return { kind: "not-submitted" };
     const field = fieldOf(path);
