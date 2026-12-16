@@ -10,6 +10,11 @@ export interface MountedViewport {
   readonly ordinals: readonly (number | undefined)[];
   readonly spacers: readonly { from: number; to: number; node: HTMLDivElement }[];
 }
+export interface SlotMeasurement {
+  readonly boundaries: readonly HTMLElement[];
+  height(): number | undefined;
+}
+
 export interface ConversationViewport {
   readonly planner: ViewportPlanner;
   readonly scope: object;
@@ -19,6 +24,6 @@ export interface ConversationViewport {
   readonly focusedKey: string | undefined;
   readonly anchor?: (() => ViewportAnchor | undefined) | undefined;
   commit: (viewport: MountedViewport | undefined) => void;
-  mount: (key: string, element: HTMLElement | null, measureHeight?: () => number) => void;
+  mount: (key: string, element: HTMLElement | null, measurement?: SlotMeasurement) => void;
 }
 export const conversationViewport = createContext<ConversationViewport | undefined>(undefined);

@@ -217,9 +217,6 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
     const first = planByKey.get(group.firstMemberKey)?.entry.item;
     const open = groupOpen.get(group.key);
     const headingAnchor = window && !open ? first : undefined;
-    let members: HTMLDivElement | null = null;
-    const mountHeading = window ? (node: HTMLElement | null) => window.mountHeading(node, () => members) : undefined;
-    const mountMembers = window ? (node: HTMLDivElement | null) => { members = node; } : undefined;
     return <Disclosure class="step step-group" open={open} data-windowed-work={window ? "" : undefined} data-work-group={group.key} data-key={group.key} data-heading-anchor-key={group.firstMemberKey} data-heading-member-keys={JSON.stringify(group.memberKeys)} onToggle={event => {
       const open = event.currentTarget.open;
       setOpenMemberships(previous => {
@@ -227,7 +224,7 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
         next.set(group.key, open);
         return next;
       });
-    }}><WorkGroupHeading headingRef={mountHeading} data-viewport-key={window ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} counts={counts} t={t} locale={model.lang.value} status={stateLabel ? { running: active, label: stateLabel } : undefined} /><div class="step-group-list" ref={mountMembers}>{children}</div></Disclosure>;
+    }}><WorkGroupHeading headingRef={window?.headingRef} data-viewport-key={window ? `heading:${group.key}` : undefined} data-windowed-heading={window ? "" : undefined} data-item-key={headingAnchor?.key} data-node={headingAnchor?.source.nodeId} counts={counts} t={t} locale={model.lang.value} status={stateLabel ? { running: active, label: stateLabel } : undefined} /><div class="step-group-list" ref={window?.membersRef}>{children}</div></Disclosure>;
   };
   const workRow = (item: ConversationItem) => {
     const bundle=capturedWorkElementDisplay(item, planByKey.get(item.key)?.entry.work);

@@ -34,7 +34,7 @@ try {
     return reply.result.value;
   };
   const cases = [];
-  for (const width of [1280, 390]) for (const mode of ['tail', 'above', 'below']) {
+  for (const width of [1280, 390]) for (const mode of width === 1280 ? ['tail', 'above', 'below', 'keyed'] : ['tail', 'above', 'below']) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
     await call('Page.navigate', { url: `${url}?width=${width}&mode=${mode}` });
     const point = await evaluate(() => new Promise(resolve => {
@@ -81,9 +81,9 @@ try {
       await waitFor(group => [...document.querySelectorAll('details[data-work-group][open]')].some(node =>
         node.dataset.workGroup === group && node.querySelector('[data-work-item-key]')?.getBoundingClientRect().height > 0), group);
     }
-    await wheel(-8);
+    await wheel(-24);
     const anchor = await evaluate(watchReadingAnchor, '[data-viewport-key]', 0, true);
-    for (let index = 0; index < 12; index++) {
+    for (let index = 0; index < (mode === 'keyed' ? 1 : 12); index++) {
       await evaluate(index => window.appendAnchorFixture(index), index);
       assert(await evaluate(() => !!document.querySelector('.jump-newest button')), 'Append must not reattach the reader');
       await evaluate(checkReadingAnchor);

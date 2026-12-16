@@ -44,20 +44,32 @@ function revealPosition(box: HTMLElement, node: HTMLElement): number {
   return box.scrollTop + (start < 0 ? Math.max(start, end) : end > 0 ? Math.min(start, end) : 0);
 }
 
-type MountedRow = { key: string; measureHeight?: () => number };
+type SlotMeasurement = import("./conversationViewport").SlotMeasurement;
+type MountedRow = { key: string; measurement?: SlotMeasurement };
 
 type HeldRef<T> = { current: T };
 
 /** Context can outlive a render; none of these functions closes over its reader or scroll port. */
 function useMountedViewport(inputs: Omit<import("./conversationViewport").ConversationViewport, "commit" | "mount">,
   active: HeldRef<MountedViewport | undefined>, mounted: HeldRef<Map<Element, MountedRow>>,
-  byKey: HeldRef<Map<string, HTMLElement>>, dirty: HeldRef<Set<HTMLElement>>, resize: HeldRef<ResizeObserver | undefined>) {
-  const mount = useCallback((key: string, element: HTMLElement | null, measureHeight?: () => number) => {
+  byKey: HeldRef<Map<string, HTMLElement>>, dirty: HeldRef<Set<HTMLElement>>, resize: HeldRef<ResizeObserver | undefined>, boundaries: HeldRef<Map<Element, HTMLElement>>) {
+  const mount = useCallback((key: string, element: HTMLElement | null, measurement?: SlotMeasurement) => {
     const old = byKey.current.get(key);
-    if (old) { resize.current?.unobserve(old); mounted.current.delete(old); dirty.current.delete(old); byKey.current.delete(key); }
+    if (old) {
+      for (const boundary of mounted.current.get(old)?.measurement?.boundaries ?? []) {
+        resize.current?.unobserve(boundary);
+        boundaries.current.delete(boundary);
+      }
+      resize.current?.unobserve(old);
+      mounted.current.delete(old); dirty.current.delete(old); byKey.current.delete(key);
+    }
     if (element) {
-      mounted.current.set(element, { key, measureHeight }); byKey.current.set(key, element); dirty.current.add(element);
+      mounted.current.set(element, { key, measurement }); byKey.current.set(key, element); dirty.current.add(element);
       resize.current?.observe(element);
+      for (const boundary of measurement?.boundaries ?? []) {
+        boundaries.current.set(boundary, element);
+        resize.current?.observe(boundary);
+      }
     }
   }, []);
   const commit = useCallback((viewport: MountedViewport | undefined) => { active.current = viewport; }, []);
@@ -66,7 +78,7 @@ function useMountedViewport(inputs: Omit<import("./conversationViewport").Conver
 
 export type WindowScrollModel = Pick<AppModel,'t'|'shells'|'handle'|'senderPageSelected'|'bodyState'>;
 
-export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
+export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes, onVisibleHistoryRange, onViewportCommitted, reveal }: { model: WindowScrollModel; win: ConversationWindow; renderAcceptedView: (ref: WindowAcceptedSnapshot) => ComponentChildren; reveal?: ScrollReveal | undefined; onViewportCommitted?: (snapshot: WindowAcceptedSnapshot) => void; onVisibleNodes?: (snapshot: WindowAcceptedSnapshot, ids: readonly string[]) => void; onVisibleHistoryRange?: (snapshot: WindowAcceptedSnapshot, demand: HistoryViewportRange | undefined) => void }) {
   const scheduler = useContext(SchedulerContext);
   const port: ScrollViewPort<object> = win;
   const t = model.t.value;
@@ -98,6 +110,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
   const byKey = useRef(new Map<string, HTMLElement>());
   const dirty = useRef(new Set<HTMLElement>());
   const resize = useRef<ResizeObserver>();
+  const boundaries = useRef(new Map<Element, HTMLElement>());
   // Use the mounted cut: its DOM can move before the next geometry publication.
   const anchor = useCallback(() => {
     const cut = active.current?.cut;
@@ -114,7 +127,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     }
   }, [planner, measurementContext]);
   const viewport = useMountedViewport({ planner, scope: win, measurementContext, anchor,
-    publication: accepted, fallback, focusedKey }, active, mounted, byKey, dirty, resize);
+    publication: accepted, fallback, focusedKey }, active, mounted, byKey, dirty, resize, boundaries);
   const tellWindow = (box: HTMLElement, start: number, following: boolean, previousFollowing?: boolean) => {
     const top = box.scrollTop - start;
     const current = active.current;
@@ -190,7 +203,8 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
               const row = mounted.current.get(node);
               if (row) {
                 const { key } = row;
-                const height = row.measureHeight?.() ?? node.getBoundingClientRect().height;
+                const height = row.measurement ? row.measurement.height() : node.getBoundingClientRect().height;
+                if (height === undefined) continue;
                 measurements.push([key, height]);
                 if (viewportTrace) {
                   const beforeHeight = viewportTrace.height(node, height);
@@ -285,8 +299,11 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
           };
         },
     });
-    if (active.current) batch(transact);
-    else transact();
+    const cut = active.current?.cut;
+    const result = cut ? batch(transact) : transact();
+    if (result === "committed" && cut && planner.result.peek()?.cut === cut && win.acceptedView.isCurrent(accepted)) {
+      onViewportCommitted?.(accepted);
+    }
   };
 
   // One frame belongs to this mounted scroll root; RO delivery only invalidates it.
@@ -315,7 +332,10 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     let observing = true;
     const observer = new ResizeObserver(entries => {
       if (!observing) return;
-      for (const entry of entries) if (mounted.current.has(entry.target)) dirty.current.add(entry.target as HTMLElement);
+      for (const { target } of entries) {
+        const row = boundaries.current.get(target) ?? (mounted.current.has(target) ? target as HTMLElement : undefined);
+        if (row) dirty.current.add(row);
+      }
       if (frame.current !== undefined) return;
       const owner = latest.current?.port;
       if (!owner) return;
@@ -327,6 +347,7 @@ export function WindowedScroll({ model, win,  renderAcceptedView, onVisibleNodes
     });
     resize.current = observer;
     for (const node of mounted.current.keys()) observer.observe(node);
+    for (const node of boundaries.current.keys()) observer.observe(node);
     return () => {
       observing = false;
       cancelFrame();

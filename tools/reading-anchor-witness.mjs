@@ -1,13 +1,18 @@
 // These standalone functions run in Chrome via Runtime.evaluate.
 export function watchReadingAnchor(selector = '.conversation-row', minimumVisible = 1, paintedOnly = false) {
   const view = document.querySelector('.convo .scroll');
-  const top = () => view.getBoundingClientRect().top;
-  const row = [...view.querySelectorAll(selector)].find(candidate => {
-    const box = candidate.getBoundingClientRect();
-    return box.height > 0 && box.bottom > top() + minimumVisible && box.top < top() + view.clientHeight;
-  });
-  if (!row) throw Error('No mounted reading row intersects the viewport');
-  const offset = () => row.isConnected ? row.getBoundingClientRect().top - top() : NaN;
+  const top = () => view.getBoundingClientRect().top + view.clientTop;
+  const intersects = (rect, minimum = 0) => rect.height > 0 && rect.bottom > top() + minimum && rect.top < top() + view.clientHeight;
+  const identity = row => row.dataset.viewportKey ?? row.dataset.itemKey ?? row.dataset.node;
+  const rows = () => [...view.querySelectorAll(selector)];
+  const row = rows().find(candidate => identity(candidate) && intersects(candidate.getBoundingClientRect(), minimumVisible));
+  if (!row) throw Error('No keyed reading row intersects the viewport');
+  const key = identity(row);
+  const offset = () => {
+    const matches = rows().filter(candidate => identity(candidate) === key);
+    const rect = matches.length === 1 && matches[0].getBoundingClientRect();
+    return rect && intersects(rect) ? rect.top - top() : NaN;
+  };
   const witness = { node: row.dataset.node, initial: offset(), drift: 0, lost: false };
   const sample = () => {
     const now = offset();
