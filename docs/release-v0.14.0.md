@@ -24,6 +24,7 @@ Use Shellboy Core v0.28.0 (tag commit `e60211c1663c58b6b98d38aeb84f7724bada9e40`
 
 ## Release checks (not for publication)
 
-- #508 landed the IPC 123 compatibility changes without adding pending-input UI. The release branch resolves the official Core v0.28.0 tag, not the earlier Core main commit. The public Core release and its checksum-verified assets still need to be available to the packaging guard.
+- #508 landed the IPC 123 compatibility changes without adding pending-input UI. The release branch resolves the official Core v0.28.0 tag, not the earlier Core main commit. Both Cargo manifest revisions, the lockfile, and the Core notice identities resolve to the same tag commit. Follow the [exact-pair notice procedure](development/third-party-notices.md) for the final artifacts. The public Core release and its checksum-verified assets still need to be available to the packaging guard.
 - The Services pin is unchanged from Studio main. Desktop packaging still needs a verified published stable Services pairing and checksum-verified producer assets. Do not substitute the previous release's Services version.
+- The earlier [Checks run 49544993706](https://github.com/tya5/shellboy-studio/actions/runs/49544993706) covered Studio `344c69f1ca682c8510c075bed60df7639fb39fc5`, not this release cut or the packaged artifacts.
 - Confirm #491 on main before changing its pending line. Obtain exact-source hosted Checks, owner acceptance, and release packaging/notice verification before publication.
