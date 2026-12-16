@@ -45,7 +45,7 @@ import { countFact, type CountFact } from "../system/components/StableValue";
 import { ReleaseNotice } from "./StudioUpdates";
 import { ThreadHeader } from "./ThreadHeader";
 import { Conversation } from "./Conversation";
-import { useConversationPanel } from "./ConversationSurfaceView";
+import { PanelToggle, useConversationPanel } from "./ConversationSurfaceView";
 import { Inbox } from "./Inbox";
 import { Analytics } from "./Analytics";
 import { AppsHost } from "./Apps";
@@ -220,7 +220,7 @@ function AppSurface({ context }: { context: DesignContext }) {
     if (thread) setPhonePanel(thread);
   }, [model]);
   const closePanelSheet = useCallback(() => setPhonePanel(undefined), []);
-  const panelView = useConversationPanel({ t, placement: panelPlacement, admittedThread: openThread, requestedThread: phonePanel,
+  const panelView = useConversationPanel({ placement: panelPlacement, admittedThread: openThread, requestedThread: phonePanel,
     open: openPanelSheet, close: closePanelSheet });
   const panelKind = panelView.kind;
   const dialog = useWorkSheetDialog({ open: drawerOpen, onClose: closeDrawer,
@@ -545,7 +545,7 @@ function AppShell({ shell }: { shell: AppShellFacts }) {
         <ConsoleRegion name="leftSidebar" layout={layout} slots={{ "thread-tools": () => <AppThreadTools sidebar={sidebar} />, "thread-list": () => <AppThreadList sidebar={sidebar} /> }} context={context} close={closeDrawer} />
       </AppSidebar>
       <div class="main">
-        <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? panelView.opener.control : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
+        <ConsoleRegion name="header" layout={layout} context={context}>{!remote && route.view === "conversation" ? <ThreadHeader renameRef={renameThread} key={selected} fallback={fallback} model={model} trimModel={model} actions={actions} settings={settings} phonePanelToggle={"opener" in panelView && panelView.opener.slot === "header" ? <PanelToggle t={t} opener={panelView.opener} /> : undefined} onSettings={() => frameIntent({ type: "settings", action: "toggle" })} listButtonRef={drawerOpener} onList={() => setDrawer(true)} onDelete={(threadId, opener) => { actions.deletion.value = { threadId, opener }; }} onEditTags={editThreadTags} onMove={moveThread} /> : <header class="top">
           <span class="menu"><Button variant="ghost" icon label={t("threads.open")} buttonRef={drawerOpener} onClick={() => setDrawer(true)}><Icon role="nav.openThreadList" /></Button></span>
           <div class="crumb"><b>{remote ? remote.title.value : title ?? ""}</b></div>
           {!remote && <div class="right"><Button variant="ghost" icon label={settings ? t("settings.close") : t("settings.open")} aria-expanded={settings} data-settings-toggle onClick={() => frameIntent({ type: "settings", action: "toggle" })}><Icon role="settings.applicationPanel" /></Button></div>}
