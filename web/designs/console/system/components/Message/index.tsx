@@ -7,6 +7,7 @@ import { memo } from "preact/compat";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { RetainedImage, type ImageRead } from "../RetainedImage";
+import { ImageViewerHost, type ViewerImage } from "../ImageViewer";
 import { CopyButton } from "../CopyButton";
 import { isImeKeydown } from "../../../../../ui-core/src";
 import { fileDestination } from "./file-destination";
@@ -74,15 +75,35 @@ function FileMarkdownLink({ destination, children }: { destination: string; chil
   return <>{links ? links.render(destination, children) : children}</>;
 }
 
-function LocalMarkdownImage({ destination, alt, title, children }: { destination: string; alt: string; title?: string; children: ComponentChildren }) {
+/** The local path an area note names: the destination as the message wrote it. */
+const notePath = (destination: string) => fileDestination(destination)?.replace(/^(?:\.\/)+/, "");
+
+function LocalMarkdownImage({ destination, alt, title, grid, children }: { destination: string; alt: string; title?: string; grid?: boolean; children: ComponentChildren }) {
   const links = useContext(MessageFileLinks);
   const target = links?.image(destination);
   if (!target) return <span>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</span>;
   return <RetainedImage key={target.key} read={target.read} pending={<>{children} <code>{fileDestination(destination)}</code></>}
     unavailable={<span>{links?.unavailable} {target.fallback}</span>}
-    image={props => <a href={target.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+    image={props => <a href={target.href} class={grid ? "message-image-thumb" : undefined} data-image-path={notePath(destination)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
       <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
+      {grid && alt ? <span class="message-image-caption">{alt}</span> : null}
     </a>} />;
+}
+
+/** A plain primary click on an image link opens the shared viewer over every linked image of this Markdown. */
+function openMarkdownImage(event: MouseEvent, open: (images: readonly ViewerImage[], index: number, opener: HTMLElement) => void) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const container = event.currentTarget as HTMLElement;
+  const link = event.target instanceof Element ? event.target.closest("a") : null;
+  if (!link || !container.contains(link)) return;
+  const links = [...container.querySelectorAll<HTMLAnchorElement>("a[href]")].filter(anchor => anchor.querySelector(":scope > img[src]"));
+  const index = links.indexOf(link);
+  if (index < 0) return;
+  event.preventDefault();
+  open(links.map(anchor => {
+    const image = anchor.querySelector<HTMLImageElement>(":scope > img")!;
+    return { src: image.getAttribute("src")!, alt: image.alt, ...(anchor.dataset.imagePath ? { path: anchor.dataset.imagePath } : {}) };
+  }), index, link);
 }
 
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {
@@ -97,7 +118,7 @@ function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFai
     if (node.tagName === "SPAN" && props["data-studio-file"]) return <FileMarkdownLink destination={props["data-studio-file"]}>{children}</FileMarkdownLink>;
     if (node.tagName === "SPAN" && props["data-studio-app"]) return appLink?.(props["data-studio-app"], children) ?? children;
     if (node.tagName === "SPAN" && props["data-studio-local-image"]) return <LocalMarkdownImage
-      destination={props["data-studio-local-image"]} alt={props["data-alt"] ?? ""} title={props.title}>{children}</LocalMarkdownImage>;
+      destination={props["data-studio-local-image"]} alt={props["data-alt"] ?? ""} title={props.title} grid={"data-grid" in props}>{children}</LocalMarkdownImage>;
     if (node.matches("div.message-code[data-copy]")) {
       const code = node.querySelector("pre > code");
       if (code) children.unshift(<span class="message-code-copy"><CopyButton text={code.textContent ?? ""} label={copyLabel} copiedLabel={copiedLabel} failedLabel={copyFailedLabel} /></span>);
@@ -120,10 +141,11 @@ export function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel, live =
     if (!create) void loadRenderer().then((c) => setCreate(() => c));
   }, [create]);
   const blocks = useMemo(() => live ? splitStableMarkdown(text) : { stable: [], tail: text }, [live, text]);
+  const viewer = useContext(ImageViewerHost);
   if (!create) return <div class="message-markdown message-plain">{text}</div>;
   const occurrences = new Map<string, number>();
   const keyed = (block: string) => { const occurrence = occurrences.get(block) ?? 0; occurrences.set(block, occurrence + 1); return `markdown:${block}:${occurrence}`; };
-  return <div class="message-markdown" data-reading-body="">{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
+  return <div class="message-markdown" data-reading-body="" onClick={viewer ? event => openMarkdownImage(event, viewer) : undefined}>{blocks.stable.map(block => <MarkdownBlock key={keyed(block)} text={block} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} />)}{blocks.tail ? <MarkdownBlock key={keyed(blocks.tail)} text={blocks.tail} copyLabel={copyLabel} copiedLabel={copiedLabel} copyFailedLabel={copyFailedLabel} create={create} /> : null}</div>;
 }
 
 type MessageActionMenu = { label: string; entries: MenuEntry[] };

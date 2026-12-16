@@ -34,3 +34,9 @@ The From this device entry of the Attach menu stages PNG, JPEG, GIF, WebP, and f
 Use the same dock and action row, with the selected owner label in the context
 slot. Disable the textarea, omit the send callback and attachment/model controls,
 and disable Send and Stop. No draft or write target is admitted for that owner.
+
+### Area notes (#522)
+
+An area note from the [ImageViewer](../ImageViewer/README.md) is one draft image with its note line. Pending notes are listed above the text field in note order, under the count heading (`2 area notes`): crop thumbnail, the exact line that will be sent (path, area as percentages of the full image, note), and the shared ghost remove action. They are not repeated in the thumbnail strip. Notes alone can be sent. Send appends each note line to the typed text, separated by blank lines, and uploads the crops through the same draft transfer as ordinary images, so History shows plain text and ordinary image attachments. The draft, notes included, clears when Core accepts the message. There is no new attachment or History kind. See the approved [mock v2 frames 4 and 5](https://github.com/tya5/shellboy-studio/issues/522#issuecomment-7773275859).
+
+Saved History thumbnails open the shared viewer through `ImageViewerOpener`; previous and next move through the images saved with the same message.

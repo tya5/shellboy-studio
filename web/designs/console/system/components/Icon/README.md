@@ -113,6 +113,10 @@ The module-private glyph registry stores factories, not SVG VNodes. Invoke a fac
 | `summary.details` | Expand summary details in the Conversation. | Lucide `layers` (`icons/layers.svg`) |
 | `tab.close` | Close an application tab. | Lucide `x` (`icons/x.svg`) |
 | `tab.add` | Add an application tab. | Lucide `plus` (`icons/plus.svg`) |
+| `viewer.previous` | Show the previous image in the image viewer. | Lucide `arrowLeft` (`icons/arrow-left.svg`) |
+| `viewer.next` | Show the next image in the image viewer. | Lucide `arrowRight` (`icons/arrow-right.svg`) |
+| `viewer.zoomIn` | Enlarge the image in the image viewer. | Lucide `plus` (`icons/plus.svg`) |
+| `viewer.zoomOut` | Reduce the image in the image viewer toward its fitted size. | Lucide `minus` |
 
 Styles are colocated in `system/components/Icon/style.css`.
 

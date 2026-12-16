@@ -75,3 +75,5 @@ In the Thread Trim sheet (#379), keep **Export to a file first** as a secondary 
 The export disclosure explains the retained-history and import limits before activation. Trim confirmation remains independent, and the review owner blocks it during an active export. Browser handoff uses the shared file-link attachment path and does not assert a completed download.
 
 Use the Trim review owner's published confirmation decision for both display and activation. An owner/epoch change retires the export and invalidates an unused preview. On a same-owner epoch roll, queued Trim requires a fresh review; a Trim already sent stays pending until its existing receipt settles. The sheet renderer takes typed review states; it does not settle or retire operations.
+
+Image viewer placement (#522): when the sheet body directly contains the viewer root (`data-image-viewer`), the sheet is centered at up to `size-image-viewer` wide with a `space-12` viewport margin. Only [ImageViewer](../ImageViewer/README.md) uses this placement; modality, dismissal and focus return stay with WorkSheet.

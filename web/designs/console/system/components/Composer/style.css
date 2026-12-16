@@ -19,3 +19,10 @@
 
 .draft-file-chip bdi{font:var(--type-code)}
 .draft-file-token{padding-inline-start:var(--space-8);border:1px solid var(--line-strong);border-radius:var(--radius)}
+/* Pending area notes: crop, note line, remove. */
+.area-notes{display:grid;gap:var(--space-4);padding:var(--space-4) var(--space-8);border-block-end:1px solid var(--line)}
+.area-notes-heading{margin:0;font:var(--type-label);font-weight:600}
+.area-note-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-8)}
+.area-note-row .image-thumbnail{inline-size:var(--size-area-note-thumb);aspect-ratio:4 / 3}
+.area-note-row .image-thumbnail img{object-fit:contain}
+.area-note-line{overflow-wrap:anywhere}

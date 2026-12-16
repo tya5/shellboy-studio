@@ -64,6 +64,14 @@
   --motion-spin: 1.6s;
   /* Square preview for composer and saved conversation images. */
   --composer-image-size: 88px;
+  /* Fixed thumbnail width in a Markdown image grid. */
+  --size-image-thumb: 148px;
+  /* Maximum width of the shared image viewer dialog. */
+  --size-image-viewer: 1000px;
+  /* Note column beside the image in the image viewer. */
+  --size-image-note: 245px;
+  /* Crop thumbnail width in a pending area note row. */
+  --size-area-note-thumb: 48px;
   /* Intrinsic size reserved for a skipped card in a long content list. */
   --size-card-estimate: 180px;
   /* Minimum width of an Analytics stat column. */
@@ -269,6 +277,14 @@
   --motion-spin: 1.6s;
   /* Square preview for composer and saved conversation images. */
   --composer-image-size: 88px;
+  /* Fixed thumbnail width in a Markdown image grid. */
+  --size-image-thumb: 148px;
+  /* Maximum width of the shared image viewer dialog. */
+  --size-image-viewer: 1000px;
+  /* Note column beside the image in the image viewer. */
+  --size-image-note: 245px;
+  /* Crop thumbnail width in a pending area note row. */
+  --size-area-note-thumb: 48px;
   /* Intrinsic size reserved for a skipped card in a long content list. */
   --size-card-estimate: 180px;
   /* Minimum width of an Analytics stat column. */

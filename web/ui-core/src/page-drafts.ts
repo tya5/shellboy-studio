@@ -8,7 +8,8 @@ export const isComposerImage = (file: File) => COMPOSER_IMAGE_TYPES.some(type =>
 export interface DraftTarget { instance: string; thread: string }
 type State = "ready" | "uploading" | "accepted" | "refused" | "unconfirmed" | "notProcessed";
 type Managed = { id: string; path: string };
-interface DraftImage { id: number; file?: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed }
+// `note` is one area-note line; its crop is an ordinary image attachment.
+interface DraftImage { id: number; file?: File; name: string; size: number; kind: "image" | "file"; state: State; reason?: string; managed?: Managed; note?: string }
 type Step<Payload, Done extends string> = { kind: "none" | "refused" | Done } | { kind: "uncertain"; id: string; payload: Payload };
 export type PathPayload = { thread: string; path: string; kind: "image" | "file" };
 export type DraftMessagePayload = { command: "message.send"; args: MessageSendArgs } | { command: "draft.submit"; thread: string; draft: Record<string, unknown> };
@@ -21,6 +22,11 @@ export const draftControls = (draft: PageDraft) => ({
   canSend: !draft.preparingImages && draft.pathAttachment?.message.kind !== "uncertain" && !draft.images.some(image => image.state === "unconfirmed"),
 });
 const empty: PageDraft = { text: "", images: [] };
+/** The message text: the typed text, then each area-note line in note order. */
+export const draftMessageText = (draft: Pick<PageDraft, "text" | "images">) => {
+  const notes = draft.images.flatMap(image => image.note ? [image.note] : []);
+  return notes.length ? [draft.text.trim(), ...notes].filter(Boolean).join("\n\n") : draft.text;
+};
 const key = ({ instance, thread }: DraftTarget) => JSON.stringify([instance, thread]);
 // Core DRAFT_IMAGE_CHUNK_BYTES (decoded bytes, not base64 length).
 const chunkBytes = 1024 * 1024;
@@ -48,6 +54,15 @@ export class PageDrafts {
   pick(target: DraftTarget, files: readonly File[]) {
     if (!files.length) return;
     this.change(target, draft => !draftControls(draft).editable ? draft : ({ ...draft, images: [...draft.images, ...files.map(file => ({ id: ++this.serial, file, name: file.name, size: file.size, kind: isComposerImage(file) ? "image" as const : "file" as const, state: "ready" as const }))] }));
+  }
+  addNote(target: DraftTarget, crop: File, note: string): boolean {
+    let added = false;
+    this.change(target, draft => {
+      if (!draftControls(draft).editable) return draft;
+      added = true;
+      return { ...draft, images: [...draft.images, { id: ++this.serial, file: crop, name: crop.name, size: crop.size, kind: "image", state: "ready", note }] };
+    });
+    return added;
   }
   selectPath(target: DraftTarget, file: { path: string; name: string; bytes: number | null; kind: "image" | "file" }, key: string) {
     this.change(target, draft => draft.preparingImages || draft.pathAttachment ? draft : {
@@ -133,7 +148,7 @@ export class PageDrafts {
       }
       const images = this.get(target).images;
       if (!current() || !images.length || images.some(row => !row.managed)) return undefined;
-      const text = draft.text;
+      const text = draftMessageText(draft);
       const start = new TextEncoder().encode(text).length;
       prepared = true;
       return { draft_id: id, revision: 0, text: text + "\ufffc".repeat(images.length), cursor: start + 3 * images.length,

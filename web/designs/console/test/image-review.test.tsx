@@ -1,0 +1,296 @@
+// @vitest-environment happy-dom
+import "@preact/signals";
+import { signal } from "@preact/signals-core";
+import { type ComponentChildren } from "preact";
+import { useContext } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { expect, it, vi } from "vitest";
+import { render as drawFixture } from "../../../test/mounted-render";
+import { translator } from "../../../ui-core/src";
+import { PageDrafts, draftMessageText } from "../../../ui-core/src/page-drafts";
+import { OverlayHost } from "../system/components/OverlayHost";
+import { Markdown } from "../system/components/Message";
+import { createRenderer } from "../system/components/Message/markdown";
+import { ImageViewerHost, areaNoteLine, boxBetween, hasArea, noteBounds, type ViewerImage } from "../system/components/ImageViewer";
+import { ConversationImageViewer } from "../screens/ConversationImageViewer";
+import { ConversationComposer } from "../screens/ConversationComposer";
+import { Conversation } from "../screens/Conversation";
+import { artifactAction, ArtifactDetailView } from "../screens/ArtifactPanel";
+import { respondAsOwner } from "../../../data/test/harness";
+import { fixtureModel } from "../../../ui-core/test/fixture";
+
+const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node == null ? null : <OverlayHost>{node}</OverlayHost>, host);
+const t = translator("en");
+const encodedPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP476DwHwAGAAJfNM1AwAAAAABJRU5ErkJggg==";
+const png = (name: string) => new File([Uint8Array.from(atob(encodedPng), ch => ch.charCodeAt(0))], name, { type: "image/png" });
+const slides = (n: number) => Array.from({ length: n }, (_, i) => `![Slide ${i + 1}](https://example.com/slide-${i + 1}.png)`);
+const button = (root: ParentNode, label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.getAttribute("aria-label") === label || el.textContent?.trim() === label);
+
+it("groups consecutive image-only lines into one thumbnail grid and leaves lone or mixed images inline", () => {
+  const html = (text: string) => { const host = document.createElement("div"); host.innerHTML = createRenderer()(text); return host; };
+  const twelve = html(`Here is the first draft.\n\n${slides(12).join("\n")}\n\n[Full deck](https://example.com/deck.pptx)`);
+  const grids = twelve.querySelectorAll(".message-image-grid");
+  expect(grids).toHaveLength(1);
+  expect(grids[0]!.querySelectorAll("a.message-image-thumb > img")).toHaveLength(12);
+  expect(grids[0]!.querySelector(".message-image-caption")?.textContent).toBe("Slide 1");
+  expect(twelve.querySelector("p")?.textContent).toBe("Here is the first draft.");
+
+  // Image-only paragraphs separated by blank lines are still consecutive lines of images.
+  expect(html(slides(3).join("\n\n")).querySelectorAll(".message-image-grid a.message-image-thumb")).toHaveLength(3);
+  // A text paragraph ends the run; each side keeps at least two images to form a grid.
+  const split = html(`${slides(2).join("\n")}\n\nBetween\n\n${slides(2).join("\n")}`);
+  expect(split.querySelectorAll(".message-image-grid")).toHaveLength(2);
+  expect(html(slides(1)[0]!).querySelector(".message-image-grid")).toBeNull();
+  expect(html(`${slides(1)[0]} and text\n${slides(1)[0]}`).querySelector(".message-image-grid")).toBeNull();
+
+  const local = html("![One](./deck/slide-01.png)\n![Two](./deck/slide-02.png)");
+  expect(local.querySelectorAll(".message-image-grid [data-studio-local-image][data-grid]")).toHaveLength(2);
+});
+
+it("reports note bounds as whole percentages of the full image", () => {
+  const box = boxBetween({ x: 0.854, y: 0.632 }, { x: 0.421, y: 0.398 });
+  expect(noteBounds(box)).toEqual({ x0: 42, x1: 85, y0: 40, y1: 63 });
+  expect(areaNoteLine("review/deck-v2/slide-02.png", noteBounds(box), "Move the pilot milestone.")).toBe("review/deck-v2/slide-02.png, area x 42-85% y 40-63%: Move the pilot milestone.");
+  expect(hasArea(boxBetween({ x: 0.5, y: 0.5 }, { x: 0.502, y: 0.7 }))).toBe(false);
+  expect(noteBounds({ x: 0, y: 0, w: 1, h: 1 })).toEqual({ x0: 0, x1: 100, y0: 0, y1: 100 });
+});
+
+function viewerModel(editable = true) {
+  const pageDrafts = new PageDrafts();
+  const target = { instance: "i1", thread: "lead" };
+  return { model: { t: signal(t), selectedId: signal<string | undefined>("lead"), composerTarget: () => editable ? target : undefined, pageDrafts, data: { desktop: signal(true) } }, target };
+}
+
+it("opens the viewer at the clicked thumbnail, moves through the message's images, and returns focus on Escape", async () => {
+  const { model } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => render(<ConversationImageViewer model={model}>
+      <Markdown text={`Updated slides.\n\n${slides(3).join("\n")}`} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" />
+    </ConversationImageViewer>, host));
+    const thumbs = [...host.querySelectorAll<HTMLAnchorElement>("a.message-image-thumb")];
+    expect(thumbs).toHaveLength(3);
+    thumbs[1]!.focus();
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => { thumbs[1]!.dispatchEvent(click); });
+    expect(click.defaultPrevented).toBe(true);
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.work-sheet")!;
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 2 of 3");
+    expect(dialog.querySelector<HTMLImageElement>(".image-viewer-stage img")?.getAttribute("src")).toBe("https://example.com/slide-2.png");
+    expect(document.activeElement).toBe(button(dialog, t("viewer.close")));
+
+    await act(async () => { dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 3 of 3");
+    expect(button(dialog, t("viewer.next"))!.disabled).toBe(true);
+    const previous = button(dialog, t("viewer.previous"))!;
+    previous.focus();
+    await act(async () => { previous.click(); });
+    await act(async () => { previous.click(); });
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 1 of 3");
+    expect(button(dialog, t("viewer.previous"))!.disabled).toBe(true);
+    // The pressed end control is disabled; focus moved to the surviving control.
+    expect(document.activeElement).toBe(button(dialog, t("viewer.next")));
+
+    const zoomIn = button(dialog, t("viewer.zoomIn"))!;
+    await act(async () => { zoomIn.click(); });
+    // The fit control's name includes the percentage it shows.
+    expect(button(dialog, t("viewer.fit", { zoom: 125 }))!.textContent).toBe("125%");
+    // Web images take no area notes.
+    expect(button(dialog, t("viewer.markArea"))!.disabled).toBe(true);
+
+    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    expect(dialog.open).toBe(false);
+    expect(document.querySelector("dialog.work-sheet")).toBeNull();
+    expect(document.activeElement).toBe(thumbs[1]);
+
+    // Modified clicks keep the native link behaviour.
+    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, metaKey: true });
+    thumbs[0]!.addEventListener("click", event => event.preventDefault(), { once: true });
+    await act(async () => { thumbs[0]!.dispatchEvent(modified); });
+    expect(document.querySelector("dialog.work-sheet")).toBeNull();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+const sheet = () => document.querySelector<HTMLDialogElement>("dialog.work-sheet");
+const closed = () => vi.waitFor(async () => {
+  await act(async () => { await Promise.resolve(); });
+  expect(sheet()).toBeNull();
+});
+
+function Opener({ images }: { images: readonly ViewerImage[] }) {
+  const open = useContext(ImageViewerHost)!;
+  return <button type="button" id="open-viewer" onClick={event => open(images, 0, event.currentTarget)}>Open</button>;
+}
+
+it("adds area notes with percentage bounds in note order, using Pointer Events and the whole-image action", async () => {
+  const { model, target } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const images = [{ src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-02.png", alt: "Slide 2", path: "review/deck-v2/slide-02.png" },
+    { src: "/markdown-image/i1/e/%2Freview%2Fdeck-v2%2Fslide-03.png", alt: "Slide 3", path: "review/deck-v2/slide-03.png" }];
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage() {} } as unknown as CanvasRenderingContext2D);
+  const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockResolvedValue(undefined);
+  const blob = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (callback) { callback(new Blob(["png"], { type: "image/png" })); });
+  try {
+    await act(async () => render(<ConversationImageViewer model={model}><Opener images={images} /></ConversationImageViewer>, host));
+    const openButton = host.querySelector<HTMLButtonElement>("#open-viewer")!;
+    openButton.focus();
+    await act(async () => { openButton.click(); });
+    let dialog = sheet()!;
+    const stage = dialog.querySelector<HTMLElement>(".image-viewer-stage")!;
+    expect(stage.style.touchAction).toBe("");
+    await act(async () => { button(dialog, t("viewer.markArea"))!.click(); });
+    expect(button(dialog, t("viewer.markArea"))!.getAttribute("aria-pressed")).toBe("true");
+    expect(stage.style.touchAction).toBe("none");
+
+    const img = dialog.querySelector<HTMLImageElement>(".image-viewer-stage img")!;
+    vi.spyOn(img, "getBoundingClientRect").mockReturnValue({ x: 100, y: 50, left: 100, top: 50, right: 1100, bottom: 612.5, width: 1000, height: 562.5, toJSON: () => ({}) });
+    const surface = dialog.querySelector<HTMLElement>(".image-viewer-surface")!;
+    const pointer = (type: string, x: number, y: number) => surface.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", clientX: 100 + 1000 * x, clientY: 50 + 562.5 * y }));
+    await act(async () => { pointer("pointerdown", 0.42, 0.40); pointer("pointermove", 0.6, 0.5); pointer("pointerup", 0.85, 0.63); });
+    const note = dialog.querySelector<HTMLTextAreaElement>(".image-viewer-note textarea")!;
+    expect(document.activeElement).toBe(note);
+    expect(button(dialog, t("viewer.addNote"))!.disabled).toBe(true);
+    await act(async () => { note.value = "Move the pilot milestone one week earlier."; note.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { dialog.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await closed();
+    expect(document.activeElement).toBe(openButton);
+
+    await act(async () => { openButton.click(); });
+    dialog = sheet()!;
+    await act(async () => { button(dialog, t("viewer.next"))!.click(); });
+    await act(async () => { button(dialog, t("viewer.noteWhole"))!.click(); });
+    const whole = dialog.querySelector<HTMLTextAreaElement>(".image-viewer-note textarea")!;
+    await act(async () => { whole.value = "Add the baseline."; whole.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { button(dialog, t("viewer.addNote"))!.click(); });
+    await closed();
+
+    const draft = model.pageDrafts.get(target);
+    expect(draft.images.map(image => image.note)).toEqual([
+      "review/deck-v2/slide-02.png, area x 42-85% y 40-63%: Move the pilot milestone one week earlier.",
+      "review/deck-v2/slide-03.png, area x 0-100% y 0-100%: Add the baseline.",
+    ]);
+    expect(draft.images.map(image => image.name)).toEqual(["slide-02-x42-85-y40-63.png", "slide-03-x0-100-y0-100.png"]);
+    expect(draft.images.every(image => image.kind === "image" && image.file?.type === "image/png")).toBe(true);
+    expect(draftMessageText({ ...draft, text: "  Please revise the deck. " })).toBe([
+      "Please revise the deck.",
+      "review/deck-v2/slide-02.png, area x 42-85% y 40-63%: Move the pilot milestone one week earlier.",
+      "review/deck-v2/slide-03.png, area x 0-100% y 0-100%: Add the baseline.",
+    ].join("\n\n"));
+    expect(draftMessageText({ text: "Plain", images: [] })).toBe("Plain");
+  } finally { decode.mockRestore(); canvas.mockRestore(); blob.mockRestore(); act(() => render(null, host)); host.remove(); }
+});
+
+it("ends the viewer when another Thread is chosen and does not reopen it on return", async () => {
+  const { model } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(async () => render(<ConversationImageViewer model={model}><Opener images={slides(2).map((_, i) => ({ src: `https://example.com/slide-${i + 1}.png`, alt: `Slide ${i + 1}` }))} /></ConversationImageViewer>, host));
+    await act(async () => { host.querySelector<HTMLButtonElement>("#open-viewer")!.click(); });
+    expect(sheet()?.open).toBe(true);
+    await act(async () => { model.selectedId.value = "other"; });
+    await closed();
+    await act(async () => { model.selectedId.value = "lead"; });
+    await act(async () => { await Promise.resolve(); });
+    expect(sheet()).toBeNull();
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("opens Outputs image previews in the viewer and keeps the preview image a direct child of the opener", async () => {
+  const { model } = viewerModel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const latest = { version: 1, title: "Launch chart", uri: "/work/chart.png", mime: "image/png", created_at: "2026-12-17T00:00:00Z" };
+  const view = { t, lang: "en" as const, cut: { loading: false, header: { artifact_id: "chart", thread_id: "lead", latest, created_at: latest.created_at, updated_at: latest.created_at }, items: [] },
+    selection: undefined, version: latest, action: artifactAction(latest, true), platform: undefined, revealStatus: undefined,
+    preview: { kind: "image" as const, value: "blob:chart" }, failed: false, openFailed: false };
+  try {
+    await act(async () => render(<ConversationImageViewer model={model}><ArtifactDetailView view={view} onIntent={() => {}} /></ConversationImageViewer>, host));
+    const opener = host.querySelector<HTMLButtonElement>(".artifact-preview > .image-viewer-open")!;
+    expect(opener.querySelector(":scope > img")?.getAttribute("src")).toBe("blob:chart");
+    opener.focus();
+    await act(async () => { opener.click(); });
+    const dialog = sheet()!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 1 of 1");
+    expect(dialog.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe("blob:chart");
+    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    await closed();
+    expect(document.activeElement).toBe(opener);
+  } finally { act(() => render(null, host)); host.remove(); }
+});
+
+it("opens saved History image attachments in the viewer and moves through the images of that message", async () => {
+  const ids = ["11111111-2222-3333-4444-555555555555", "66666666-7777-8888-9999-000000000000"];
+  const capabilities = ["history.window", "attachment.list.page"];
+  const { model, data } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
+    capabilities, configure(db) {
+      db.history.lead = [{ node_id: "saved-images", kind: "user", selection: { ordinal: 0 }, items: [
+        { kind: "text", item_identity: "text", text: "Saved with images", text_complete: true },
+        ...ids.map((id, i) => ({ kind: "attachment" as const, item_identity: `image-${i}`, attachment_id: id })),
+      ] }];
+    } });
+  const host = document.body.appendChild(document.createElement("div"));
+  const url = (id: string) => `/composer-image-preview/i1/lead/${id}`;
+  try {
+    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); });
+    await act(() => vi.dynamicImportSettled());
+    const opener = host.querySelector<HTMLImageElement>(`img[src="${url(ids[0]!)}"]`)!.closest<HTMLButtonElement>("button.image-viewer-open")!;
+    opener.focus();
+    await act(async () => { opener.click(); });
+    const dialog = sheet()!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 1 of 2");
+    expect(dialog.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe(url(ids[0]!));
+    await act(async () => { button(dialog, t("viewer.next"))!.click(); });
+    expect(dialog.querySelector("h2")?.textContent).toBe("Image 2 of 2");
+    expect(dialog.querySelector(".image-viewer-stage img")?.getAttribute("src")).toBe(url(ids[1]!));
+    // Saved attachments have no path the Thread can read, so they take no area notes.
+    expect(button(dialog, t("viewer.markArea"))!.disabled).toBe(true);
+    await act(async () => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    await closed();
+    expect(document.activeElement).toBe(opener);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
+it.each(["typed text", "notes only"] as const)("sends area notes with %s as text plus ordinary image attachments in note order and clears the draft", async mode => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const { model, data, t: transport, db } = f;
+  let serial = 0;
+  const original = db.answer.bind(db);
+  db.answer = call => {
+    if (call.command === "draft.submit") return { ok: true, result: { thread_id: "lead", message_id: "noted" } };
+    if (call.command !== "draft.image") return original(call);
+    const { action } = call.args as { action: { type: string } };
+    if (action.type === "begin") return { ok: true, result: { type: "begun", upload_id: `transfer-${++serial}` } };
+    if (action.type === "append") return { ok: true, result: { type: "appended", received_bytes: atob(encodedPng).length } };
+    return { ok: true, result: { type: "committed", attachment: { id: `managed-${serial}`, path: `/core/managed/managed-${serial}.png` } } };
+  };
+  respondAsOwner(transport, db, () => true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const lines = ["review/deck-v2/slide-02.png, area x 42-85% y 40-63%: Move the pilot milestone one week earlier.",
+    "review/deck-v2/slide-03.png, area x 10-43% y 41-65%: Add the baseline beneath the pilot adoption rate."];
+  try {
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    const target = model.composerTarget()!;
+    act(() => { model.pageDrafts.addNote(target, png("slide-02-x42-85-y40-63.png"), lines[0]!); model.pageDrafts.addNote(target, png("slide-03-x10-43-y41-65.png"), lines[1]!); });
+    const region = host.querySelector<HTMLElement>(".area-notes")!;
+    expect(document.getElementById(region.getAttribute("aria-labelledby")!)?.textContent).toBe("2 area notes");
+    expect([...region.querySelectorAll(".area-note-line")].map(el => el.textContent)).toEqual(lines);
+    expect(host.querySelector(".image-thumbnail-strip")).toBeNull();
+    // Notes alone can be sent.
+    expect(button(host, "Send")!.getAttribute("aria-disabled")).not.toBe("true");
+    const typed = mode === "typed text" ? ["Please revise the launch deck."] : [];
+    const box = host.querySelector("textarea")!;
+    if (typed.length) act(() => { box.value = typed[0]!; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const sendDraft = vi.spyOn(model, "sendComposer");
+    await act(async () => { button(host, "Send")!.click(); await sendDraft.mock.results[0]!.value; });
+    const submit = transport.calls("draft.submit");
+    expect(submit).toHaveLength(1);
+    const text = [...typed, ...lines].join("\n\n");
+    const start = new TextEncoder().encode(text).length;
+    expect(submit[0]!.args).toMatchObject({ thread_id: "lead", draft: { text: `${text}￼￼`,
+      attachments: [{ id: "managed-1", position: start, kind: "image" }, { id: "managed-2", position: start + 3, kind: "image" }] } });
+    expect(transport.calls("message.send")).toHaveLength(0);
+    expect(host.querySelector("textarea")!.value).toBe("");
+    expect(host.querySelector(".area-notes")).toBeNull();
+    expect(model.pageDrafts.get(target).images).toHaveLength(0);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
