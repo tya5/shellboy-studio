@@ -76,7 +76,7 @@ export const NarrowTracks: StoryObj = {
       const time = row('schedule').querySelector('time');
       if (!time || time.scrollWidth > time.clientWidth + 1 && time.clientWidth !== 0) throw Error('Full date is clipped');
       const timeBox = slot('schedule', '.panel-list-fact-right');
-      if (timeBox.top < slot('schedule', '.panel-list-fact-left').bottom || timeBox.right > main('schedule').right + 1) throw Error('Timestamp escapes its facts line');
+      if (textBottom(row('schedule'), 'time') <= textBottom(row('schedule'), '.panel-list-fact-left') || timeBox.right > main('schedule').right + 1) throw Error(`Timestamp escapes its facts line: ${JSON.stringify(timeBox)}`);
     }
     } catch (error) {
       canvasElement.querySelector('[data-catalogue-play]')?.setAttribute('data-catalogue-play', String(error));
