@@ -235,7 +235,7 @@ Object.assign(window, {
       <p>Content below the slots</p>
     </main>, root);
     await document.fonts.ready;
-    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.section-r0-line > span:first-child', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
+    const selectors = { section: ['h3 > span:first-child', 'button', '[data-row-title]', '.panel-list-fact-left', '[data-panel-row-id=secondary]', '[data-panel-row-id=secondary] [data-row-title]'], divider: ['h3 > span:first-child', 'button'], page: ['h1', 'button'],
       nav: ['svg', '.nav-label'], thread: ['.tree-link', '.thread-item-name', '.children-chip button', '.thread-item-age'], question: ['b', '.mono'],
       header: ['.conversation-header-title > button', '.conversation-header-actions'], filter: ['button svg', 'button + button'],
       history: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'], inspector: ['.work-element-row__icon', '[data-row-title]', '.execution-line__facts code'] };
