@@ -14,7 +14,7 @@ import { usageFacts, type UsageFacts } from "../../../ui-core/src/usage";
 import { idleScheduler } from "../../../test-support/manual-scheduler";
 
 import { signalArrival } from "../../../test-support/signal-arrival";
-import { flush, pendingReply } from "../../../data/test/harness";
+import { pendingReply } from "../../../data/test/harness";
 // @vitest-environment happy-dom
 import { expectSectionAnatomy } from "./fixtures/section-invariant";
 import '@preact/signals';
@@ -868,12 +868,25 @@ describe('right panel purpose',()=>{
   const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
   const shell = { kind: 'shell', id: 'background-shell', thread_id: 'lead', run_id: 'run-1', execution_id: 'background-shell', state: 'running', started_at: '2026-11-21T00:00:00Z' };
   const firstTurn = { kind: 'turn', id: 'turn-1', thread_id: 'lead', run_id: 'run-1', state: 'running' };
+  const accept = async (id: number, items: typeof f.db.work[string]) => {
+   const work = f.model.handle.peek()!.work;
+   const previous = work.peek().value;
+   let unsubscribe!: () => void;
+   const accepted = new Promise<void>(resolve => {
+    unsubscribe = work.subscribe(({ value, loading, stale }) => {
+     if (value && value !== previous && !loading && !stale) resolve();
+    });
+   });
+   try {
+    await act(async () => { f.t.ok(id, { items }); await accepted; });
+   } finally { unsubscribe(); }
+  };
   const cut = async (items: typeof f.db.work[string], whilePending?: () => void) => {
    const workRead = threadRead(f, 'status');
    act(hint);
    const call = await workRead;
    whilePending?.();
-   await act(async () => { f.t.ok(call.id, { items }); await flush(); });
+   await accept(call.id, items);
   };
   const shown = () => {
    expect(row()).not.toBeNull();
@@ -914,7 +927,7 @@ describe('right panel purpose',()=>{
     await interact(() => { f.t.drop(); f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
     const resumed = await reopened;
     expect(row()).not.toBeNull();
-    await act(async () => f.t.ok(resumed.id, { items: [secondTurn] }));
+    await accept(resumed.id, [secondTurn]);
    }
    await observePublication(f.host, () => section()?.textContent?.includes(f.model.t.value('panel.emptyList')) === true);
    expect(row()).toBeNull();
