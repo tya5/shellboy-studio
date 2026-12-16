@@ -861,6 +861,40 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
+ it('keeps a background shell through Turn completion and another Run until its committed end', async () => {
+  const f = await setup(undefined, { configure(db) { db.work.lead = []; db.shells.lead = []; } }, "header");
+  const section = () => f.host.querySelector('#panel-page-work:not([hidden]) section[aria-label="' + f.model.t.value('panel.liveWork') + '"]');
+  const row = () => section()?.querySelector('[data-panel-row-id="background-shell"]');
+  const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
+  const shell = { kind: 'shell', id: 'background-shell', thread_id: 'lead', run_id: 'run-1', execution_id: 'background-shell', state: 'running' };
+  const firstTurn = { kind: 'turn', id: 'turn-1', thread_id: 'lead', run_id: 'run-1', state: 'running' };
+  const cut = async (items: typeof f.db.work[string], whilePending?: () => void) => {
+   const workRead = threadRead(f, 'status');
+   act(hint);
+   const call = await workRead;
+   whilePending?.();
+   await act(async () => f.t.ok(call.id, { items }));
+   await observePublication(f.host, () => f.model.handle.value?.work.value.value?.items.map(item => item.id).join() === items.map(item => item.id).join());
+  };
+  const shown = () => {
+   expect(row()).not.toBeNull();
+   expect(section()?.getAttribute('data-section-state')).toBe('ready');
+   expect(section()?.querySelector('.sect-count')?.textContent).toBe('1');
+   expect(section()?.textContent).not.toContain(f.model.t.value('panel.partial'));
+  };
+  try {
+   await act(async () => f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
+   await observePublication(f.host, () => section()?.getAttribute('data-section-state') === 'empty');
+   expect(row()).toBeNull();
+   await cut([firstTurn, shell]); shown();
+   await cut([shell], shown); shown(); // The completed Turn is absent from the active page.
+   await cut([{ ...firstTurn, id: 'turn-2', run_id: 'run-2' }, shell], shown); shown();
+   await cut([{ ...firstTurn, id: 'turn-2', run_id: 'run-2' }], shown);
+   await observePublication(f.host, () => section()?.getAttribute('data-section-state') === 'empty');
+   expect(row()).toBeNull();
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it('retains pending Activity rows and the tab count while status refreshes', async () => {
   const f=await setup(undefined, undefined, "header");
   const hint=()=>f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false});
