@@ -24,7 +24,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
   const current = e.current.value;
   const unsupported = e.unsupported.value;
   const saveBlock = e.saveBlock.value;
-  const unsupportedReason = unsupported && chosen !== undefined ? t("setup.embed.noApi", { name: chosen }) : undefined;
+  const unsupportedReason = e.unsupportedReason(t);
   const saveReason = saveBlock === "unsupported" ? unsupportedReason : saveBlock ? t(({
     saving: "activity.actionPending", saved: "setup.embed.alreadySaved", connection: "setup.embed.model.wait", model: "setup.save.chooseModel",
   } as const)[saveBlock]) : undefined;

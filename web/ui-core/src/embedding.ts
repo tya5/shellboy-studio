@@ -6,6 +6,7 @@
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type OpError, type Operations } from "../../data/src";
 import { fieldOf, readConfigFacts } from "./config";
+import type { Translate } from "./i18n";
 import { dialectHasEmbeddings } from "./presets";
 import type { ConnectionSetup, TestState } from "./setup";
 
@@ -69,6 +70,12 @@ export class EmbeddingSetup {
       return this.modelDraft.value.trim() === "" ? "model" : undefined;
     });
     this.canSave = computed(() => this.saveBlock.value === undefined);
+  }
+
+  /** Plain text shared by the connection diagnostic and the Turn on blocker. */
+  unsupportedReason(t: Translate): string | undefined {
+    const name = this.connection.value;
+    return this.unsupported.value && name !== undefined ? t("setup.embed.noApi", { name }) : undefined;
   }
 
   /** The dialect of a connection, for showing beside its name. */

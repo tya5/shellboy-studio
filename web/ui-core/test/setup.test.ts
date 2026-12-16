@@ -634,6 +634,9 @@ describe("embedding (optional)", () => {
     e.choose("claude");
     await settle(m.t, m.db);
     expect(e.unsupported.value).toBe(true);
+    expect(e.unsupportedReason(m.model.t.value)).toBe(
+      "Anthropic's API has no embeddings, so connection claude can't be used for them. Choose another connection, or add one.",
+    );
     expect(wire(m.t, "connection.test").length).toBe(asked);
     e.setModel("whatever");
     expect(e.canSave.value).toBe(false);
@@ -641,6 +644,7 @@ describe("embedding (optional)", () => {
     expect(m.t.calls("config.set")).toHaveLength(0);
     e.choose("proxy");
     expect(e.unsupported.value).toBe(false);
+    expect(e.unsupportedReason(m.model.t.value)).toBeUndefined();
   });
 
   it("turns off by removing both fields, with no value in the change", async () => {
