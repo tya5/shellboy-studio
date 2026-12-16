@@ -227,13 +227,8 @@ export const ATTACHMENT_PAGE_SIZE = 50;
 export const CAPABILITY_ATTACHMENT_PAGE = "attachment.list.page";
 
 function attachmentPage(threadId: string): Decoder<Page<AttachmentDetails, ThreadScopeFilter>> {
-  const decode = pageOf<AttachmentDetails, ThreadScopeFilter>(row => !(isObject(row) && row.thread_id === threadId
-    && typeof row.attachment_id === "string" && row.attachment_id.length > 0
-    && typeof row.source_node_id === "string" && typeof row.delivery_status === "string"
-    && typeof row.path === "string" && (row.kind === "file" || row.kind === "image")
-    && typeof row.selected === "boolean" && typeof row.managed === "boolean"
-    && (row.unavailable_reason === undefined || typeof row.unavailable_reason === "string"))
-    ? "invalid attachment details" : undefined, recordFilters.thread(threadId), true);
+  const decode = pageOf<AttachmentDetails, ThreadScopeFilter>(row => isOutputAttachment(row, threadId)
+    ? undefined : "invalid attachment details", recordFilters.thread(threadId), true);
   return raw => {
     if (!isObject(raw) || !Array.isArray(raw.items) || raw.items.length > ATTACHMENT_PAGE_SIZE)
       return { ok: false, reason: "expected a bounded attachment page" };
@@ -258,8 +253,16 @@ function artifactPage<T, F>(raw: unknown, invalidItem: (item: unknown) => string
   if (page.ok && new Set(page.value.items.map(key)).size !== page.value.items.length) return { ok: false, reason: "duplicate artifact page identity" };
   return page;
 }
+export const isOutputArtifact = (row: unknown, thread: string): row is ArtifactSummary =>
+  isObject(row) && validArtifactIdentity(row, thread) && validArtifactVersion(row.latest);
+export const isOutputAttachment = (row: unknown, thread: string): row is AttachmentDetails =>
+  isObject(row) && row.thread_id === thread && typeof row.attachment_id === "string" && row.attachment_id.length > 0
+  && typeof row.source_node_id === "string" && typeof row.delivery_status === "string"
+  && typeof row.path === "string" && (row.kind === "file" || row.kind === "image")
+  && typeof row.selected === "boolean" && typeof row.managed === "boolean"
+  && (row.unavailable_reason === undefined || typeof row.unavailable_reason === "string");
 const decodeArtifactList = (thread: string): Decoder<Page<ArtifactSummary, ThreadScopeFilter>> => (raw) => artifactPage(raw,
-  (item) => isObject(item) && validArtifactIdentity(item, thread) && validArtifactVersion(item.latest) ? undefined : "invalid artifact summary", (item) => item.artifact_id, recordFilters.thread(thread));
+  (item) => isOutputArtifact(item, thread) ? undefined : "invalid artifact summary", (item) => item.artifact_id, recordFilters.thread(thread));
 const decodeArtifactHistory = (thread: string, artifact: string): Decoder<ArtifactHistory> => (raw) => {
   if (!isObject(raw) || raw.artifact_id !== artifact || !validArtifactIdentity(raw, thread) || !validArtifactVersion(raw.latest)) return { ok: false, reason: "invalid artifact history identity" };
   const page = artifactPage<ArtifactVersionStamp, ArtifactScopeFilter>(raw.versions, (item) => validArtifactStamp(item) ? undefined : "invalid artifact version stamp", (item) => item.version, recordFilters.artifact(artifact));
