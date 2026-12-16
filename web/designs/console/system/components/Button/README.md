@@ -23,6 +23,8 @@ Icon-only buttons pass `icon` and `label`; `label` becomes the accessible name. 
 focus (for example, the Cancel action of an alert dialog) without replacing Button's
 styles and semantics with a raw button.
 
+In a Section, RemoteThreadList, or Setup Embeddings action surface, supply the existing reason via `disabledReason`. The shared owner renders one wait Notice after the controls, with no reservation when enabled. Reasoned blocked Buttons remain focusable, keep their geometry, decline activation, and reference the shared Notice alongside any caller description. Do not add a reason caption or tooltip at those call sites. Outside these owners the existing per-control treatment is unchanged (#510).
+
 Use `disabledReason` when an applicable but disabled action needs an explanation. Text buttons keep a visible caption directly below the action; icon-only buttons show the reason on pointer hover or keyboard focus instead of their usual tooltip. Both associate the reason with `aria-describedby` and use `aria-disabled` to keep the button focusable while blocking activation. Without a reason, `disabled` keeps native semantics. If the row or panel already explains the restriction, use that explanation instead of duplicating it; omit actions that do not apply.
 
 Button layout follows declared visual props, never the mere presence of reason, label, or pressed-state props. A blocked text action may wrap to show its actual inline reason; an enabled action reserves that wrapper only with `reasonSlot`. Use `reasonSlot` when the layout calls for the wrapper even without the caption. Existing blocked-only wrappers keep their geometry for this sweep; changing that presentation is tracked separately in [#507](https://github.com/tya5/shellboy-studio/issues/507).

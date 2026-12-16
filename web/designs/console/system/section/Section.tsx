@@ -1,3 +1,4 @@
+import { BlockedActionNotice } from "../components/Notice/BlockedActionNotice";
 import { ByteSizeValue, ClockTimeValue, CountPhrase, CountValue, countFact, hiddenCount, StableValue, type CountFact } from "../components/StableValue";
 import { AnalyticsTable } from "./analytics-table";
 import { displayPath, Elapsed, formatProperty, instructionState } from "./values";
@@ -228,7 +229,7 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
 }
 
 /** Components and formatters are private to this typed entry point. */
-export function Section({ spec, t, subject, clock, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string }) {
+export function Section({ spec, t, subject, clock, inheritBlockedNotice, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; inheritBlockedNotice?: boolean }) {
   const modelLanguage = useContext(SectionLanguage)?.value;
   const language = modelLanguage ?? formatterLanguage ?? "en";
   const { state, more, headingAction } = spec;
@@ -250,8 +251,9 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
   const values = active && !list ? spec.rows : undefined;
   const status = state === "ready" ? (more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
+  const pagingStatusHidden = state === "ready" && !capped && more?.pending && !more.owner;
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
-    disabledReason={more.blocked ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
+    disabledReason={more.blocked || more.pending ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
     {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
   </Button></div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
@@ -267,11 +269,12 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
     : headingAction?.kind === "menu" ? <span data-row-menu-owner="">{menu.trigger}{menu.menu}</span> : undefined;
   if (page?.active && !full) return null;
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
+    <BlockedActionNotice inherit={inheritBlockedNotice}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
-      {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
+      {status && <p class={pagingStatusHidden ? "section-status section-status-hidden" : "section-status"} role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
@@ -285,5 +288,6 @@ export function Section({ spec, t, subject, clock, language: formatterLanguage }
       </Button></div>}
       {!capped && continuation}
     </div>
+    </BlockedActionNotice>
   </section>;
 }
