@@ -2690,3 +2690,49 @@ async fn size_calls_and_cancellation_reject_unqualified_websocket_requests() {
         task.await.unwrap().unwrap();
     }
 }
+
+#[tokio::test]
+async fn every_dispatched_call_settles_under_its_own_id() {
+    use shellboy::protocol::Command;
+    // A task that ends without publishing stands for any lost bridge call (#392).
+    let (owner, _tx) = mock(|command| match command {
+        Command::ThreadList(args) if args.limit == Some(7) => panic!("synthetic lost call"),
+        other => list_handler(other),
+    });
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let mut ws = connect(addr, Some(&cookie), Some(&format!("http://{addr}")))
+        .await
+        .unwrap();
+    next_t(&mut ws, "hello").await;
+
+    // A call frame this bridge cannot decode still answers its caller's ID.
+    put(
+        &mut ws,
+        json!({"t":"call","id":11,"command":"thread.list","args":{},"unknown_field":true}),
+    )
+    .await;
+    let undecodable = next_t(&mut ws, "result").await;
+    assert_eq!(undecodable["id"], 11);
+    assert_eq!(undecodable["error"]["code"], "invalid_call");
+
+    put(
+        &mut ws,
+        json!({"t":"call","id":12,"command":"thread.list","args":{"limit":7}}),
+    )
+    .await;
+    let lost = next_t(&mut ws, "result").await;
+    assert_eq!(lost["id"], 12);
+    assert_eq!(lost["error"]["code"], "call_lost");
+
+    // The session stays usable and ordinary calls still settle with their reply.
+    put(
+        &mut ws,
+        json!({"t":"call","id":13,"command":"thread.list","args":{}}),
+    )
+    .await;
+    let ok = next_t(&mut ws, "result").await;
+    assert_eq!(ok["id"], 13);
+    assert_eq!(ok["response"]["result"], json!({"items": []}));
+    cancel.cancel();
+}

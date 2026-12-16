@@ -258,6 +258,16 @@ Bridge → browser:
 | `resync` | — | re-read everything shown |
 | `owner` | `connected` / `unreachable` / `restarted` | owner reachability |
 
+**Every call settles (#392).** A `call` the browser sent ends in exactly one of: its
+`result`; the socket's close, which the Link turns into `connection_lost` and the store
+re-reads on the replacement socket where the read is still wanted; or a typed refusal
+under its own `id`. The bridge answers a `call` frame it cannot decode with a `result`
+error (`invalid_call`) when the frame names a numeric `id`, and a call task that ends
+without publishing (panic or early exit) with `call_lost`. The browser settles a
+`result` it cannot read as `invalid_response` for the call its `id` names. No timer
+or retry stands in for settlement; a Core reply that never arrives on a healthy socket
+is Core's to settle.
+
 Bridge decode failures use fixed messages without quoting the input or decoder text.
 A frame error includes only the decoder's numeric line and column when available.
 A call decoded from a JSON value identifies the `command`/`args` section, not an
