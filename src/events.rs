@@ -361,11 +361,25 @@ async fn observe<O, F, Read>(
         let changes = matches!(result.status, EventsWaitStatus::Changed)
             .then_some(result.changes.as_slice())
             .unwrap_or_default();
+        let ordinary = changes.iter().filter(|change| {
+            change.pending_hold.is_none()
+                || change.thread_facts_seq.is_some()
+                || change.history_revision.is_some()
+                || change.history_coverage_lost
+                || change.history.is_some()
+                || change.active.is_some()
+                || change.summary.is_some()
+        });
         let owner_changed = owner_transition.is_some();
         if owner_changed {
             publication = LocationPublication::Unread;
         }
-        let status_demand = owner_changed || reset || result.status == EventsWaitStatus::Changed;
+        let status_demand = owner_changed
+            || reset
+            || ordinary.clone().next().is_some()
+            || result.config_changed
+            || result.index_changed
+            || result.retention_changed;
 
         if let Some((session, _)) = &selected_named {
             last_named = *session;
@@ -417,8 +431,8 @@ async fn observe<O, F, Read>(
                 from,
                 to: result.change_cursor,
                 coverage_lost: false,
-                changes: changes
-                    .iter()
+                changes: ordinary
+                    .clone()
                     .map(|change| shellboy_protocol::event_reply::EventChange {
                         thread_id: change.thread_id.clone(),
                         seq: change.seq,
@@ -435,7 +449,7 @@ async fn observe<O, F, Read>(
             });
         hub.apply_events(
             owner_transition,
-            changes.iter().map(|change| change.thread_id.as_str()),
+            ordinary.map(|change| change.thread_id.as_str()),
             text,
             ends,
             EventUpdate {
