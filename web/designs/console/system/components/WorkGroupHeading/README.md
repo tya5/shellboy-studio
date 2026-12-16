@@ -4,6 +4,8 @@ The named summary of an existing History Work disclosure, including its windowed
 
 Counts read as captioned facts ("3 tools", "2 reasoning steps") in natural flow and wrap with the available width. Only present counts render; there are no reserved empty tracks and no icons as count labels. Exceptions (interrupted, not shown) follow after a divider at the trailing edge; interruptions use the problem colour. A running group shows the running StatusMark; a failed group shows the failed label in the problem colour. The accessible name carries every present fact and the state. Use Section for Inspector groups and ExecutionLine for individual executions, not this component.
 
-Styles: style.css in this directory owns the wrapping fact rows and the exception divider.
+Keep the same muted caption, neutral frame, and bottom rule in both disclosure states. The header has a 26 px minimum (`size-row-action`) and grows only when facts wrap. A fixed leading slot holds the shared right-facing chevron before the layers icon; it points down when the native disclosure is open. Opening must not move the chevron, icon, or facts.
+
+Styles: style.css in this directory owns the shared header appearance, wrapping fact rows, and exception divider.
 
 Icons as count labels are not part of this component (#490); they need their own design Issue with competitor research and a user-approved before/after mock.
