@@ -75,15 +75,17 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const options = entries?.length ? { label: menuLabel ?? `Actions for ${title}`, entries } : undefined;
   const menu = useRowMenu(options);
   const marked = leading !== undefined;
+  const pendingInput = titleLane === "pending-input";
+  const hasFacts = !!holder || !!subtitle || !!children;
   const sub = subtitle ? <span class="panel-list-subtitle">{subtitle}</span> : null;
   const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
   const primary = execution ? <><ExecutionLine {...execution} statusWord={false} />{target.kind !== "read-only" && !options && <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span>}</> : <>{leading !== undefined ? <span class="panel-list-leading">{leading}</span> : icon ? <Icon role={icon} size="small" /> : null}
     {command || meta ? <span class="panel-list-copy">{titleLine}
       {command ? <span class="panel-list-title mono muted caption">{command}</span> : null}
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
-    {stacked ? <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
+    {stacked ? (!pendingInput || hasFacts) && <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
-      {holder}{sub}{children}</span> : <>{sub}{children}</>}
+      {holder && <span class="panel-list-holder" data-section-slot="holder">{holder}</span>}{sub}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
     {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };

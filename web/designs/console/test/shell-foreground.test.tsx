@@ -248,18 +248,21 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
   const f = await open();
   try {
     respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort"].includes(call.command));
-    const holderMatches = (id: string, held: boolean) => {
+    type Holder = "shell" | "run" | "none";
+    const t = f.model.t.value;
+    const holderMatches = (id: string, expected: Holder) => {
       const pending = row(id);
       if (!pending) return false;
-      const named = pending.querySelector('[data-section-slot="holder"]')?.textContent?.includes(foregroundCommand) ?? false;
-      const actionLabel = f.model.t.value("panel.openExecution");
-      const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === actionLabel);
-      return named === held && hasAction === held;
+      const holder = pending.querySelector('[data-section-slot="holder"]');
+      const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === t("panel.openExecution"));
+      if (expected === "none") return !holder && !hasAction;
+      const label = expected === "shell" ? foregroundCommand : t("panel.holderRun");
+      return holder?.textContent === `${t("panel.heldBy")}: ${label}` && hasAction === (expected === "shell");
     };
-    const expectHolders = (expected: Record<string, boolean>) => {
+    const expectHolders = (expected: Record<string, Holder>) => {
       for (const [id, held] of Object.entries(expected)) expect(holderMatches(id, held), id).toBe(true);
     };
-    const publish = async (expected: Record<string, boolean>, trigger: () => void) => {
+    const publish = async (expected: Record<string, Holder>, trigger: () => void) => {
       const published = domPublication(host!, () => Object.entries(expected).every(([id, held]) => holderMatches(id, held)));
       try { await act(trigger); await published.promise; } finally { published.dispose(); }
     };
@@ -294,34 +297,32 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     const first = read();
     await send("First queued update", "own-1");
     const initial = await first;
-    await publish({ "own-1": true }, () => f.t.ok(initial.id, { read_sequence: 1, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
-    expectHolders({ "own-1": true });
+    await publish({ "own-1": "shell" }, () => f.t.ok(initial.id, { read_sequence: 1, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
+    expectHolders({ "own-1": "shell" });
     await act(() => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), { message_id: "own-2", held_by: { kind: "run_completion" } }] } }));
     await send("Second queued update", "own-2");
-    expectHolders({ "own-1": true, "own-2": false });
-    expect(row("own-2").querySelector('[data-section-slot="holder"]')?.textContent).toBe("Held by: Running Run");
+    expectHolders({ "own-1": "shell", "own-2": "run" });
 
-    const reconcile = async (sequence: number, total: number, expected: Record<string, boolean>) => {
+    const reconcile = async (sequence: number, total: number, expected: Record<string, Holder>) => {
       const dispatched = read();
       await act(() => f.t.push({ t: "resync" }));
       const call = await dispatched;
       await publish(expected, () => f.t.ok(call.id, { read_sequence: sequence, pending: { items: [{ message_id: "own-2" }], total, total_exact: true } }));
     };
-    await reconcile(3, 2, { "own-1": true, "own-2": false });
-    expect(row("own-2").querySelector('[data-section-slot="holder"]')).toBeNull();
-    expectHolders({ "own-1": true, "own-2": false });
+    await reconcile(3, 2, { "own-1": "shell", "own-2": "none" });
+    expectHolders({ "own-1": "shell", "own-2": "none" });
     const started = read();
     const lose = () => f.t.push({ t: "pending_hold_lost", thread_ids: ["lead"] });
     await act(lose);
     const pending = await started;
     await send("Third queued update", "own-3");
     await act(lose);
-    expectHolders({ "own-1": true, "own-2": false, "own-3": false });
+    expectHolders({ "own-1": "shell", "own-2": "none", "own-3": "none" });
     expect(f.t.sent).not.toContainEqual({ t: "cancel", id: pending.id });
 
-    await publish({ "own-1": false, "own-2": false, "own-3": true }, () => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } }));
+    await publish({ "own-1": "none", "own-2": "none", "own-3": "shell" }, () => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } }));
     await act(() => f.t.ok(pending.id, { read_sequence: 4, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
-    expectHolders({ "own-1": false, "own-2": false, "own-3": true });
+    expectHolders({ "own-1": "none", "own-2": "none", "own-3": "shell" });
 
     const partialRead = read();
     await act(lose);
@@ -329,11 +330,11 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     await send("Fourth queued update", "own-4");
     await send("Fifth queued update", "own-5");
     const residual = read();
-    await publish({ "own-1": false, "own-2": false, "own-3": true, "own-4": true, "own-5": false }, () => f.t.ok(partial.id, {
+    await publish({ "own-1": "none", "own-2": "none", "own-3": "shell", "own-4": "shell", "own-5": "none" }, () => f.t.ok(partial.id, {
       read_sequence: 6, pending: { items: [held("own-4")], total: 3, total_exact: true },
     }));
     const followUp = await residual;
-    await publish({ "own-1": false, "own-2": false, "own-3": true, "own-4": true, "own-5": true }, () => f.t.ok(followUp.id, {
+    await publish({ "own-1": "none", "own-2": "none", "own-3": "shell", "own-4": "shell", "own-5": "shell" }, () => f.t.ok(followUp.id, {
       read_sequence: 7, pending: { items: [held("own-3"), held("own-4"), held("own-5")], total: 3, total_exact: true },
     }));
   } finally { f.model.dispose(); f.data.stop(); }

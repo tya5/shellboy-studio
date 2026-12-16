@@ -28,6 +28,9 @@
 .list-row[data-panel-row-stacked] .panel-list-title:not(.mono) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere; }
 .list-row[data-panel-row-stacked] .panel-list-facts { display:flex; flex-wrap:wrap; gap:var(--space-4) var(--space-8); align-items:center; min-width:0; }
 .list-row[data-panel-row-stacked] .panel-list-subtitle { margin-left:0; min-inline-size:0; overflow:hidden; text-overflow:ellipsis; }
+/* Pending input has a disclosure cue instead of a fixed-width value. */
+.list-row[data-row-title-lane="pending-input"] > .panel-list-main { grid-template-columns:var(--size-icon) minmax(0,1fr) auto; }
+.panel-list-holder { display:block; color:var(--muted); font:var(--type-caption); overflow-wrap:anywhere; }
 .list-row[data-panel-row-stacked] > .list-row-action { align-self:start; margin-block-start:var(--space-4); visibility:visible; }
 
 /* ExecutionLine owns its mark and title tracks; only row controls sit beside it. */
