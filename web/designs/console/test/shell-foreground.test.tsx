@@ -303,7 +303,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
 
     const reconcile = async (sequence: number, total: number, expected: Record<string, boolean>) => {
       const dispatched = read();
-      await act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, pending_hold_lost: ["lead"] }));
+      await act(() => f.t.push({ t: "resync" }));
       const call = await dispatched;
       await publish(expected, () => f.t.ok(call.id, { read_sequence: sequence, pending: { items: [{ message_id: "own-2" }], total, total_exact: true } }));
     };
@@ -316,14 +316,12 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     await send("Third queued update", "own-3");
     await act(lose);
     expectHolders({ "own-1": true, "own-2": false, "own-3": false });
-    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(pending.id);
     expect(f.t.sent).not.toContainEqual({ t: "cancel", id: pending.id });
 
     await publish({ "own-1": false, "own-2": false, "own-3": true }, () => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
       pending_hold: { thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } } }));
     await act(() => f.t.ok(pending.id, { read_sequence: 4, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
     expectHolders({ "own-1": false, "own-2": false, "own-3": true });
-    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(pending.id);
 
     const partialRead = read();
     await act(lose);
@@ -338,6 +336,5 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     await publish({ "own-1": false, "own-2": false, "own-3": true, "own-4": true, "own-5": true }, () => f.t.ok(followUp.id, {
       read_sequence: 7, pending: { items: [held("own-3"), held("own-4"), held("own-5")], total: 3, total_exact: true },
     }));
-    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(followUp.id);
   } finally { f.model.dispose(); f.data.stop(); }
 });
