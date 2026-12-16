@@ -91,7 +91,7 @@ function HiddenControl({ model, path, label, json, t, name }: { model: AppModel;
     {intent && <ConnectionSecretField model={model} intent={intent} label={t("config.newValue") + ": " + label} json={json} onClose={() => { config.closeConnectionAction(intent); setIntent(undefined); }} />}</div>;
 }
 
-function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback"> {
+function connectionEditor(model: AppModel, path: readonly string[], spec: typeof CONNECTION_FIELDS[number], describedBy: string | undefined): Pick<PropertyRowSpec, "editor" | "feedback" | "sharedBlocker"> {
   const t = model.t.value, config = model.config, name = path[1]!, field = fieldOf(path);
   const current = valueAt(config.read.value.value?.file.values, path);
   const admission = config.connectionAdmission(name, "edit");
@@ -104,6 +104,7 @@ function connectionEditor(model: AppModel, path: readonly string[], spec: typeof
   const undo = shown?.undo && config.connectionReceiptState(shown) === "confirmed" ? shown : undefined;
   const issue = config.fieldError.value;
   return {
+    sharedBlocker: admission === "busy" || admission === "waiting" ? { edit: spec.kind === "bool" || spec.kind === "choice", undo: !!undo } : undefined,
     editor: spec.kind === "bool" ? { kind: "config-boolean", current: typeof current === "boolean" ? current : undefined, disabled, reason, change: on => save(String(on)), inherit: "inherit" in spec ? remove : undefined }
       : spec.kind === "choice" ? { kind: "config-choice", current: typeof current === "string" ? current : undefined, choices: spec.options, disabled, reason, change: save }
       : { kind: "connection-input", numeric: spec.kind === "int", describedBy, saved: current == null ? "" : showConfigValue(current), disabled,
@@ -225,6 +226,8 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
 }) {
   const t = model.t.value;
   const config = model.config;
+  const editAdmission = config.connectionAdmission(name, "edit");
+  const blockedActions = editAdmission === "busy" || editAdmission === "waiting" ? { reason: admissionLabel(t, editAdmission) } : undefined;
   const checkButton = useRef<HTMLButtonElement>(null);
   const source = facts?.loaded.credentialSource?.[name];
   const credential = source === "env" || source === "stored" || source === "none" ? source : "unknown";
@@ -262,7 +265,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
   };
   return <>
     <PageHeader title={name} toolbar={toolbar} titleAction={menu.length ? <DetailActionMenu label={t("config.connectionActions", { name })} entries={menu} captureIntent /> : undefined} />
-    <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("set.section.connections"), state: facts ? "ready" : "loading", rows: [
+    <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("set.section.connections"), state: facts ? "ready" : "loading", rows: [
       ...rows.main,
       ...(valueAt(values, ["default_connection"]) === name ? [{ family: "property" as const, id: "default-model", label: t("set.models.defaultModel"),
         value: { kind: "scope" as const, name: typeof defaultModel === "string" ? defaultModel : t("config.noDefaultModel") },
@@ -275,7 +278,7 @@ function ConnectionDetailRows({ model, name, facts, rows, secrets, toolbar, onCo
       {checkError ? <Notice tone="bad">{checkFeedback}</Notice> : <span role="status" aria-label={t("config.connectionCheck")}>{checkFeedback}</span>}
     </div>}
     <Disclosure touchTarget><summary>{t("config.connectionsAdvanced")}</summary>
-      <Section t={t} subject="connection-properties" language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: facts ? "ready" : "loading", rows: rows.advanced }} />
+      <Section t={t} subject="connection-properties" blockedActions={blockedActions} language={model.lang.value} spec={{ title: t("config.connectionsAdvanced"), state: facts ? "ready" : "loading", rows: rows.advanced }} />
       {secrets.map(({ settingId, path, label, field }) => "json" in field && <div key={settingId} role="group" aria-label={t(label)} data-setting-id={settingId} class="stack">
         <strong>{t(label)}</strong><SecretEntries model={model} path={path} label={t(label)} json={field.json} />
       </div>)}

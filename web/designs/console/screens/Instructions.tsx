@@ -97,7 +97,7 @@ function useInstructionList({ model, instance, thread, focus, rows, loading = fa
       menu: items.length ? { label: t('instructions.actions', { name }), items } : undefined,
       feedback: failure?.target === id ? { kind: 'error', message: failureText } : undefined };
   }) ?? [] : [];
-  const section: ComponentProps<typeof Section> = { t, subject: 'instructions', spec: { title: t('instructions.title'), headingRef: heading, rows: list,
+  const section: ComponentProps<typeof Section> = { t, subject: 'instructions', blockedActions: !thread && pending ? { reason: t('activity.actionPending'), heading: true } : undefined, spec: { title: t('instructions.title'), headingRef: heading, rows: list,
     state: !instance || error ? list.length ? 'stale' : 'failed' : !rows ? 'loading' : list.length ? 'ready' : 'empty',
     headingAction: thread ? undefined : { kind: 'action', label: t('instructions.add'), buttonRef: add, disabled: !!reason || !instance,
       disabledReason: reason ?? (!instance ? t('instructions.unavailable') : undefined), run: opener => { if (opener) setIntent({ kind: 'add', opener }); } },

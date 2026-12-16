@@ -1,4 +1,3 @@
-import { useBlockedActionNotice } from "../Notice/BlockedActionNotice";
 import { useId } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
@@ -19,6 +18,8 @@ type NativeProps = SharedProps & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement
   compactIcon?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
   disabledReason?: string;
+  /** ID of the owning surface Notice for this action's blocker. */
+  blockedBy?: string;
   /** Keep the text action mounted as an inline explanation appears or disappears. */
   reasonSlot?: boolean;
   /** Reserve the Tooltip anchor for a raw icon action. */
@@ -48,19 +49,20 @@ function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boo
 
 export function Button(props: ActionProps | LinkProps) {
   const reasonId = useId();
-  const ownerDescription = useBlockedActionNotice(reasonId, props.href === undefined && !(typeof props.role === "string" && props.role.startsWith("menuitem")) &&
-    (props.disabled || props["aria-disabled"] === true || props["aria-disabled"] === "true") ? props.disabledReason : undefined);
   if (props.href !== undefined) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
   }
-  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
-  const reason = disabled || ariaDisabled === true || ariaDisabled === "true" ? disabledReason : undefined;
+  const { variant = "outline", panelLink, icon, compactIcon, label, children, buttonRef, disabledReason, blockedBy, reasonSlot, tooltipSlot, actionTooltip, describeActionTooltip, disabled, "aria-disabled": ariaDisabled, "aria-describedby": describedBy, onClick, class: customClass, ...rest } = props;
+  const blocked = disabled || ariaDisabled === true || ariaDisabled === "true";
+  const ownerDescription = blocked ? blockedBy : undefined;
+  const reason = blocked ? disabledReason : undefined;
+  const reasoned = reason || ownerDescription;
   const showTooltip = icon && tooltipSlot;
   const tooltipDescription = showTooltip && !disabled && !ariaDisabled && describeActionTooltip && actionTooltip;
   const treatment = panelLink ? "ghost" : variant;
   const action = (
-    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
+    <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reasoned} aria-disabled={reasoned ? true : ariaDisabled} onClick={reasoned ? event => {
       event.preventDefault();
       event.stopPropagation();
     } : onClick} aria-describedby={[describedBy, ownerDescription || ((reason || tooltipDescription) && reasonId)].filter(Boolean).join(" ") || undefined} {...rest}>

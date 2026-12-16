@@ -32,4 +32,4 @@ For a title containing a count, pass CountPhrase as title content; the Notice st
 
 ## Blocked actions
 
-Use the shared `BlockedActionNotice` owner inside the approved surface, around its controls. It uses the existing wait tone and waiting icon, shows each distinct existing reason once, and takes no space when no action is blocked. The controls share its accessible description. For paging, keep the existing Reading announcement visually hidden and retain the pending control's busy state. Do not add a second Notice, reserve space, or opt unrelated Composer, dialog, menu, or toolbar owners into this design (#510).
+The approved owner supplies one active blocker and its Notice ID. Render `BlockedActionNotice` after its controls and pass the ID only to participating blocked Buttons. It uses the existing wait tone and waiting icon and takes no space when enabled. Do not collect reasons from descendants, merge distinct reasons, or enroll unrelated owners (#510). Remote paging retains the visually hidden Reading status and the continuation's busy state.

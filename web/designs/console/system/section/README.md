@@ -29,4 +29,4 @@ Use the `storageTotal` list-row anatomy for a storage count and byte size, or un
 
 The standalone effort property uses the shared ModelPicker effort control: it keeps the chip group intact and displays a blocked reason once above it, not under individual chips.
 
-For continuation and heading actions, place the shared blocked-action Notice after the Section body. Keep the paging Reading live region mounted without reserving visible space. RemoteThreadList can use its enclosing owner for both Refresh and continuation.
+For explicitly enrolled settings and Instructions heading actions, the Section owner supplies one reason; only the marked row editors, Undo actions, or text heading action reference it. RemoteThreadList supplies its own Notice ID to its continuation and keeps the Reading live region visually hidden during paging. Other Sections and row actions do not opt in by ancestry.

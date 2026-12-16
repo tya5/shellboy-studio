@@ -4,7 +4,7 @@ import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
 import type { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { Button } from "../system/components/Button";
-import { useEffect } from "preact/hooks";
+import { useId, useEffect } from "preact/hooks";
 import { Composer } from "../system/components/Composer";
 import { Section } from "../system/section/Section";
 import { Message } from "../system/components/Message";
@@ -26,20 +26,22 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   }, [owners, owner, data, denied]);
   const unavailable = list?.error || (data && data.availability.value === "ownerDown");
   const selected = owners.selected.value === owner ? owners.thread.value : undefined;
+  const noticeId = useId();
+  const refreshing = list?.loading || list?.loadingMore || list?.actionBusy;
+  const loading = !!(refreshing && list?.loaded && !denied && !unavailable);
   return <div class="side-list" data-remote-list="">
-    <BlockedActionNotice>
-    <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
+    <Button variant="ghost" blockedBy={loading ? noticeId : undefined} disabled={refreshing} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
-      <Section inheritBlockedNotice t={t} subject="remote-threads" spec={{ title: t("threads.title"),
+      <Section continuationBlocker={list?.loaded && !unavailable ? noticeId : undefined} t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: !list?.loaded && (!list || list.loading) ? "loading" : list?.emptyAllowed ? "empty" : "ready",
         rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
           mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
           target: { kind: "open", open: () => { if (data && owners.open(data.threadContext(row.thread_id))) close(); } },
         })),
-        more: list?.action === "more" ? { hidden: "unknown", blocked: list.actionBusy ? "busy" : undefined,
+        more: list?.action === "more" ? { hidden: "unknown", pending: list.loadingMore, blocked: list.actionBusy ? "busy" : undefined,
           open: () => { void data?.loadMoreThreads(); } } : undefined,
       }} />}
-    </BlockedActionNotice>
+    <BlockedActionNotice id={noticeId} reason={loading ? t("common.loadingRows") : undefined} />
   </div>;
 }
 
