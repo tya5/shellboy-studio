@@ -30,7 +30,7 @@ export function BlockedActionNotice({ children, inherit = false }: { children: C
   const reasons = [...new Set(entries.values())];
   return <BlockedActionOwner.Provider value={{ id, register }}>
     {children}
-    {reasons.length > 0 && <div id={id}><Notice tone="wait" icon="status.waiting">
+    {reasons.length > 0 && <div id={id} data-blocked-action-notice=""><Notice tone="wait" icon="status.waiting">
       {reasons.map(reason => <div key={reason}>{reason}</div>)}
     </Notice></div>}
   </BlockedActionOwner.Provider>;

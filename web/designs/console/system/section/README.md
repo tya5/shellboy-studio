@@ -28,3 +28,5 @@ Storage line-two totals and both continuation labels use the shared count render
 Use the `storageTotal` list-row anatomy for a storage count and byte size, or unavailable text. It replaces `line2` and cannot carry a separate title value or value placement. The anatomy selects the full title lane even when totals are unavailable. Let the title fill the row up to its control; on the secondary line, use a compact fixed byte-size slot alongside localized item-count or unavailable text. The size slot stays reserved when bytes are unknown.
 
 The standalone effort property uses the shared ModelPicker effort control: it keeps the chip group intact and displays a blocked reason once above it, not under individual chips.
+
+For continuation and heading actions, place the shared blocked-action Notice after the Section body. Keep the paging Reading live region mounted without reserving visible space. RemoteThreadList can use its enclosing owner for both Refresh and continuation.

@@ -249,9 +249,9 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
     else if (restore.current) { restore.current = false; opener.current?.focus(); }
   }, [full]);
   const values = active && !list ? spec.rows : undefined;
-  const status = state === "ready" ? (more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
+  const pagingAnnouncement = state === "ready" && !capped && more && !more.owner;
+  const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
-  const pagingStatusHidden = state === "ready" && !capped && more?.pending && !more.owner;
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
     disabledReason={more.blocked || more.pending ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
     {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
@@ -274,7 +274,8 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
     <div data-section-body="" data-reserved-control={list?.some(row => row.control) || undefined} data-reserved-menu={list?.some(row => row.menu?.items.length) || undefined}>
-      {status && <p class={pagingStatusHidden ? "section-status section-status-hidden" : "section-status"} role="status" data-section-slot="status">{status}</p>}
+      {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
+      {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
