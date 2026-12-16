@@ -15,7 +15,8 @@ The disclosure is a named button with `aria-expanded`, separate from the title
 and menu. Keep the existing tree Left/Right focus and disclosure behavior.
 The hit area and its paint stay within the `size-row-action` track at every
 width. Coarse pointers get `size-touch` height, with the same centered glyph
-and chip-height hover fill. A static summary has no hit area. On the first child-page
+and chip-height hover fill. Keep the visible focus outline inset so it does not
+paint over the title. A static summary has no hit area. On the first child-page
 read, keep the same button and replace only its glyph with the loading spinner;
 no spinner for pagination or background refresh. Reads, settlements and focus
 handoff otherwise remain the tree owner's responsibility.

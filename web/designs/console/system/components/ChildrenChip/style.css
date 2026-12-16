@@ -3,6 +3,7 @@
 .children-chip[data-urgency="awaiting"]{color:var(--wait)}
 .children-chip[data-urgency="running"]{color:var(--accent)}
 .children-chip > .btn{color:inherit;inline-size:var(--size-row-action);min-inline-size:0;height:var(--size-chip-height);min-height:var(--size-chip-height);padding:0;justify-content:center}
+.children-chip > .btn:focus-visible{outline-offset:calc(-1 * var(--focus-stroke))}
 .children-chip .i,.children-chip-spinner,.children-chip-spinner .mark{inline-size:var(--size-icon-small);block-size:var(--size-icon-small)}
 .children-chip-spinner{display:inline-flex;place-content:center}
 @media (any-pointer:coarse){

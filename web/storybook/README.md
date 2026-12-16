@@ -68,3 +68,8 @@ The landing owner, not this job, matches approved differences to exact task
 SHAs and capture IDs as described in `docs/development/checks.md`. Capture errors
 and wrong-cut reports are not visual differences and cannot be approved. The
 standalone comparison command reports differences without enforcing a verdict.
+
+The ThreadItem disclosure has a separate browser witness. With the local catalogue
+running, use `PLAYWRIGHT_BROWSERS_PATH="$PWD/node_modules/.cache/studio-storybook-browsers" node ThreadItem.witness.mjs http://127.0.0.1:6006` from `web/storybook/`.
+It checks hit and focus containment and title navigation at both widths with fine
+and coarse pointers. It does not affect the visual comparison report.
