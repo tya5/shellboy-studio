@@ -37,7 +37,7 @@ export function transitionStudioStorage(state: StudioStorageState, totals: Studi
       const action = deleteAction(totals?.[event.group]);
       return action.kind === "ready" ? { ...state, failure: undefined, selection: { group: event.group, total: action.total } } : state;
     }
-    case "close": return state.deletion ? state : { ...state, selection: undefined };
+    case "close": return { ...state, selection: undefined, failure: undefined };
     case "delete": {
       if (!state.selection || state.deletion) return state;
       const id = state.sequence + 1;
@@ -49,7 +49,9 @@ export function transitionStudioStorage(state: StudioStorageState, totals: Studi
       if (request.kind === "list") return state.list?.id === request.id
         ? { ...state, list: undefined, feedback: error?.message ?? "" } : state;
       if (state.deletion?.id !== request.id) return state;
-      if (!error) return { ...state, deletion: undefined, selection: undefined };
+      const confirmingGroup = state.selection?.group === request.group;
+      if (!error) return { ...state, deletion: undefined, selection: confirmingGroup ? undefined : state.selection };
+      if (!confirmingGroup) return { ...state, deletion: undefined, feedback: error.message };
       const code = error.kind === "bridge" ? error.code : error.kind;
       const title = code === "inventory_partially_removed" ? "studioStorage.partial"
         : code === "inventory_failed" || code === "busy" || code === "not_applied" || code === "not_connected"
