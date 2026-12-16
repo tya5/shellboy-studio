@@ -473,28 +473,68 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it("renders the saved History attachment at its item without reading Activity", async () => {
+it.each(["shown", "reconnect", "accepted change"] as const)("owns a native saved preview through %s", async scenario => {
   const id = "11111111-2222-3333-4444-555555555555";
-  const { model, data, t } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
-    capabilities: ["history.window", "attachment.list.page"], configure(db) {
+  const capabilities = ["history.window", "attachment.list.page"];
+  const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
+    capabilities, configure(db) {
       db.history.lead = [{ node_id: "saved-image", kind: "user", selection: { ordinal: 0 }, items: [
         { kind: "text", item_identity: "text", text: "Saved with image", text_complete: true },
         { kind: "attachment", item_identity: "image", attachment_id: id },
       ] }];
     } });
   const host = document.body.appendChild(document.createElement("div"));
+  const url = `/composer-image-preview/i1/lead/${id}`;
+  const image = () => host.querySelector<HTMLImageElement>(`img[src="${url}"]`);
+  const caption = () => host.textContent?.includes(model.t.value("composer.images.unavailable"));
+  const reconnect = async () => {
+    if (model.connection.peek() === "connected") await act(async () => t.drop());
+    await act(async () => {
+      t.open(); t.push({ t: "hello", bridge_version: "test", desktop: true, data_dir: "/synthetic",
+        owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
+    });
+  };
+  const append = () => act(async () => {
+    db.history.lead!.push({ node_id: "append", kind: "user", selection: { ordinal: 1 }, items: [
+      { kind: "text", item_identity: "text", text: "Accepted append", text_complete: true },
+    ] });
+    const reader = model.longReader.peek()!;
+    db.historyRevisions.lead = (reader.acceptedView.peek().revision ?? 0) + 1;
+    const arrived = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === "append") ? true : undefined);
+    try {
+      t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
+      reader.changed();
+      await arrived.promise;
+    } finally { arrived.dispose(); }
+  });
   try {
-    const saved = signalArrival(() => model.longReader.value?.acceptedView.current.rows.some(row => row.node_id === "saved-image") ? true : undefined);
-    try { await act(async () => { render(<Conversation model={model} panelCollapsed />, host); await saved.promise; }); }
-    finally { saved.dispose(); }
+    await act(async () => { render(<Conversation model={model} panelCollapsed />, host); });
     await act(() => vi.dynamicImportSettled());
-    const url = `/composer-image-preview/i1/lead/${id}`;
-    const image = host.querySelector<HTMLImageElement>(`img[src="${url}"][alt="${model.t.value("composer.images.saved")}"]`)!;
-    expect(image).not.toBeNull();
-    expect(host.textContent).toContain("Saved with image");
-    act(() => { image.dispatchEvent(new Event("error")); });
-    expect(host.textContent).toContain(model.t.value("composer.images.unavailable"));
-    expect(host.contains(image)).toBe(false);
+    const initial = image()!;
+    expect(initial).toBeInstanceOf(HTMLImageElement);
+    expect(caption()).toBe(false);
+    if (scenario === "shown") {
+      act(() => { initial.dispatchEvent(new Event("load")); });
+      act(() => { initial.dispatchEvent(new Event("error")); });
+      expect(image()).toBe(initial);
+      expect(caption()).toBe(false);
+      await act(async () => t.drop());
+      expect(image()).toBe(initial);
+      expect(caption()).toBe(false);
+      await reconnect();
+      await append();
+      expect(host.textContent).toContain("Accepted append");
+      expect(image()).toBe(initial);
+    } else {
+      act(() => { initial.dispatchEvent(new Event("error")); });
+      expect(image()).toBeNull();
+      expect(caption()).toBe(true);
+      if (scenario === "reconnect") await reconnect(); else await append();
+      expect(image()).toBeInstanceOf(HTMLImageElement);
+      expect(image()).not.toBe(initial);
+      act(() => { image()!.dispatchEvent(new Event("load")); });
+      expect(caption()).toBe(false);
+    }
     expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });

@@ -6,6 +6,7 @@ import { createContext, h, type ComponentChild, type ComponentChildren } from "p
 import { memo } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
+import { RetainedImage, type ImageRead } from "../RetainedImage";
 import { CopyButton } from "../CopyButton";
 import { fileDestination } from "./file-destination";
 
@@ -39,7 +40,7 @@ type AppLinkRenderer = (destination: string, children: ComponentChildren) => Com
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<{
   render: AppLinkRenderer;
-  image: (destination: string) => { key: string; url: string; fallback: ComponentChildren } | undefined;
+  image: (destination: string) => { key: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
   unavailable: string;
   inertImageReason: string;
 } | undefined>(undefined);
@@ -82,16 +83,11 @@ function LocalMarkdownImage({ destination, alt, title, children }: { destination
   const links = useContext(MessageFileLinks);
   const target = links?.image(destination);
   if (!target) return <span>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</span>;
-  return <NativeLocalImage key={target.key} url={target.url} alt={alt} title={title}
-    fallback={<>{links?.unavailable} {target.fallback}</>} />;
-}
-
-function NativeLocalImage({ url, alt, title, fallback }: { url: string; alt: string; title?: string; fallback: ComponentChildren }) {
-  const [failed, fail] = useState(false);
-  if (failed) return <span>{fallback}</span>;
-  return <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
-    <img src={url} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" onError={() => fail(true)} />
-  </a>;
+  return <RetainedImage key={target.key} read={target.read} pending={<>{children} <code>{fileDestination(destination)}</code></>}
+    unavailable={<span>{links?.unavailable} {target.fallback}</span>}
+    image={props => <a href={props.src} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+      <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
+    </a>} />;
 }
 
 function htmlNodes(html: string, copyLabel: string, copiedLabel: string, copyFailedLabel: string | undefined, appLink?: AppLinkRenderer): ComponentChildren {

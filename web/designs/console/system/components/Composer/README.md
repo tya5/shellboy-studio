@@ -21,7 +21,7 @@ Use the thumbnail strip inside the existing composer, above the text field, for 
 
 ### Saved History thumbnails (#293)
 
-Reuse `ImageThumbnail` in the Conversation History at the exact accepted `attachment` item. Conversation supplies the existing owner-instance, Thread, and single-ID preview URL from that item. History does not use draft controls, upload status, or removal, and does not look up attachments through Activity. When a preview cannot be requested or the image fails to load, Conversation shows the localized unavailable label in place of the thumbnail.
+Reuse `ImageThumbnail` in the Conversation History at the exact accepted `attachment` item. Conversation supplies the existing owner-instance, Thread, and single-ID preview URL from that item. History does not use draft controls, upload status, or removal, and does not look up attachments through Activity. The shared `RetainedImage` owner supplies the decoded image. The existing localized caption is reserved for a native load error before any image has been shown.
 
 Place a disabled Send or image-picker reason in the shared icon Button tooltip; it replaces the enabled shortcut or action hint and keeps the trigger focusable. Use the current draft or admission blocker, not this tooltip for message delivery errors or recovery guidance.
 

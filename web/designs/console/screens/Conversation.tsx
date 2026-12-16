@@ -22,6 +22,7 @@ import { transitionConversationSurface, type ShellStopTarget } from "./conversat
 import { renderSpeakerFacts } from "../system/section/speaker";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
+import { RetainedImage } from "../system/components/RetainedImage";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { useClockText } from "./clock-display";
@@ -140,11 +141,13 @@ function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const src = model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(attachment)
     ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(attachment)}` : undefined;
-  const [failed, setFailed] = useState<string>();
+  const scope = model.data.sidebarOwner.value;
+  const generation = model.data.connectionGeneration.value;
   const t = model.t.value;
-  return src && failed !== src
-    ? <ImageThumbnail src={src} name={t("composer.images.saved")} onError={() => setFailed(src)} />
-    : <span class="caption muted">{t("composer.images.unavailable")}</span>;
+  return <RetainedImage key={JSON.stringify([scope, handle?.threadId ?? model.selectedId.value, attachment])}
+    read={src ? { url: src, generation, accepted: snapshot && `${snapshot.generation}:${snapshot.revision}` } : undefined}
+    image={props => <ImageThumbnail {...props} name={t("composer.images.saved")} />}
+    unavailable={<span class="caption muted">{t("composer.images.unavailable")}</span>} />;
 }
 
 export function SavedConversationItems({ model, displayPlan, trailing, nodes, snapshot, localRegion, openThreadSettings }: {
