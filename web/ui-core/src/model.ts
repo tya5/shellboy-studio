@@ -840,14 +840,20 @@ export class AppModel {
       let request: Cancel | undefined;
       let needsBaseline = true;
       const uncoveredSends = new Set<string>();
+      const retainProofs = (facts: ReadonlyMap<string, string | null> | undefined,
+        accepted: ReadonlySet<string>, pending: readonly { id: string }[]) => {
+        if (!facts) return undefined;
+        const relevant = new Set([...latestIds, ...accepted, ...pending.map(row => row.id)]);
+        return [...facts.keys()].some(id => !relevant.has(id))
+          ? new Map([...facts].filter(([id]) => relevant.has(id)))
+          : facts;
+      };
       const adopt = (cut: PendingHoldCut) => {
         if (cut.sequence <= sequence) return false;
         sequence = cut.sequence;
-        // Preserve previously proved facts for displayed pending rows outside a partial prefix.
-        const relevant = new Set([...acceptedIds, ...this.work.peek().pending.map(row => row.id)]);
-        const previous = this.ownHoldProjection.peek()?.facts;
-        const facts = new Map(cut.complete || !previous ? [] : [...previous].filter(([id]) => relevant.has(id)));
         latestIds = new Set(cut.items.keys());
+        const previous = this.ownHoldProjection.peek()?.facts;
+        const facts = new Map(cut.complete ? undefined : retainProofs(previous, acceptedIds, this.work.peek().pending));
         for (const [id, held] of cut.items) {
           facts.set(id, held?.kind === "foreground_shell" ? held.execution_id : null);
           uncoveredSends.delete(id);
@@ -881,9 +887,9 @@ export class AppModel {
         const nextIds = new Set(this.acceptedOwnMessages.value.flatMap(row =>
           row.threadId === handle.threadId && row.messageId ? [row.messageId] : []));
         const facts = this.ownHoldProjection.peek()?.facts;
-        const relevant = new Set([...latestIds, ...nextIds, ...this.work.value.pending.map(row => row.id)]);
-        if (facts && [...facts.keys()].some(id => !relevant.has(id))) {
-          this.ownHoldProjection.value = { context: handle.context, facts: new Map([...facts].filter(([id]) => relevant.has(id))) };
+        const retained = retainProofs(facts, nextIds, this.work.value.pending);
+        if (retained && retained !== facts) {
+          this.ownHoldProjection.value = { context: handle.context, facts: retained };
         }
         for (const id of uncoveredSends) if (!nextIds.has(id)) uncoveredSends.delete(id);
         for (const id of nextIds) if (!acceptedIds.has(id) && !facts?.has(id)) uncoveredSends.add(id);
