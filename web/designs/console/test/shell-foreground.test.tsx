@@ -247,30 +247,62 @@ it("uses the Japanese words 前面 and 裏", async () => {
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it("keeps visible Work placement when a distinct hold qualifies beside a full page", async () => {
-  const active = Array.from({ length: 200 }, (_, i) => `active-${i}`);
-  const held = "hold-only";
+it("keeps exact-only Work placement when distinct holds qualify beside a full page", async () => {
+  const listed = Array.from({ length: 200 }, (_, i) => `active-${i}`);
+  // Accepted Work from earlier Runs, beyond the base page: only exact reads can place these rows.
+  // With the pending message row they fill the 200-row Work page, and two holds then exceed the exact-fact bound.
+  const exactOnly = Array.from({ length: 199 }, (_, i) => `earlier-${i}`);
+  const first = exactOnly[0]!;
+  const last = exactOnly.at(-1)!;
+  const holds = ["hold-a", "hold-b"];
+  const own = "hold-witness";
+  const id = (call: { args?: unknown }) => (call.args as { execution_id: string }).execution_id;
   const f = await open("en", false, false, db => {
-    db.work.lead = active.map(work);
-    db.shells.lead = active.map(execution_id => ({ execution_id, state: "running", foreground: false }));
+    db.shells.lead = listed.map(execution_id => ({ execution_id, state: "running", foreground: false }));
+    db.bodies[own] = own;
+    const answer = db.answer.bind(db);
+    db.answer = call => call.command === "shell.get" && exactOnly.includes(id(call))
+      ? { ok: true, result: { execution_id: id(call), thread_id: "lead", state: "running", foreground: false } }
+      : answer(call);
   });
   try {
-    expect(placementLabel(active[0]!)).toBe("Background");
-    respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort", "shell.get"].includes(call.command));
-    const own = "hold-witness";
+    respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort"].includes(call.command) && !(call.command === "shell.get" && holds.includes(id(call))));
+    f.db.work.lead = [{ kind: "message", id: own, message_id: own, thread_id: "lead", state: "accepted", excerpt: own }, ...exactOnly.map(work)];
+    const answeredLast = () => f.t.calls("shell.get").some(call => id(call) === last && f.db.answered.has(call.id));
+    const reads = domPublication(host!, () => Boolean(row(first)));
+    await act(async () => {
+      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
+      // Each exact read starts after the previous reply; drain them in order.
+      for (let i = 0; i < 1000 && !answeredLast(); i++) await flush();
+      await flush();
+    });
+    try { await reads.promise; } finally { reads.dispose(); }
+    expect(answeredLast()).toBe(true);
+    expect(f.db.shells.lead!.some(shell => shell.execution_id === first)).toBe(false);
+    expect(placementLabel(first)).toBe("Background");
     const dispatch = f.t.request("message.send", call => (call.args as { text: string }).text === own);
     const pending = f.t.request("history.pending_cohort", call => (call.args as { thread_id: string }).thread_id === "lead");
-    const exact = f.t.request("shell.get", call => (call.args as { execution_id: string }).execution_id === held);
+    const exact = holds.map(hold => f.t.request("shell.get", call => id(call) === hold));
     let sending!: Promise<boolean>;
     await act(() => { sending = f.model.send(own); });
     const send = await dispatch;
     await act(async () => { f.t.ok(send.id, { message_id: own, thread_id: "lead", delivery_status: "accepted" }); expect(await sending).toBe(true); });
     const read = await pending;
-    await act(() => f.t.ok(read.id, { read_sequence: 1, pending: { items: [{ message_id: own, held_by: { kind: "foreground_shell", execution_id: held } }], total: 1, total_exact: true } }));
-    const placement = await exact;
-    await act(async () => f.t.ok(placement.id, { thread_id: "lead", execution_id: held, state: "running", foreground: true }));
-    // The held execution is outside Work; resolving it must not evict the first listed row.
-    expect(placementLabel(active[0]!)).toBe("Background");
+    const held_by = (execution_id: string) => ({ kind: "foreground_shell", execution_id });
+    await act(() => f.t.ok(read.id, { read_sequence: 1, pending: { items: [{ message_id: own, held_by: held_by(holds[0]!) }, { message_id: "hold-other", held_by: held_by(holds[1]!) }], total: 2, total_exact: true } }));
+    const holding = () => Boolean(row(own)?.querySelector('[data-section-slot="holder"]'));
+    const visible = domPublication(host!, holding);
+    try {
+      for (const [index, call] of exact.entries()) {
+        const reply = await call;
+        await act(async () => f.t.ok(reply.id, { thread_id: "lead", execution_id: holds[index], state: "running", foreground: true }));
+      }
+      // The Work page shows 5 rows until disclosed; the held message is among the rest.
+      const showAll = host!.querySelector<HTMLButtonElement>('#panel-page-work button[data-section-slot="show-all"]')!;
+      await act(() => showAll.click());
+      await visible.promise;
+    } finally { visible.dispose(); }
+    expect(placementLabel(first)).toBe("Background");
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
