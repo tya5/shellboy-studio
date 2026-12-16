@@ -1073,7 +1073,7 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
 
     // Calibrate from the real History-only frame, then leave zero slack for
     // even the loss key. Both named outcomes must arrive in this drain.
-    const CEILING: usize = 8_388_660;
+    use shellboy_studio::ws_limits::MAX_SERVER_FRAME_BYTES as CEILING;
     let probe_size = CEILING - 4096;
     let history = |large: String| {
         json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",

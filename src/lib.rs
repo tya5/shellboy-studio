@@ -39,7 +39,7 @@ pub mod seam;
 pub mod server;
 mod themes;
 pub mod ws_limits {
-    pub use crate::ws::{SESSION_IN_FLIGHT, SESSION_QUEUE};
+    pub use crate::ws::{MAX_SERVER_FRAME_BYTES, SESSION_IN_FLIGHT, SESSION_QUEUE};
 }
 mod ws;
 

@@ -10,14 +10,13 @@
 //! Owner of all state: the `Hub` (dropped with the server). No task is spawned here.
 use crate::envelope::{OwnerEvent, OwnerInfo, OwnerState, ServerFrame, SummaryPage};
 use crate::live::{self, Seen};
+use crate::ws::MAX_SERVER_FRAME_BYTES;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 use tokio::sync::{Notify, oneshot};
 
-// Mirrors the browser receive policy (web/data/src/protocol.ts).
-const MAX_SERVER_FRAME_BYTES: usize = 8_388_660;
 pub const MAX_SESSIONS: usize = 64;
 pub const MAX_WATCH: usize = 64;
 const MAX_PENDING_THREADS: usize = 256;
@@ -124,68 +123,53 @@ impl Pending {
     }
 
     pub(crate) fn changed_frames(&self) -> impl Iterator<Item = ServerFrame> {
-        let has_body = self.pending_hold.is_some()
-            || !self.history.is_empty()
-            || !self.threads.is_empty()
+        let has_body = !self.threads.is_empty()
             || self.summaries.is_some()
+            || !self.history_ends.is_empty()
             || self.config_changed
             || self.index_changed
             || self.retention_changed;
+        let mut frame = self.changed_frame(Vec::new(), None, Vec::new());
+        let mut budget = ChangedBudget::from_base(&frame);
         let mut rows: Vec<_> = self.history.values().collect();
         rows.sort_unstable_by_key(|row| row.seq);
-        let hold = self
-            .pending_hold
-            .as_ref()
-            .map(|(_, body)| body.json.clone());
-        let loss = self.pending_hold_lost.iter().cloned().collect::<Vec<_>>();
-        // Loss keys share the budget only if every already-admitted body still fits.
-        let split = has_body && !loss.is_empty() && {
-            let mut budget =
-                ChangedBudget::from_base(&self.changed_frame(Vec::new(), None, loss.clone()));
-            !rows.iter().all(|row| budget.history(row.json.get().len()))
-                || hold
-                    .as_ref()
-                    .is_some_and(|hold| !budget.hold(hold.get().len()))
+        let mut loss = self.pending_hold_lost.clone();
+        let ServerFrame::Changed {
+            history,
+            pending_hold,
+            pending_hold_lost,
+            ..
+        } = &mut frame
+        else {
+            unreachable!("changed_frame constructs Changed")
         };
-        let overflow =
-            split.then(|| Pending::default().changed_frame(Vec::new(), None, loss.clone()));
-        let main = (has_body || !loss.is_empty()).then(|| {
-            self.changed_frame(
-                rows.into_iter().map(|row| row.json.clone()).collect(),
-                hold,
-                if split { Vec::new() } else { loss },
-            )
-        });
-        main.into_iter().chain(overflow)
-    }
-
-    fn admit_changed_bodies(&mut self) {
-        if self.history.is_empty() && self.pending_hold.is_none() {
-            return;
-        }
-        let hold = self.pending_hold.take();
-        let mut budget =
-            ChangedBudget::from_base(&self.changed_frame(Vec::new(), None, Vec::new()));
-        let mut rows: Vec<_> = self
-            .history
-            .iter()
-            .map(|(id, row)| (row.seq, id.clone(), row.json.get().len()))
-            .collect();
-        rows.sort_unstable_by_key(|&(seq, _, _)| seq);
-        // History keeps its original admission order and budget; hold delivery
-        // may only use what is left, never cause a second History fit.
-        for (_, id, size) in rows {
-            if !budget.history(size) {
-                self.history.remove(&id);
+        // Admit History first, then the optional hold. Loss keys never refit either body.
+        for row in rows {
+            if budget.history(row.json.get().len()) {
+                history.push(row.json.clone());
             }
         }
-        if let Some((id, body)) = hold {
-            if budget.hold(body.json.get().len()) {
-                self.pending_hold = Some((id, body));
+        if let Some((id, hold)) = &self.pending_hold {
+            if budget.hold(hold.json.get().len()) {
+                *pending_hold = Some(hold.json.clone());
             } else {
-                self.pending_hold_lost.insert(id);
+                loss.insert(id.clone());
             }
         }
+        let has_body = has_body || !history.is_empty() || pending_hold.is_some();
+        let loss: Vec<_> = loss.into_iter().collect();
+        let overflow = if loss.is_empty() {
+            None
+        } else if serde_json::to_vec(&loss)
+            .is_ok_and(|keys| budget.charge(r#","pending_hold_lost":"#.len() + keys.len()))
+        {
+            *pending_hold_lost = loss;
+            None
+        } else {
+            Some(Pending::default().changed_frame(Vec::new(), None, loss))
+        };
+        let main = (has_body || !pending_hold_lost.is_empty()).then_some(frame);
+        main.into_iter().chain(overflow)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1069,9 +1053,6 @@ impl Hub {
                     named,
                     reset || owner.is_some() || session.pending.resync,
                 );
-            }
-            if touched {
-                session.pending.admit_changed_bodies();
             }
             for id in &changed {
                 if session.watch.contains(id) {
