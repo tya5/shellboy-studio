@@ -1,3 +1,4 @@
+import { signalArrival } from "../../test-support/signal-arrival";
 import { DEFAULT_RETAINED_BYTES } from "../../data/src/retained-budget";
 // Stop, recovery and the selected step on the long-thread reader, after scrolling away from the end.
 import { describe, expect, it } from "vitest";
@@ -78,15 +79,17 @@ describe("the reader keeps Stop, recovery and steps working", () => {
 it("loads and refreshes the family only on the Branches route", async () => {
   let node = "old-fork";
   let inBranches = false;
-  let fail = false;
   const forbidden: unknown[] = [];
-  const { model, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: [], configure(db) {
+  const { model, t, db, data } = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: [], ownerResponds(call) {
+    if (call.command !== "thread.branches" || (call.args as { range?: unknown }).range || inBranches) return true;
+    forbidden.push(call.args);
+    return false;
+  }, configure(db) {
     const answer = db.answer.bind(db);
     db.answer = call => {
       if (call.command !== "thread.branches") return answer(call);
       const request = call.args as { revision: number; range?: { first_ordinal: number; last_ordinal: number } };
       if (request.range) return { ok: true, result: { thread_id: "lead", revision: request.revision, status: "current", marks: [] } };
-      if (fail) return { ok: false, code: "invalid_state", message: "Family unavailable" };
       return { ok: true, result: {
       thread_id: "lead", root_thread_id: "lead", family_threads: 2,
       items: [{ thread_id: "lead", state: "current", selection_revision: 1 }, {
@@ -95,12 +98,6 @@ it("loads and refreshes the family only on the Branches route", async () => {
       }],
     } }; };
   } });
-  t.onCall = call => {
-    if (call.command === "thread.branches" && !(call.args as { range?: unknown }).range && !inBranches) {
-      forbidden.push(call.args);
-      throw new Error("Conversation must not request a family page");
-    }
-  };
   const hint = (thread_id: string) => t.push({ t: "changed", list: true, thread_ids: [thread_id], config_changed: false });
   try {
     inBranches = true;
@@ -123,15 +120,34 @@ it("loads and refreshes the family only on the Branches route", async () => {
     hint("lead");
     await settle(t, db);
     inBranches = true;
-    fail = true;
-    model.applyRoute({ view: "branches", threadId: "lead", nodeId: "node-2" });
-    await settle(t, db);
-    expect(model.branches.state.value.error).toMatchObject({ kind: "owner", code: "invalid_state" });
-    expect(model.branches.target.value).toBeUndefined();
-    fail = false;
-    hint("lead");
-    await settle(t, db);
-    expect(model.branches.target.value).toMatchObject({ threadId: "lead", nodeId: "node-2" });
+    const nextFamily = () => t.request("thread.branches", call => {
+      const args = call.args as { thread_id?: string; range?: unknown };
+      return args.thread_id === "lead" && !args.range;
+    });
+    const refused = signalArrival(() => {
+      const error = model.branches.state.value.error;
+      return error?.kind === "owner" && error.code === "invalid_state" && error.message === "Family unavailable" ? error : undefined;
+    });
+    try {
+      const refusal = nextFamily();
+      model.applyRoute({ view: "branches", threadId: "lead", nodeId: "node-2" });
+      t.ownerError((await refusal).id, "invalid_state", "Family unavailable");
+      await refused.promise;
+      expect(model.branches.target.value).toBeUndefined();
+    } finally { refused.dispose(); }
+    const admitted = signalArrival(() => {
+      const target = model.branches.target.value;
+      return target?.threadId === "lead" && target.nodeId === "node-2" ? target : undefined;
+    });
+    try {
+      const admission = nextFamily();
+      hint("lead");
+      const request = await admission;
+      const response = db.answer(request);
+      if (!response.ok) throw new Error("expected a valid family page");
+      t.ok(request.id, response.result);
+      expect(await admitted.promise).toMatchObject({ threadId: "lead", nodeId: "node-2" });
+    } finally { admitted.dispose(); }
     expect(forbidden).toEqual([]);
-  } finally { model.dispose(); }
+  } finally { model.dispose(); data.stop(); }
 });

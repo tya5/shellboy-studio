@@ -1779,19 +1779,26 @@ describe("Branches", () => {
       expect(mark("n103", "n104")?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 2 }));
       expect(work.querySelector('a[href^="#/branches/"]')).toBeNull();
       // #690 names the surviving child even when its selection revision is unchanged.
-      const revisedPage = nextPage();
-      await act(async () => { t.push({ t: "changed", thread_ids: ["deleted-parent", "lead"], config_changed: false, list: true }); });
-      const superseded = await revisedPage;
-      // The owner refresh republishes History; answer the read for the remeasured cut.
-      const remeasuredPage = nextPage();
-      await act(async () => clock.deliver());
-      const revised = await remeasuredPage;
-      expect(revised.id).not.toBe(superseded.id);
-      expect(revised.args).toEqual({ thread_id: "lead", revision: 1, range });
+      let answerRefresh!: () => void;
+      const refreshed = new Promise<void>(resolve => { answerRefresh = resolve; });
+      const answerOwner = t.onOwnerCall;
+      t.onOwnerCall = call => {
+        if (call.command !== "thread.branches") { answerOwner?.(call); return; }
+        expect(call.args).toEqual({ thread_id: "lead", revision: 1, range });
+        queueMicrotask(() => {
+          if (t.cancels().includes(call.id)) return;
+          reply(call.id, false);
+          answerRefresh();
+        });
+      };
       const removed = domPublication(el, () => mark("n100", "n102") == null && !!mark("n103", "n104"));
       try {
-        await act(async () => reply(revised.id, false));
+        await act(async () => { t.push({ t: "changed", thread_ids: ["deleted-parent", "lead"], config_changed: false, list: true }); });
+        await act(async () => clock.deliver());
+        await refreshed;
         await removed.promise;
+        expect(mark("n100", "n102")).toBeNull();
+        expect(mark("n103", "n104")?.textContent?.trim()).toBe(model.t.value("branches.mark", { n: 2 }));
         expect(message("n100")?.textContent).toContain("Before the tools");
       } finally { removed.dispose(); }
     } finally { model.dispose(); data.stop(); }
