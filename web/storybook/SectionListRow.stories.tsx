@@ -32,6 +32,13 @@ function rect(root: Element, selector: string) {
   if (!node) throw Error(`Missing ${selector}`);
   return node.getBoundingClientRect();
 }
+function textBottom(root: Element, selector: string) {
+  const element = root.querySelector(selector);
+  if (!element) throw Error(`Missing ${selector}`);
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect().bottom;
+}
 function near(a: number, b: number, fact: string) {
   if (Math.abs(a - b) > 1) throw Error(`${fact}: ${a} versus ${b}`);
 }
@@ -64,8 +71,8 @@ export const NarrowTracks: StoryObj = {
       near(control('instructions').width, reference.width, 'switch retains its hit width');
       near(control('instructions').top, row('instructions').getBoundingClientRect().top, 'switch aligns with the title edge');
       const slot = (id: string, selector: string) => rect(row(id), selector);
-      near(slot('instructions', '.panel-list-fact-left').bottom, slot('instructions', '[data-section-slot=value]').bottom, 'path and status baseline');
-      near(slot('schedule-no-time', '.panel-list-fact-left').bottom, slot('schedule-no-time', '[data-section-slot=value]').bottom, 'absent timestamp consumes no line');
+      near(textBottom(row('instructions'), '.panel-list-fact-left'), textBottom(row('instructions'), '[data-section-slot=value]'), 'path and status baseline');
+      near(textBottom(row('schedule-no-time'), '.panel-list-fact-left'), textBottom(row('schedule-no-time'), '[data-section-slot=value]'), 'absent timestamp consumes no line');
       const time = row('schedule').querySelector('time');
       if (!time || time.scrollWidth > time.clientWidth + 1 && time.clientWidth !== 0) throw Error('Full date is clipped');
       const timeBox = slot('schedule', '.panel-list-fact-right');
