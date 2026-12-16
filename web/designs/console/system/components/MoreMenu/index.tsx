@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useOverlayOwner } from "../OverlayHost";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 
 /** The last phone tab: views that don't earn a tab of their own. */
@@ -12,14 +13,15 @@ export function MoreMenu({ label, items }: { label: string; items: { key: string
     const press = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
-    const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      trigger.current?.focus();
-    };
     document.addEventListener("pointerdown", press);
-    document.addEventListener("keydown", key);
-    return () => {
+    return () => document.removeEventListener("pointerdown", press);
+  }, [open]);
+  const overlay = useOverlayOwner();
+  useLayoutEffect(() => {
+    if (!open || !root.current) return;
+    return overlay?.register({ slot: root.current, close: () => setOpen(false), returnFocus: () => trigger.current });
+  }, [open, overlay]);
+  return () => {
       document.removeEventListener("pointerdown", press);
       document.removeEventListener("keydown", key);
     };

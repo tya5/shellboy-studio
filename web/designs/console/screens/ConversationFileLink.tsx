@@ -35,10 +35,10 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
   const thread = model.selectedId.value;
   const [failure, setNotice] = useState<{ owner: typeof owner; thread: typeof thread; reason: Failure; path: string; origin: HTMLElement }>();
   const latest = useRef<symbol>();
-  const revealing = useRef<AbortController>();
+  const revealing = useRef(new Set<AbortController>());
   useLayoutEffect(() => {
     setNotice(undefined);
-    return () => { latest.current = undefined; revealing.current?.abort(); revealing.current = undefined; };
+    return () => { latest.current = undefined; for (const request of revealing.current) request.abort(); revealing.current.clear(); };
   }, [owner, thread]);
   const current = failure?.owner === owner && failure.thread === thread ? failure : undefined;
   const begin = useCallback((target: Target, origin: HTMLElement) => {
@@ -50,8 +50,9 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
     };
   }, [model, owner, thread]);
   async function reveal(target: Target, origin: HTMLElement) {
-    if (revealing.current || model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
-    const request = revealing.current = new AbortController();
+    if (model.selectedId.peek() !== thread || model.data.owner.peek() !== owner) return;
+    const request = new AbortController();
+    revealing.current.add(request);
     const fail = begin(target, origin);
     try {
       const result = await port.perform(target.instance, target.path, "reveal", request.signal);
@@ -59,7 +60,7 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
     } catch {
       if (!request.signal.aborted) fail("unavailable");
     } finally {
-      if (revealing.current === request) revealing.current = undefined;
+      revealing.current.delete(request);
     }
   }
   const t = model.t.value;
