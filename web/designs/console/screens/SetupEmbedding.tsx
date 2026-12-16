@@ -1,6 +1,6 @@
 import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
 import { useId, useState } from "preact/hooks";
-import { formatRoute, type DesignContext, type MessageKey } from "../../../ui-core/src";
+import { embeddingBlockParts, formatRoute, type DesignContext, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ChoiceList } from "../system/components/ChoiceList";
 import { Field } from "../system/components/Field";
@@ -24,9 +24,10 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
   const current = e.current.value;
   const unsupported = e.unsupported.value;
   const saveBlock = e.saveBlock.value;
-  const saveReason = saveBlock === "unsupported" ? t("setup.embed.noApi", { name: chosen ?? "" }) : saveBlock ? t(({
-    saving: "activity.actionPending", saved: "setup.embed.alreadySaved", connection: "setup.embed.model.wait", model: "setup.save.chooseModel",
-  } as const)[saveBlock]) : undefined;
+  const saveReason = saveBlock ? embeddingBlockParts(t, saveBlock) : undefined;
+  const renderReason = () => saveReason?.map((part, i) => (
+    part.kind === "code" ? <code key={i}>{part.text}</code> : part.text
+  ));
   const saveNotice = useId();
   const needle = filter.trim().toLowerCase();
   const matching = e.models.value.filter((m) => m.toLowerCase().includes(needle));
@@ -76,7 +77,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                   choices={e.connections.value.map((name) => ({ value: name, label: name, note: connectionNote(name) }))}
                 />
               )}
-              {unsupported && chosen ? <Notice tone="bad"><Rich text={t("setup.embed.noApi", { name: chosen })} /></Notice> : null}
+              {saveBlock?.key === "setup.embed.noApi" ? <Notice tone="bad">{renderReason()}</Notice> : null}
               <div class="setup-actions">
                 <a class="nav-link" href={formatRoute({ view: "setup" })} onClick={() => e.startAdd()}>{t("setup.embed.add")}</a>
               </div>
@@ -109,7 +110,7 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
                 <Button variant="primary" disabled={!e.canSave.value} blockedBy={saveReason ? saveNotice : undefined} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
                 <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
               </div>
-              <BlockedActionNotice id={saveNotice} reason={saveReason} />
+              <BlockedActionNotice id={saveNotice} reason={renderReason()} />
             </div>
 
             {current ? (

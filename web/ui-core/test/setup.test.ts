@@ -634,6 +634,7 @@ describe("embedding (optional)", () => {
     e.choose("claude");
     await settle(m.t, m.db);
     expect(e.unsupported.value).toBe(true);
+    expect(e.saveBlock.value).toEqual({ key: "setup.embed.noApi", slots: { name: { kind: "code", text: "claude" } } });
     expect(wire(m.t, "connection.test").length).toBe(asked);
     e.setModel("whatever");
     expect(e.canSave.value).toBe(false);
