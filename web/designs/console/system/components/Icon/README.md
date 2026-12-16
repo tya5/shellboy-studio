@@ -132,7 +132,7 @@ Sidebar and shared state roles (Orca sidebar and Lucide semantics):
 - `sidebar.filter`: opens list filter controls.
 - `settings.close`: dismisses a local control or surface; rendered as `cross`. It is not top-level Settings navigation.
 
-- `group.expand`: expand one sidebar band (Pinned, All or Archive); right-facing chevron.
+- `group.expand`: right-facing disclosure chevron for a sidebar band (Pinned, All or Archive) or a History Work group. History Work rotates it down when open, in the same leading slot.
 - `group.collapse`: collapse one sidebar band (Pinned, All or Archive); down-facing chevron.
 
 | `thread.rename` | Edit a Thread title. | Lucide `pencil` (`icons/pencil.svg`) |
