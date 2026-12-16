@@ -24,15 +24,25 @@ export class ThreadPanelReads {
     const owner = this.data.owner.value;
     return outputs && (owner.state !== "connected" || owner.info.instance_id === outputs.instance) ? outputs : undefined;
   });
-  readonly outputArtifacts = computed(() => this.outputPage(cut => cut.artifacts) ?? this.artifacts.list.state.value);
-  readonly outputAttachments = computed(() => this.outputPage(cut => cut.attachments) ?? this.attachments.state.value);
-  private outputPage<Row>(select: (cut: OutputsCut) => { items: readonly Row[]; complete: boolean }) {
+  readonly outputArtifacts = computed(() => this.outputPage("artifacts", cut => cut.artifacts) ?? this.artifacts.list.state.value);
+  readonly outputAttachments = computed(() => this.outputPage("attachments", cut => cut.attachments) ?? this.attachments.state.value);
+  private outputPage<Row>(kind: "artifacts" | "attachments", select: (cut: OutputsCut) => { items: readonly Row[]; complete: boolean }) {
     const outputs = this.committedCut.value;
     if (!outputs) return;
     const state = outputs.observation.state.value;
     const cut = state.cut && select(state.cut);
+    const part = state.continuation?.[kind];
     return { context: outputs.context, items: cut?.items ?? [], loaded: cut !== undefined, loading: !cut && !state.error,
-      complete: cut?.complete, error: state.error, emptyAllowed: outputsEmpty(cut), cursor: undefined };
+      complete: cut?.complete && !part?.cursor, error: state.error ?? part?.error, emptyAllowed: outputsEmpty(cut) && !part?.cursor,
+      cursor: part?.cursor, loadingMore: part?.loading, refreshing: !!cut && state.loading, transportReady: this.data.owner.value.state === "connected" };
+  }
+
+  moreOutputs(kind: "artifacts" | "attachments"): void {
+    if (this.data.owner.peek().state !== "connected") return;
+    const observation = this.committedCut.peek()?.observation;
+    if (observation) void observation.more(kind);
+    else if (kind === "artifacts") void this.artifacts.list.more();
+    else this.attachments.more();
   }
 
   observeOutputs(context: ThreadContext): () => void {
@@ -55,7 +65,10 @@ export class ThreadPanelReads {
         }
         const retained = this.committedOutputs.peek();
         const observation = retained?.instance === instance && retained.context === context ? retained.observation
-          : new OutputsObservation(instance, cancel => this.data.operations.outputsWindow(context, { cancel }));
+          : new OutputsObservation(instance, cancel => this.data.operations.outputsWindow(context, { cancel }), {
+            artifacts: (cursor, cancel) => this.data.operations.artifactList(context, cursor, { cancel }),
+            attachments: (cursor, cancel) => this.data.operations.attachmentList(context, cursor, { cancel }),
+          });
         this.committedOutputs.value = { instance, context, observation };
         actual = this.data.watchOutputs(context.threadId, observation);
       });

@@ -1234,6 +1234,58 @@ describe('right panel purpose',()=>{
   } finally { f.model.dispose(); f.data.stop(); }
  });
 
+ it('continues each committed Outputs section from the Core cursor and silently restarts expired attachments once', async () => {
+  const commands = ['outputs.window', 'artifact.list', 'attachment.list'];
+  const f = await setupExposedPanelWithCapabilities(['artifact.list.page', 'attachment.list.page', 'events.outputs_image'], {
+   ownerResponds: call => !commands.includes(call.command),
+  });
+  const page = f.host.querySelector('#panel-page-outputs')!;
+  const section = (key: 'artifact.band' | 'panel.attachments') => namedRegion(page, f.model.t.value(key))!;
+  const more = (key: 'artifact.band' | 'panel.attachments') => [...section(key).querySelectorAll('button')]
+   .find(button => buttonAccessibleName(button) === 'さらに表示')!;
+  const row = (id: string) => ({ attachment_id:id, thread_id:'lead', source_node_id:`source-${id}`, path:`/fixture/${id}.txt`,
+   delivery_status:'applied', kind:'file', selected:true, managed:false });
+  const at = '2026-12-16T00:00:00Z';
+  const artifact = (id: string) => ({artifact_id:id,thread_id:'lead',created_at:at,updated_at:at,
+   latest:{version:1,title:id,uri:`/fixture/${id}.md`,mime:null,created_at:at}});
+  const keys = (key: 'artifact.band' | 'panel.attachments') => [...section(key).querySelectorAll('[data-panel-row-id]')]
+   .map(element => element.getAttribute('data-panel-row-id'));
+  try {
+   const baseline = threadRead(f, 'outputs.window');
+   await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await interact(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false,outputs_ready:['lead']}));
+   const initial = await baseline;
+   await interact(() => f.t.ok(initial.id, {thread_id:'lead', artifacts:[artifact('recent-report')],
+    attachments:[{...row('recent-note'),selected_order:1}], artifacts_truncated:true, attachment_window:'row_limit',
+    artifact_next_cursor:'after-recent-report', attachment_next_cursor:'after-recent-note', change_cursor:activeCursor(10)}));
+   await observePublication(page, () => keys('panel.attachments').includes('recent-note'));
+   const reports = threadRead(f, 'artifact.list', 'after-recent-report');
+   await interact(() => more('artifact.band').click());
+   const reportPage = await reports;
+   await interact(() => f.t.okRaw(reportPage.id, {items:[artifact('older-report')], limit:32, filters:{thread_id:'lead'}, next_cursor:null}));
+   await observePublication(page, () => keys('artifact.band').includes('older-report'));
+   expect(keys('artifact.band')).toEqual(['recent-report','older-report']);
+   const notes = threadRead(f, 'attachment.list', 'after-recent-note');
+   await interact(() => more('panel.attachments').click());
+   const notePage = await notes;
+   const held = section('panel.attachments').textContent;
+   const restart = threadRead(f, 'attachment.list');
+   await interact(() => f.t.ownerError(notePage.id, 'cursor_expired'));
+   const restartPage = await restart;
+   expect(keys('panel.attachments')).toEqual(['recent-note']);
+   expect(section('panel.attachments').textContent).toBe(held);
+   await interact(() => f.t.ok(restartPage.id, {items:[row('recent-note'),row('older-note')]}));
+   await observePublication(page, () => keys('panel.attachments').includes('older-note'));
+   expect(keys('panel.attachments')).toEqual(['recent-note','older-note']);
+   expect(section('panel.attachments').querySelector('[role=status]')).toBeNull();
+   await interact(() => f.t.push({t:'changed',config_changed:false,thread_ids:['lead'],list:false,
+    outputs:[{thread_id:'lead',seq:11,outputs:{coverage:'complete',artifacts:[],
+     attachments:[{kind:'remove',attachment_id:'older-note'}]}}]}));
+   expect(keys('panel.attachments')).toEqual(['recent-note']);
+   expect(keys('artifact.band')).toEqual(['recent-report','older-report']);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
  it.each(['finder', null] as const)('keeps artifact order and handles reveal capability %s', async platform => {
   let succeeds = false;
   const fetchArtifact = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'

@@ -30,9 +30,11 @@ export type OutputsWindow = {
   artifactsComplete: boolean;
   attachmentsComplete: boolean;
   changeCursor: string;
+  artifactCursor?: string;
+  attachmentCursor?: string;
 };
 type Section<Row> = { items: readonly Row[]; complete: boolean };
-export type OutputsCut = { artifacts: Section<ArtifactSummary>; attachments: Section<Attachment> };
+export type OutputsCut = { artifacts: Section<ArtifactSummary>; attachments: Section<AttachmentDetails> };
 type Edit<Row> = { key: string; item?: Row; admit?: boolean };
 export type OutputsDelta = { kind: "lost" } | {
   kind: "complete";
@@ -45,7 +47,7 @@ export type OutputsDelta = { kind: "lost" } | {
 const isAttachment = (row: unknown, thread: string): row is Attachment =>
   record(row) && whole(row.selected_order) && isOutputAttachment(row, thread);
 const artifactKey = (row: ArtifactSummary) => row.artifact_id;
-const attachmentKey = (row: Attachment) => row.attachment_id;
+const attachmentKey = (row: AttachmentDetails) => row.attachment_id;
 const unique = (keys: readonly string[]) => new Set(keys).size === keys.length;
 
 export function decodeOutputsWindow(raw: unknown, thread: string): OutputsWindow | undefined {
@@ -55,7 +57,12 @@ export function decodeOutputsWindow(raw: unknown, thread: string): OutputsWindow
   const coverage = prefix(raw.attachment_window);
   if (!coverage || !raw.artifacts.every(row => isOutputArtifact(row, thread)) || !raw.attachments.every(row => isAttachment(row, thread))
     || !unique(raw.artifacts.map(artifactKey)) || !unique(raw.attachments.map(attachmentKey))) return;
-  return { artifacts: raw.artifacts, attachments: raw.attachments, artifactsComplete: !raw.artifacts_truncated,
+  const validCursor = (cursor: unknown) => id(cursor) && cursor.length <= 8192;
+  if ((raw.artifact_next_cursor !== undefined && (!validCursor(raw.artifact_next_cursor) || !raw.artifacts_truncated || !raw.artifacts.length))
+    || (raw.attachment_next_cursor !== undefined && (!validCursor(raw.attachment_next_cursor) || coverage === "complete" || !raw.attachments.length))) return;
+  return { artifactCursor: typeof raw.artifact_next_cursor === "string" ? raw.artifact_next_cursor : undefined,
+    attachmentCursor: typeof raw.attachment_next_cursor === "string" ? raw.attachment_next_cursor : undefined,
+    artifacts: raw.artifacts, attachments: raw.attachments, artifactsComplete: !raw.artifacts_truncated,
     attachmentsComplete: coverage === "complete", changeCursor: raw.change_cursor };
 }
 
@@ -114,4 +121,12 @@ export function applyOutputsDelta(cut: OutputsCut, delta: Extract<OutputsDelta, 
 
 export function outputsEmpty(section: Section<unknown> | undefined): boolean {
   return !!section?.complete && section.items.length === 0;
+}
+
+/** A continuation only adds unseen keys; the committed feed owns existing rows. */
+export function appendOutputs<Row>(section: Section<Row>, items: readonly Row[], key: (row: Row) => string,
+  removed: ReadonlySet<string>, reachedEnd: boolean): Section<Row> {
+  const seen = new Set(section.items.map(key));
+  const merged = [...section.items, ...items.filter(row => !seen.has(key(row)) && !removed.has(key(row)))];
+  return { items: merged, complete: reachedEnd && (merged.length > 0 || section.complete) };
 }

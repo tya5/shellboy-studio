@@ -767,7 +767,7 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
 
 type AttachmentListControls = NonNullable<ReturnType<typeof useAttachmentRemoval>["controls"]>;
 
-function usePossessionSections({ model, platform, attachments, artifacts, live, publication, context, removal, attachmentHeading }: { context: ThreadContext; removal?: AttachmentListControls; attachmentHeading?: Ref<HTMLHeadingElement>; model?: AppModel; attachments?: AttachmentSection; artifacts?: ArtifactObservation; live: boolean; publication?: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["outputs"]>; platform: ReturnType<typeof useArtifactReveal> }) {
+function usePossessionSections({ model, platform, attachments, artifacts, live, publication, context, removal, attachmentHeading, more }: { more(kind: "artifacts" | "attachments"): void; context: ThreadContext; removal?: AttachmentListControls; attachmentHeading?: Ref<HTMLHeadingElement>; model?: AppModel; attachments?: AttachmentSection; artifacts?: ArtifactObservation; live: boolean; publication?: NonNullable<NonNullable<InspectorRuntimeValue["publication"]>["thread"]["outputs"]>; platform: ReturnType<typeof useArtifactReveal> }) {
   const page = publication?.attachments?.page;
   const state = page && admitsInspectorPage(page, context) ? page : { items: [], loading: true, cursor: undefined };
   const artifactRows = useArtifactListRows(model, platform, publication?.artifacts?.page,
@@ -776,7 +776,7 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
   const t = model.t.value;
   const { instance, thread, pending } = removal ?? {};
   const artifactsSection = publication?.artifacts ? artifactListSection({ view: { t, page: publication.artifacts.page,
-    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => void artifacts.list.more() }) : undefined;
+    disconnected: model.connection.value !== "connected", language: model.lang.value }, rows: artifactRows, onMore: () => more("artifacts") }) : undefined;
   const rows = state.items.map((row): ListRowSpec => {
     const name = row.path.split(/[\\/]/).filter(Boolean).at(-1) ?? row.path;
     return { family: "list", id: row.attachment_id, title: name, mark: { kind: "icon", icon: "panel.attachment" }, line2: { left: { kind: "path", path: row.path } },
@@ -787,7 +787,7 @@ function usePossessionSections({ model, platform, attachments, artifacts, live, 
     };
   });
   return [artifactsSection, publication?.attachments ? attachmentListSection({ t, state, rows,
-    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => attachments.more() }) : undefined]
+    disconnected: model.connection.value !== "connected", headingRef: attachmentHeading, onMore: () => more("attachments") }) : undefined]
     .filter((section): section is InspectorSection => section !== undefined);
 }
 
@@ -1504,7 +1504,7 @@ function useInspectorOutputs(context: ThreadContext) {
   useEffect(() => opened && committed ? readers?.observeOutputs(context) : undefined, [opened, committed, readers, context]);
   const readHistory = opened && publication?.artifacts?.supported && model?.data.owner.value.state === "connected";
   useEffect(() => readHistory && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [readHistory, artifacts, context, artifactId]);
-  return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });
+  return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading, more: kind => readers?.moreOutputs(kind) });
 }
 
 function useInspectorUsage(context: ThreadContext) {
