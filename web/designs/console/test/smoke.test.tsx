@@ -2744,18 +2744,21 @@ describe("Setup", () => {
       connections: { proxy: { base_url: "http://localhost:4000/v1", api: "chat_completions" }, claude: { base_url: "https://api.anthropic.com/v1", api: "anthropic_messages" } },
     };
     const withFile = { config_path: "/temp/cfg/config.toml", loaded: { present: true, content_hash: "d".repeat(64), values: file, redacted_fields: [] }, file: { present: true, content_hash: "d".repeat(64), valid: true, values: file, redacted_fields: [] }, restart: { all_fields_require_restart: true } };
-    const setupWith = (route: "setup" | "settings") =>
-      fixtureModel({
+    const setupWith = (route: "setup" | "settings", turningOff = false) => {
+      const config = turningOff ? { ...withFile, file: { ...withFile.file, values: { ...file, embedding: { connection: "proxy", model: "embed-a" } } } } : withFile;
+      return fixtureModel({
         route,
         capabilities: ["config.edit", "connection.setup"],
+        ...(turningOff ? { ownerResponds: (call: { command: string }) => call.command !== "config.set" } : {}),
         configure: (d) =>
           owner(d as never, (c) => {
-            if (c.command === "config.get") return { ok: true, result: withFile };
+            if (c.command === "config.get") return { ok: true, result: config };
             if (c.command === "connection.test") return { ok: true, result: { http_status: 200, models: ["embed-a", "chat-b"] } };
             if (c.command === "config.set") return { ok: true, result: { written: true, restart_required: true, changes: [] } };
             return undefined;
           }),
       });
+    };
     const pumpOf = (t: never, db: never) => async (work?: () => void) => {
       await act(async () => {
         work?.();
@@ -2795,16 +2798,42 @@ describe("Setup", () => {
       const turnOn = [...el.querySelectorAll("button")].find(button => button.textContent === "Turn on embeddings")!;
       const reasonId = turnOn.getAttribute("aria-describedby")!;
       const blocker = el.querySelector(`[id="${reasonId}"]`)!;
-      const diagnostic = [...el.querySelectorAll('[role="alert"]')].find(notice => notice.textContent?.includes("Anthropic's API has no embeddings"))!;
-      const reason = "Anthropic's API has no embeddings, so connection claude can't be used for them. Choose another connection, or add one.";
-      expect(blocker.textContent).toBe(reason);
-      expect(diagnostic.textContent).toBe(reason);
+      const connection = el.querySelector(`[aria-label="${model.t.value("setup.embed.step.conn")}"]`)!;
+      const diagnostic = connection.querySelector('[role="alert"]')!;
+      expect(blocker.textContent).toBe(diagnostic.textContent);
       expect(blocker.querySelector("code")?.textContent).toBe("claude");
       expect(diagnostic.querySelector("code")?.textContent).toBe("claude");
       await pump(() => click([...el.querySelectorAll(".choice-list-option input")][0]));
-      expect(text(el)).not.toContain("Anthropic's API has no embeddings");
+      expect(connection.querySelector('[role="alert"]')).toBeNull();
       expect(text(el)).toContain("can't tell which of them make embeddings");
       expect(t.calls().some((c) => /embed|index|rag/.test(c.command))).toBe(false);
+    });
+
+    it("retains the unsupported connection diagnostic while turning embeddings off", async () => {
+      const { model, t, db } = await setupWith("setup", true);
+      const el = draw(model);
+      const pump = pumpOf(t as never, db as never);
+      model.applyRoute({ view: "setup", step: "embedding" });
+      await pump();
+      await pump(() => click([...el.querySelectorAll(".choice-list-option input")][1]));
+      const connection = el.querySelector(`[aria-label="${model.t.value("setup.embed.step.conn")}"]`)!;
+      const diagnostic = () => connection.querySelector('[role="alert"]');
+      expect(diagnostic()?.querySelector("code")?.textContent).toBe("claude");
+      const turnOff = [...el.querySelectorAll("button")].find(button => button.textContent === model.t.value("setup.embed.off"))!;
+      const ownerCall = t.onOwnerCall;
+      const writing = new Promise<void>(resolve => {
+        t.onOwnerCall = call => {
+          ownerCall?.(call);
+          if (call.command === "config.set") resolve();
+        };
+      });
+      await act(async () => {
+        click(turnOff);
+        await writing;
+      });
+      expect(t.calls("config.set")).toHaveLength(1);
+      expect(turnOff.getAttribute("aria-disabled")).toBe("true");
+      expect(diagnostic()?.querySelector("code")?.textContent).toBe("claude");
     });
 
     it("Settings links to connection setup and edits embedding settings", async () => {

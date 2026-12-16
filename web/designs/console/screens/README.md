@@ -203,4 +203,4 @@ Apps uses the shared SectionNav phone slot in the list head or open-app toolbar 
 
 ## Setup Embeddings (#511)
 
-The connection diagnostic and Turn on blocker render the same owner-supplied reason. The chosen connection name is a code slot, not part of a Markdown string.
+When compatibility blocks Turn on, the connection diagnostic and the action blocker render the same reason. The connection diagnostic stays visible during Turn off; the action blocker can show the pending write instead. The chosen connection name is a code slot, not part of a Markdown string.

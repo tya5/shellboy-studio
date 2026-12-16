@@ -54,7 +54,7 @@ function Embeddings({ blocker }: { blocker?: 'model' | 'unsupported' }) {
     ? { key: 'setup.embed.noApi', slots: { name: { kind: 'code', text: connection } } }
     : blocker === 'model' ? { key: 'setup.save.chooseModel' } : undefined;
   const embedding = { connection: signal(connection), connections: signal([connection]), list: signal({ kind: 'idle' }),
-    current: signal(undefined), unsupported: signal(unsupported), saveBlock: signal(reason), saveState: signal({ kind: 'idle' }),
+    current: signal(undefined), unsupportedReason: signal(reason?.key === 'setup.embed.noApi' ? reason : undefined), saveBlock: signal(reason), saveState: signal({ kind: 'idle' }),
     canSave: signal(!blocker), models: signal(unsupported ? [] : ['local-embedding']), modelDraft: signal(blocker ? '' : 'local-embedding'),
     setModel: noop, choose: noop, startAdd: noop, save: noop, apiOf: () => unsupported ? 'Anthropic' : 'OpenAI' };
   return <SetupEmbedding context={{ model: { ...model, embedding } } as unknown as Props<typeof SetupEmbedding>['context']} />;
