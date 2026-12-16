@@ -251,7 +251,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     const holderMatches = (id: string, held: boolean) => {
       const pending = row(id);
       if (!pending) return false;
-      const named = pending.querySelector('[data-section-slot="line2"]')?.textContent?.includes(foregroundCommand) ?? false;
+      const named = pending.querySelector('[data-section-slot="holder"]')?.textContent?.includes(foregroundCommand) ?? false;
       const actionLabel = f.model.t.value("panel.openExecution");
       const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === actionLabel);
       return named === held && hasAction === held;
@@ -296,9 +296,10 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     const initial = await first;
     await publish({ "own-1": true }, () => f.t.ok(initial.id, { read_sequence: 1, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
     expectHolders({ "own-1": true });
-    await act(() => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), held("own-2")] } }));
+    await act(() => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), { message_id: "own-2", held_by: { kind: "run_completion" } }] } }));
     await send("Second queued update", "own-2");
-    expectHolders({ "own-1": true, "own-2": true });
+    expectHolders({ "own-1": true, "own-2": false });
+    expect(row("own-2").querySelector('[data-section-slot="holder"]')?.textContent).toBe("Held by: Running Run");
 
     const reconcile = async (sequence: number, total: number, expected: Record<string, boolean>) => {
       const dispatched = read();
@@ -307,6 +308,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
       await publish(expected, () => f.t.ok(call.id, { read_sequence: sequence, pending: { items: [{ message_id: "own-2" }], total, total_exact: true } }));
     };
     await reconcile(3, 2, { "own-1": true, "own-2": false });
+    expect(row("own-2").querySelector('[data-section-slot="holder"]')).toBeNull();
     expectHolders({ "own-1": true, "own-2": false });
     const started = read();
     const lose = () => f.t.push({ t: "pending_hold_lost", thread_ids: ["lead"] });

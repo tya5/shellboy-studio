@@ -26,7 +26,7 @@ type HeadingAction = (IconActionSpec & { readonly compact?: boolean; readonly bu
 
 type Code = { readonly kind: "command"; readonly command: string };
 type Path = { readonly kind: "path"; readonly path: string; readonly home?: string };
-type Party = { readonly kind: "party"; readonly name: string; readonly relation?: "sender" | "recipient" | "holder" }
+type Party = { readonly kind: "party"; readonly name: string; readonly relation?: "sender" | "recipient" }
   | { readonly kind: "speaker"; readonly speaker: Speaker; readonly title?: SenderTitle; readonly waitingOnOwnAsk: boolean };
 type Scope = { readonly kind: "scope"; readonly name: string };
 type Excerpt = { readonly kind: "excerpt"; readonly text: string };
@@ -51,12 +51,13 @@ export type ListRowSpec = {
   readonly artifactReveal?: { readonly status?: ArtifactRevealError | "busy_request" | "revealed" };
   readonly feedback?: Feedback;
 } & (
-  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never }
+  | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never }
   | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
+  readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run" } };
   readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
   }
   | { readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
-      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never }
+      readonly line2?: never; readonly value?: never; readonly valuePlacement?: never; readonly pendingInput?: never }
 );
 
 type NumberValue = { readonly kind: "count-fact"; readonly fact: CountFact } | Count | Time | Duration | Size

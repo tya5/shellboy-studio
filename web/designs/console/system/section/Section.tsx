@@ -67,6 +67,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   const control = row.control;
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
   const storage = row.storageTotal;
+  const holder = row.pendingInput?.holder;
   const line = row.line2;
   const left = line?.left;
   const right = line?.right;
@@ -75,7 +76,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     {left.default && <> / {t("model.effort.default")}</>}
     <> / {t(`config.connectionCredential.${left.credential}`)}</>
   </> : undefined;
-  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.kind === "party" && left.relation === "holder" ? `${t("panel.heldBy")}: ${left.name}` : left.name;
+  const leftText = !left ? undefined  : left.kind === "connection" ? connection : left.kind === "speaker" ? <SpeakerSlot fact={left} t={t} /> : left.kind === "command" ? left.command : left.kind === "path" ? displayPath(left.path, left.home) : left.kind === "excerpt" ? left.text : left.kind === "delivery" ? deliveryStateLabel(t, left.state) : left.kind === "revision" ? `v${left.version}` : left.name;
   const started = right?.kind === "elapsed" ? parseTime(right.startedAt) : undefined;
   const topValue = row.mark.kind !== "execution" && row.valuePlacement !== "secondary";
   const rightText = !right ? undefined : right.kind === "time" ? new Date(right.iso).toLocaleString(language)
@@ -84,7 +85,8 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!line || !topValue, titleLane: storage ? "fill" : undefined, trailingValue: topValue ? value : undefined,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : row.pendingInput ? "pending-input" : undefined, trailingValue: topValue ? value : undefined,
+    holder: holder && <span data-section-slot="holder">{t("panel.heldBy")}: {holder.kind === "run" ? t("panel.holderRun") : holder.label ?? t("output.shellSummary")}</span>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,

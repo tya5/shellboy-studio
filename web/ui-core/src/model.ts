@@ -14,7 +14,7 @@ import { GuideSources } from "./guide-sources";
 import { PageDrafts, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import { definitionActionReason, transitionDefinitionAction } from "./definition-action";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
-import type { MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
+import type { MessageHeldBy, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
 import { RetainedMap, retainedStringBytes } from "../../data/src/retained-budget";
 import { HistoryBodies, RetainedBodies, type BodyState } from "./history-bodies";
 import { bodyHydrates } from "./viewport-planner";
@@ -331,8 +331,8 @@ export class AppModel {
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
-  private readonly ownHoldProjection = signal<{ context: ThreadContext; facts: ReadonlyMap<string, string | null> } | undefined>(undefined);
-  panelMessageHolder(context: ThreadContext, messageId: string): string | undefined {
+  private readonly ownHoldProjection = signal<{ context: ThreadContext; facts: ReadonlyMap<string, MessageHeldBy | null> } | undefined>(undefined);
+  panelMessageHolder(context: ThreadContext, messageId: string): MessageHeldBy | undefined {
     const projection = this.ownHoldProjection.value;
     return projection?.context.owner === context.owner && projection?.context.threadId === context.threadId
       ? projection.facts.get(messageId) ?? undefined : undefined;
@@ -422,7 +422,7 @@ export class AppModel {
         const projection = this.ownHoldProjection.value;
         const handle = this.handle.value;
         return projection && handle && projection.context.owner === handle.context.owner && projection.context.threadId === handle.threadId
-          ? projection.facts.values() : [];
+          ? [...projection.facts.values()].flatMap(hold => hold?.kind === "foreground_shell" ? [hold.execution_id] : []) : [];
       }, threadCancel: () => this.threadReads });
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
     this.disposers.push(() => { this.retainedBodies.clear(); this.shellActivity.clearOutputs(); });
@@ -840,7 +840,7 @@ export class AppModel {
       let request: Cancel | undefined;
       let needsBaseline = true;
       const uncoveredSends = new Set<string>();
-      const retainProofs = (facts: ReadonlyMap<string, string | null> | undefined,
+      const retainProofs = (facts: ReadonlyMap<string, MessageHeldBy | null> | undefined,
         accepted: ReadonlySet<string>, pending: readonly { id: string }[]) => {
         if (!facts) return undefined;
         const relevant = new Set([...latestIds, ...accepted, ...pending.map(row => row.id)]);
@@ -855,7 +855,7 @@ export class AppModel {
         const previous = this.ownHoldProjection.peek()?.facts;
         const facts = new Map(cut.complete ? undefined : retainProofs(previous, acceptedIds, this.work.peek().pending));
         for (const [id, held] of cut.items) {
-          facts.set(id, held?.kind === "foreground_shell" ? held.execution_id : null);
+          facts.set(id, held);
           uncoveredSends.delete(id);
         }
         this.ownHoldProjection.value = { context: handle.context, facts };

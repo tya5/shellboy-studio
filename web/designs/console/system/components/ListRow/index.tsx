@@ -25,7 +25,9 @@ type PanelRowBase = {
   readonly id: string;
   readonly settingId?: string;
   readonly sectionFamily?: "list";
-  readonly titleLane?: "fill";
+  readonly titleLane?: "fill" | "pending-input";
+  /** Noninteractive holder fact, before the separate subtitle and action. */
+  readonly holder?: ComponentChildren;
   readonly title: string;
   /**
    * Noninteractive row metadata, shown after the title inside the row's selection button. It may hold a
@@ -66,7 +68,7 @@ export function ListRow(props: PanelRow) {
   return <Row {...props} />;
 }
 
-function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
+function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, holder, stacked, command, title, id, settingId, sectionFamily, titleLane, navigation, card, waiting, selected,
   actions, menuLabel, afterActions, wrapTitle, children, error, feedback }: PanelRow) {
   const entries: MenuEntry[] | undefined = actions?.map(action => ({ key: action.key, label: action.label, icon: action.icon, destructive: action.destructive, modalHandoff: action.modalHandoff,
     disabled: action.disabled, disabledReason: action.disabledReason, onSelect: action.run, href: action.href }));
@@ -81,7 +83,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
       {meta ? <span class="panel-list-meta">{meta}</span> : null}</span> : titleLine}
     {stacked ? <span class={typeof stacked === "object" ? "panel-list-facts panel-list-request-facts" : "panel-list-facts"}>
       {typeof stacked === "object" && stacked.label ? <><span class="panel-list-party">{stacked.label}</span>{sub ? <span aria-hidden="true">·</span> : null}</> : null}
-      {sub}{children}</span> : <>{sub}{children}</>}
+      {holder}{sub}{children}</span> : <>{sub}{children}</>}
     {trailingValue && <span class="panel-list-value" data-section-slot="value">{trailingValue}</span>}
     {!trailingValue && (navigation || marked) && target.kind !== "read-only" ? <span class="panel-list-chevron"><Icon role="list.openDetail" size="small" /></span> : null}</>;
   const trigger = { class: "panel-list-main", "data-panel-row-trigger": "", "data-wrap-title": wrapTitle || undefined };
