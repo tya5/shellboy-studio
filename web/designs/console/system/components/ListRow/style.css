@@ -81,7 +81,6 @@ div.panel-list-main { cursor:default; }
 .list-row[data-row-family="list"][data-card-row] .panel-list-main{padding:var(--space-4) 0}
 .list-row[data-row-family="list"][data-card-row] .panel-list-facts{grid-column:2 / -1;display:block}
 .list-row[data-row-family="list"][data-card-row][data-panel-row-stacked] .panel-list-facts{grid-column:2;display:flex}
-.list-row[data-row-family="list"][data-card-row] .panel-list-subtitle{display:block}
 .list-row[data-row-family="list"][data-card-row] .panel-list-chevron{grid-column:3;grid-row:1}
 .list-row[data-row-family="list"][data-card-row] .panel-list-value{grid-column:3;grid-row:1;color:var(--muted);font:var(--type-caption);white-space:nowrap;text-align:end}
 .list-row[data-row-family="list"][data-card-row] .panel-list-main{min-block-size:var(--size-tool-row-min)}
@@ -93,7 +92,8 @@ div.panel-list-main { cursor:default; }
 .panel-list-secondary-status{display:block;min-block-size:1lh;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 @container section-list (width > 20rem) {
-  .panel-list-fact-right:has(> time){box-sizing:border-box;display:block;flex:none;inline-size:var(--size-stable-elapsed);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;text-align:end}
+  .list-row[data-row-family="list"][data-card-row] .panel-list-subtitle{display:block}
+  [data-row-timestamp] > .panel-list-fact-right{box-sizing:border-box;display:block;flex:none;inline-size:var(--size-stable-elapsed);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;text-align:end}
 }
 
 /* The Section body can be narrow in either the dock or the phone sheet. */
@@ -103,16 +103,14 @@ div.panel-list-main { cursor:default; }
   .list-row[data-row-family="list"][data-card-row] > .panel-list-main > .panel-list-title:not(.mono){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
   .list-row[data-row-family="list"][data-card-row][data-panel-row-stacked] .panel-list-facts{grid-column:2 / -1;display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--space-8);align-items:baseline;min-width:0}
   .panel-list-facts > :is(.panel-list-holder,.panel-list-subtitle:only-child){grid-column:1 / -1}
-  /* Let the timestamp participate in the facts grid even on a navigable row. */
-  .panel-list-facts:has(> .panel-list-secondary-status):has([data-row-timestamp]) > .panel-list-subtitle,
-  .panel-list-facts:has(> .panel-list-secondary-status) > .panel-list-subtitle,
-  .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-secondary-line{display:contents}
+  .list-row[data-row-family="list"][data-card-row] .panel-list-subtitle:not(.panel-list-facts:has(> .panel-list-secondary-status) > *){display:block}
+  .panel-list-facts:has(> .panel-list-secondary-status) :is(.panel-list-subtitle,.panel-list-secondary-line){display:contents}
   .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-fact-left{grid-column:1;color:var(--muted);font:var(--type-caption)}
   .panel-list-facts:has(> .panel-list-secondary-status) [data-row-timestamp] > .panel-list-fact-left{grid-column:1 / -1;grid-row:1}
   .panel-list-facts:has([data-row-timestamp] > .panel-list-fact-left) :is(.panel-list-fact-right,.panel-list-secondary-status){grid-row:2}
   .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-fact-right{grid-column:1;margin-inline-start:0;min-inline-size:0}
-  .panel-list-fact-right:has(> time){min-inline-size:0;white-space:normal;overflow-wrap:anywhere;color:var(--muted);font:var(--type-caption)}
-  .panel-list-fact-right > time{display:block;white-space:inherit;overflow-wrap:inherit}
+  [data-row-timestamp] > .panel-list-fact-right{min-inline-size:0;white-space:normal;overflow-wrap:anywhere;color:var(--muted);font:var(--type-caption)}
+  [data-row-timestamp] > .panel-list-fact-right > time{display:block;white-space:inherit;overflow-wrap:inherit}
   .panel-list-facts:has([data-row-timestamp]) :is(.panel-list-fact-right,.panel-list-secondary-status){align-self:start}
   .panel-list-facts > .panel-list-secondary-status:empty{display:none}
   .panel-list-facts > .panel-list-secondary-status{grid-column:2;justify-self:end;color:var(--muted);font:var(--type-caption)}

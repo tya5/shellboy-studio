@@ -35,7 +35,7 @@ type PanelRowBase = {
    * it must not hold controls or links.
    */
   readonly subtitle?: ComponentChildren;
-  readonly facts?: { readonly left?: ComponentChildren; readonly right?: ComponentChildren; readonly timestamp?: boolean; readonly status?: { readonly label?: string } };
+  readonly facts?: { readonly left?: ComponentChildren; readonly right?: { readonly kind: "full-timestamp"; readonly iso: string; readonly label: string } | { readonly kind: "value"; readonly content: ComponentChildren }; readonly status?: { readonly label?: string } };
   /** When present, place the title above the metadata. The label can truncate before the subtitle. */
   readonly stacked?: boolean | { readonly label?: string };
   readonly command?: string | undefined;
@@ -77,9 +77,10 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
   const menu = useRowMenu(options);
   const marked = leading !== undefined;
   const pendingInput = titleLane === "pending-input";
-  const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.timestamp || undefined}>
+  const line = facts && (facts.left != null || facts.right != null) ? <span class="panel-list-secondary-line" data-section-slot="line2" data-row-timestamp={facts.right?.kind === "full-timestamp" || undefined}>
     {facts.left != null && <span class="panel-list-fact-left">{facts.left}</span>}
-    {facts.right != null && <span class="panel-list-fact-right">{facts.right}</span>}
+    {facts.right && <span class="panel-list-fact-right">{facts.right.kind === "full-timestamp"
+      ? <time dateTime={facts.right.iso} title={facts.right.label}>{facts.right.label}</time> : facts.right.content}</span>}
   </span> : null;
   const status = facts?.status ? <span class="panel-list-secondary-status" data-section-slot="value" title={facts.status.label}>{facts.status.label}</span> : null;
   const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
