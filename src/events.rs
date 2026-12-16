@@ -430,6 +430,7 @@ async fn observe<O, F, Read>(
                         pending_hold: None,
                         thread_facts_seq: change.thread_facts_seq,
                         history: None,
+                        outputs: None,
                     })
                     .collect(),
             });

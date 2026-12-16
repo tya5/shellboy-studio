@@ -193,6 +193,7 @@ async fn issuer<O: Owner>(
         timeout_ms: WAIT_MS,
         history_display: false,
         history_thread_ids: Vec::new(),
+        outputs_thread_ids: Vec::new(),
         include_text: false,
         include_reasoning_activity: false,
         include_output: false,

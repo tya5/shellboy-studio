@@ -789,6 +789,7 @@ impl Hub {
                 pending_hold: change.pending_hold.clone(),
                 thread_facts_seq: change.thread_facts_seq,
                 history: Some(body.clone()),
+                outputs: None,
             })
             .ok()?;
             Some((
