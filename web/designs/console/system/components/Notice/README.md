@@ -29,3 +29,7 @@ launch. Do not escalate a valid layout with an unavailable App to a shell-wide
 rejection banner.
 
 For a title containing a count, pass CountPhrase as title content; the Notice still owns the strong title and live-region role.
+
+## Blocked actions
+
+Use the shared `BlockedActionNotice` owner inside the approved surface, around its controls. It uses the existing wait tone and waiting icon, shows each distinct existing reason once, and takes no space when no action is blocked. The controls share its accessible description. For paging, keep the existing Reading announcement visually hidden and retain the pending control's busy state. Do not add a second Notice, reserve space, or opt unrelated Composer, dialog, menu, or toolbar owners into this design (#510).

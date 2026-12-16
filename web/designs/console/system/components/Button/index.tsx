@@ -1,3 +1,4 @@
+import { useBlockedActionNotice } from "../Notice/BlockedActionNotice";
 import { useId } from "preact/hooks";
 import { Icon, type IconRole } from "../Icon";
 import { Tooltip } from "../Tooltip";
@@ -47,6 +48,8 @@ function buttonClass(variant: Variant, icon: boolean | undefined, panelLink: boo
 
 export function Button(props: ActionProps | LinkProps) {
   const reasonId = useId();
+  const ownerDescription = useBlockedActionNotice(reasonId, props.href === undefined && !(typeof props.role === "string" && props.role.startsWith("menuitem")) &&
+    (props.disabled || props["aria-disabled"] === true || props["aria-disabled"] === "true") ? props.disabledReason : undefined);
   if (props.href !== undefined) {
     const { variant = "outline", icon, label, children, class: customClass, ...rest } = props;
     return <a class={buttonClass(variant, icon, false, customClass)} aria-label={label} {...rest}>{children}</a>;
@@ -60,12 +63,13 @@ export function Button(props: ActionProps | LinkProps) {
     <button ref={buttonRef} type="button" class={buttonClass(treatment, icon, panelLink, customClass, compactIcon)} aria-label={label} disabled={disabled && !reason} aria-disabled={reason ? true : ariaDisabled} onClick={reason ? event => {
       event.preventDefault();
       event.stopPropagation();
-    } : onClick} aria-describedby={[describedBy, (reason || tooltipDescription) && reasonId].filter(Boolean).join(" ") || undefined} {...rest}>
+    } : onClick} aria-describedby={[describedBy, ownerDescription || ((reason || tooltipDescription) && reasonId)].filter(Boolean).join(" ") || undefined} {...rest}>
       {treatment === "picker-value" ? <><span class="btn-picker-value-text">{children}</span><span class="btn-picker-value-cue" aria-hidden="true"><Icon role="settings.picker" size="small" /></span></> : children}
     </button>
   );
-  if (showTooltip) return <Tooltip label={reason ?? actionTooltip} descriptionId={reason || tooltipDescription ? reasonId : undefined}>{action}</Tooltip>;
-  return reasonSlot || reason ? <span class="btn-with-reason">{action}{reason ? <span class="muted caption" id={reasonId}>{reason}</span> : null}</span> : action;
+  if (showTooltip) return <Tooltip label={ownerDescription ? undefined : reason ?? actionTooltip} descriptionId={!ownerDescription && (reason || tooltipDescription) ? reasonId : undefined}>{action}</Tooltip>;
+  const inlineReason = ownerDescription ? undefined : reason;
+  return reasonSlot || inlineReason ? <span class="btn-with-reason">{action}{inlineReason ? <span class="muted caption" id={reasonId}>{inlineReason}</span> : null}</span> : action;
 }
 
 export function IconButton({ glyph, label, tooltip = label, ...props }: Omit<RegularActionProps, "children" | "icon" | "label" | "tooltipSlot"> & { glyph: IconRole; label: string; tooltip?: string }) {

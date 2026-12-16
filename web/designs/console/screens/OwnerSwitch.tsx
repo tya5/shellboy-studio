@@ -1,3 +1,4 @@
+import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
 import type { OwnerContext } from "../../../data/src";
 import { INDEX_RETENTION_REFUSAL } from "../../../data/src/store-index";
 import type { DesignContext } from "../../../ui-core/src";
@@ -26,9 +27,10 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
   const unavailable = list?.error || (data && data.availability.value === "ownerDown");
   const selected = owners.selected.value === owner ? owners.thread.value : undefined;
   return <div class="side-list" data-remote-list="">
+    <BlockedActionNotice>
     <Button variant="ghost" disabled={list?.loading || list?.loadingMore || list?.actionBusy} reasonSlot disabledReason={t("common.loadingRows")} onClick={() => void owners.refreshSection(owner)}>{t("owners.reload")}</Button>
     {denied || unavailable ? <div class="side-note" role="status">{t(denied ? "owners.signIn" : list?.error === INDEX_RETENTION_REFUSAL ? "owners.bounded" : "owners.unavailable")}</div> :
-      <Section t={t} subject="remote-threads" spec={{ title: t("threads.title"),
+      <Section inheritBlockedNotice t={t} subject="remote-threads" spec={{ title: t("threads.title"),
         state: !list?.loaded && (!list || list.loading) ? "loading" : list?.emptyAllowed ? "empty" : "ready",
         rows: (list?.items ?? []).map(row => ({ family: "list", id: row.thread_id, title: row.title || row.thread_id,
           mark: { kind: "icon", icon: "nav.conversation" }, selected: selected?.owner === owner && selected.threadId === row.thread_id,
@@ -37,6 +39,7 @@ export function RemoteThreadList({ context, owners, owner, close }: RemoteProps 
         more: list?.action === "more" ? { hidden: "unknown", blocked: list.actionBusy ? "busy" : undefined,
           open: () => { void data?.loadMoreThreads(); } } : undefined,
       }} />}
+    </BlockedActionNotice>
   </div>;
 }
 
