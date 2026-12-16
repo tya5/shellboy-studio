@@ -121,6 +121,9 @@ async fn observe<O, F, Read>(
     let mut last_epoch = String::new();
     let mut backoff = config.backoff_min;
     let mut history_demand = hub.history_demand();
+    let mut outputs_demand = hub.outputs_demand();
+    let mut outputs_capable = false;
+    let mut last_outputs_scope = Vec::new();
     type BaselineRead = std::pin::Pin<
         Box<dyn std::future::Future<Output = Option<ThreadExecutionBaseline>> + Send>,
     >;
@@ -137,6 +140,13 @@ async fn observe<O, F, Read>(
         let demand = history_demand.borrow_and_update().clone();
         if cfg!(feature = "next-shellboy") {
             args.history_thread_ids = demand;
+        }
+        let outputs_scope = outputs_demand.borrow_and_update().clone();
+        if outputs_capable {
+            args.outputs_thread_ids = outputs_scope.clone();
+            if last_outputs_scope != outputs_scope {
+                args.timeout_ms = 0;
+            }
         }
         let next_selection = execution_demand.borrow_and_update().clone();
         if selected != next_selection {
@@ -203,6 +213,7 @@ async fn observe<O, F, Read>(
                         hub.publish_execution(demand, Some(result.execution));
                     }
                 }
+                _ = outputs_demand.changed(), if outputs_capable => break None,
                 _ = history_demand.changed(), if cfg!(feature = "next-shellboy") => break None,
                 _ = named_changed.changed() => break None,
                 (instance, epoch, locations, newer) = async {
@@ -269,6 +280,8 @@ async fn observe<O, F, Read>(
                     hub.publish_execution(demand, None);
                 }
                 connected_now = false;
+                outputs_capable = false;
+                last_outputs_scope.clear();
                 publication = LocationPublication::Unread;
                 hub.live_clear(); // the owner is gone, and with it the text it held
                 cursor = None;
@@ -301,6 +314,15 @@ async fn observe<O, F, Read>(
             .capabilities
             .iter()
             .any(|cap| cap == "events.history_image");
+        let offered_outputs = outputs_capable;
+        if offered_outputs {
+            last_outputs_scope.clone_from(&outputs_scope);
+        }
+        outputs_capable = cfg!(feature = "next-shellboy")
+            && welcome
+                .capabilities
+                .iter()
+                .any(|cap| cap == "events.outputs_image");
         let instance = Some(welcome.instance_id.clone());
         let restarted = last_instance
             .as_deref()
@@ -341,6 +363,7 @@ async fn observe<O, F, Read>(
                                     "history.window.placement"
                                         | "events.thread_summary"
                                         | "events.history_image"
+                                        | "events.outputs_image"
                                 )
                             }));
                     }
@@ -449,6 +472,13 @@ async fn observe<O, F, Read>(
                 output: result.output.unwrap_or_default(),
                 summaries,
                 history_changes,
+                outputs_scope: (offered_outputs && outputs_capable && !owner_changed)
+                    .then_some(outputs_scope.as_slice()),
+                outputs_changes: if offered_outputs && outputs_capable && !owner_changed {
+                    changes
+                } else {
+                    &[]
+                },
                 named,
             },
         );

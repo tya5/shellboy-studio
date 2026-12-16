@@ -50,6 +50,8 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
+    outputs: Vec<HistoryBody>,
+    outputs_ready: Option<String>,
     pub execution_selection: Option<(u64, bool)>,
     pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
@@ -71,11 +73,14 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
+            outputs: self.outputs.iter().map(|body| body.json.clone()).collect(),
+            outputs_ready: self.outputs_ready.clone().map(|id| [id]),
         }
     }
 
     pub(crate) fn changed(&self) -> Option<ServerFrame> {
-        if self.threads.is_empty()
+        if self.outputs_ready.is_none()
+            && self.threads.is_empty()
             && self.summaries.is_none()
             && !self.config_changed
             && !self.index_changed
@@ -155,6 +160,8 @@ pub struct EventUpdate<'a> {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     pub named: Option<NamedEvent>,
+    pub outputs_scope: Option<&'a [String]>,
+    pub outputs_changes: &'a [shellboy_protocol::event_reply::EventChange],
     pub history_changes: &'a [shellboy_protocol::event_reply::EventChange],
 }
 
@@ -167,6 +174,8 @@ pub(crate) struct ExecutionDemand {
 
 struct Session {
     named: Option<crate::envelope::NamedWatch>,
+    outputs_thread: Option<String>,
+    outputs_active: bool,
     watch: HashSet<String>,
     list: bool,
     pending: Pending,
@@ -208,6 +217,7 @@ pub struct Hub {
     inner: Mutex<Inner>,
     execution_demand: tokio::sync::watch::Sender<Option<ExecutionDemand>>,
     history_demand: tokio::sync::watch::Sender<Vec<String>>,
+    outputs_demand: tokio::sync::watch::Sender<Vec<String>>,
     named_demand: tokio::sync::watch::Sender<()>,
     startup_stage: tokio::sync::watch::Sender<(
         Option<shellboy::shared::startup::StartupStage>,
@@ -244,6 +254,7 @@ impl Drop for SessionGuard {
             }
         });
         self.hub.update_history_demand(&inner);
+        self.hub.update_outputs_demand(&inner);
     }
 }
 
@@ -252,6 +263,7 @@ impl Hub {
         Arc::new(Self {
             startup_stage: tokio::sync::watch::channel((None, None)).0,
             history_demand: tokio::sync::watch::channel(Vec::new()).0,
+            outputs_demand: tokio::sync::watch::channel(Vec::new()).0,
             execution_demand: tokio::sync::watch::channel(None).0,
             named_demand: tokio::sync::watch::channel(()).0,
             inner: Mutex::new(Inner {
@@ -347,6 +359,27 @@ impl Hub {
         });
     }
 
+    pub fn outputs_demand(&self) -> tokio::sync::watch::Receiver<Vec<String>> {
+        self.outputs_demand.subscribe()
+    }
+
+    fn update_outputs_demand(&self, inner: &Inner) {
+        let ids: Vec<_> = inner
+            .sessions
+            .values()
+            .filter_map(|session| session.outputs_thread.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        self.outputs_demand.send_if_modified(|current| {
+            if *current == ids {
+                return false;
+            }
+            *current = ids;
+            true
+        });
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -365,6 +398,8 @@ impl Hub {
             id,
             Session {
                 named: None,
+                outputs_thread: None,
+                outputs_active: false,
                 watch: HashSet::new(),
                 list: false,
                 pending: Pending::default(),
@@ -431,6 +466,23 @@ impl Hub {
         list: bool,
         named: Option<crate::envelope::NamedWatch>,
     ) -> Result<(), String> {
+        self.watch_with_outputs(guard, thread_ids, list, named, Vec::new())
+    }
+
+    pub fn watch_with_outputs(
+        &self,
+        guard: &SessionGuard,
+        thread_ids: Vec<String>,
+        list: bool,
+        named: Option<crate::envelope::NamedWatch>,
+        outputs_thread_ids: Vec<String>,
+    ) -> Result<(), String> {
+        if outputs_thread_ids.len() > 1
+            || outputs_thread_ids.iter().any(|id| !thread_ids.contains(id))
+        {
+            return Err("Outputs demand must identify one watched Thread".into());
+        }
+        let outputs_thread = outputs_thread_ids.into_iter().next();
         let token_ok = |token: &str| !token.is_empty() && token.len() <= 1024;
         if named
             .as_ref()
@@ -470,6 +522,12 @@ impl Hub {
                 session.named = named;
                 self.named_demand.send_replace(());
             }
+            if session.outputs_thread != outputs_thread {
+                session.outputs_thread = outputs_thread;
+                session.outputs_active = false;
+                session.pending.outputs.clear();
+                session.pending.outputs_ready = None;
+            }
             session.watch = thread_ids.into_iter().collect();
             let list_continues = session.list && list;
             session.list = list;
@@ -508,6 +566,7 @@ impl Hub {
                 .retain(|(thread, _), _| watch.contains(thread));
         }
         self.update_history_demand(&inner);
+        self.update_outputs_demand(&inner);
         Ok(())
     }
 
@@ -587,6 +646,7 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
+        session.pending.outputs.clear();
         session.pending.history_ends.clear();
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
@@ -764,6 +824,8 @@ impl Hub {
             retention_changed,
             summaries,
             history_changes,
+            outputs_scope,
+            outputs_changes,
             shell_placements,
             named,
         }: EventUpdate<'_>,
@@ -800,6 +862,23 @@ impl Hub {
                 },
             ))
         });
+        let outputs: Vec<_> = outputs_changes
+            .iter()
+            .filter_map(|change| {
+                let outputs = change.outputs.as_ref()?;
+                let json = serde_json::value::to_raw_value(&serde_json::json!({
+                    "thread_id": change.thread_id, "seq": change.seq, "outputs": outputs,
+                }))
+                .ok()?;
+                Some((
+                    change.thread_id.as_str(),
+                    HistoryBody {
+                        seq: change.seq,
+                        json: Arc::from(json),
+                    },
+                ))
+            })
+            .collect();
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
@@ -930,6 +1009,39 @@ impl Hub {
                 Self::supersede_with_resync(session);
                 touched |= resync;
             }
+            if let Some(scope) = outputs_scope {
+                let selected = session
+                    .outputs_thread
+                    .as_ref()
+                    .filter(|id| scope.contains(id));
+                if !session.outputs_active || reset || resync {
+                    session.outputs_active = selected.is_some();
+                    if let Some(id) = selected {
+                        session.pending.outputs_ready = Some(id.clone());
+                        touched = true;
+                    }
+                }
+                if let Some(id) = selected
+                    && !session.pending.resync
+                {
+                    for (_, fact) in outputs.iter().filter(|(thread, _)| thread == id) {
+                        session.pending.outputs.push(fact.clone());
+                        touched = true;
+                        if session.pending.outputs.len() > 64
+                            || session
+                                .pending
+                                .outputs
+                                .iter()
+                                .map(|row| row.json.get().len())
+                                .sum::<usize>()
+                                > MAX_SERVER_FRAME_BYTES
+                        {
+                            Self::supersede_with_resync(session);
+                            break;
+                        }
+                    }
+                }
+            }
             if let Some(named) = &named {
                 touched |= Self::apply_named(
                     id,
@@ -939,6 +1051,12 @@ impl Hub {
                 );
             }
             if touched {
+                if !session.pending.outputs.is_empty()
+                    && serde_json::to_vec(&session.pending.changed_frame(Vec::new()))
+                        .is_ok_and(|frame| frame.len() > MAX_SERVER_FRAME_BYTES)
+                {
+                    Self::supersede_with_resync(session);
+                }
                 session.pending.admit_history_bodies();
             }
             for id in &changed {
@@ -972,6 +1090,9 @@ impl Hub {
         inner.live.clear();
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
+            session.outputs_active = false;
+            session.pending.outputs.clear();
+            session.pending.outputs_ready = None;
             session.pending.history.clear();
             session.pending.history_ends.clear();
             session.pending.shell_placements.clear();
@@ -1067,6 +1188,63 @@ pub fn connected(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outputs_are_delivered_only_to_the_tab_with_the_qualified_demand() {
+        let hub = Hub::new();
+        let demand = hub.outputs_demand();
+        let (outputs, _) = hub.register().unwrap();
+        let (ordinary, _) = hub.register().unwrap();
+        let scope = vec!["review".to_owned()];
+        hub.watch(&ordinary, scope.clone(), false, None).unwrap();
+        hub.watch_with_outputs(&outputs, scope.clone(), false, None, scope.clone())
+            .unwrap();
+        assert_eq!(*demand.borrow(), scope);
+        assert!(hub.take(&outputs).0.changed().is_none());
+        hub.apply_events(
+            None,
+            [],
+            None,
+            vec![],
+            EventUpdate {
+                outputs_scope: Some(&scope),
+                ..EventUpdate::default()
+            },
+        );
+        let ready = serde_json::to_value(hub.take(&outputs).0.changed().unwrap()).unwrap();
+        assert_eq!(ready["outputs_ready"], serde_json::json!(["review"]));
+        assert!(hub.take(&ordinary).0.changed().is_none());
+        let changes = [20, 23].map(|seq| serde_json::from_value(serde_json::json!({
+            "thread_id": "review", "seq": seq,
+            "outputs": {"coverage": "complete", "artifacts": [{"kind": "remove", "artifact_id": format!("saved-{seq}")}], "attachments": []}
+        })).unwrap());
+        for change in &changes {
+            hub.apply_events(
+                None,
+                ["review"],
+                None,
+                vec![],
+                EventUpdate {
+                    outputs_scope: Some(&scope),
+                    outputs_changes: std::slice::from_ref(change),
+                    ..EventUpdate::default()
+                },
+            );
+        }
+        let delivered = serde_json::to_value(hub.take(&outputs).0.changed().unwrap()).unwrap();
+        assert_eq!(
+            delivered["outputs"][0]["outputs"]["artifacts"][0]["artifact_id"],
+            "saved-20"
+        );
+        assert_eq!(
+            delivered["outputs"][1]["outputs"]["artifacts"][0]["artifact_id"],
+            "saved-23"
+        );
+        let generic = serde_json::to_value(hub.take(&ordinary).0.changed().unwrap()).unwrap();
+        assert!(generic.get("outputs").is_none());
+        hub.watch(&outputs, scope, false, None).unwrap();
+        assert!(demand.borrow().is_empty());
+    }
 
     #[test]
     fn newest_exact_execution_selection_does_not_replace_ordinary_watches() {

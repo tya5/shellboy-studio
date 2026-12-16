@@ -26,6 +26,8 @@ pub enum ClientFrame {
         list: bool,
         #[serde(default)]
         named: Option<NamedWatch>,
+        #[serde(default)]
+        outputs_thread_ids: Vec<String>,
     },
     /// Select the exact execution demand independently of ordinary watches.
     ExecutionSelect {
@@ -190,6 +192,10 @@ pub enum ServerFrame {
         history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        outputs: Vec<std::sync::Arc<serde_json::value::RawValue>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        outputs_ready: Option<[String; 1]>,
     },
     /// The demand belongs to this selection until it is replaced or released.
     ExecutionSelection {

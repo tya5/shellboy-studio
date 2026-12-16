@@ -555,9 +555,10 @@ fn handle_frame<O: Owner>(
             thread_ids,
             list,
             named,
+            outputs_thread_ids,
         } => state
             .hub
-            .watch(guard, thread_ids, list, named)
+            .watch_with_outputs(guard, thread_ids, list, named, outputs_thread_ids)
             .err()
             .map(|m| error_frame("invalid_watch", &m)),
         ClientFrame::ExecutionSelect {
