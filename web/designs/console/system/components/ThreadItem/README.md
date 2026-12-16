@@ -90,5 +90,5 @@ Reserve the capped `9+` pending badge footprint, `size-icon-small` status slot
 and `size-thread-age` age lane even when empty. Use `space-4` between metadata
 slots. The title takes all remaining width, ellipsizing within its own slot.
 Age remains noninteractive, right-aligned and tabular; the sidebar formatter emits at most
-three glyphs and saturates at `99y`. On phone the branch disclosure has a `size-touch` target extending into
-the row without changing the visual track or affecting the menu hit area.
+three glyphs and saturates at `99y`. The branch disclosure stays within its own track for every pointer. Coarse
+pointers get `size-touch` height without affecting the title or menu hit area.

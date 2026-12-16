@@ -1,20 +1,13 @@
-/* The visual footprint is independent of the coarse-pointer hit rectangle. */
+/* The disclosure owns its inline track; touch adds height only. */
 .children-chip{display:inline-flex;align-items:center;justify-content:center;inline-size:var(--size-row-action);block-size:var(--size-chip-height);color:var(--muted)}
 .children-chip[data-urgency="awaiting"]{color:var(--wait)}
 .children-chip[data-urgency="running"]{color:var(--accent)}
-.children-chip > .btn{color:inherit;inline-size:var(--size-row-action);height:var(--size-chip-height);min-height:var(--size-chip-height);padding:0;justify-content:center}
+.children-chip > .btn{color:inherit;inline-size:var(--size-row-action);min-inline-size:0;height:var(--size-chip-height);min-height:var(--size-chip-height);padding:0;justify-content:center}
 .children-chip .i,.children-chip-spinner,.children-chip-spinner .mark{inline-size:var(--size-icon-small);block-size:var(--size-icon-small)}
 .children-chip-spinner{display:inline-flex;place-content:center}
 @media (any-pointer:coarse){
   .children-chip:has(> .btn),.children-chip > .btn{height:var(--size-touch)}
-}
-@media (any-pointer:coarse){
- .children-chip-leading .children-chip{justify-content:flex-start}
- .children-chip-leading{position:absolute;inset-inline-start:0;z-index:1}
- .children-chip-leading .children-chip > .btn{
-   position:relative;box-sizing:border-box;inline-size:var(--size-touch);min-inline-size:var(--size-touch);
- }
- .children-chip-leading .children-chip > .btn > :is(.i,.children-chip-spinner){
-   position:absolute;inset-inline-start:calc((var(--size-row-action) - var(--size-icon-small)) / 2 - var(--space-2) / 2);
- }
+  .children-chip > .btn:is(:hover,:focus-visible){
+    background:linear-gradient(var(--hover),var(--hover)) center / 100% var(--size-chip-height) no-repeat;
+  }
 }
