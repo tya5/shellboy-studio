@@ -20,8 +20,8 @@ const rows: ListRowSpec[] = [
   { ...base, id: 'value-b', value: { kind: 'definition-state', enabled: false } },
   { ...base, ...secondary, id: 'instructions', control: on, target: open, line2: { left: { kind: 'path', path: '/workspace/AGENTS.md' } } },
   { ...base, ...secondary, id: 'instructions-peer', control: on, target: open, line2: { left: { kind: 'path', path: '/workspace/AGENTS.md' } } },
-  { ...base, id: 'schedule', title: 'Periodic checks', ...secondary, menu, line2: { ...command, right: { kind: 'time', iso: '2026-11-07T10:20:00Z' } } },
-  { ...base, id: 'schedule-no-time', title: 'Periodic checks', ...secondary, menu, line2: command },
+  { ...base, id: 'schedule', title: 'Periodic checks', ...secondary, target: open, menu, line2: { ...command, right: { kind: 'time', iso: '2026-11-07T10:20:00Z' } } },
+  { ...base, id: 'schedule-no-time', title: 'Periodic checks', ...secondary, target: open, menu, line2: command },
   { ...base, id: 'execution', title: 'Verification', mark: { kind: 'execution', icon: 'work.terminal', status: 'running', command: 'cargo test --locked' }, target: open, menu },
 ];
 
@@ -34,12 +34,12 @@ function rect(root: Element, selector: string) {
   if (!node) throw Error(`Missing ${selector}`);
   return node.getBoundingClientRect();
 }
-function textBottom(root: Element, selector: string) {
+function textBottom(root: Element, selector: string, firstLine = false) {
   const element = root.querySelector(selector);
   if (!element) throw Error(`Missing ${selector}`);
   const range = document.createRange();
   range.selectNodeContents(element);
-  return range.getBoundingClientRect().bottom;
+  return (firstLine ? range.getClientRects()[0] : range.getBoundingClientRect())?.bottom ?? 0;
 }
 function near(a: number, b: number, fact: string) {
   if (Math.abs(a - b) > 1) throw Error(`${fact}: ${a} versus ${b}`);
@@ -93,6 +93,11 @@ export const NarrowTracks: StoryObj = {
           time.scrollWidth > time.clientWidth + 1 || time.scrollHeight > time.clientHeight + 1) throw Error('Full date is absent or clipped');
         const timeBox = time.getBoundingClientRect();
         const facts = slot('schedule', '.panel-list-facts');
+        const datedStatus = slot('schedule', '[data-section-slot=value]');
+        const undatedStatus = slot('schedule-no-time', '[data-section-slot=value]');
+        near(textBottom(row('schedule'), 'time', true), textBottom(row('schedule'), '[data-section-slot=value]'), 'date and status share a text line');
+        near(datedStatus.right, undatedStatus.right, 'dated and undated status share an end edge');
+        if (timeBox.right > datedStatus.left) throw Error('Timestamp overlaps status');
         if (textBottom(row('schedule'), 'time') <= textBottom(row('schedule'), '.panel-list-fact-left') ||
           timeBox.left < facts.left - 1 || timeBox.right > facts.right + 1 ||
           timeBox.top < facts.top - 1 || timeBox.bottom > facts.bottom + 1) throw Error('Timestamp escapes its facts line');
