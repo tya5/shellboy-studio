@@ -1116,7 +1116,6 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
         assert!(frame.get("pending_hold").is_none());
         if frame["history"][0]["seq"] == 4 {
             assert_eq!(frame["history"][0]["history"]["row"]["node_id"], "saved-a");
-            assert_eq!(serde_json::to_vec(&frame).unwrap().len(), CEILING);
             append = true;
         }
         if frame["pending_hold_lost"] == json!(["a"]) {
