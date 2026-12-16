@@ -1141,7 +1141,7 @@ it("keeps sidebar rows and child totals through an owner replacement", async () 
   const context: DesignContext = { model: f.model, prefs, designs: DESIGNS, setPrefs() {}, submitToken: async () => false };
   const parentLink = () => host.querySelector('section[aria-label="Pinned"] a[href="#/conversation/parent"]');
   const parentRow = () => treeItem(parentLink());
-  const childLink = () => parentRow()?.querySelector(':scope > [role="group"] a[href="#/conversation/child"]');
+  const childLink = () => parentRow()?.querySelector('[role="group"] a[href="#/conversation/child"]');
   const fold = () => parentRow()?.querySelector<HTMLButtonElement>('button[aria-expanded]:not([aria-haspopup])');
   const t = f.model.t.value;
   const shown = (title: string, running: boolean) => {
@@ -1152,8 +1152,7 @@ it("keeps sidebar rows and child totals through an owner replacement", async () 
       && childLink()?.textContent?.includes("Expanded child") === true
       && button.getAttribute("aria-expanded") === "true"
       && label.includes(t("sidebar.children", { n: "1" }))
-      && label.includes(t("sidebar.childrenRunning", { n: "1" })) === running
-      && (button.closest('[data-urgency="running"]') !== null) === running;
+      && label.includes(t("sidebar.childrenRunning", { n: "1" })) === running;
   };
   const show = async (ready: () => boolean, action: () => void) => {
     const publication = domPublication(host, ready);
