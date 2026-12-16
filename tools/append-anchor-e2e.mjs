@@ -52,7 +52,7 @@ try {
         const start = box.scrollTop;
         window.readerScroll = new Promise(resolve => {
           const end = () => {
-            if (box.scrollTop > start + deltaY / 2) return;
+            if ((box.scrollTop - start) * Math.sign(deltaY) < Math.abs(deltaY) / 2) return;
             box.removeEventListener('scrollend', end);
             resolve(true);
           };
@@ -73,15 +73,22 @@ try {
     await wheel(point.deltaY);
     await waitFor(() => !!document.querySelector('.jump-newest button'));
     if (mode !== 'tail') {
-      const group = await waitFor(() => document.querySelector('summary[data-windowed-heading][data-node="group"]')?.closest('details').dataset.workGroup);
-      await evaluate(group => {
-        const details = [...document.querySelectorAll('details[data-work-group]')].find(node => node.dataset.workGroup === group);
-        details.querySelector('summary').click();
-      }, group);
-      await waitFor(group => [...document.querySelectorAll('details[data-work-group][open]')].some(node =>
-        node.dataset.workGroup === group && node.querySelector('[data-work-item-key]')?.getBoundingClientRect().height > 0), group);
+      await waitFor(() => !!document.querySelector('summary[aria-label="Work: 1 tool"]'));
+      await evaluate(() => document.querySelector('summary[aria-label="Work: 1 tool"]').click());
+      await waitFor(() => {
+        const group = document.querySelector('details[open] > summary[aria-label="Work: 1 tool"]')?.parentElement;
+        return group?.querySelector('details > summary')?.getBoundingClientRect().height > 0;
+      });
     }
-    await wheel(-24);
+    if (mode === 'keyed') {
+      // Read from the open Work heading, with its original tool just inside the viewport.
+      const delta = await evaluate(() => {
+        const box = document.querySelector('.convo .scroll');
+        const heading = box.querySelector('details[open] > summary[aria-label="Work: 1 tool"]');
+        return Math.round(heading.getBoundingClientRect().top - box.getBoundingClientRect().top + 8);
+      });
+      await wheel(delta);
+    } else await wheel(-64);
     const anchor = await evaluate(watchReadingAnchor, '[data-viewport-key]', 0, true);
     for (let index = 0; index < (mode === 'keyed' ? 1 : 12); index++) {
       await evaluate(index => window.appendAnchorFixture(index), index);

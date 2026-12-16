@@ -13,7 +13,7 @@ export function watchReadingAnchor(selector = '.conversation-row', minimumVisibl
     const rect = matches.length === 1 && matches[0].getBoundingClientRect();
     return rect && intersects(rect) ? rect.top - top() : NaN;
   };
-  const witness = { node: row.dataset.node, initial: offset(), drift: 0, lost: false };
+  const witness = { key, node: row.dataset.node, initial: offset(), drift: 0, lost: false };
   const sample = () => {
     const now = offset();
     if (Number.isNaN(now)) witness.lost = true;
@@ -27,7 +27,7 @@ export function watchReadingAnchor(selector = '.conversation-row', minimumVisibl
   const frame = () => { sample(); if (window.tailAnchor) requestAnimationFrame(frame); };
   window.tailAnchor = { witness, sample, stop: () => { observer.disconnect(); view.removeEventListener('scroll', sample); delete window.tailAnchor; } };
   requestAnimationFrame(frame);
-  return { node: witness.node, initial: witness.initial };
+  return { key, node: witness.node, initial: witness.initial };
 }
 
 export function checkReadingAnchor(done = false) {
