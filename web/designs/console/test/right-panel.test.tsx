@@ -23,7 +23,7 @@ import { render } from '../../../test/mounted-render';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureModel } from '../../../ui-core/test/fixture';
-import { details, summary, type CallFrame } from '../../../data/test/harness';
+import { activeCursor, details, summary, type CallFrame } from '../../../data/test/harness';
 import type { DesignContext, Prefs } from '../../../ui-core/src';
 import { DESIGNS } from '../../registry';
 import { loadPrefs, savePrefs, type PrefStore } from '../../../ui-core/src/prefs';
@@ -1183,6 +1183,54 @@ describe('right panel purpose',()=>{
    expect(replaced[0]).toContain('Report');
    expect(replaced[0]).not.toContain(f.model.t.value('panel.emptyList'));
    expect(replaced[1]).toEqual(accepted[1]);
+  } finally { f.model.dispose(); f.data.stop(); }
+ });
+
+ it('keeps the accepted Outputs visible until a committed key changes, without list rereads', async () => {
+  const unwanted: string[] = [];
+  const f = await setupExposedPanelWithCapabilities(['artifact.list.page', 'attachment.list.page', 'events.outputs_image'], {
+   ownerResponds: call => {
+    const thread = (call.args as {thread_id?: string}).thread_id;
+    if (thread === 'lead' && ['artifact.list', 'attachment.list'].includes(call.command)) unwanted.push(call.command);
+    return call.command !== 'outputs.window';
+   },
+  });
+  const page = f.host.querySelector('#panel-page-outputs')!;
+  const t = f.model.t.value;
+  const facts = () => [t('artifact.band'), t('panel.attachments')].map(title => namedRegion(page, title)?.textContent);
+  const change = (extra = {}) => f.t.push({t:'changed', config_changed:false, thread_ids:['lead'], list:false,...extra});
+  const cut = (seq: number) => ({thread_id:'lead', artifacts:[], attachments:[], artifacts_truncated:false,
+   attachment_window:'complete', change_cursor:activeCursor(seq)});
+  try {
+   const baseline = threadRead(f, 'outputs.window');
+   await interact(() => f.host.querySelector<HTMLButtonElement>('[data-panel-tab="outputs"]')!.click());
+   await interact(() => change({outputs_ready:['lead']}));
+   const first = await baseline;
+   expect(facts().every(text => !text?.includes(t('panel.emptyList')))).toBe(true);
+   await interact(() => f.t.ok(first.id, cut(10)));
+   await observePublication(page, () => facts().every(text => text?.includes(t('panel.emptyList'))));
+   const empty = facts();
+   await interact(() => change());
+   expect(facts()).toEqual(empty);
+   const at = '2026-12-16T00:00:00Z';
+   const artifact = {artifact_id:'report',thread_id:'lead',created_at:at,updated_at:at,
+    latest:{version:1,title:'Release report',uri:'/fixture/report.md',mime:null,created_at:at}};
+   await interact(() => change({outputs:[{thread_id:'lead',seq:11,outputs:{coverage:'complete',
+    artifacts:[{kind:'upsert',item:artifact}],attachments:[]}}]}));
+   await observePublication(page, () => !!facts()[0]?.includes('Release report'));
+   const populated = facts();
+   expect(populated[1]).toBe(empty[1]);
+   const recovery = threadRead(f, 'outputs.window');
+   await interact(() => change({outputs:[{thread_id:'lead',seq:12,outputs:{coverage:'lost'}}]}));
+   const held = await recovery;
+   expect(facts()).toEqual(populated);
+   await interact(() => f.t.ok(held.id, {...cut(12),artifacts:[artifact]}));
+   expect(facts()).toEqual(populated);
+   await interact(() => change({outputs:[{thread_id:'lead',seq:13,outputs:{coverage:'complete',
+    artifacts:[{kind:'remove',artifact_id:'report'}],attachments:[]}}]}));
+   await observePublication(page, () => facts()[0] === empty[0]);
+   expect(facts()).toEqual(empty);
+   expect(unwanted).toEqual([]);
   } finally { f.model.dispose(); f.data.stop(); }
  });
 

@@ -1,3 +1,4 @@
+import { decodeOutputsWindow, isOutputArtifact, isOutputAttachment, validArtifactIdentity, validArtifactStamp, validArtifactVersion, type OutputsWindow } from "./outputs-cut";
 import { isNamedCursor, isNamedOrder, type NamedRow } from "./named-request-cut";
 import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ProvedActiveRow } from "./active-cut";
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
@@ -240,27 +241,12 @@ function attachmentPage(threadId: string): Decoder<Page<AttachmentDetails, Threa
 }
 
 export const ARTIFACT_PAGE_SIZE = 32;
-const validVersion = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-const validArtifactStamp = (raw: unknown): boolean => isObject(raw) && validVersion(raw.version) && typeof raw.created_at === "string";
-const validArtifactVersion = (raw: unknown): boolean => isObject(raw) && validArtifactStamp(raw)
-  && typeof raw.uri === "string" && typeof raw.title === "string" && (raw.mime === null || typeof raw.mime === "string");
-const validArtifactIdentity = (raw: Record<string, unknown>, thread: string): boolean => raw.thread_id === thread
-  && typeof raw.artifact_id === "string" && raw.artifact_id.length > 0
-  && typeof raw.created_at === "string" && typeof raw.updated_at === "string";
 function artifactPage<T, F>(raw: unknown, invalidItem: (item: unknown) => string | undefined, key: (item: T) => string | number, filters: (x: unknown) => boolean): Decoded<Page<T, F>> {
   if (!isObject(raw) || !Array.isArray(raw.items) || raw.items.length > ARTIFACT_PAGE_SIZE) return { ok: false, reason: "expected a bounded artifact page" };
   const page = pageOf<T, F>(invalidItem, filters)(raw);
   if (page.ok && new Set(page.value.items.map(key)).size !== page.value.items.length) return { ok: false, reason: "duplicate artifact page identity" };
   return page;
 }
-export const isOutputArtifact = (row: unknown, thread: string): row is ArtifactSummary =>
-  isObject(row) && validArtifactIdentity(row, thread) && validArtifactVersion(row.latest);
-export const isOutputAttachment = (row: unknown, thread: string): row is AttachmentDetails =>
-  isObject(row) && row.thread_id === thread && typeof row.attachment_id === "string" && row.attachment_id.length > 0
-  && typeof row.source_node_id === "string" && typeof row.delivery_status === "string"
-  && typeof row.path === "string" && (row.kind === "file" || row.kind === "image")
-  && typeof row.selected === "boolean" && typeof row.managed === "boolean"
-  && (row.unavailable_reason === undefined || typeof row.unavailable_reason === "string");
 const decodeArtifactList = (thread: string): Decoder<Page<ArtifactSummary, ThreadScopeFilter>> => (raw) => artifactPage(raw,
   (item) => isOutputArtifact(item, thread) ? undefined : "invalid artifact summary", (item) => item.artifact_id, recordFilters.thread(thread));
 const decodeArtifactHistory = (thread: string, artifact: string): Decoder<ArtifactHistory> => (raw) => {
@@ -887,6 +873,12 @@ export class Operations {
   }
   collectManagedImages(dispatch: DispatchHooks): Promise<Outcome<CleanupResult>> {
     return this.mutate("storage.collect", { category: "managed_images" }, outcomeDecoder(raw => decodeCollection("managed", raw)), { dispatch });
+  }
+  outputsWindow(context: ThreadContext, read?: ReadOptions): Promise<ThreadReadOutcome<OutputsWindow>> {
+    return this.read("outputs.window", { thread_id: context.threadId }, outcomeDecoder(raw => {
+      const value = decodeOutputsWindow(raw, context.threadId);
+      return value ? { ok: true, value } : { ok: false, reason: "Invalid committed Outputs window" };
+    }), read, context);
   }
   attachmentList(context: ThreadContext, cursor?: string, read?: ReadOptions): Promise<ThreadReadOutcome<Page<AttachmentDetails, ThreadScopeFilter>>> {
     const threadId = context.threadId;

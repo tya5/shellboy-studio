@@ -126,8 +126,8 @@ export class Link {
   }
 
   /** Replace this tab's subscription. Dropped if not open: the store re-sends on open. */
-  watch(threadIds: string[], list: boolean, named?: NamedWatch): boolean {
-    return this.transport.send({ t: "watch", thread_ids: threadIds, list, ...(named && { named }) });
+  watch(threadIds: string[], list: boolean, named?: NamedWatch, outputs?: string[]): boolean {
+    return this.transport.send({ t: "watch", thread_ids: threadIds, list, ...(named && { named }), ...(outputs?.length && { outputs_thread_ids: outputs }) });
   }
 
   selectExecution(selection: number, threadId: string | null): boolean {

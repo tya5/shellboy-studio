@@ -1,4 +1,3 @@
-import { isOutputArtifact, isOutputAttachment } from "./operations";
 import type { ArtifactSummary, AttachmentDetails } from "./protocol";
 
 export const OUTPUTS_CAPABILITY = "events.outputs_image";
@@ -8,8 +7,24 @@ const id = (value: unknown): value is string => typeof value === "string" && val
 const whole = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
 const prefix = (value: unknown) => value === "complete" || value === "row_limit" || value === "byte_limit" || value === "first_row_too_large" ? value : undefined;
 
+const validVersion = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+export const validArtifactStamp = (raw: unknown): boolean => record(raw) && validVersion(raw.version) && typeof raw.created_at === "string";
+export const validArtifactVersion = (raw: unknown): boolean => record(raw) && validArtifactStamp(raw)
+  && typeof raw.uri === "string" && typeof raw.title === "string" && (raw.mime === null || typeof raw.mime === "string");
+export const validArtifactIdentity = (raw: Record<string, unknown>, thread: string): boolean => raw.thread_id === thread
+  && typeof raw.artifact_id === "string" && raw.artifact_id.length > 0
+  && typeof raw.created_at === "string" && typeof raw.updated_at === "string";
+export const isOutputArtifact = (row: unknown, thread: string): row is ArtifactSummary =>
+  record(row) && validArtifactIdentity(row, thread) && validArtifactVersion(row.latest);
+export const isOutputAttachment = (row: unknown, thread: string): row is AttachmentDetails =>
+  record(row) && row.thread_id === thread && typeof row.attachment_id === "string" && row.attachment_id.length > 0
+  && typeof row.source_node_id === "string" && typeof row.delivery_status === "string"
+  && typeof row.path === "string" && (row.kind === "file" || row.kind === "image")
+  && typeof row.selected === "boolean" && typeof row.managed === "boolean"
+  && (row.unavailable_reason === undefined || typeof row.unavailable_reason === "string");
+
 type Attachment = AttachmentDetails & { selected_order: number };
-type Window = {
+export type OutputsWindow = {
   artifacts: ArtifactSummary[];
   attachments: Attachment[];
   artifactsComplete: boolean;
@@ -33,7 +48,7 @@ const artifactKey = (row: ArtifactSummary) => row.artifact_id;
 const attachmentKey = (row: Attachment) => row.attachment_id;
 const unique = (keys: readonly string[]) => new Set(keys).size === keys.length;
 
-export function decodeOutputsWindow(raw: unknown, thread: string): Window | undefined {
+export function decodeOutputsWindow(raw: unknown, thread: string): OutputsWindow | undefined {
   if (!record(raw) || raw.thread_id !== thread || !id(raw.change_cursor) || raw.change_cursor.length > 1024
     || typeof raw.artifacts_truncated !== "boolean" || !Array.isArray(raw.artifacts) || !Array.isArray(raw.attachments)
     || raw.artifacts.length > WINDOW_LIMIT || raw.attachments.length > WINDOW_LIMIT) return;
@@ -85,7 +100,7 @@ function merge<Row>(previous: Section<Row> | undefined, key: (row: Row) => strin
 }
 
 /** Window absence is not a tombstone. A same-owner rebaseline merges its saved rows. */
-export function acceptOutputsWindow(window: Window, previous?: OutputsCut): OutputsCut {
+export function acceptOutputsWindow(window: OutputsWindow, previous?: OutputsCut): OutputsCut {
   return {
     artifacts: merge(previous?.artifacts, artifactKey, window.artifacts.map(item => ({ key: artifactKey(item), item })), window.artifactsComplete),
     attachments: merge(previous?.attachments, attachmentKey, window.attachments.map(item => ({ key: attachmentKey(item), item })), window.attachmentsComplete),

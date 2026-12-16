@@ -124,7 +124,7 @@ export type RescueState = {
 
 export type ClientFrame =
   | { t: "call"; id: number; command: string; args?: unknown; operation_id?: string; selected_instance?: string }
-  | { t: "watch"; thread_ids: string[]; list: boolean; named?: NamedWatch }
+  | { t: "watch"; thread_ids: string[]; list: boolean; named?: NamedWatch; outputs_thread_ids?: string[] }
   | { t: "execution_select"; selection: number; thread_id: string | null }
   | { t: "cancel"; id: number }
   | { t: "launcher"; action: LauncherAction; instance_id?: string };
@@ -145,7 +145,7 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; outputs?: unknown; outputs_ready?: unknown }
   | { t: "execution_selection"; selection: number; owned: boolean }
   | { t: "execution"; selection: number; execution: ThreadExecution | null }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }

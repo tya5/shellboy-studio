@@ -1,3 +1,5 @@
+import { OUTPUTS_CAPABILITY, outputsEmpty, type OutputsCut } from "./outputs-cut";
+import { OutputsObservation } from "./outputs-observation";
 import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals-core";
 import { AttachmentSection } from "./attachment-section";
 import { ArtifactObservation } from "./artifacts";
@@ -16,6 +18,51 @@ export class ThreadPanelReads {
   readonly artifacts: ArtifactObservation;
   readonly commands: PageRun<ContextCommand>;
   readonly shells: PageRun<ShellEntry>;
+  private readonly committedOutputs = signal<{ instance: string; context: ThreadContext; observation: OutputsObservation } | undefined>(undefined);
+  private readonly committedCut = computed(() => {
+    const outputs = this.committedOutputs.value;
+    const owner = this.data.owner.value;
+    return outputs && (owner.state !== "connected" || owner.info.instance_id === outputs.instance) ? outputs : undefined;
+  });
+  readonly outputArtifacts = computed(() => this.outputPage(cut => cut.artifacts) ?? this.artifacts.list.state.value);
+  readonly outputAttachments = computed(() => this.outputPage(cut => cut.attachments) ?? this.attachments.state.value);
+  private outputPage<Row>(select: (cut: OutputsCut) => { items: readonly Row[]; complete: boolean }) {
+    const outputs = this.committedCut.value;
+    if (!outputs) return;
+    const state = outputs.observation.state.value;
+    const cut = state.cut && select(state.cut);
+    return { context: outputs.context, items: cut?.items ?? [], loaded: cut !== undefined, loading: !cut && !state.error,
+      complete: cut?.complete, error: state.error, emptyAllowed: outputsEmpty(cut), cursor: undefined };
+  }
+
+  observeOutputs(context: ThreadContext): () => void {
+    let actual: (() => void) | undefined;
+    let prior: string | undefined;
+    const stop = effect(() => {
+      const owner = this.data.owner.value;
+      const capable = this.data.capabilities.value.includes(OUTPUTS_CAPABILITY);
+      if (owner.state !== "connected") return;
+      const instance = owner.info.instance_id;
+      const mode = `${instance}:${capable}`;
+      if (prior === mode) return;
+      prior = mode;
+      untracked(() => {
+        actual?.();
+        if (!capable || !instance) {
+          this.committedOutputs.value = undefined;
+          actual = undefined;
+          return;
+        }
+        const retained = this.committedOutputs.peek();
+        const observation = retained?.instance === instance && retained.context === context ? retained.observation
+          : new OutputsObservation(instance, cancel => this.data.operations.outputsWindow(context, { cancel }));
+        this.committedOutputs.value = { instance, context, observation };
+        actual = this.data.watchOutputs(context.threadId, observation);
+      });
+    });
+    return () => { stop(); actual?.(); };
+  }
+
   private readonly placement = signal<ReadonlyMap<string, ShellEntry>>(new Map());
   readonly shellRows = computed(() => new Map([
     ...this.shells.state.value.items.map(row => [row.execution_id, row] as const), ...this.placement.value,
@@ -90,6 +137,8 @@ export class ThreadPanelReads {
     this.stopShellDemand?.();
     this.stopShellDemand = undefined;
     this.shellDemands.value = new Map();
+    this.committedOutputs.peek()?.observation.suspend();
+    this.committedOutputs.value = undefined;
     this.replies.close(); this.attachments.close(); this.artifacts.close(); this.commands.close(); this.shells.close();
   }
 }

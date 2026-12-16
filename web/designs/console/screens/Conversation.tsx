@@ -1,3 +1,4 @@
+import { OUTPUTS_CAPABILITY } from "../../../data/src/outputs-cut";
 import { WorkGroupHeading, type WorkHeadingFact } from "../system/components/WorkGroupHeading";
 import { countFact } from "../system/components/StableValue";
 import { pageContinuationBlock } from "../../../data/src";
@@ -1335,8 +1336,8 @@ function projectInspectorThread(model: AppModel, handle?: InspectorHandle) {
     return supported || !readable && page?.loaded ? { supported, page } : undefined;
   }
   return { outputs: {
-    attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.attachments.state.value),
-    artifacts: subject(CAPABILITY_ARTIFACTS, readers?.artifacts.list.state.value),
+    attachments: subject(CAPABILITY_ATTACHMENT_PAGE, readers?.outputAttachments.value),
+    artifacts: subject(CAPABILITY_ARTIFACTS, readers?.outputArtifacts.value),
   },
     settings: { details: handle?.detail.value.value, saved: handle?.savedSettings.value, action: handle?.captureSavedSettings(), error: handle?.detail.value.error },
     automation: { commands: readers?.commands.state.value,
@@ -1497,8 +1498,10 @@ function useInspectorOutputs(context: ThreadContext) {
   const detail = model?.panelDetail.value;
   const artifactId = live && detail?.kind === "artifact" ? detail.id : undefined;
   const opened = useInspectorDemand(context, !!runtime?.shown);
-  useEffect(() => opened && readAttachments ? attachments?.observe(context) : undefined, [opened, readAttachments, attachments, context]);
-  useEffect(() => opened && readArtifacts ? artifacts?.observeList(context) : undefined, [opened, readArtifacts, artifacts, context]);
+  const committed = model?.data.capabilities.value.includes(OUTPUTS_CAPABILITY) ?? false;
+  useEffect(() => opened && !committed && readAttachments ? attachments?.observe(context) : undefined, [opened, committed, readAttachments, attachments, context]);
+  useEffect(() => opened && !committed && readArtifacts ? artifacts?.observeList(context) : undefined, [opened, committed, readArtifacts, artifacts, context]);
+  useEffect(() => opened && committed ? readers?.observeOutputs(context) : undefined, [opened, committed, readers, context]);
   const readHistory = opened && publication?.artifacts?.supported && model?.data.owner.value.state === "connected";
   useEffect(() => readHistory && artifacts && artifactId ? artifacts.observeHistory(context, artifactId) : undefined, [readHistory, artifacts, context, artifactId]);
   return usePossessionSections({ model, platform: live ? runtime?.artifactPlatform : undefined, attachments, artifacts, live, context, publication, removal: runtime?.removal, attachmentHeading: runtime?.attachmentHeading });

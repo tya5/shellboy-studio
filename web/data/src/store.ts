@@ -1,3 +1,5 @@
+import { decodeOutputsDelta, OUTPUTS_CAPABILITY } from "./outputs-cut";
+import type { OutputsObservation } from "./outputs-observation";
 import type { NamedWatch } from "./named-request-cut";
 import { activePosition, applyActivePage, type ActivePage } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
@@ -651,6 +653,18 @@ export class ShellboyData {
     for (const notify of [...this.hintWatchers.get(id)?.keys() ?? []]) notify("data");
   }
 
+  private readonly outputsWatchers = new Map<string, OutputsObservation>();
+
+  watchOutputs(id: string, observation: OutputsObservation): () => void {
+    this.outputsWatchers.set(id, observation);
+    this.scheduleWatch();
+    return () => {
+      if (this.outputsWatchers.get(id) === observation) this.outputsWatchers.delete(id);
+      observation.suspend();
+      this.scheduleWatch();
+    };
+  }
+
   private readonly pageTransportListeners = new Set<(event: PageTransport) => void>();
 
   /** Active exact-page readers consume the store's qualified owner lifecycle. */
@@ -661,6 +675,7 @@ export class ShellboyData {
   }
 
   private publishPageTransport(event: PageTransport): void {
+    if (event !== "available") for (const observation of this.outputsWatchers.values()) observation.suspend();
     for (const notify of [...this.pageTransportListeners]) notify(event);
   }
 
@@ -1217,6 +1232,17 @@ export class ShellboyData {
         break;
       }
       case "changed": {
+        if (this.capabilities.peek().includes(OUTPUTS_CAPABILITY)) {
+          if (Array.isArray(f.outputs_ready)) for (const id of f.outputs_ready) {
+            if (typeof id === "string") this.outputsWatchers.get(id)?.refresh();
+          }
+          if (Array.isArray(f.outputs)) for (const raw of f.outputs) {
+            if (!raw || typeof raw !== "object" || typeof raw.thread_id !== "string"
+              || !Number.isSafeInteger(raw.seq) || raw.seq < 0 || !f.thread_ids.includes(raw.thread_id)) continue;
+            const observation = this.outputsWatchers.get(raw.thread_id);
+            if (observation) observation.receive({ seq: raw.seq, change: decodeOutputsDelta(raw.outputs, raw.thread_id) ?? { kind: "lost" } });
+          }
+        }
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
         const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
@@ -1344,6 +1370,7 @@ export class ShellboyData {
           this.configChanged.value++;
           this.invalidateResourceCuts(true, true);
           this.discardSessionPreviews("resync");
+          for (const observation of this.outputsWatchers.values()) { observation.suspend(); observation.refresh(); }
           this.trimChange.value = {};
         });
         this.listHint.value++;
@@ -1533,6 +1560,7 @@ export class ShellboyData {
     return {
       unpaused: [...this.entries.values()].filter(entry => !entry.paused).map(entry => entry.id),
       hints: [...this.hintWatchers.keys()],
+      outputs: [...this.outputsWatchers.keys()],
       named: this.namedReader?.demand,
       list: this.listRefs > 0 || this.awaitingHumanRefs > 0 || this.enrolledQuestionHints.size > 0 || this.coreWorkState.peek().scope !== undefined || this.listCacheWatch !== undefined,
     };
@@ -1551,7 +1579,7 @@ export class ShellboyData {
     if (command?.kind === "deferWatch") {
       this.deferWatch(() => this.sessionEvent({ kind: "flushWatch", demand: this.watchDemand() }));
     } else if (command?.kind === "watch") {
-      this.link.watch(command.threadIds, command.list, command.named);
+      this.link.watch(command.threadIds, command.list, command.named, command.outputs);
     }
   }
 
