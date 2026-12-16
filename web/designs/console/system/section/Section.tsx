@@ -8,7 +8,7 @@ import { EffortControl } from "../components/ModelPicker/EffortControl";
 import { ConnectionModelBinding } from "../components/ModelPicker/ConnectionModelBinding";
 import { PairingQr } from "../components/PairingQr";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type ReadonlySignal } from "@preact/signals";
 import { deliveryStateLabel } from "../../../../ui-core/src/status";
 import type { Translate } from "../../../../ui-core/src/i18n";
@@ -134,7 +134,7 @@ function ConnectionInput({ editor, label, t }: { editor: Extract<NonNullable<Pro
   </div>;
 }
 
-function PropertyEditor({ editor, label, value, t }: { label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
+function PropertyEditor({ editor, label, value, t, blockedBy }: { blockedBy?: string; label: string; value: ComponentChildren; editor: NonNullable<PropertyRowSpec["editor"]>; t: Translate }) {
   if (editor.kind === "copy") return <>{value}<CopyButton text={editor.text} label={editor.label} copiedLabel={t("code.copied")} failedLabel={t("output.copyFailed")} /></>;
   if (editor.kind === "config-model") return <ConnectionModelBinding readConnections={editor.readConnections} owner={editor.owner}
     ops={editor.ops} t={t} label={editor.chooserLabel} saving={editor.disabled} readChoice={editor.readChoice} onSave={editor.change} />;
@@ -146,20 +146,20 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
   }
   if (editor.kind === "connection-input") return <ConnectionInput editor={editor} label={label} t={t} />;
   if (editor.kind === "config-choice") return <ButtonGroup label={label}>
-    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
+    {editor.choices.map(choice => <Button key={choice} disabled={editor.disabled} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
       aria-pressed={editor.current === choice} onClick={() => editor.change(choice)}>{choice}</Button>)}
   </ButtonGroup>;
   if (editor.kind === "config-boolean") return <ButtonGroup label={label}>
-    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
+    {([true, false] as const).map(on => <Button key={String(on)} disabled={editor.disabled} blockedBy={blockedBy} reasonSlot disabledReason={editor.reason ?? t("activity.actionPending")}
       aria-pressed={editor.current === on} onClick={() => editor.change(on)}>{t(on ? "config.on" : "config.off")}</Button>)}
-    {editor.inherit && <Button reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={editor.disabled ? editor.reason : t("config.alreadyInherited")}
+    {editor.inherit && <Button blockedBy={editor.current !== undefined ? blockedBy : undefined} reasonSlot disabled={editor.disabled || editor.current === undefined} disabledReason={blockedBy && editor.current === undefined ? t("config.alreadyInherited") : editor.disabled ? editor.reason : t("config.alreadyInherited")}
       aria-pressed={editor.current === undefined} onClick={editor.inherit}>{t("config.inherit")}</Button>}
   </ButtonGroup>;
   if (editor.kind === "config-index-content") return <fieldset class="settings-checks" disabled={editor.disabled}><legend>{label}</legend>
     {INDEX_CONTENT.map(kind => <Check key={kind} checked={editor.selected.includes(kind)} onChange={on => editor.change(on ? [...editor.selected, kind] : editor.selected.filter(value => value !== kind))}>{t(`set.kind.${kind}`)}</Check>)}
   </fieldset>;
   if (editor.kind === "config-integer") return <ConfigInteger editor={editor} label={label} t={t} />;
-  if (editor.kind === "update") return <PropertyUpdate editor={editor} label={label} value={value} t={t} />;
+  if (editor.kind === "update") return <PropertyUpdate blockedBy={blockedBy} editor={editor} label={label} value={value} t={t} />;
   if (editor.kind === "switch") return <Switch label={editor.label} stateLabel={t(editor.on ? "schedule.on" : "schedule.off")} checked={editor.on} describedBy={editor.describedBy} disabled={editor.disabled} disabledReason={editor.disabledReason} onChange={editor.change} />;
   if (editor.kind === "location") return <LocationPath key={editor.path} path={editor.path}>
     <CopyButton treatment="text" text={editor.path} canCopy={editor.current} label={t("set.locationsCopy")}
@@ -179,13 +179,13 @@ function PropertyEditor({ editor, label, value, t }: { label: string; value: Com
     <input name="value" defaultValue={editor.initial} /><button type="submit">{t("threadSettings.save")}</button></form>;
 }
 
-function PropertyUpdate({ editor, label, value, t }: { editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "update" }>; label: string; value: ComponentChildren; t: Translate }) {
+function PropertyUpdate({ editor, label, value, t, blockedBy }: { blockedBy?: string; editor: Extract<NonNullable<PropertyRowSpec["editor"]>, { kind: "update" }>; label: string; value: ComponentChildren; t: Translate }) {
   const root = useRef<HTMLDivElement>(null);
   const draft = editor.draft;
   const editing = draft !== undefined;
   useLayoutEffect(() => { if (editing) root.current?.querySelector<HTMLElement>("input,select")?.focus(); }, [editing]);
   if (!draft) return <Button variant="ghost" class="section-property-trigger" buttonRef={editor.trigger} aria-label={editor.label} disabled={editor.disabled}
-    disabledReason={editor.reason} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
+    blockedBy={blockedBy} disabledReason={editor.reason} onClick={editor.open}><span class="section-property-text">{value}</span><Icon role="settings.picker" size="small" /></Button>;
   return <div class="section-property-editor" ref={root} onKeyDown={event => {
     if (isImeKeydown(event) || editor.disabled || draft.pickerOpen) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); draft.cancel(); }
@@ -193,12 +193,12 @@ function PropertyUpdate({ editor, label, value, t }: { editor: Extract<NonNullab
   }}>
     {draft.choices ? <Field ariaLabel={label} as="select" value={draft.value} disabled={editor.disabled} options={draft.choices} onSelectChange={draft.change} />
       : <Field ariaLabel={label} value={draft.value} disabled={editor.disabled} onInput={event => draft.change(event.currentTarget.value)} />}
-    {draft.browse ? <Button variant="ghost" buttonRef={draft.browse.trigger} disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.browse.open}>{t("picker.browse")}</Button>
+    {draft.browse ? <Button variant="ghost" buttonRef={draft.browse.trigger} disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.browse.open}>{t("picker.browse")}</Button>
       : draft.browseUnavailable && <span class="muted caption">{draft.browseUnavailable}</span>}
     <div class="band end">
-      {draft.reset && <Button variant="ghost" disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
-      <Button disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
-      <Button variant="primary" disabled={editor.disabled} disabledReason={editor.reason} onClick={draft.save}>{t("threadSettings.save")}</Button>
+      {draft.reset && <Button variant="ghost" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.reset}>{t("threadSettings.reset")}</Button>}
+      <Button disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.cancel}>{t("threadSettings.cancel")}</Button>
+      <Button variant="primary" disabled={editor.disabled} blockedBy={blockedBy} disabledReason={editor.reason} onClick={draft.save}>{t("threadSettings.save")}</Button>
     </div>
   </div>;
 }
@@ -229,7 +229,7 @@ function EmbeddedView({ view, title, t, language }: { view: ViewSpec; title: str
 }
 
 /** Components and formatters are private to this typed entry point. */
-export function Section({ spec, t, subject, clock, inheritBlockedNotice, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; inheritBlockedNotice?: boolean }) {
+export function Section({ spec, t, subject, clock, blockedActions, continuationBlocker, language: formatterLanguage }: { spec: SectionSpec; t: Translate; subject: string; clock?: ReadonlySignal<number>; language?: string; blockedActions?: { reason: string; heading?: boolean }; continuationBlocker?: string }) {
   const modelLanguage = useContext(SectionLanguage)?.value;
   const language = modelLanguage ?? formatterLanguage ?? "en";
   const { state, more, headingAction } = spec;
@@ -249,11 +249,16 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
     else if (restore.current) { restore.current = false; opener.current?.focus(); }
   }, [full]);
   const values = active && !list ? spec.rows : undefined;
-  const pagingAnnouncement = state === "ready" && !capped && more && !more.owner;
+  const noticeId = useId();
+  const hasSettingsBlocker = active && spec.rows?.some(row => row.family === "property" &&
+    (row.sharedBlocker?.edit && row.editor || row.sharedBlocker?.undo && row.feedback?.undo));
+  const noticeReason = blockedActions && (blockedActions.heading || hasSettingsBlocker) ? blockedActions.reason : undefined;
+  const blockedBy = noticeReason ? noticeId : undefined;
+  const pagingAnnouncement = state === "ready" && !capped && !!continuationBlocker && more && !more.owner;
   const status = state === "ready" ? (!pagingAnnouncement && more?.pending && !more.owner ? t(stateLabel.loading) : undefined)
     : state === "empty" ? undefined : t(stateLabel[state]);
   const continuation = more && (state === "ready" || state === "stale") ? <div data-section-slot="continuation-lane"><Button variant="list-action" data-section-slot="continuation" aria-busy={more.pending || undefined} disabled={more.pending || more.blocked !== undefined}
-    disabledReason={more.blocked || more.pending ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
+    blockedBy={continuationBlocker} disabledReason={more.blocked ? t(more.blocked === "unavailable" ? "common.notReadable" : "common.loadingRows") : undefined} onClick={more.open}>
     {more.retry ? t("action.retry") : more.hidden === "unknown" ? more.owner ? t("owners.moreNamed", { owner: more.owner }) : t("section.showMore") : showAll(more.hidden)}
   </Button></div> : undefined;
   const menu = useRowMenu(headingAction?.kind === "menu" ? { label: headingAction.label,
@@ -264,12 +269,11 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
     compactIcon={headingAction.compact} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled}
     disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)} /> : headingAction?.kind === "action"
     ? headingAction.href === undefined
-      ? <Button variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
+      ? <Button blockedBy={blockedActions?.heading ? blockedBy : undefined} variant="ghost" buttonRef={headingAction.buttonRef} aria-busy={headingAction.busy || undefined} disabled={headingAction.disabled} disabledReason={headingAction.disabledReason} onClick={event => headingAction.run(event.currentTarget)}>{headingAction.label}</Button>
       : <Button variant="ghost" href={headingAction.href}>{headingAction.label}</Button>
     : headingAction?.kind === "menu" ? <span data-row-menu-owner="">{menu.trigger}{menu.menu}</span> : undefined;
   if (page?.active && !full) return null;
   return <section class="sect" lang={modelLanguage} aria-label={spec.title} data-setting-id={spec.settingId} data-section="" data-section-state={state}>
-    <BlockedActionNotice inherit={inheritBlockedNotice}>
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
@@ -279,9 +283,9 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
       {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
-        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
+        <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? blockedBy : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
-        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
+        {row.family === "property" && row.feedback && <dd id={row.feedback.id} role={row.feedback.kind === "error" ? "alert" : "status"}>{row.feedback.message}{row.feedback.undo && <Button blockedBy={row.sharedBlocker?.undo ? blockedBy : undefined} variant="ghost" onClick={row.feedback.undo.run} disabled={row.feedback.undo.disabled} disabledReason={row.feedback.undo.reason}>{t("config.undo")}</Button>}</dd>}
       </dl>)}
       {active && spec.view ? <div data-embedded-view={spec.view.kind}><EmbeddedView view={spec.view} title={spec.title} t={t} language={language} /></div> : null}
       {active && capped && <div data-section-slot="continuation-lane"><Button variant="list-action" buttonRef={opener} data-section-slot="show-all" onClick={() => page?.open({ id: subject })}>
@@ -289,6 +293,6 @@ export function Section({ spec, t, subject, clock, inheritBlockedNotice, languag
       </Button></div>}
       {!capped && continuation}
     </div>
-    </BlockedActionNotice>
+    <BlockedActionNotice section id={noticeId} reason={noticeReason} />
   </section>;
 }

@@ -141,37 +141,34 @@ it("does not use a lower bound to create a numbered drill-in; an exact amount st
   } finally { render(null, host); }
 });
 
-it("keeps paging and heading controls in one shared wait notice", () => {
-  const host = document.createElement("div");
-  const open = vi.fn(), add = vi.fn();
-  const show = (blocked: boolean) => act(() => render(<Section t={t} subject="instructions" spec={{
-    title: "Instructions", state: "ready", rows: [],
-    more: { hidden: "unknown", pending: blocked, open },
-    headingAction: { kind: "action", label: "Add instruction", disabled: blocked, disabledReason: t("common.loadingRows"), run: add },
-  }} />, host));
+it("describes named settings actions with their own blocker and refuses activation", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const change = vi.fn(), inherit = vi.fn(), undo = vi.fn();
+  const reason = t("activity.actionPending");
   try {
-    show(false);
-    expect(host.querySelector(".notice")).toBeNull();
-    expect(host.querySelector('[data-section-slot="status"]')?.textContent).toBe("");
-    show(true);
-    const notices = host.querySelectorAll<HTMLElement>(".notice.wait");
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.textContent).toBe("Loading");
-    expect(host.querySelector('[data-section-slot="status"][role="status"]')?.textContent).toBe("Reading");
-    const controls = [...host.querySelectorAll<HTMLButtonElement>('button[aria-disabled="true"]')];
-    expect(controls.map(button => button.textContent)).toEqual(["Add instruction", "Show more"]);
-    for (const button of controls) {
-      expect(button.disabled).toBe(false);
-      expect(button.getAttribute("aria-describedby")).toBe(notices[0]?.parentElement?.id);
+    act(() => render(<Section t={t} subject="connection-settings" blockedActions={{ reason }} spec={{
+      title: "Connection settings", state: "ready", rows: [{ family: "property", id: "flag", label: "Connection option",
+        value: { kind: "scope", name: "Inherited" }, sharedBlocker: { edit: true, undo: true },
+        editor: { kind: "config-boolean", disabled: true, reason, change, inherit },
+        feedback: { kind: "status", message: t("config.applyNow"), undo: { disabled: true, reason, run: undo } },
+      }],
+    }} />, host));
+    const named = (label: string) => [...host.querySelectorAll("button")].find(button => button.textContent === label)!;
+    const description = (button: HTMLElement) => (button.getAttribute("aria-describedby") ?? "").split(/\s+/)
+      .map(id => document.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    for (const label of [t("config.on"), t("config.undo")]) {
+      const button = named(label);
+      expect(description(button)).toBe(reason);
       button.click();
     }
-    expect(open).not.toHaveBeenCalled();
-    expect(add).not.toHaveBeenCalled();
-    expect(host.querySelector('[data-section-slot="continuation"]')?.getAttribute("aria-busy")).toBe("true");
-    show(false);
-    expect(host.querySelector(".notice")).toBeNull();
-    expect(host.querySelector('[data-section-slot="status"]')?.textContent).toBe("");
+    const inherited = named(t("config.inherit"));
+    expect(description(inherited)).toBe(t("config.alreadyInherited"));
+    inherited.click();
+    expect(change).not.toHaveBeenCalled();
+    expect(inherit).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
   } finally {
     act(() => render(null, host));
+    host.remove();
   }
 });

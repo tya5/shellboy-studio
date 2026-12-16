@@ -76,7 +76,7 @@ export function useThreadSettingsPanel({ model, details, saved, action, cwdSuppo
     value: { kind: "scope", name: (typeof row.own === "string" && row.own) || t(row.field === "title" ? "threadSettings.automatic" : "config.notSet") },
     editor: { kind: "update", label: t("threadSettings.changeNamed", { field: t(row.label) }), disabled: !enabled || !onChangeOwner, open: () => { if (enabled) onChangeOwner?.(row.field); } },
   });
-  const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", spec: {
+  const section: ComponentProps<typeof Section> = { t, language: model.lang.value, subject: "thread-settings", blockedActions: { reason: t("activity.actionPending") }, spec: {
     title: t("threadSettings.tab"), headingRef: heading, state: "ready",
     rows: [routed(title), directory.spec, routed(connection), routed(chosenModel), routed(effort), tokens.spec, threshold.spec, percent.spec, summary.spec, spillover.spec],
   } };
@@ -164,6 +164,7 @@ function useThreadSetting({ model, row, details, saved, action, enabled, unavail
     : pathField && typeof shown === "string" && shown ? { kind: "path", path: shown }
     : { kind: "scope", name: displayed };
   const spec: PropertyRowSpec = { family: "property", id: row.field, label, settingId: settingId(row.field), highlighted: highlight === row.field, value,
+    sharedBlocker: busy ? { edit: !cwdReadOnly, undo: !!undoValue } : undefined,
     help: cwdReadOnly ? { id: `${settingId(row.field)}-help`, text: t("agentConnection.cwdUnsupported") } : undefined,
     feedback: busy || error || saved ? { kind: error ? "error" : "status", message: busy ? t("common.loading") : error ?? t("config.applyNow"),
       undo: undoValue ? { disabled: !enabled || busy, reason: disabledReason, run: () => void save(wireValue(undoValue.previous)) } : undefined } : undefined,

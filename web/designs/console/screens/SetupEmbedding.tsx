@@ -1,5 +1,5 @@
 import { BlockedActionNotice } from "../system/components/Notice/BlockedActionNotice";
-import { useState } from "preact/hooks";
+import { useId, useState } from "preact/hooks";
 import { formatRoute, type DesignContext, type MessageKey } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { ChoiceList } from "../system/components/ChoiceList";
@@ -27,6 +27,8 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
   const saveReason = saveBlock === "unsupported" ? t("setup.embed.noApi", { name: chosen ?? "" }) : saveBlock ? t(({
     saving: "activity.actionPending", saved: "setup.embed.alreadySaved", connection: "setup.embed.model.wait", model: "setup.save.chooseModel",
   } as const)[saveBlock]) : undefined;
+  const saveNotice = useId();
+  const saveWait = saveBlock === "saving" || saveBlock === "connection" || saveBlock === "model" ? saveReason : undefined;
   const needle = filter.trim().toLowerCase();
   const matching = e.models.value.filter((m) => m.toLowerCase().includes(needle));
   const shown = matching.slice(0, MODELS_SHOWN);
@@ -97,30 +99,27 @@ export function SetupEmbedding({ context }: { context: DesignContext }) {
             </div>
 
             <div class="stack" role="region" aria-label={t("setup.embed.step.on")}>
-              <BlockedActionNotice>
-                <h3>{t("setup.embed.step.on")}</h3>
-                <Notice tone="wait" title={t("setup.embed.warn.title")}>
-                  <ul class="setup-steps">
-                    {(["setup.embed.warn.1", "setup.embed.warn.2", "setup.embed.warn.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}
-                  </ul>
-                </Notice>
-                {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
-                <div class="setup-actions">
-                  <Button variant="primary" disabled={!e.canSave.value} disabledReason={saveReason} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
-                  <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
-                </div>
-              </BlockedActionNotice>
+              <h3>{t("setup.embed.step.on")}</h3>
+              <Notice tone="wait" title={t("setup.embed.warn.title")}>
+                <ul class="setup-steps">
+                  {(["setup.embed.warn.1", "setup.embed.warn.2", "setup.embed.warn.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}
+                </ul>
+              </Notice>
+              {save.kind === "failed" ? <Notice tone="bad">{t("setup.embed.failed", { message: save.message })}</Notice> : null}
+              <div class="setup-actions">
+                <Button variant="primary" disabled={!e.canSave.value} blockedBy={saveWait ? saveNotice : undefined} disabledReason={saveReason} onClick={() => void e.save()}>{save.kind === "saving" ? t("setup.embed.saving") : t("setup.embed.on")}</Button>
+                <a class="nav-link" href={formatRoute({ view: "conversation" })}>{t("setup.embed.skip")}</a>
+              </div>
+              <BlockedActionNotice id={saveNotice} reason={saveWait} />
             </div>
 
             {current ? (
               <div class="stack" role="region" aria-label={t("setup.embed.off")}>
-                <BlockedActionNotice>
-                  <h3>{t("setup.embed.off")}</h3>
-                  <p class="muted">{<Rich text={t("setup.embed.offNote")} />}</p>
-                  <div class="setup-actions">
-                    <Button variant="ghost" disabled={save.kind === "saving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
-                  </div>
-                </BlockedActionNotice>
+                <h3>{t("setup.embed.off")}</h3>
+                <p class="muted">{<Rich text={t("setup.embed.offNote")} />}</p>
+                <div class="setup-actions">
+                  <Button variant="ghost" disabled={save.kind === "saving"} reasonSlot disabledReason={t("activity.actionPending")} onClick={() => void e.turnOff()}>{t("setup.embed.off")}</Button>
+                </div>
               </div>
             ) : null}
           </>

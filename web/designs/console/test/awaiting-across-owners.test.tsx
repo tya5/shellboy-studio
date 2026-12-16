@@ -10,7 +10,7 @@ import { translator } from "../../../ui-core/src/i18n";
 import { OwnerSwitch } from "../../../ui-core/src/owner-switch";
 import { AwaitingSection } from "../screens/Awaiting";
 
-it("distinguishes first load from the shared wait notice and keeps the accepted row during scoped Refresh and More", async () => {
+it("announces first-load only and keeps the accepted row during scoped Refresh and More", async () => {
   const endpoint = "https://studio.example";
   const held = () => {
     let arrive!: (release: (reply: unknown) => void) => void;
@@ -48,14 +48,12 @@ it("distinguishes first load from the shared wait notice and keeps the accepted 
     await first.promise;
     act(() => button("More from Studio B").click());
     expect(host.textContent).toContain("First duty");
-    expect(host.querySelector("[data-section-slot=status]")).toBeNull();
-    expect(host.querySelector("[data-blocked-action-notice] .notice.wait")?.textContent).toBe(t("common.loadingRows"));
+    expect(host.querySelector("[role=status]")).toBeNull();
     expect(button("More from Studio B").getAttribute("aria-busy")).toBe("true");
     await act(async () => { await reply("next-duty", "later", "Later duty"); });
     await later.promise;
     act(() => button("Refresh Studio B").click());
-    expect(host.querySelector("[data-section-slot=status]")).toBeNull();
-    expect(host.querySelector("[data-blocked-action-notice]")).toBeNull();
+    expect(host.querySelector("[role=status]")).toBeNull();
     await act(async () => { await reply(undefined, "first", "Updated duty", "next-duty"); });
     expect(host.textContent).toContain("Later duty");
     expect(button("Refresh Studio B").getAttribute("aria-busy")).toBe("true");

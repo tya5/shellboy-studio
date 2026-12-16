@@ -115,6 +115,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
     row?.focus({ preventScroll: true });
   });
   const rows = new Map<SettingsSection, SettingSearch[]>();
+  const fieldBlocker = model.config.fieldSaving.value ? { reason: t("activity.actionPending") } : undefined;
   const body = (section: SettingsSection) => {
     const search = (settingId: string, key: MessageKey, notes: readonly MessageKey[] = [], scope?: string) => {
       const entry = settingSearch(t, settingId, key, notes, scope);
@@ -142,7 +143,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
         disabled: config.fieldSaving.value, readConnections: () => Object.keys(fileValues()?.connections ?? {}).sort(),
         readChoice: () => ({ connection: text(path), model: text(modelPath) }),
         change: next => void config.saveModelPair(path, modelPath, next.connection, next.model),
-      }, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];
+      }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [path, modelPath] }) }];
     };
     const loadingConfig = canEdit && config.read.value.loading && !facts && !config.read.value.error;
     const configState = loadingConfig ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : config.read.value.error ? "stale" : "ready";
@@ -159,7 +160,7 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
           current: typeof effortValue === "string" ? effortValue : "", disabled: config.fieldSaving.value,
           rejection: rejection?.field === fieldOf(effortPath) ? rejection : undefined,
           change: next => void config.saveField(effortPath, next, "text"),
-        }, feedback: settingFeedbackSpec({ model, paths: [effortPath] }) } : effortRow;
+        }, sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: settingFeedbackSpec({ model, paths: [effortPath] }) } : effortRow;
         const languagePath = ["ui", "language"];
         const languageRow = configRow("ui.language", "set.coreLanguage", languagePath, "set.coreLanguageNote");
         const languageValue = valueAt(facts?.file.values, languagePath);
@@ -169,11 +170,11 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
             choices: ["en", "ja"], disabled: config.fieldSaving.value,
             change: next => void config.saveField(languagePath, next, "choice"),
           } : undefined,
-          feedback: editable ? settingFeedbackSpec({ model, paths: [languagePath] }) : undefined,
+          sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [languagePath] }) : undefined,
         };
         return <>
           {!loadingConfig && <ConfigPanel model={model}>{null}</ConfigPanel>}
-          <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.models.defaults"), state: configState, rows: [
+          <TypedSection t={t} subject="settings-defaults" blockedActions={fieldBlocker} spec={{ title: t("set.models.defaults"), state: configState, rows: [
             ...modelRows(["default_connection"], ["default_model"], "set.models.defaultModel", "set.models.defaultConn", "set.models.modelNote"), effort, coreLanguage,
           ] }} />
           <SettingsLocations model={model} config={search("locations.config", "set.locationsConfig")} data={search("locations.data", "set.locationsData")} />
@@ -233,13 +234,13 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
               : { kind: "scope", name: t(isHidden(actual) ? "config.hiddenValue" : facts ? "config.notSet" : "common.notReadable") },
             editor: editable ? { kind: "config-integer", current, disabled: config.fieldSaving.value, rejection: issue?.field === fieldOf(path) ? issue : undefined,
               commit: raw => { if (!config.fieldSaving.peek()) void config.saveField(path, raw, "int"); } } : undefined,
-            feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
+            sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };
         const loading = canEdit && read.loading && !facts && !read.error;
         return <>
           {!loading && <ConfigPanel model={model}>{null}</ConfigPanel>}
-          <TypedSection t={t} language={model.lang.value} subject="settings-storage" spec={{ title: t("set.store.file"),
+          <TypedSection t={t} language={model.lang.value} subject="settings-storage" blockedActions={fieldBlocker} spec={{ title: t("set.store.file"),
             state: loading ? "loading" : !facts ? canEdit ? "failed" : "unavailable" : read.error ? "stale" : "ready",
             headingAction: { kind: "action", label: t("set.store.open"), href: formatRoute({ view: "analytics", section: "storage" }) },
             rows: [
@@ -345,17 +346,17 @@ export function SettingsScreen({ context, canEdit }: { context: DesignContext; c
                 change: on => void config.saveField(path, String(on), "bool") }
               : { kind: "config-index-content", selected, disabled: config.fieldSaving.value,
                 change: next => void config.saveField(path, next.join(","), "kinds") },
-            feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
+            sharedBlocker: fieldBlocker ? { undo: true } : undefined, feedback: editable ? settingFeedbackSpec({ model, paths: [path] }) : undefined,
           };
         };
         const indexRows = [indexRow("auto_history", "set.embed.auto"), indexRow("auto_kinds", "set.index.kinds")];
         return <>
         <Notice tone="wait">{t("set.index.cost")}</Notice>
         <ConfigPanel model={model}>
-        <TypedSection t={t} subject="settings-defaults" spec={{ title: t("set.embed.file"), state: configState,
+        <TypedSection t={t} subject="settings-defaults" blockedActions={fieldBlocker} spec={{ title: t("set.embed.file"), state: configState,
           rows: modelRows(["embedding", "connection"], ["embedding", "model"], "set.conn.model", "set.conn.model", "set.embed.modelNote"),
         }} />
-        <TypedSection t={t} subject="settings-index" spec={{ title: t("set.section.index"), state: "ready", rows: indexRows }} />
+        <TypedSection t={t} subject="settings-index" blockedActions={fieldBlocker} spec={{ title: t("set.section.index"), state: "ready", rows: indexRows }} />
         </ConfigPanel>
         </>;
       }
