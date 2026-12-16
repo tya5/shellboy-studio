@@ -1443,13 +1443,12 @@ export class ShellboyData {
     this.invalidateChildReads();
     delete this.bandDemand.archive;
     delete this.bandDemand.pinned;
-    // The leased list cuts remain displayable; the instance's exact-row
-    // ownership and continuation receipts are not transferable.
+    // Leased list rows and child totals stay on screen. The new epoch
+    // disqualifies old receipts and requires fresh counts.
     this.retainedRows.clear();
     this.threadRowsSig.value = new Map();
     this.inboxIdHold?.release(); this.inboxIdHold = undefined;
     this.inboxThreadIdsSig.value = [];
-    this.childTotalCuts.value = new Map();
   }
 
   private retireOwnerIndex(): void {
