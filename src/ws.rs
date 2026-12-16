@@ -31,6 +31,8 @@ use tokio::{
 
 /// Up to what an app's `data.write` can carry (8 MiB of text), once escaped. Allocated only when sent.
 pub const MAX_CLIENT_FRAME: usize = 24 << 20;
+// Mirrors the browser receive policy (web/data/src/protocol.ts).
+pub const MAX_SERVER_FRAME_BYTES: usize = 8_388_660;
 pub const SESSION_IN_FLIGHT: usize = 4;
 pub const SESSION_QUEUE: usize = 32;
 /// Calls in flight for a tab, counting app calls, which may wait on hints and hold no owner connection.
