@@ -1,7 +1,7 @@
 import { Fragment, type ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
-export type ImageRead = { url: string; generation: number; accepted?: string };
+export type ImageRead = { url: string; generation: number };
 
 type NativeImage = { src: string; onLoad?: () => void; onError?: () => void };
 
@@ -13,8 +13,8 @@ export function RetainedImage({ read, image, unavailable, pending }: {
   pending?: ComponentChildren;
 }) {
   const [shown, show] = useState<ImageRead>();
-  const [failure, fail] = useState<ImageRead>();
-  const blocked = failure && (!read || failure.url === read.url && failure.generation === read.generation && failure.accepted === read.accepted);
+  const [failedGeneration, fail] = useState<number>();
+  const blocked = failedGeneration !== undefined && (!read || read.generation === failedGeneration);
   const active = shown ?? (blocked ? undefined : read);
   const attempt = active && JSON.stringify([active.url, active.generation]);
   const mountedAttempt = useRef<string>();
@@ -26,6 +26,6 @@ export function RetainedImage({ read, image, unavailable, pending }: {
   return <Fragment key={attempt}>{image(shown ? { src: shown.url } : {
     src: active.url,
     onLoad: () => { if (mountedAttempt.current === attempt) show(active); },
-    onError: () => { if (mountedAttempt.current === attempt) fail(active); },
+    onError: () => { if (mountedAttempt.current === attempt) fail(active.generation); },
   })}</Fragment>;
 }

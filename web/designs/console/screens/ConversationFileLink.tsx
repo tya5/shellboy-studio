@@ -99,7 +99,7 @@ export function ConversationFileLinks({ model, node, children }: {
   const generation = model.data.connectionGeneration.value;
   const reader = model.longReader.value;
   const snapshot = reader?.acceptedView.current;
-  const accepted = snapshot && reader?.acceptedView.isCurrent(snapshot) ? `${snapshot.generation}:${snapshot.revision}` : undefined;
+  const current = !reader || !!snapshot && reader.acceptedView.isCurrent(snapshot);
   const context = useMemo(() => {
     const bind = (href: string) => bindFileLink(href, { cwd }, thread, details, instance);
     const action = (bound: ReturnType<typeof bindFileLink>, label: ComponentChildren) =>
@@ -111,15 +111,15 @@ export function ConversationFileLinks({ model, node, children }: {
         const target = bound.target;
         const path = bound.path;
         if (!localCapability || !thread || !path || !scope) return undefined;
-        const url = local && epoch && target && (!reader || accepted)
+        const url = local && epoch && target && current
           ? `/markdown-image/${[target.instance, epoch, path].map(encodeURIComponent).join("/")}` : undefined;
-        return { key: JSON.stringify([scope, thread, path]), read: url ? { url, generation, accepted } : undefined,
+        return { key: JSON.stringify([scope, thread, path]), href: url, read: url ? { url, generation } : undefined,
           fallback: action(bound, <code>{path}</code>) };
       },
       unavailable: t("convo.imageUnavailable"),
       inertImageReason: t(local ? "convo.imageUnavailable" : "convo.imageLocalOnly"),
     };
-  }, [model, cwd, owner, thread, details, instance, epoch, local, localCapability, scope, generation, reader, accepted, t]);
+  }, [model, cwd, owner, thread, details, instance, epoch, local, localCapability, scope, generation, current, t]);
   return <MessageFileLinks.Provider value={context}>{children}</MessageFileLinks.Provider>;
 }
 
