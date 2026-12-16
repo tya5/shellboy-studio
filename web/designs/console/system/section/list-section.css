@@ -17,7 +17,7 @@
 .section-value-row dd > * + *,.section-value-note{margin-inline-start:var(--space-8)}
 .section-value-note{color:var(--muted);font:var(--type-caption)}
 
-[data-section] > [data-section-body] > [data-row-family="list"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
+[data-section] > [data-section-body] > [data-row-family="list"]:where(:not([data-row-title-lane="pending-input"])) > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
 [data-section-body] .section-r0-line{inline-size:100%}
 [data-section-body] .panel-list-subtitle{flex:1}
 [data-section-body][data-reserved-control] > [data-row-family="list"]:not([data-has-row-control]){padding-inline-end:calc(var(--size-touch) + var(--space-4))}
@@ -72,8 +72,4 @@
 
 .section-status-hidden{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
-/* A pending input has a disclosure cue, but no fixed-width status value. */
-[data-section] > [data-section-body] > [data-row-family="list"][data-row-title-lane="pending-input"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
 [data-section-body][data-reserved-menu] > [data-row-title-lane="pending-input"]:not([data-has-row-menu]){padding-inline-end:0}
-[data-section-body] [data-section-slot="holder"]{display:block;color:var(--muted);font:var(--type-caption);overflow-wrap:anywhere}
-[data-section-body] [data-row-title-lane="pending-input"] .panel-list-facts:empty{display:none}

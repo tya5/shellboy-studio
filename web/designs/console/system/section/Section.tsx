@@ -86,7 +86,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
     card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : row.pendingInput ? "pending-input" : undefined, trailingValue: topValue ? value : undefined,
-    holder: holder && <span data-section-slot="holder">{t("panel.heldBy")}: {holder.kind === "run" ? t("panel.holderRun") : holder.label ?? t("output.shellSummary")}</span>,
+    holder: holder && <>{t("panel.heldBy")}: {holder.kind === "run" ? t("panel.holderRun") : holder.label ?? t("output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
