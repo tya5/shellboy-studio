@@ -52,13 +52,9 @@ jobs:
           python-version: '3.12'
       - name: Read the exact Services pin kind
         id: services-pin
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: python3 tools/desktop_services.py --print-pin-kind >> "$GITHUB_OUTPUT"
       - name: Generate Services producer HTML
         if: ${{ steps.services-pin.outputs.kind == 'revision' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           python3 tools/desktop_services.py --generate-source-notice "$RUNNER_TEMP/services-source-notices"
