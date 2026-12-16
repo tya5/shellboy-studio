@@ -2792,7 +2792,14 @@ describe("Setup", () => {
       expect(text(el)).toContain("may cost money");
       expect(text(el)).toContain("only when you ask");
       await pump(() => click([...el.querySelectorAll(".choice-list-option input")][1]));
-      expect(text(el)).toContain("Anthropic's API has no embeddings");
+      const name = model.embedding.connection.value;
+      expect(name).toBeTruthy();
+      const reason = `Anthropic's API has no embeddings, so connection ${name} can't be used for them. Choose another connection, or add one.`;
+      const regions = [...el.querySelectorAll('[role="region"]')];
+      const connection = regions.find((region) => region.getAttribute("aria-label") === model.t.value("setup.embed.step.conn"));
+      const activation = regions.find((region) => region.getAttribute("aria-label") === model.t.value("setup.embed.step.on"));
+      expect(connection?.textContent).toContain(reason);
+      expect(activation?.textContent).toContain(reason);
       await pump(() => click([...el.querySelectorAll(".choice-list-option input")][0]));
       expect(text(el)).not.toContain("Anthropic's API has no embeddings");
       expect(text(el)).toContain("can't tell which of them make embeddings");
