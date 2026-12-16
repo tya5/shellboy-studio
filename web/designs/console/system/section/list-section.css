@@ -17,10 +17,11 @@
 .section-value-row dd > * + *,.section-value-note{margin-inline-start:var(--space-8)}
 .section-value-note{color:var(--muted);font:var(--type-caption)}
 
+[data-section] > [data-section-body] > [data-row-family="list"]:where(:not([data-row-title-lane="pending-input"])) > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) var(--size-stable-status)}
 [data-section-body] .section-r0-line{inline-size:100%}
 [data-section-body] .panel-list-subtitle{flex:1}
-[data-section-body][data-reserved-control] > [data-row-family="list"]:not([data-row-title-lane="pending-input"]):not([data-has-row-control]){padding-inline-end:calc(var(--size-touch) + var(--space-4))}
-[data-section-body][data-reserved-menu] > [data-row-family="list"]:not([data-row-title-lane="pending-input"]):not([data-has-row-menu]){padding-inline-end:calc(var(--row-action-hit-width) + var(--space-4))}
+[data-section-body][data-reserved-control] > [data-row-family="list"]:where(:not([data-row-title-lane="pending-input"])):not([data-has-row-control]){padding-inline-end:calc(var(--size-touch) + var(--space-4))}
+[data-section-body][data-reserved-menu] > [data-row-family="list"]:where(:not([data-row-title-lane="pending-input"])):not([data-has-row-menu]){padding-inline-end:calc(var(--row-action-hit-width) + var(--space-4))}
 [data-section-body] [data-row-control]{display:flex;inline-size:var(--size-touch);justify-content:center}
 
 .section-value-row > .section-value-help,.section-value-row > dd[role]{grid-column:1 / -1;white-space:normal;color:var(--muted);font:var(--type-caption)}
@@ -63,6 +64,8 @@
 
 .section-secondary-value{display:block;min-block-size:1lh;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* Storage rows have no trailing title value; use that column's space for the title. */
+[data-section] > [data-section-body] > [data-row-family="list"][data-row-title-lane="fill"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr)}
 .section-storage-facts{--size-storage-bytes:9ch;display:grid;grid-template-columns:minmax(0,1fr) var(--size-storage-bytes);gap:var(--space-8);color:var(--muted);font:var(--type-caption)}
 .section-storage-facts > span{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .section-storage-facts > [data-stable-value="size"]{text-align:end;font-variant-numeric:tabular-nums}
