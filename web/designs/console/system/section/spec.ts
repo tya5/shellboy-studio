@@ -53,7 +53,7 @@ export type ListRowSpec = {
 } & (
   | { readonly mark: { readonly kind: "execution" } & Omit<ExecutionFacts, "title">; readonly value?: never; readonly valuePlacement?: never; readonly line2?: never; readonly storageTotal?: never; readonly pendingInput?: never }
   | { readonly mark: StatusKind | KindIcon; readonly value?: ShortValue; readonly valuePlacement?: "secondary"; readonly storageTotal?: never;
-  readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run"; readonly label: string } };
+  readonly pendingInput?: { readonly holder?: { readonly kind: "shell"; readonly label?: string } | { readonly kind: "run"; readonly label?: string } };
   readonly line2?: { readonly left?: Code | Path | Party | Scope | Excerpt | { readonly kind: "connection"; readonly model?: string; readonly default: boolean; readonly credential: "stored" | "env" | "none" | "unknown" } | { readonly kind: "revision"; readonly version: number } | { readonly kind: "delivery"; readonly state: string }; readonly right?: Time | { readonly kind: "clock-time"; readonly iso: string } | { readonly kind: "compact-date"; readonly iso: string } | Duration | Size | Count; };
   }
   | { readonly mark: KindIcon; readonly storageTotal: { readonly count: ExactCountFact; readonly bytes: number; readonly unavailable?: never } | { readonly unavailable: string; readonly count?: never; readonly bytes?: never };
@@ -199,9 +199,8 @@ export type SectionSpec = {
   readonly settingId?: string;
   readonly headingRef?: Ref<HTMLHeadingElement>;
 } & (
-  | { readonly rows: readonly ListRowSpec[]; readonly listLanes?: "own-actions"; readonly view?: never }
-  | { readonly rows: readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly listLanes?: never; readonly view?: never }
-  | { readonly view: ViewSpec; readonly rows?: never; readonly listLanes?: never }
+  | { readonly rows: readonly ListRowSpec[] | readonly PropertyRowSpec[] | readonly MetricRowSpec[]; readonly view?: never }
+  | { readonly view: ViewSpec; readonly rows?: never }
 );
 
 export type { AnalyticsCell } from "./analytics-table";

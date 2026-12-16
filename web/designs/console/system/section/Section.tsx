@@ -57,7 +57,7 @@ function clockTime(iso: string, language: string) {
   return new Date(iso).toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
 }
 
-function boundRow(row: ListRowSpec, t: Translate, language: string, clock: ReadonlySignal<number> | undefined, ownActions: boolean): ComponentProps<typeof ListRow> {
+function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: ReadonlySignal<number>): ComponentProps<typeof ListRow> {
   const mark = row.mark;
   const markNode = mark.kind === "execution" ? undefined : mark.kind === "icon" ? <Icon role={mark.icon} size="small" /> : mark.kind === "thread-status"
     ? <StatusMark status={mark.state} label={activityStatusLabel(t, mark.state)} word={false} />
@@ -68,6 +68,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock: Reado
   const value = row.value && (row.value.kind === "guide-config-owned" ? t("guide.configOwned") : row.value.kind === "instruction-state" ? instructionState(t, row.value.state) : row.value.kind === "definition-state" ? t(row.value.enabled ? "schedule.on" : "schedule.off") : row.value.kind === "attachment-kind" ? t(row.value.image ? "panel.attachmentImage" : "panel.attachmentFile") : activityStatusLabel(t, row.value.state));
   const storage = row.storageTotal;
   const holder = row.pendingInput?.holder;
+  const compact = row.pendingInput || (mark.kind === "thread-status" && mark.state === "running" && row.target.kind === "none");
   const line = row.line2;
   const left = line?.left;
   const right = line?.right;
@@ -85,8 +86,8 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock: Reado
     : undefined;
   return {
     execution: mark.kind === "execution" ? { facts: { title: row.title, ...mark }, t, clock } : undefined,
-    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : ownActions || row.pendingInput ? "compact" : undefined, trailingValue: topValue ? value : undefined,
-    holder: holder && <>{t("panel.heldBy")}: {holder.label ?? t("output.shellSummary")}</>,
+    card: true, id: row.id, settingId: row.settingId, selected: row.selected, waiting: row.waiting, title: row.title, target, leading: markNode, stacked: !!storage || !!row.pendingInput || !!line || !topValue, titleLane: storage ? "fill" : compact && !value ? "compact" : undefined, trailingValue: topValue ? value : undefined,
+    holder: holder && <>{t("panel.heldBy")}: {holder.label ?? t(holder.kind === "run" ? "panel.holderRun" : "output.shellSummary")}</>,
     error: row.feedback?.kind === "error" ? row.feedback.message : undefined,
     menuLabel: row.menu?.label,
     actions: row.menu?.items.map(item => ({ key: item.id, icon: item.icon, label: item.label, disabled: item.disabled, disabledReason: item.disabledReason,
@@ -235,7 +236,6 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
   const modelLanguage = useContext(SectionLanguage)?.value;
   const language = modelLanguage ?? formatterLanguage ?? "en";
   const { state, more, headingAction } = spec;
-  const ownActions = spec.listLanes === "own-actions";
   const active = state === "ready" || state === "stale";
   const list = spec.rows?.every(row => row.family === "list") ? spec.rows as readonly ListRowSpec[] : undefined;
   const page = useContext(SectionPage);
@@ -280,11 +280,11 @@ export function Section({ spec, t, subject, clock, blockedActions, continuationB
     {full && <Button variant="ghost" buttonRef={back} data-section-slot="back" onClick={() => { restore.current = true; page?.open(); }}>{t("panel.listBack")}</Button>}
     <div class="section-heading" data-section-slot="heading" data-section-compact-action={compactHeading || undefined} data-inspector-heading="true"><div class="section-title"><h3 ref={spec.headingRef} tabIndex={spec.headingRef ? -1 : undefined}>
       <span class={compactHeading ? "section-heading-label" : undefined} title={compactHeading ? spec.title : undefined}>{spec.title}</span><CountValue className="sect-count" fact={spec.count} locale={language} /></h3></div>{action}</div>
-    <div data-section-body="" data-reserved-control={!ownActions && list?.some(row => row.control) || undefined} data-reserved-menu={!ownActions && list?.some(row => row.menu?.items.length) || undefined}>
+    <div data-section-body="">
       {pagingAnnouncement && <p class="section-status section-status-hidden" role="status" data-section-slot="status">{more.pending ? t(stateLabel.loading) : null}</p>}
       {status && <p class="section-status" role="status" data-section-slot="status">{status}</p>}
       {state === "empty" && <p class="section-status" data-section-slot="empty">{t(stateLabel.empty)}</p>}
-      {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock, ownActions)} sectionFamily="list" />)}
+      {rows?.map(row => <ListRow key={row.id} {...boundRow(row, t, language, clock)} sectionFamily="list" />)}
       {values?.map(row => row.family === "list" ? null : <dl key={row.id} class="section-value-row" data-row-family={row.family} data-setting-id={row.family === "property" ? row.settingId : undefined} data-highlighted={row.family === "property" && row.highlighted || undefined}>
         <dt>{row.family === "property" && row.compositionKey ? <CompositionKey part={row.compositionKey} label={row.label} /> : row.label}</dt><dd data-tone={row.value.kind === "agent-reply" && row.value.outcome !== "received" ? "bad" : undefined}>{row.family === "property" && row.editor ? <PropertyEditor blockedBy={row.sharedBlocker?.edit ? blockedBy : undefined} editor={row.editor} label={row.label} value={formatProperty(row.value, t, language, clock)} t={t} /> : formatProperty(row.value, t, language, clock)}</dd>
         {row.family === "property" && row.help && <dd class="section-value-help" id={row.help.id}>{row.help.text}{row.help.link && <> <a class="nav-link" href={row.help.link.href}>{row.help.link.label}</a></>}</dd>}
