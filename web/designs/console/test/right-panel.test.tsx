@@ -868,45 +868,47 @@ describe('right panel purpose',()=>{
   const hint = () => f.t.push({ t: 'changed', config_changed: false, thread_ids: ['lead'], list: false });
   const shell = { kind: 'shell', id: 'background-shell', thread_id: 'lead', run_id: 'run-1', execution_id: 'background-shell', state: 'running', started_at: '2026-11-21T00:00:00Z' };
   const firstTurn = { kind: 'turn', id: 'turn-1', thread_id: 'lead', run_id: 'run-1', state: 'running' };
-  const accept = async (id: number, items: typeof f.db.work[string]) => {
-   const work = f.model.handle.peek()!.work;
-   const previous = work.peek().value;
-   let unsubscribe!: () => void;
-   const accepted = new Promise<void>(resolve => {
-    unsubscribe = work.subscribe(({ value, loading, stale }) => {
-     if (value && value !== previous && !loading && !stale) resolve();
-    });
-   });
-   try {
-    await act(async () => { f.t.ok(id, { items }); await accepted; });
-   } finally { unsubscribe(); }
-  };
-  const cut = async (items: typeof f.db.work[string], whilePending?: () => void) => {
+  const cut = async (items: typeof f.db.work[string], visible: () => boolean, whilePending?: () => void) => {
    const workRead = threadRead(f, 'status');
    act(hint);
    const call = await workRead;
    whilePending?.();
-   await accept(call.id, items);
+   await act(() => f.t.ok(call.id, { items }));
+   await observePublication(f.host, visible);
   };
-  const shown = () => {
+  const pending = (id: string) => ({ kind: 'message', id, message_id: id, thread_id: 'lead', state: 'accepted', excerpt: id });
+  const pendingVisible = (id: string) => () => f.host.querySelector(`#panel-page-work:not([hidden]) [data-panel-row-id="${id}"]`)?.textContent?.includes(id) === true;
+  const shown = (count = '1') => {
    expect(row()).not.toBeNull();
-   expect(section()?.querySelector('.sect-count')?.textContent).toBe('1');
+   expect(section()?.querySelector('.sect-count')?.textContent).toBe(count);
    expect(section()?.textContent).not.toContain(f.model.t.value('panel.partial'));
   };
   try {
    await act(async () => f.host.querySelector<HTMLButtonElement>('[data-conversation-header] .shell-toggle-panel')!.click());
    await observePublication(f.host, () => section()?.textContent?.includes(f.model.t.value('panel.emptyList')) === true);
    expect(row()).toBeNull();
+   if (end === 'reconnect') {
+    await cut([shell], () => !!row()); shown();
+    const owner = f.data.owner.peek();
+    if (owner.state !== 'connected') throw new Error('Expected the fixture owner to be connected');
+    await interact(() => f.t.drop()); expect(row()).not.toBeNull();
+    const reopened = threadRead(f, 'status');
+    await interact(() => { f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
+    const resumed = await reopened;
+    expect(row()).not.toBeNull();
+    await act(() => f.t.ok(resumed.id, { items: [] }));
+    await observePublication(f.host, () => !row() && section()?.querySelector('.sect-count')?.textContent === '0');
+    return;
+   }
    f.db.shells.lead = Array.from({ length: 200 }, (_, index) => ({ execution_id: `newer-${index}`, state: 'completed' }));
    const placement = f.t.request('shell.get', call => (call.args as { execution_id: string }).execution_id === shell.id);
-   await cut([firstTurn, shell]);
-   await observePublication(f.host, () => !!row());
+   await cut([firstTurn, shell], () => !!row());
    shown();
    const exact = await placement;
    await act(async () => f.t.ok(exact.id, { execution_id: shell.id, thread_id: 'lead', state: 'running', foreground: false }));
-   await cut([shell], shown); shown(); // The completed Turn is absent from the active page.
+   await cut([shell, pending('after-first-turn')], pendingVisible('after-first-turn'), shown); shown('2');
    const secondTurn = { ...firstTurn, id: 'turn-2', run_id: 'run-2' };
-   await cut([secondTurn, shell], shown); shown();
+   await cut([secondTurn, shell, pending('during-second-run')], pendingVisible('during-second-run'), () => shown('2')); shown('2');
    await observePublication(f.host, () => row()?.querySelector('[data-section-slot="placement"]')?.getAttribute('aria-label') === f.model.t.value('work.background')
      && !!row()?.querySelector('.execution-line__time')?.textContent);
    const action = f.model.t.value('action.shellStop');
@@ -917,19 +919,8 @@ describe('right panel purpose',()=>{
    const mutation = await stop;
    expect(mutation.args).toEqual({ execution_id: shell.id });
    await act(async () => f.t.ok(mutation.id, { accepted: true }));
-   shown(); // An accepted stop request is not a committed end.
-   if (end === 'connected') {
-    await cut([secondTurn], shown);
-   } else {
-    const owner = f.data.owner.peek();
-    if (owner.state !== 'connected') throw new Error('Expected the fixture owner to be connected');
-    const reopened = threadRead(f, 'status');
-    await interact(() => { f.t.drop(); f.t.open(); f.t.push({ t: 'hello', bridge_version: '0.0.1', data_dir: '/temp/owner-a', owner }); });
-    const resumed = await reopened;
-    expect(row()).not.toBeNull();
-    await accept(resumed.id, [secondTurn]);
-   }
-   await observePublication(f.host, () => section()?.textContent?.includes(f.model.t.value('panel.emptyList')) === true);
+   shown('2'); // An accepted stop request is not a committed end.
+   await cut([secondTurn], () => !row(), () => shown('2'));
    expect(row()).toBeNull();
   } finally { f.model.dispose(); f.data.stop(); }
  });
