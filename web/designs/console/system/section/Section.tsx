@@ -102,7 +102,7 @@ function boundRow(row: ListRowSpec, t: Translate, language: string, clock?: Read
         : right?.kind === "clock-time" ? <ClockTimeValue iso={right.iso} value={clockTime(right.iso, language)} />
         : right && <StableValue kind="elapsed" value={clock && started !== undefined ? <Elapsed clock={clock} started={started} /> : rightText} />,
       timestamp: right?.kind === "time",
-      status: row.valuePlacement === "secondary" ? value : undefined,
+      status: row.valuePlacement === "secondary" ? { label: value } : undefined,
     } : undefined,
     feedback: row.artifactReveal && <>
       <span role="status" data-artifact-reveal-status="" class={row.artifactReveal.status === "revealed" ? "artifact-reveal-message" : undefined}>

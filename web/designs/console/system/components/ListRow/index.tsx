@@ -35,7 +35,7 @@ type PanelRowBase = {
    * it must not hold controls or links.
    */
   readonly subtitle?: ComponentChildren;
-  readonly facts?: { readonly left?: ComponentChildren; readonly right?: ComponentChildren; readonly timestamp?: boolean; readonly status?: string };
+  readonly facts?: { readonly left?: ComponentChildren; readonly right?: ComponentChildren; readonly timestamp?: boolean; readonly status?: { readonly label?: string } };
   /** When present, place the title above the metadata. The label can truncate before the subtitle. */
   readonly stacked?: boolean | { readonly label?: string };
   readonly command?: string | undefined;
@@ -81,7 +81,7 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
     {facts.left != null && <span class="panel-list-fact-left">{facts.left}</span>}
     {facts.right != null && <span class="panel-list-fact-right">{facts.right}</span>}
   </span> : null;
-  const status = facts?.status !== undefined ? <span class="panel-list-secondary-status" data-section-slot="value" title={facts.status}>{facts.status}</span> : null;
+  const status = facts?.status ? <span class="panel-list-secondary-status" data-section-slot="value" title={facts.status.label}>{facts.status.label}</span> : null;
   const hasFacts = !!holder || !!subtitle || !!line || !!status || !!children;
   const sub = subtitle || line ? <span class="panel-list-subtitle">{subtitle ?? line}</span> : null;
   const titleLine = <span class="panel-list-title" data-row-title data-icon-label={icon && !stacked ? "" : undefined}>{title}</span>;
