@@ -1361,6 +1361,7 @@ export class ShellboyData {
           this.discardSessionPreviews("resync");
           this.trimChange.value = {};
         });
+        this.pendingHoldObserver?.publish(undefined);
         this.listHint.value++;
         for (const target of this.indexEntries()) target.hint.value++;
         break;
@@ -1421,7 +1422,6 @@ export class ShellboyData {
       if (advancesLiveEpoch(reason)) entry.live.advanceEpoch();
       entry.live.discard(reason);
     }
-    if (reason === "resync") this.pendingHoldObserver?.publish(undefined);
   }
 
   private markSessionStale(): void {

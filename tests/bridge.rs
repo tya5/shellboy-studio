@@ -1071,41 +1071,59 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
     assert_eq!(item["message_id"], "pending");
     assert_eq!(item["held_by"]["execution_id"], "shell");
 
-    // Both optional bodies fit alone. Their mixed frame at the real byte
-    // ceiling keeps the named History append and reports the omitted hold.
-    let large = "x".repeat(8_388_660 - 4096);
-    let history = json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
+    // Calibrate from the real History-only frame, then leave zero slack for
+    // even the loss key. Both named outcomes must arrive in this drain.
+    const CEILING: usize = 8_388_660;
+    let probe_size = CEILING - 4096;
+    let history = |large: String| {
+        json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
         "row":{"node_id":"saved-a","kind":"assistant_response","excerpt":"saved","payload_chars":large.len(),
             "items":[{"kind":"text","item_identity":"answer","text":large,"text_complete":true}],
             "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
             "context":{"state":"completed"},"selection":{"thread_id":"a","ordinal":1,"current_cwd":"/"},
-            "execution_count":0,"executions_truncated":false}});
-    let items: Vec<_> = (0..64)
-        .map(|i| {
-            json!({
-                "message_id":format!("pending-{i}-{}", "m".repeat(100)),
-                "held_by":{"kind":"foreground_shell","execution_id":"shell"},
-            })
-        })
-        .collect();
-    let mixed = serde_json::from_value(json!({"thread_id":"a","seq":3,"history":history,
-        "pending_hold":{"coverage":"complete","read_sequence":3,"items":items}}))
-    .unwrap();
-    state.hub.apply_events(
-        None,
-        ["a"],
-        None,
-        vec![],
-        EventUpdate {
-            history_changes: &[mixed],
-            ..EventUpdate::default()
-        },
+            "execution_count":0,"executions_truncated":false}})
+    };
+    let publish = |change| {
+        state.hub.apply_events(
+            None,
+            ["a"],
+            None,
+            vec![],
+            EventUpdate {
+                history_changes: &[change],
+                ..EventUpdate::default()
+            },
+        )
+    };
+    publish(
+        serde_json::from_value(
+            json!({"thread_id":"a","seq":3,"history":history("x".repeat(probe_size))}),
+        )
+        .unwrap(),
     );
-    let frame = next_t(&mut watching, "changed").await;
-    assert_eq!(frame["history"][0]["history"]["row"]["node_id"], "saved-a");
-    assert_eq!(frame["pending_hold_lost"], json!(["a"]));
-    assert!(frame.get("pending_hold").is_none());
-    assert!(serde_json::to_vec(&frame).unwrap().len() <= 8_388_660);
+    let probe = next_t(&mut watching, "changed").await;
+    assert_eq!(probe["history"][0]["history"]["row"]["node_id"], "saved-a");
+    let slack = CEILING - serde_json::to_vec(&probe).unwrap().len();
+    publish(
+        serde_json::from_value(json!({"thread_id":"a","seq":4,
+        "history":history("x".repeat(probe_size + slack)),
+        "pending_hold":{"coverage":"complete","read_sequence":4,"items":[]}}))
+        .unwrap(),
+    );
+    let (mut append, mut loss) = (false, false);
+    while !append || !loss {
+        let frame = next_t(&mut watching, "changed").await;
+        assert!(frame.get("pending_hold").is_none());
+        if frame["history"][0]["seq"] == 4 {
+            assert_eq!(frame["history"][0]["history"]["row"]["node_id"], "saved-a");
+            assert_eq!(serde_json::to_vec(&frame).unwrap().len(), CEILING);
+            append = true;
+        }
+        if frame["pending_hold_lost"] == json!(["a"]) {
+            assert!(serde_json::to_vec(&frame).unwrap().len() <= CEILING);
+            loss = true;
+        }
+    }
 
     state.hub.hint(["c"]);
     let frame = next_t(&mut other, "changed").await;
