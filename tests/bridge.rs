@@ -1026,6 +1026,96 @@ async fn live_text_frames_reach_only_the_tab_that_watches_and_are_one_frame_per_
 }
 
 #[tokio::test]
+async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
+    use shellboy_studio::hub::EventUpdate;
+    let (owner, _tx) = mock(list_handler);
+    let (addr, state, cancel) = start(owner, false).await;
+    let cookie = login(addr, &state).await;
+    let origin = format!("http://{addr}");
+    let mut watching = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    let mut other = connect(addr, Some(&cookie), Some(&origin)).await.unwrap();
+    for (ws, ids) in [
+        (&mut watching, json!(["a", "b"])),
+        (&mut other, json!(["c"])),
+    ] {
+        next_t(ws, "hello").await;
+        put(ws, json!({"t":"watch","thread_ids":ids,"list":false})).await;
+        put(
+            ws,
+            json!({"t":"call","id":1,"command":"thread.list","args":{}}),
+        )
+        .await;
+        next_t(ws, "result").await;
+    }
+    let offer = |thread_id: &str, seq: u64| {
+        serde_json::from_value(json!({"thread_id":thread_id,"seq":seq,
+            "pending_hold":{"coverage":"complete","read_sequence":seq,
+                "items":[{"message_id":"pending","held_by":{"kind":"foreground_shell","execution_id":"shell"}}]}
+        })).unwrap()
+    };
+    state.hub.apply_events(
+        None,
+        [],
+        None,
+        vec![],
+        EventUpdate {
+            history_changes: &[offer("a", 1), offer("b", 2)],
+            ..EventUpdate::default()
+        },
+    );
+    let frame = next_t(&mut watching, "changed").await;
+    assert_eq!(frame["pending_hold_lost"], json!(["a"]));
+    let surviving = &frame["pending_hold"];
+    assert_eq!(surviving["thread_id"], "b");
+    let item = &surviving["update"]["items"][0];
+    assert_eq!(item["message_id"], "pending");
+    assert_eq!(item["held_by"]["execution_id"], "shell");
+
+    // Both optional bodies fit alone. Their mixed frame at the real byte
+    // ceiling keeps the named History append and reports the omitted hold.
+    let large = "x".repeat(8_388_660 - 4096);
+    let history = json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
+        "row":{"node_id":"saved-a","kind":"assistant_response","excerpt":"saved","payload_chars":large.len(),
+            "items":[{"kind":"text","item_identity":"answer","text":large,"text_complete":true}],
+            "provenance":{"kind":"assistant_response","created_at":"2026-12-12T21:00:00Z","source_revision":5},
+            "context":{"state":"completed"},"selection":{"thread_id":"a","ordinal":1,"current_cwd":"/"},
+            "execution_count":0,"executions_truncated":false}});
+    let items: Vec<_> = (0..64)
+        .map(|i| {
+            json!({
+                "message_id":format!("pending-{i}-{}", "m".repeat(100)),
+                "held_by":{"kind":"foreground_shell","execution_id":"shell"},
+            })
+        })
+        .collect();
+    let mixed = serde_json::from_value(json!({"thread_id":"a","seq":3,"history":history,
+        "pending_hold":{"coverage":"complete","read_sequence":3,"items":items}}))
+    .unwrap();
+    state.hub.apply_events(
+        None,
+        ["a"],
+        None,
+        vec![],
+        EventUpdate {
+            history_changes: &[mixed],
+            ..EventUpdate::default()
+        },
+    );
+    let frame = next_t(&mut watching, "changed").await;
+    assert_eq!(frame["history"][0]["history"]["row"]["node_id"], "saved-a");
+    assert_eq!(frame["pending_hold_lost"], json!(["a"]));
+    assert!(frame.get("pending_hold").is_none());
+    assert!(serde_json::to_vec(&frame).unwrap().len() <= 8_388_660);
+
+    state.hub.hint(["c"]);
+    let frame = next_t(&mut other, "changed").await;
+    assert_eq!(frame["thread_ids"], json!(["c"]));
+    assert!(frame.get("pending_hold").is_none());
+    assert!(frame.get("pending_hold_lost").is_none());
+    cancel.cancel();
+}
+
+#[tokio::test]
 async fn watched_tab_receives_each_append_or_its_exact_adoption_without_the_body() {
     use shellboy_studio::hub::EventUpdate;
     let (owner, _tx) = mock(list_handler);

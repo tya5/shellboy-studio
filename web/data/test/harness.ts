@@ -187,6 +187,7 @@ export class FakeOwnerDb {
     const a = (c.args ?? {}) as Record<string, string>;
     this.reads.push(`${c.command}${a.thread_id ? ":" + a.thread_id : ""}${a.cursor ? "@" + a.cursor : ""}`);
     switch (c.command) {
+      case "history.pending_cohort": return { ok: true, result: { read_sequence: 0, pending: { items: [], total: 0, total_exact: true } } };
       case "message.get": {
         const message = this.messages[a.message_id!];
         return message ? { ok: true, result: message } : { ok: false, code: "not_found" };

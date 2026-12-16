@@ -110,7 +110,7 @@ type Ports = {
   connection: () => ReadonlySignal<ConnectionView>;
   accepted: () => readonly HistoryItem[];
   running: () => WorkRegions["running"];
-  holds: () => ReadonlyMap<string, { executionId?: string }>;
+  holds: () => Iterable<string | null>;
   threadCancel: () => Cancel;
 };
 
@@ -266,7 +266,7 @@ export class ShellActivity {
 
   private readonly placementDemand = computed(() => new Set([
     ...this.ports.running().filter(row => row.state === "running").map(row => row.id),
-    ...[...this.ports.holds().values()].flatMap(fact => fact.executionId ? [fact.executionId] : []),
+    ...[...this.ports.holds()].filter(id => id !== null),
   ]));
 
   private async refreshShellPlacements(reads: NonNullable<ShellActivity["placementReads"]>): Promise<void> {
