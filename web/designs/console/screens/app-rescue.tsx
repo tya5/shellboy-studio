@@ -11,11 +11,11 @@ import { rescuePlacement, transitionRescueChat, type RescueChatState, type Rescu
 
 export function AppRescuePlacement({ startupVisible, state, startup, rescue, normal }: {
   startupVisible: boolean; state: RescueState | null;
-  startup: ComponentChildren; rescue: ComponentChildren; normal(): ComponentChildren;
+  startup: ComponentChildren; rescue: ComponentChildren; normal: ComponentChildren;
 }) {
   const placement = rescuePlacement(startupVisible, state);
   if (placement === "startup") return <>{startup}{rescue}</>;
-  return <>{placement === "shell" ? rescue : null}{normal()}</>;
+  return <>{placement === "shell" ? rescue : null}{normal}</>;
 }
 
 /** Owns the rescue view's actions; the app supplies live facts and the exact command sink. */

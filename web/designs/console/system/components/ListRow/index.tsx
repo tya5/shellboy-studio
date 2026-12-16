@@ -1,5 +1,5 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
-import { useRowMenu } from "../useRowMenu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import type { MenuEntry, MenuItem } from "../Menu";
 import { ExecutionLine, type ExecutionLineProps } from "../WorkElementRow";
 import { Icon, type IconRole } from "../Icon";
@@ -61,7 +61,7 @@ export function ThreadListRow({ rowProps, sidebar, menu: options, afterActions, 
   const menu = useRowMenu(options);
   return <div {...rowProps} class={rowProps.class ? `list-row ${rowProps.class}` : "list-row"} data-row-menu-owner="" data-thread-row
     data-sidebar-row={sidebar || undefined} data-row-selected={selected || undefined} data-menu-open={menu.open || undefined} {...menu.rowHandlers}>
-    {children}{options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}{afterActions}{menu.menu}
+    {children}{options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}{afterActions}<RowMenu menu={menu} />
   </div>;
 }
 
@@ -105,8 +105,8 @@ function Row({ target, execution, trailingValue, leading, meta, icon, subtitle, 
       event.preventDefault(); target.onNavigate();
     }}>{primary}</a> : target.kind === "button" ? <button {...trigger} ref={target.triggerRef} type="button" disabled={target.disabled}
       onClick={event => target.onSelect(event.currentTarget)}>{primary}</button> : <div class="panel-list-main">{primary}</div>}
-    {options ? <span class="list-row-action" data-row-action="">{menu.trigger}</span> : null}
-    {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}{menu.menu}
+    {options ? <span class="list-row-action" data-row-action=""><RowMenuTrigger menu={menu} /></span> : null}
+    {afterActions ? <ActionSlot>{afterActions}</ActionSlot> : null}<RowMenu menu={menu} />
   </div>{error ? <div role="alert" data-section-slot={sectionFamily ? "feedback" : undefined}>{error}</div> : null}{feedback ? <div class="list-row-feedback" data-section-slot={sectionFamily ? "feedback" : undefined}>{feedback}</div> : null}</>;
 }
 

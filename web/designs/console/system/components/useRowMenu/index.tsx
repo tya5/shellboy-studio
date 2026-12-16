@@ -1,4 +1,4 @@
-import type { ComponentChildren, JSX } from "preact";
+import type { JSX } from "preact";
 import { useId, useState } from "preact/hooks";
 import { Button } from "../Button";
 import { Icon } from "../Icon";
@@ -6,7 +6,15 @@ import { tabStops } from "../../focus";
 import { Menu, type MenuEntry } from "../Menu";
 
 type RowMenuOptions = { label: string; entries: MenuEntry[]; captureIntent?: boolean };
-export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; trigger: ComponentChildren; menu: ComponentChildren } {
+/** What RowMenuTrigger and RowMenu render from. Data and handlers only: see the render-lifetime pattern. */
+type RowMenuControl = {
+  label: string; triggerId: string; menuId: string; anchor: HTMLElement | null; returnFocusTo: HTMLElement | null; entries: MenuEntry[];
+  openMethod: "pointer" | "keyboard"; pointerPosition: { x: number; y: number } | null;
+  toggle(event: JSX.TargetedMouseEvent<HTMLButtonElement>): void; close(): void; tabExit(backward: boolean): HTMLElement | undefined;
+};
+export type RowMenuState = { open: boolean; rowHandlers: JSX.HTMLAttributes<HTMLDivElement>; control?: RowMenuControl };
+
+export function useRowMenu(options: RowMenuOptions | undefined): RowMenuState {
   const [open, setOpen] = useState(false);
   const [openMethod, setOpenMethod] = useState<"pointer" | "keyboard">("pointer");
   const [pointerPosition, setPointerPosition] = useState<{ x: number; y: number } | null>(null);
@@ -37,13 +45,29 @@ export function useRowMenu(options: RowMenuOptions | undefined): { open: boolean
   return {
     open,
     rowHandlers,
-    trigger: options ? <span class="row-menu-trigger"><Button variant="ghost" icon label={options.label} id={triggerId} aria-controls={menuId} aria-haspopup="menu" aria-expanded={open} onClick={(event) => {
-      if (open) setOpen(false);
-      else { setOpenMethod(event.detail === 0 ? "keyboard" : "pointer"); setPointerPosition(null); show(event.currentTarget, event.currentTarget); }
-    }}><Icon role="row.menu" size="small" /></Button></span> : null,
-    menu: options ? <Menu open={open} anchor={anchor} returnFocusTo={returnFocusTo} entries={open && opening ? options.entries.map(entry => {
-      const old = opening.find(candidate => candidate.key === entry.key);
-      return "establish" in entry ? { ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false } : entry;
-    }) : options.entries} tabExit={tabExit} onClose={() => setOpen(false)} id={menuId} labelledBy={triggerId} openMethod={openMethod} pointerPosition={pointerPosition} /> : null,
+    control: options ? {
+      label: options.label, triggerId, menuId, anchor, returnFocusTo, openMethod, pointerPosition, tabExit,
+      entries: open && opening ? options.entries.map(entry => {
+        const old = opening.find(candidate => candidate.key === entry.key);
+        return "establish" in entry ? { ...entry, establish: old && "establish" in old && old.establish ? old.establish : () => false } : entry;
+      }) : options.entries,
+      toggle: (event) => {
+        if (open) setOpen(false);
+        else { setOpenMethod(event.detail === 0 ? "keyboard" : "pointer"); setPointerPosition(null); show(event.currentTarget, event.currentTarget); }
+      },
+      close: () => setOpen(false),
+    } : undefined,
   };
+}
+
+/** The row's menu button; renders nothing when the row has no menu. */
+export function RowMenuTrigger({ menu }: { menu: RowMenuState }) {
+  const control = menu.control;
+  return control ? <span class="row-menu-trigger"><Button variant="ghost" icon label={control.label} id={control.triggerId} aria-controls={control.menuId} aria-haspopup="menu" aria-expanded={menu.open} onClick={control.toggle}><Icon role="row.menu" size="small" /></Button></span> : null;
+}
+
+/** The row's menu panel; Menu renders nothing while it is closed. */
+export function RowMenu({ menu }: { menu: RowMenuState }) {
+  const control = menu.control;
+  return control ? <Menu open={menu.open} anchor={control.anchor} returnFocusTo={control.returnFocusTo} entries={control.entries} tabExit={control.tabExit} onClose={control.close} id={control.menuId} labelledBy={control.triggerId} openMethod={control.openMethod} pointerPosition={control.pointerPosition} /> : null;
 }

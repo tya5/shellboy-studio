@@ -76,13 +76,13 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
       { id: "remove", label: t("schedule.remove"), icon: "action.delete" as const, disabled: !!reason, disabledReason: reason ? t(reason) : "", run: (opener: HTMLElement | null) => confirmRemoval(row, opener) },
     ];
   };
-  const feedbackLine = feedback ? <p role="alert">{t(feedback.key)}</p> : null;
   const target = confirm && confirm.threadId === handle?.threadId ? resource?.value?.get(confirm.id) : undefined;
   const reason = confirm ? reasonFor(confirm.id, confirm.threadId) : undefined;
-  const confirmation = confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={() => confirm.opener?.isConnected ? confirm.opener : null} onClose={() => setConfirm(undefined)}>
-    <p>{target ? t("schedule.removeCopy", { name: nameOf(target) }) : t("schedule.none")}</p>
-    <Button variant="warn" disabled={!!reason} reasonSlot disabledReason={reason ? t(reason) : ""} onClick={() => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); }}>{t("schedule.remove")}</Button>
-  </WorkSheet> : null;
+  const notices: DefinitionNotices = { t, feedback: feedback?.key, confirm: confirm ? {
+    name: target ? nameOf(target) : undefined, reason, close: () => setConfirm(undefined),
+    returnFocus: () => confirm.opener?.isConnected ? confirm.opener : null,
+    remove: () => { setConfirm(undefined); void act(confirm.threadId, confirm.id, "remove"); },
+  } : undefined };
   const section = open && listEnabled ? (() => {
     const rows = [...resource?.value?.values() ?? []].map((row): ListRowSpec => {
       const shell = shellStatus(row);
@@ -102,20 +102,43 @@ function useDefinitionPanel({ model, kind, open, observation, readOnly, publicat
     });
     return definitionListSection({ t, kind, resource, disconnected, rows });
   })() : undefined;
-  return { section, resource, disconnected, controls, feedbackLine, confirmation };
+  return { section, resource, disconnected, controls, notices };
+}
+
+type DefinitionNotices = {
+  t: AppModel["t"]["value"]; feedback?: "activity.actionRefused" | "schedule.unconfirmed" | "schedule.failed";
+  confirm?: { name?: string; reason?: ReturnType<DefinitionPanelModel["definitionActionReason"]> | "activity.actionPending" | "activity.actionRefused"; close(): void; returnFocus(): HTMLElement | null; remove(): void };
+};
+
+/** The last action's refusal line, rendered from useDefinitionPanel's data. */
+function DefinitionFeedback({ notices: { t, feedback } }: { notices: DefinitionNotices }) {
+  return feedback ? <p role="alert">{t(feedback)}</p> : null;
+}
+
+/** The removal confirmation sheet, rendered from useDefinitionPanel's data. */
+function DefinitionConfirmation({ notices: { t, confirm } }: { notices: DefinitionNotices }) {
+  return confirm ? <WorkSheet open role="alertdialog" dismissOnOutside={false} title={t("schedule.confirm")} close={{ label: t("threadSettings.cancel"), focus: "initial" }} getReturnFocusTarget={confirm.returnFocus} onClose={confirm.close}>
+    <p>{confirm.name !== undefined ? t("schedule.removeCopy", { name: confirm.name }) : t("schedule.none")}</p>
+    <Button variant="warn" disabled={!!confirm.reason} reasonSlot disabledReason={confirm.reason ? t(confirm.reason) : ""} onClick={confirm.remove}>{t("schedule.remove")}</Button>
+  </WorkSheet> : null;
+}
+
+/** Renders a definition list's notices where useDefinitionList returned them. */
+export function DefinitionListOverlay({ notices }: { notices?: DefinitionNotices }) {
+  return notices ? <><DefinitionFeedback notices={notices} /><DefinitionConfirmation notices={notices} /></> : null;
 }
 
 export function useDefinitionList(props: DefinitionPanelProps, admitted: boolean) {
-  const { section, feedbackLine, confirmation } = useDefinitionPanel({ ...props, listEnabled: admitted });
-  return { section, overlay: admitted ? <>{feedbackLine}{confirmation}</> : null };
+  const { section, notices } = useDefinitionPanel({ ...props, listEnabled: admitted });
+  return { section, overlay: admitted ? notices : undefined };
 }
 
 export function SchedulePanel(props: DefinitionPanelProps) {
   const { model, kind, detailId, open } = props;
-  const { section, resource, disconnected, controls, feedbackLine, confirmation } = useDefinitionPanel(props);
+  const { section, resource, disconnected, controls, notices } = useDefinitionPanel(props);
   const t = model.t.value;
   const detail = detailId ? resource?.value?.get(detailId) : undefined;
-  if (open) return <>{section && <Section {...section} />}{feedbackLine}{confirmation}</>;
+  if (open) return <>{section && <Section {...section} />}<DefinitionFeedback notices={notices} /><DefinitionConfirmation notices={notices} /></>;
   if (!resource) return null;
   const read = panelReadStatus(resource, disconnected);
   const rows: PropertyRowSpec[] = [];
@@ -136,12 +159,12 @@ export function SchedulePanel(props: DefinitionPanelProps) {
   }
   const state: SectionState = read === "loading" && !detail ? "loading" : read === "unavailable" ? disconnected ? "unavailable" : "failed" : read === "refreshFailed" ? "stale" : detail ? "ready" : "empty";
   return <div class="definition-detail-page">
-    {feedbackLine}
+    <DefinitionFeedback notices={notices} />
     <Section t={t} subject="definition-detail" language={model.lang.value}
       spec={{ title: detail ? nameOf(detail) : t(kind === "schedule" ? "schedule.heading" : "service.heading"), rows, state }} />
     {detail?.latest?.output && <Section t={t} subject="execution-output" spec={{ title: t("schedule.output"), state: "ready", view: { kind: "log", text: detail.latest.output } }} />}
     {detail && <div class="definition-actions">{controls(detail)}</div>}
-    {confirmation}
+    <DefinitionConfirmation notices={notices} />
   </div>;
 }
 

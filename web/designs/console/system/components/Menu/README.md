@@ -5,7 +5,7 @@
 - **Why:** Menu provides keyboard traversal, typeahead and focus return; the caller, not Menu, owns action policy. Design system v2: one icon column for every item keeps all labels on one left edge, and a check shows a toggle's state.
 - **Source:** [Radix Dropdown Menu (CheckboxItem, ItemIndicator)](https://www.radix-ui.com/primitives/docs/components/dropdown-menu), [WAI-ARIA APG Menu and Menubar](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/), [Studio row actions](../../patterns/row-actions.md)
 
-A compact WAI-ARIA menu of short actions opened through `Popover`. Consumers choose
+A compact WAI-ARIA menu of short actions opened through `Popover`. A closed Menu renders nothing (Radix unmounts closed content): opening builds the panel and its entries, and focus return still uses the captured trigger ([Render lifetime](../../patterns/render-lifetime.md)). Consumers choose
 optional item icons by semantic `IconRole` (for example `action.archive`), never by
 glyph shape. The active theme owns the role-to-glyph mapping. Menu entries use `<Icon size="menu">`, which maps to the dedicated 16px icon token; other small icons use `size="small"` (15px).
 

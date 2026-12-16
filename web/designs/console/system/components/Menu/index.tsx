@@ -38,6 +38,8 @@ export function Menu({ open, anchor, returnFocusTo, entries, onClose, tabExit, i
     const list = items();
     focusByPrefix(typeahead.current, key, list, list.indexOf(document.activeElement as HTMLElement));
   };
+  // Closed menus build no panel or entries (Radix unmounts closed content); hooks above keep focus state.
+  if (!open) return null;
   const available = entries.filter((entry) => isSeparator(entry) || !entry.disabled || (!entry.href && !!entry.disabledReason));
   const lead = (entry: MenuItem) => <span class="menu-item-icon">{entry.checked === undefined ? <Icon role={entry.icon} size="menu" /> : entry.checked ? <Icon role="menu.checked" size="menu" /> : null}</span>;
   return <Popover open={open} anchor={anchor} returnFocusTo={returnFocusTo} onClose={onClose} className="menu-popover" pointerPosition={pointerPosition}>

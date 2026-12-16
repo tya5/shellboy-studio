@@ -1,6 +1,6 @@
 import { IconButton } from "../Button";
 import type { MenuEntry } from "../Menu";
-import { useRowMenu } from "../useRowMenu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
@@ -130,7 +130,7 @@ type MessageActionMenu = { label: string; entries: MenuEntry[] };
 
 function MessageMenuSlot({ actions }: { actions: MessageActionMenu }) {
   const menu = useRowMenu(actions);
-  return <span class="message-action-menu">{menu.trigger}{menu.menu}</span>;
+  return <span class="message-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
 }
 
 export function Message({ bot, who, at, text, copyLabel, copiedLabel, copyFailedLabel, live = false, actions, actionMenu, copyMessage, children }: { actions?: ComponentChildren; actionMenu?: MessageActionMenu; copyMessage?: string; bot: boolean; who: string | {readonly label:string;readonly href:string;readonly sourceId:string;readonly role:string;readonly fallbackId?:string}; at?: string | undefined; text: string; copyLabel: string; copiedLabel: string; copyFailedLabel?: string; live?: boolean; children?: ComponentChildren }) {

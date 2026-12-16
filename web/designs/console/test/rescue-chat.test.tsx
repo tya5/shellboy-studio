@@ -33,7 +33,7 @@ it("dispatches Open and exact-session Close once, preserves the conversation thr
   const show = (state: RescueState, mainReady: boolean) => {
     current = state;
     act(() => render(<AppRescuePlacement startupVisible={!mainReady} state={state}
-      startup={<header>Startup</header>} normal={() => <main>Normal shell</main>}
+      startup={<header>Startup</header>} normal={<main>Normal shell</main>}
       rescue={<AppRescue t={t} state={state} mainReady={mainReady} scope={scope} readRescue={() => current} send={send}>
         {state.thread && <textarea aria-label="Rescue conversation" />}
       </AppRescue>} />, root));

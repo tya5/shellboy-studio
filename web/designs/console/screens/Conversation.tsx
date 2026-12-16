@@ -14,7 +14,7 @@ import { ownedScrollport } from "../system/owned-scrollport";
 import { InspectorTab, conversationInspectorLayout, type InspectorPart, type ThreadPart, type InspectorSection } from "./inspector-layout";
 import { ConversationFileFeedback, ConversationFileLinks } from "./ConversationFileLink";
 import { useThreadSettingsDestination } from "./thread-settings-destination";
-import { useThreadInstructions } from "./Instructions";
+import { InstructionOverlay, useThreadInstructions } from "./Instructions";
 import { CompactValue } from "../system/components/CompactValue";
 import { acceptedHistoryItems, assistantTextMembership } from "./accepted-history-items";
 import { SavedMessageView, ConversationHistoryView, ConversationSurfaceView, type ConversationPanel } from "./ConversationSurfaceView";
@@ -29,7 +29,7 @@ import { useClockText } from "./clock-display";
 import { Section as TypedSection } from "../system/section/Section";
 import type { ContinuationSpec, ListRowSpec, MetricRowSpec, PropertyRowSpec, PropertyValue, SectionState } from "../system/section/spec";
 import { panelPageState, panelReadStatus } from "./panel-read";
-import { SchedulePanel, useDefinitionList } from "./SchedulePanel";
+import { DefinitionListOverlay, SchedulePanel, useDefinitionList } from "./SchedulePanel";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 import { ReplyAnnouncement } from "./ReplyAnnouncement";
 import { External, FIRST_SETUP_GUIDE } from "./SetupParts";
@@ -50,7 +50,7 @@ import type { WindowAcceptedSnapshot } from "../../../ui-core/src/window";
 import type { ConversationDisplayPlan } from "../../../ui-core/src/conversation-display-plan";
 import { createContext, type ComponentChildren, type Ref } from "preact";
 import { Cancel } from "../../../data/src/operations";
-import { useRowMenu } from "../system/components/useRowMenu";
+import { RowMenu, RowMenuTrigger, useRowMenu } from "../system/components/useRowMenu";
 import type { SavedItemProjection } from "../../../ui-core/src/conversation-items";
 import { ConversationItems, type ConversationItem, type ConversationToolSummary } from "./ConversationItems";
 import { ConversationStatusView } from "./ConversationStatusView";
@@ -61,7 +61,7 @@ import { flushSync } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { deliveryStateLabel } from "../../../ui-core/src/status";
 import { collectExecutionSteps, toolLabel, activityStatusLabel, renderOutput, projectStderrLines, type OutputLine, formatClock, formatDuration, formatRoute, formatNumber, formatTokens, type UsageFacts, errorMessage, parseTime, type AppModel, type ConversationRow, type StepRow as Step } from "../../../ui-core/src";
-import { useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
+import { SettingPathPicker, useThreadSettingsPanel, type RoutedThreadSetting, type SettingsDestination } from "./ThreadSettingsPanel";
 import { WindowedScroll } from "./WindowedScroll";
 import { BranchMark } from "../system/components/BranchMark";
 import { Button, IconButton } from "../system/components/Button";
@@ -438,7 +438,7 @@ function RecoveryNotice({ model }: { model: AppModel }) {
 
 type OutputProps = { model: AppModel; id: string; command: string; complete: boolean; boxed?: boolean };
 
-function useOutputBody({ model, id, command, complete, boxed }: OutputProps, inline = false) {
+function useOutputBody({ model, id, command, complete }: OutputProps, inline = false) {
   const [raw, setRaw] = useState(false);
   const [wrap, setWrap] = useState(() => typeof matchMedia === "function" ? matchMedia("(max-width: 899px)").matches : true);
   useEffect(() => {
@@ -448,7 +448,6 @@ function useOutputBody({ model, id, command, complete, boxed }: OutputProps, inl
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  const t = model.t.value;
   const output = useMemo(() => computed(() => model.outputs.value.get(id)), [model, id]);
   const out = output.value;
   const formatted = useMemo(() => !out || out.expired || out.error ? undefined : renderOutput({
@@ -460,14 +459,20 @@ function useOutputBody({ model, id, command, complete, boxed }: OutputProps, inl
   const lines = projection?.lines ?? formatted?.lines;
   const loading = !out || (out.loading && out.text === "");
   const available = !!out?.text && !out.expired;
-  const body = loading ? <div class="log muted">{t("details.outputLoading")}</div>
+  return { out, available, wrap, setWrap, raw, setRaw, lines, loading, stderrCount: projection?.stderrCount ?? 0 };
+}
+
+function OutputBody({ model, out, wrap, raw, lines, boxed }: Pick<ReturnType<typeof useOutputBody>, "out" | "wrap" | "raw" | "lines"> & { model: AppModel; boxed?: boolean }) {
+  const t = model.t.value;
+  const loading = !out || (out.loading && out.text === "");
+  const available = !!out?.text && !out.expired;
+  return loading ? <div class="log muted">{t("details.outputLoading")}</div>
     : out.expired ? <div class="output-reclaimed muted caption" role="note">{t("output.expired")}</div>
     : out.error && !available ? <div class="log muted">{t("details.outputError", { message: out.error })}</div>
     : <>
       <div class={`output-log${wrap ? " output-wrapped" : ""}`}>{lines && !raw ? <OutputLines lines={lines} boxed={boxed ?? false} /> : <LogBlock text={out.text || t("details.outputEmpty")} boxed={boxed ?? false} />}</div>
       {out.error ? <div class="caption muted">{t("details.outputError", { message: out.error })}</div> : null}
     </>;
-  return { out, available, body, wrap, setWrap, raw, setRaw, lines, loading, stderrCount: projection?.stderrCount ?? 0 };
 }
 
 function OutputActions({ model, text, available, wrap, setWrap, raw, setRaw, lines, title, onDetails }: {
@@ -486,7 +491,8 @@ function OutputActions({ model, text, available, wrap, setWrap, raw, setRaw, lin
 }
 
 export const Output = memo(function Output(props: OutputProps) {
-  const { out, available, body, wrap, setWrap, raw, setRaw, lines, loading } = useOutputBody(props);
+  const { out, available, wrap, setWrap, raw, setRaw, lines, loading } = useOutputBody(props);
+  const body = <OutputBody model={props.model} out={out} wrap={wrap} raw={raw} lines={lines} boxed={props.boxed} />;
   if (!out || loading || out.expired || (out.error && !out.text)) return body;
   return <>
     <OutputActions model={props.model} text={out.text} available={available} wrap={wrap} setWrap={setWrap} raw={raw} setRaw={setRaw} lines={lines} />
@@ -495,7 +501,7 @@ export const Output = memo(function Output(props: OutputProps) {
 });
 
 const InlineShellOutput = memo(function InlineShellOutput({ onDetails, ...props }: OutputProps & { onDetails: (opener: HTMLButtonElement) => void }) {
-  const { out, available, body, wrap, setWrap, raw, setRaw, lines, loading, stderrCount } = useOutputBody(props, true);
+  const { out, available, wrap, setWrap, raw, setRaw, lines, loading, stderrCount } = useOutputBody(props, true);
   const text = available ? out?.text ?? "" : "";
   const count = useMemo(() => text ? (text.match(/\n/g)?.length ?? 0) + (text.endsWith("\n") ? 0 : 1) : 0, [text]);
   if (out && !loading && !available && !out.expired && !out.error) return null;
@@ -504,7 +510,7 @@ const InlineShellOutput = memo(function InlineShellOutput({ onDetails, ...props 
   const stderrLabel = stderrCount > 0 ? props.model.t.value("output.stderrLines", { n: number.format(stderrCount) }) : undefined;
   return <div class="shell-step-output">
     <OutputActions model={props.model} text={text} available={available} wrap={wrap} setWrap={setWrap} raw={raw} setRaw={setRaw} lines={lines} title={<>{title}{stderrLabel ? <span> ({stderrLabel})</span> : null}</>} onDetails={onDetails} />
-    {body}
+    <OutputBody model={props.model} out={out} wrap={wrap} raw={raw} lines={lines} boxed={props.boxed} />
   </div>;
 });
 
@@ -730,7 +736,6 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const [refusal, setRefusal] = useState<{ instance: string; thread: string; error: import("../../../data/src").OpError }>();
   const description = useId();
   const { data, ops, handle } = model;
-  const t = model.t.value;
   const target = selection && selection.thread === thread && selection.instance === instance && allowed ? selection : undefined;
   async function remove() {
     if (!target || pending) return;
@@ -749,19 +754,26 @@ function useAttachmentRemoval(model: AppModel, live: boolean) {
   const controls = allowed && instance && thread ? { attachmentHeading, instance, thread, pending,
     request: (target: AttachmentRemoval) => { committedRemoval.current = undefined; select(target); },
   } : undefined;
-  return { controls, attachmentHeading, overlay: <>
+  const overlay = { model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel: () => { if (!pending) select(undefined); }, remove };
+  return { controls, attachmentHeading, overlay };
+}
+
+/** The removal confirmation and refusal, rendered from useAttachmentRemoval's data. */
+function AttachmentRemovalOverlay({ model, live, refusal, thread, instance, target, pending, description, committedRemoval, attachmentHeading, cancel, remove }: ReturnType<typeof useAttachmentRemoval>["overlay"]) {
+  const t = model.t.value;
+  return <>
       {live && refusal && refusal.thread === thread && refusal.instance === instance && <Notice tone="bad"><OwnerDiagnostic t={t} message={refusal.error.message}
         code={"code" in refusal.error ? refusal.error.code : undefined} hint={refusal.error.kind === "owner" ? refusal.error.hint : undefined} /></Notice>}
       {target && <WorkSheet open committedReturn role="alertdialog" title={t("attachment.removeNamed", { name: target.name })}
         dismissOnOutside={false} describedBy={description} close={{ label: t("thread.deleteCancel"), placement: "compact-footer", focus: "initial" }}
-        onClose={() => { if (!pending) select(undefined); }} getReturnFocusTarget={() => {
+        onClose={cancel} getReturnFocusTarget={() => {
           if (committedRemoval.current !== target.id && target.opener.isConnected) return target.opener;
           return attachmentHeading.current?.closest("section")?.querySelector<HTMLElement>(`[data-panel-row-id="${CSS.escape(target.id)}"] [data-panel-row-trigger]`) ?? attachmentHeading.current;
         }}
         footerActions={<Button variant="stop-confirm" disabled={pending} onClick={() => void remove()}>{t("attachment.remove")}</Button>}>
         <p id={description}>{t(target.image ? "attachment.removeImage" : "attachment.removeFile")}{!target.managed && <> {t("attachment.pathKept")}</>}</p>
       </WorkSheet>}
-  </> };
+  </>;
 }
 
 type AttachmentListControls = NonNullable<ReturnType<typeof useAttachmentRemoval>["controls"]>;
@@ -967,7 +979,7 @@ function shellActionEntries(model: AppModel, executionId: string, command: strin
 function ShellActionMenu({ model, executionId, command }: { model: AppModel; executionId: string; command: string }) {
   const requestStop=useContext(RequestShellStop);
   const menu=useRowMenu({label:model.t.value("action.shellMenu"),entries:shellActionEntries(model,executionId,command,requestStop).map(({run,...entry})=>({...entry,onSelect:run}))});
-  return <span class="shell-action-menu">{menu.trigger}{menu.menu}</span>;
+  return <span class="shell-action-menu"><RowMenuTrigger menu={menu} /><RowMenu menu={menu} /></span>;
 }
 
 function property(id: string, label: string, value: PropertyValue): PropertyRowSpec {
@@ -1210,8 +1222,8 @@ function PublishedInspectorParts({ context, sections, runtime }: {
     {sections.includes("settings") && settings?.details && settings.saved ? <InspectorSettingsScope key={JSON.stringify([instance ?? owner.state, context.threadId])}
       context={context} sections={sections} runtime={bound} details={settings.details} saved={settings.saved} action={settings.action} instance={instance} />
     : <InspectorRuntime.Provider value={bound}><InspectorTab context={context} sections={sections} parts={inspectorParts} /></InspectorRuntime.Provider>}
-    {removal.overlay}
-    {service.overlay}{schedule.overlay}
+    <AttachmentRemovalOverlay {...removal.overlay} />
+    <DefinitionListOverlay notices={service.overlay} /><DefinitionListOverlay notices={schedule.overlay} />
     {confirmationTarget && <RunStopConfirmation model={runtime.model} target={confirmationTarget}
       close={() => setConfirmation(undefined)} confirm={id => void runtime.model.stopRun(id)} />}
   </>;
@@ -1538,7 +1550,7 @@ function InspectorSettingsScope({ context, sections, runtime, details, saved, ac
   }, [destination, details.thread_id, instance]);
   return <InspectorRuntime.Provider value={{ ...runtime, settings: live ? [settings.section, instructions.section] : [settings.section] }}>
     <InspectorTab context={context} sections={sections} parts={inspectorParts} />
-    {settings.picker}{live && instructions.overlay}
+    <SettingPathPicker picker={settings.picker} />{live && <InstructionOverlay {...instructions.overlay} />}
   </InspectorRuntime.Provider>;
 }
 

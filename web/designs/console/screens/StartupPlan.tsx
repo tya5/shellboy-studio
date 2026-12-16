@@ -1,3 +1,4 @@
+import type { VNode } from "preact";
 import { SchedulerContext } from "../system/scheduler-context";
 import type { StartupStage } from "../../../data/src/protocol";
 import { Button } from "../system/components/Button";
@@ -98,13 +99,16 @@ function StartupPlan({ record, t }: { record: StartupProgressRecord; t: Translat
     {(fractionLabel || eta) && <p>{fractionLabel}{fractionLabel && eta ? " " : null}{eta && <time dateTime={`PT${eta.seconds}S`}>{eta.label}</time>}</p>}
     {noEstimate && <p>{t("startup.plan.noEstimate")}</p>}
   </div>;
+  // A loop, not a map callback, so no closure captures `detail` (system/patterns/render-lifetime.md).
+  const steps: VNode[] = [];
+  for (const [i, step] of startupSteps.entries()) steps.push(<li key={step} aria-current={step === current ? "step" : undefined}>
+    <span class="startup-step-number" aria-hidden="true">{i + 1}</span><span class="startup-step-label">{t(`startup.plan.${step}`)}</span><span class="startup-step-state">{step === current ? t("startup.plan.current") : null}</span>
+    {step === current && detail}
+  </li>);
   return <>
     <section aria-labelledby="startup-plan-steps">
       <h2 id="startup-plan-steps">{t("startup.plan.heading")}</h2>
-      <ol>{startupSteps.map((step, i) => <li key={step} aria-current={step === current ? "step" : undefined}>
-        <span class="startup-step-number" aria-hidden="true">{i + 1}</span><span class="startup-step-label">{t(`startup.plan.${step}`)}</span><span class="startup-step-state">{step === current ? t("startup.plan.current") : null}</span>
-        {step === current && detail}
-      </li>)}</ol>
+      <ol>{steps}</ol>
       {!current && <div class="startup-other-step">{detail}</div>}
     </section>
     <div class="startup-plan-footer"><p><strong>{t("startup.plan.quit")}</strong></p><p>{t("startup.plan.background")} {cost}</p>{check && <p>{t("startup.plan.checkReason")}</p>}<p>{t("startup.plan.wait")}</p><CopyDetails key={record.instance_id} t={t} text={details} /></div>
