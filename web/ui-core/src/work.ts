@@ -23,18 +23,13 @@ export function toolLabel(description: string | undefined, command: string | und
 export function workRegions(page: Page<WorkItem> | undefined, shells: ReadonlyMap<string, ShellEntry>, shellSummary: string, savedMessageIds: ReadonlySet<string> = new Set(), messageBodies: ReadonlyMap<string, string> = new Map()): WorkRegions {
   const running: WorkRow[] = [];
   const pending: WorkRow[] = [];
-  let coverage: WorkRegions["coverage"] = !page ? "unobserved" : page.next_cursor !== undefined ? "partial" : "complete";
-  const runIds = new Set(page?.items.flatMap(item =>
-    item.kind === "turn" && item.state === "running" && item.run_id ? [item.run_id]
-      : item.kind === "run" && item.state === "stopping" ? [item.id] : []));
-  const runId = runIds.size === 1 ? runIds.values().next().value : undefined;
+  const coverage: WorkRegions["coverage"] = !page ? "unobserved" : page.next_cursor !== undefined ? "partial" : "complete";
   let stopSettlementFailure: WorkRegions["stopSettlementFailure"];
   for (const item of page?.items ?? []) {
     if (item.kind === "run" && item.stop_settlement_failure) {
       stopSettlementFailure = { runId: item.id, failure: item.stop_settlement_failure };
-    } else if (item.kind === "shell" && item.execution_id && ["starting", "running", "stopping"].includes(item.state)) {
-      if (!runId || !item.run_id) { coverage = "partial"; continue; }
-      if (item.run_id !== runId) continue;
+    }
+    if (item.kind === "shell" && item.execution_id && ["starting", "running", "stopping"].includes(item.state)) {
       const shell = shells.get(item.execution_id);
       running.push({ id: item.execution_id, state: item.state, command: item.command_excerpt, label: toolLabel(item.description, item.command_excerpt, shellSummary), ...((item.started_at || shell?.started_at) ? { startedAt: item.started_at || shell?.started_at } : {}) });
     } else if (item.kind === "message" && item.message_id && !savedMessageIds.has(item.message_id) && ["accepted", "held"].includes(item.state)) {

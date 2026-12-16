@@ -6,7 +6,7 @@ import { flush, settle } from "../../data/test/harness";
 const turn = { kind: "turn", id: "turn", thread_id: "t", run_id: "r", state: "running" };
 
 describe("bounded conversation work", () => {
-  it("uses only the selected run's active shells and current messages", () => {
+  it("uses Thread-owned active shells and current messages", () => {
     const page = { items: [turn,
       { kind: "shell", id: "s", thread_id: "t", run_id: "r", execution_id: "s", state: "running", command_excerpt: "test", started_at: "2026-01-01T00:00:00Z" },
       { kind: "shell", id: "foreign", thread_id: "t", run_id: "old", execution_id: "foreign", state: "running" },
@@ -14,18 +14,16 @@ describe("bounded conversation work", () => {
       { kind: "message", id: "done", thread_id: "t", message_id: "done", state: "applied" },
     ], next_cursor: "more" };
     const regions = workRegions(page, new Map(), "Shell execution");
-    expect(regions.running.map((r) => r.label)).toEqual(["test"]);
+    expect(regions.running.map((r) => r.label)).toEqual(["test", "Shell execution"]);
     expect(regions.pending.map((r) => r.id)).toEqual(["m"]);
     expect(regions.coverage).toBe("partial");
   });
 
-  it("does not qualify a cursorless cut without unambiguous Run evidence in that cut", () => {
-    const page = { items: [{ kind: "shell", id: "x", thread_id: "t", run_id: "r", execution_id: "x", state: "running" }] };
+  it("derives coverage from the accepted page, not Run or Turn evidence", () => {
+    const shell = { kind: "shell", id: "x", thread_id: "t", execution_id: "x", state: "running" };
     expect(workRegions(undefined, new Map(), "Shell execution").coverage).toBe("unobserved");
-    expect(workRegions(page, new Map(), "Shell execution")).toMatchObject({ running: [], coverage: "partial" });
-    expect(workRegions({ items: [turn, ...page.items] }, new Map(), "Shell execution")).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
-    expect(workRegions({ items: [turn, { ...turn, id: "other", run_id: "other" }, ...page.items] }, new Map(), "Shell execution")).toMatchObject({ running: [], coverage: "partial" });
-    expect(workRegions({ items: [], next_cursor: "more" }, new Map(), "Shell execution").coverage).toBe("partial");
+    expect(workRegions({ items: [shell] }, new Map(), "Shell execution")).toMatchObject({ running: [{ id: "x" }], coverage: "complete" });
+    expect(workRegions({ items: [shell], next_cursor: "more" }, new Map(), "Shell execution")).toMatchObject({ running: [{ id: "x" }], coverage: "partial" });
   });
 
   it("uses descriptions before commands and falls back to the shell start time", () => {
