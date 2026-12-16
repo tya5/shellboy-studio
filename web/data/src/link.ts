@@ -283,13 +283,12 @@ export class Link {
     if (p.mutation && p.sent && ownerError && details && typeof details === "object"
       && "request_may_have_been_applied" in details && details.request_may_have_been_applied === true) {
       p.resolve({ ok: false, error: unconfirmed(p, ownerError.message) });
+    } else if (p.mutation && p.sent && frame.error?.code === "call_lost") {
+      // The bridge lost the call after dispatch: the mutation may have been applied.
+      p.resolve({ ok: false, error: unconfirmed(p, frame.error.message) });
     } else if (frame.error) p.resolve({ ok: false, error: fromBridgeError(frame.error) });
-    else if (frame.response) p.resolve({ ok: true, response: frame.response });
-    else
-      p.resolve({
-        ok: false,
-        error: { kind: "invalid_response", message: "result without response or error" },
-      });
+    // parseServerFrame admits a result only with a response or an error.
+    else p.resolve({ ok: true, response: frame.response! });
     this.pump();
   }
 
