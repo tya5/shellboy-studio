@@ -16,6 +16,7 @@ export function WorkGroupHeading({ headingRef, counts, status, locale, t, ...sum
   const facts = counts.map(count => ({ ...count, label: describeCount(count.fact, locale, count.caption) }));
   const label = facts.flatMap(fact => fact.label ?? []).join(", ");
   return <summary {...summary} ref={headingRef} data-work-heading="" aria-label={`${t("work.group")}: ${label || t("work.textUnavailable")}${status ? `; ${status.label}` : ""}`}>
+    <span class="work-heading-chevron"><Icon role="group.expand" /></span>
     <Icon role="work.group" />
     <span class="tool-group-label work-heading-facts">{facts.map((fact, i) => fact.label && !fact.exception ? <span key={i}>{fact.label}</span> : null)}</span>
     <span class="work-heading-facts work-heading-exceptions">{facts.map((fact, i) => fact.label && fact.exception ? <span key={i} class={fact.problem ? "work-heading-problem" : "muted"}>{fact.label}</span> : null)}</span>
