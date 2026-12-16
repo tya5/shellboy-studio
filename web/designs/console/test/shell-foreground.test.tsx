@@ -46,7 +46,7 @@ async function open(lang: Lang = "en", phone = false, modelStep = false, configu
   const View = () => {
     const [requestedThread, setRequestedThread] = useState<string>();
     const thread = f.model.handle.value?.threadId;
-    const panel = useConversationPanel({ t: f.model.t.value, placement: phone ? "header" : "dock",
+    const panel = useConversationPanel({ placement: phone ? "header" : "dock",
       admittedThread: thread, requestedThread, open: () => setRequestedThread(thread), close: () => setRequestedThread(undefined) });
     return <Conversation model={f.model} panelView={panel} />;
   };

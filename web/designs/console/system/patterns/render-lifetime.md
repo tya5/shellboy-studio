@@ -6,7 +6,7 @@ Every closure created during a render shares that render's scope. A closure that
 
 ## Rules
 
-- **Hooks return data and handlers, never elements.** A component renders from that data at its own render site. Examples: `useRowMenu` with `RowMenuTrigger` and `RowMenu`; `useSidebarThreadSelection` with `SidebarSelectionStart`, `SidebarSelectionBar`, `SidebarSelectionCheckbox` and `SidebarSelectionDialog`.
+- **Hooks return data and handlers, never elements.** A component renders from that data at its own render site. Examples: `useRowMenu` with `RowMenuTrigger` and `RowMenu`; `useConversationPanel` with `PanelToggle`; `useSidebarThreadSelection` with `SidebarSelectionStart`, `SidebarSelectionBar`, `SidebarSelectionCheckbox` and `SidebarSelectionDialog`.
 - **A binding that holds elements is used only directly in its own render.** Do not reference it inside a nested function: an event handler, an effect, a render callback, or a `.map` callback. A `.map` callback counts, because capturing the binding there moves it into the scope that every other closure of the render keeps. Render it from a component that receives data, or build the list without a callback.
 - **Layouts are components, not closures over render locals.** App builds `AppShell`, `AppThreadTools` and `AppThreadList` from data and handlers. A closure that returns elements (a render function) is allowed when it captures no element binding.
 - **Closed menus build nothing.** `Menu` renders nothing while closed (Radix unmounts closed content). Opening builds the panel and its entries.
@@ -17,8 +17,10 @@ No cap, periodic reset or remount timer replaces these rules: they remove the se
 
 `node designs/console/system/check-render-lifetime.mjs` runs in `npm run check`. It rejects:
 
-- a binding whose value is built from JSX, referenced inside a nested function of the function that declares it;
-- a `use*` hook whose returned value holds JSX or such a binding.
+- an element binding referenced inside a nested function of the function that declares it;
+- a `use*` hook whose returned value holds JSX or an element binding.
+
+An element binding is a variable whose value is built from JSX, or that receives an element binding outside a nested function: through an object or array literal, destructuring, an intermediate variable, a write through it (`ref.current = <X />`), or the result of a hook that returns elements (`const menu = useMenu()`). The check follows these to a fixed point across files. Values whose type is a string, number, boolean, `null` or `undefined` (`panel.kind`, `!!footer`, `a === b`) carry no element.
 
 A function value is a render function, not an element. A function passed as a call argument (`rows.map(row => <Row />)`, `useMemo(() => <View />)`) produces the value, so its JSX counts.
 

@@ -12,7 +12,7 @@ import { SavedConversationItems } from "../screens/Conversation";
 import { conversationViewport } from "../screens/conversationViewport";
 import { ConversationComposerView } from "../screens/ConversationComposer";
 import { ConversationStatusView } from "../screens/ConversationStatusView";
-import { ConversationHistoryView, ConversationSurfaceView, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
+import { ConversationHistoryView, ConversationSurfaceView, PanelToggle, useConversationPanel, type ConversationHistoryInput } from "../screens/ConversationSurfaceView";
 import { qualifiedSettingsDestination, transitionConversationSurface } from "../screens/conversation-surface-state";
 
 import { ThreadSettingsPanel } from "../screens/ThreadSettingsPanel";
@@ -39,11 +39,11 @@ const baseSurface = { t, createThread: noop, panelCollapsed: false, panelView: {
 it.each(["header", "footer"] as const)("qualifies the %s sheet to the admitted Thread and restores its opener", placement => {
   function AdmittedConversation() {
     const [requestedThread, setRequestedThread] = useState<string | undefined>("different-thread");
-    const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
+    const panel = useConversationPanel({ placement, admittedThread: "lead", requestedThread,
       open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
     return <>
       <ConversationHeader title="Lead" label={t("thread.rowMenu")} entries={[]} phonePanelToggle={
-        "opener" in panel && panel.opener.slot === "header" ? panel.opener.control : undefined} />
+        "opener" in panel && panel.opener.slot === "header" ? <PanelToggle t={t} opener={panel.opener} /> : undefined} />
       <ConversationSurfaceView {...baseSurface} admitted status={null} panelView={panel}
         panel={<div>Accepted panel content</div>} />
     </>;
@@ -84,7 +84,7 @@ it.each(["dock", "header"] as const)("opens Instructions from the header menu (%
     const [collapsed, setCollapsed] = useState(placement === "dock");
     const [requestedThread, setRequestedThread] = useState<string>();
     const [state, dispatch] = useReducer(transitionConversationSurface, {});
-    const panel = useConversationPanel({ t, placement, admittedThread: "lead", requestedThread,
+    const panel = useConversationPanel({ placement, admittedThread: "lead", requestedThread,
       open: () => setRequestedThread("lead"), close: () => setRequestedThread(undefined) });
     const { destination } = useThreadSettingsDestination({ instance, thread: "lead",
       tab, requestedDestination: state.destination, dispatch, panel, panelCollapsed: collapsed,

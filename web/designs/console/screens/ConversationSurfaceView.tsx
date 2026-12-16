@@ -1,6 +1,6 @@
 import { useShellExtent } from "../system/shell-extent";
 import { useRef } from "preact/hooks";
-import type { ComponentChildren, ComponentProps, Ref } from "preact";
+import type { ComponentChildren, ComponentProps, Ref, RefObject } from "preact";
 import { formatRoute, readRightPanelWidth, RIGHT_PANEL_WIDTH_MIN, RIGHT_PANEL_WIDTH_MAX, type AppModel } from "../../../ui-core/src";
 import { visibleFocusTarget } from "../system/focus";
 import { Button } from "../system/components/Button";
@@ -15,27 +15,31 @@ import type { ShellStopTarget } from "./conversation-surface-state";
 
 import type { PanelPlacement } from "./app-frame-state";
 
-type PanelOpener = { slot: "header" | "footer"; control: ComponentChildren };
+/** Data for the sheet toggle; `PanelToggle` renders it at the header or footer site. */
+export type PanelOpener = { slot: "header" | "footer"; expanded: boolean; ref: RefObject<HTMLButtonElement>; toggle(): void };
 export type ConversationPanel =
   | { kind: "absent" }
   | { kind: "docked" }
   | { kind: "sheet-closed"; opener: PanelOpener; open(): void }
   | { kind: "sheet-open"; opener: PanelOpener; close(): void; returnFocus(): HTMLElement | null };
 
-export function useConversationPanel({ t, placement, admittedThread, requestedThread, open, close }: {
-  t: AppModel["t"]["value"]; placement: PanelPlacement; admittedThread: string | undefined; requestedThread: string | undefined;
+export function useConversationPanel({ placement, admittedThread, requestedThread, open, close }: {
+  placement: PanelPlacement; admittedThread: string | undefined; requestedThread: string | undefined;
   open(): void; close(): void;
 }): ConversationPanel {
   const ref = useRef<HTMLButtonElement>(null);
   if (!admittedThread) return { kind: "absent" };
   if (placement === "dock") return { kind: "docked" };
   const expanded = admittedThread === requestedThread;
-  const control = <ShellToggle panel dialog={placement === "header"} buttonRef={ref} expanded={expanded}
-    label={t(expanded ? "panel.collapse" : "panel.expand")} onClick={expanded ? close : open}
-    {...(placement === "header" ? { placement: "phone-header" as const } : {})} />;
-  const opener = { slot: placement, control };
+  const opener: PanelOpener = { slot: placement, expanded, ref, toggle: expanded ? close : open };
   return expanded ? { kind: "sheet-open", opener, close, returnFocus: () => visibleFocusTarget(ref.current) }
     : { kind: "sheet-closed", opener, open };
+}
+
+export function PanelToggle({ t, opener }: { t: AppModel["t"]["value"]; opener: PanelOpener }) {
+  return <ShellToggle panel dialog={opener.slot === "header"} buttonRef={opener.ref} expanded={opener.expanded}
+    label={t(opener.expanded ? "panel.collapse" : "panel.expand")} onClick={opener.toggle}
+    {...(opener.slot === "header" ? { placement: "phone-header" as const } : {})} />;
 }
 
 type Reader = NonNullable<AppModel["longReader"]["value"]>;
@@ -61,7 +65,7 @@ export function ConversationSurfaceView({ t, root, admitted, diagnostic, createT
         </EmptyState>}
         {status}
         {admitted ? <>{unconfirmed}<div class="dock">{composer}</div></> : null}
-        {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right">{panelView.opener.control}</ShellFooter></div> : null}
+        {"opener" in panelView && panelView.opener.slot === "footer" ? <div class="compact-panel-footer"><ShellFooter side="right"><PanelToggle t={t} opener={panelView.opener} /></ShellFooter></div> : null}
       </div>
     </div>
     {panelView.kind === "docked" && resizePanel ? <LayoutSeparator side="right" label={t("panel.resize")} controls="conversation-right-panel"
