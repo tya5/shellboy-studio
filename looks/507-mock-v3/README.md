@@ -1,6 +1,6 @@
-# Studio #507: one notice per surface
+# Studio #507 mock v3: one notice per surface
 
-**Mock for review, not an implementation.** Keep the enabled layout exactly as it is. When the surface is blocked, its affected buttons stay in place and dim. One full-width notice follows the controls inside their actual Section, remote-list container, or Setup step in normal flow; it takes no space when enabled. Each blocked button points to the same notice with `aria-describedby`, retaining any other description. Longer text can wrap in the full width without overlapping controls. A notice can move what follows the surface, not the buttons inside it.
+**Mock for review, not an implementation.** Keep the enabled layout exactly as it is. When the surface is blocked, its affected buttons stay in place and dim. One full-width Notice follows the controls inside their actual Section, remote-list container, or Setup step in normal flow; it takes no space when enabled. Each blocked button points to the same notice with `aria-describedby`, retaining any other description. Longer text can wrap in the full width without overlapping controls. A notice can move what follows the surface, not the buttons inside it.
 
 ## Research
 
@@ -23,12 +23,14 @@ The table distinguishes what the public sources show from what they only describ
 
 **Paging look decision for approval:** Replace the visible `Reading` line and per-button reasons with one visible, full-width `Loading` notice per affected surface. Where Section provides `Reading`, keep it mounted as a visually hidden `role=status`; preserve `aria-busy` on the pending controls. This changes the visible pending presentation in the mock only.
 
+**v3 look decision:** In v2, the muted reason used the same caption treatment as nearby field labels. V3 uses the existing [Notice](../../web/designs/console/system/components/Notice/README.md), with `tone="wait"` and `icon="status.waiting"`, inside the same owner. Compare the Settings blocked plates side by side: the reason now sits on a full-width tinted, borderless surface with a leading wait icon, while row labels and values remain plain and in their original positions. Text may wrap inside the Notice at phone width; no new caption style or button lane is added.
+
 ## Plates and limits
 
 - Same populated synthetic screens and families as `a6551bfc13d70b184264332f02e087b54a47b607`; see [inventory](inventory.md). Settings uses the actual Section renderer for Thread, Core, and Connection examples. Paging covers eight sections; remote refresh and continuation share a blocker. Setup Embeddings and the Instructions heading remain in scope. Instructions Save/Remove are unchanged negative controls, not mockable footer buttons on this base.
 - Four plates per family at 1280 and 390 CSS px: `before-enabled`, `before-blocked`, `after-enabled`, `after-blocked`. Before uses real component states; after overlays a simulated blocker on the enabled component tree without replacing controls. No production code, real owner, writes, or product behavior changed.
-- The capture asserts identical enabled images, button boxes within 0.03 CSS px relative to their own surface, and one full-width, unclipped line per notice for the sampled English copy at both widths. JSON records viewport movement separately from movement within the owner, since growing an earlier specimen can push later specimens down. It checks focus, `aria-busy`, and the description across block and recovery on the mounted proposed surface. Section's distinct “Reading” status is represented by a mounted `role=status` live region, with “Loading” as the visible reason. Actual screen-reader announcements, translations, zoom, and physical devices are not qualified.
-- Run from the repo root with `web` dependencies installed, a temporary local `node_modules` symlink to `web/node_modules`, and Chrome installed: `node looks/507-mock-v2/capture.mjs ../looks/507-mock-v2` (output directory must not exist). PNGs and measured JSON stay outside the task checkout.
+- The capture asserts identical enabled images, button boxes within 0.03 CSS px relative to their own surface, and a full-width Notice with a semantic icon and unclipped English copy at both widths. JSON records viewport movement separately from movement within the owner, since growing an earlier specimen can push later specimens down. It checks focus, `aria-busy`, and the description across block and recovery on the mounted proposed surface. Section's distinct “Reading” status is represented by a mounted `role=status` live region, with “Loading” as the visible reason. Actual screen-reader announcements, translations, zoom, and physical devices are not qualified.
+- Run from the repo root with `web` dependencies installed, a temporary local `node_modules` symlink to `web/node_modules`, and Chrome installed: `node looks/507-mock-v3/capture.mjs ../looks/507-mock-v3` (output directory must not exist). PNGs and measured JSON stay outside the task checkout.
 
 For stable screenshot rasterization, `STUDIO_MOCK_CHROME` can point to a local
 Chrome launcher that adds `--disable-gpu` and forwards the original arguments.

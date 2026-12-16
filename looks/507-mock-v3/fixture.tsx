@@ -8,6 +8,7 @@ import { AttachmentListView, ContextCommandsView } from '../../web/designs/conso
 import { ArtifactListView, ArtifactDetailView } from '../../web/designs/console/screens/ArtifactPanel';
 import { RemoteThreadList } from '../../web/designs/console/screens/OwnerSwitch';
 import { AwaitingSection } from '../../web/designs/console/screens/Awaiting';
+import { Notice } from '../../web/designs/console/system/components/Notice';
 import { Section } from '../../web/designs/console/system/section/Section';
 import { OverlayHost } from '../../web/designs/console/system/components/OverlayHost';
 import '../../web/designs/console';
@@ -81,7 +82,6 @@ function measure(planned?:Map<HTMLButtonElement,{key:string; owner:HTMLElement}>
 }
 type Facts=ReturnType<typeof measure>;
 const mockStyle=document.createElement('style');mockStyle.textContent=`
-.mock-notice { margin: var(--space-2) 0 0; overflow-wrap:anywhere; }
 .mock-announcement { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .mock-blocked { opacity:.5; }
 `;
@@ -95,7 +95,7 @@ function planNotice(facts:Facts,keys:string[]){
  const baseline=new Map(facts.buttons.map(f=>[f.key,f]));
  const statuses=new Map(facts.statuses.map(s=>[s.surface,s.text]));
  const groups=new Map<HTMLElement,{
-  name:string; reason:string; notice:HTMLParagraphElement; status?:string; announcement?:HTMLSpanElement;
+  name:string; reason:string; notice:HTMLDivElement; status?:string; announcement?:HTMLSpanElement;
   targets:{key:string; button:HTMLButtonElement; busy:string|null; priorBusy:string|null; description:string|null}[];
  }>();
  const unmatched=new Set(keys);
@@ -108,10 +108,9 @@ function planNotice(facts:Facts,keys:string[]){
   const name=button.closest<HTMLElement>('[data-case]')!.dataset.case!;
   let group=groups.get(surface);
   if(!group){
-   const notice=document.createElement('p');
+   const notice=document.createElement('div');
    notice.id=`mock-notice-${groups.size}`;
-   notice.className='mock-notice muted caption';
-   notice.textContent=fact.caption;
+   render(<Notice tone="wait" icon="status.waiting">{fact.caption}</Notice>,notice);
    const status=statuses.get(name);
    const announcement=status ? document.createElement('span') : undefined;
    if(announcement){
@@ -153,13 +152,16 @@ function measureNotices(plan:NoticePlan){
  const notices=[];
  for(const [surface,{notice,name,announcement,targets}] of plan){
   const range=document.createRange();
-  range.selectNodeContents(notice);
-  const bounds=notice.getBoundingClientRect();
+  const line=notice.querySelector<HTMLElement>('.notice.wait')!;
+  const text=line.querySelector<HTMLElement>('.notice-text')!;
+  range.selectNodeContents(text);
+  const bounds=line.getBoundingClientRect();
   const lines=[...range.getClientRects()];
   const surfaceBox=surface.getBoundingClientRect();
   const style=getComputedStyle(surface);
   const innerWidth=surfaceBox.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
-  notices.push({surface:name,text:notice.textContent,width:bounds.width,lines:lines.length,
+  notices.push({surface:name,text:text.textContent,width:bounds.width,lines:lines.length,
+   icon:!!line.querySelector('svg[aria-hidden="true"]'), background:getComputedStyle(line).backgroundColor,
    fits:Math.abs(bounds.width-innerWidth)<=.03 && lines.every(r=>r.left>=bounds.left && r.right<=bounds.right),
    announced:announcement?.textContent,actions:targets.map(target=>target.key)});
  }

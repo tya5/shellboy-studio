@@ -43,7 +43,7 @@ async function navigate(call,url){
  }
 }
 try {
- const options={outDir:join(temp,'dist'),rolldownOptions:{input:'looks/507-mock-v2/index.html'}};
+ const options={outDir:join(temp,'dist'),rolldownOptions:{input:'looks/507-mock-v3/index.html'}};
  await build({configFile:false,oxc:{jsx:{runtime:'automatic',importSource:'preact'}},build:options,logLevel:'warn'});
  server=await preview({configFile:false,build:options,preview:{host:'127.0.0.1',port:0}});
  let sessionId;
@@ -61,7 +61,7 @@ try {
   await call('Emulation.setTouchEmulationEnabled',{enabled:width===390});
   const data={};
   async function open(){
-   await navigate(call,`${server.resolvedUrls.local[0]}looks/507-mock-v2/index.html?scene=${scene}`);
+   await navigate(call,`${server.resolvedUrls.local[0]}looks/507-mock-v3/index.html?scene=${scene}`);
    await ev('document.fonts.ready.then(()=>true)');
    return ev('window.study.open()');
   }
@@ -97,7 +97,7 @@ try {
    b.viewportDelta=b.viewportBox.slice(0,2).map((v,i)=>v-old.viewportBox[i]);
    b.ownerDelta=b.origin.map((v,i)=>v-old.origin[i]);
   }
-  assert(after.notices.every(n=>n.fits && n.lines===1),JSON.stringify(after.notices));
+  assert(after.notices.every(n=>n.fits && n.lines>0 && n.icon && n.background!=='rgba(0, 0, 0, 0)'),JSON.stringify(after.notices));
   assert.equal(after.notices.flatMap(n=>n.actions).length,keys.length);
   for(const notice of after.notices){
    assert.equal(notice.announced,blocked.statuses.find(s=>s.surface===notice.surface)?.text);
