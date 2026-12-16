@@ -12,7 +12,8 @@ Changes since Studio v0.14.0.
 
 - While you read above the newest messages, content appended below, including Work groups, no longer moves the row you are reading ([#432](https://github.com/tya5/shellboy-studio/issues/432)).
 - A Work group’s summary row keeps one look whether it is open or closed, and shows a chevron that rotates when it opens ([#516](https://github.com/tya5/shellboy-studio/issues/516)).
-- A saved attachment image or local Markdown image that is already shown stays shown when the connection drops and returns, or when unrelated content is appended. A failed load is no longer remembered across a new connection, so the image is tried again after reconnecting. Another cause of the “Image unavailable” caption is still open ([#521](https://github.com/tya5/shellboy-studio/issues/521)).
+- Images you send from the Composer (Attach images, paste or drop) now show in the conversation after sending. Before, they showed “Image unavailable” once the message was saved ([#521](https://github.com/tya5/shellboy-studio/issues/521)).
+- A saved attachment image or local Markdown image that is already shown stays shown when the connection drops and returns, or when unrelated content is appended. A failed load is no longer remembered across a new connection, so the image is tried again after reconnecting ([#521](https://github.com/tya5/shellboy-studio/issues/521)).
 - A file link in a reply opens the file, and a separate **Show in folder** button next to it reveals it. The button appears on hover or keyboard focus, and is always visible on touch screens. A successful open or reveal shows no notice. A failure shows a notice that you can close with its close button or with Escape while focus is in that file action ([#523](https://github.com/tya5/shellboy-studio/issues/523)).
 
 ### Work
@@ -52,7 +53,8 @@ Studio v0.14.0 からの変更点です。
 
 - 最新のメッセージより上を読んでいるとき、下に追加される内容（作業のグループを含む）で、読んでいる行が動かなくなりました。（[#432](https://github.com/tya5/shellboy-studio/issues/432)）
 - 作業グループの要約行は、開いていても閉じていても同じ見た目になり、開閉を示す矢印が表示されます。開くと矢印が回転します。（[#516](https://github.com/tya5/shellboy-studio/issues/516)）
-- すでに表示されている保存済みの添付画像とローカルの Markdown 画像は、接続が切れて戻ったときや、無関係な内容が追加されたときも表示されたままになります。読み込みの失敗は新しい接続をまたいで記憶されなくなり、再接続後にもう一度読み込みます。「画像を表示できません」と表示される別の原因は、引き続き対応中です（[#521](https://github.com/tya5/shellboy-studio/issues/521)）。
+- 入力欄から送った画像（画像の添付・貼り付け・ドロップ）が、送信後も会話に表示されるようになりました。これまでは、メッセージが保存されると「画像を表示できません」と表示されていました（[#521](https://github.com/tya5/shellboy-studio/issues/521)）。
+- すでに表示されている保存済みの添付画像とローカルの Markdown 画像は、接続が切れて戻ったときや、無関係な内容が追加されたときも表示されたままになります。読み込みの失敗は新しい接続をまたいで記憶されなくなり、再接続後にもう一度読み込みます（[#521](https://github.com/tya5/shellboy-studio/issues/521)）。
 - 返信内のファイルリンクはファイルを開き、隣の **フォルダで表示** ボタンで場所を表示します。ボタンはホバーまたはキーボードフォーカス時に表示され、タッチ画面では常に表示されます。開く・表示が成功したときに通知は出ません。失敗したときは通知が表示され、閉じるボタン、またはそのファイル操作にフォーカスがあるときの Escape で閉じられます。（[#523](https://github.com/tya5/shellboy-studio/issues/523)）
 
 ### 作業
