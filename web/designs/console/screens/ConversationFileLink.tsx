@@ -26,6 +26,7 @@ const FileFeedback = createContext<{
   port: FileLinkPort;
   begin: (target: Target, origin: HTMLElement) => (reason: Failure) => void;
   reveal: (target: Target, origin: HTMLElement) => void;
+  dismiss: () => void;
 } | undefined>(undefined);
 
 export function ConversationFileFeedback({ model, children, port = browser }: {
@@ -64,7 +65,7 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
     }
   }
   const t = model.t.value;
-  return <FileFeedback.Provider value={{ port, begin, reveal }}>
+  return <FileFeedback.Provider value={{ port, begin, reveal, dismiss: () => setNotice(undefined) }}>
     {children}<MessageFileNotice failure={current ? {
       status: t(`fileLink.${current.reason}`), path: current.path, label: t("fileLink.dismiss"),
       dismiss: ownsFocus => {
@@ -163,5 +164,6 @@ function ConversationFileLink({ model, bound, boundOwner, boundThread, children 
   return <MessageFileAction path={path} available={!!feedback && !!target} busy={busy}
     activate={origin => { if (target) void activate(target, origin); }}
     folder={feedback && target ? { label: t("fileLink.showInFolder"), activate: origin => feedback.reveal(target, origin) } : undefined}
+    onEscape={feedback ? feedback.dismiss : undefined}
     noBase={t("fileLink.noBase")} error={error ? t(`fileLink.${error}`) : undefined}>{children}</MessageFileAction>;
 }

@@ -1,14 +1,14 @@
-import { useOverlayOwner } from "../OverlayHost";
 import { IconButton } from "../Button";
 import type { MenuEntry } from "../Menu";
 import { useRowMenu } from "../useRowMenu";
 import { characterAssets } from "../../character-assets";
 import { createContext, h, type ComponentChild, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../Icon";
 import { RetainedImage, type ImageRead } from "../RetainedImage";
 import { CopyButton } from "../CopyButton";
+import { isImeKeydown } from "../../../../../ui-core/src";
 import { fileDestination } from "./file-destination";
 
 type Create = () => (text: string, externalImages?: boolean) => string;
@@ -46,11 +46,13 @@ export const MessageFileLinks = createContext<{
   inertImageReason: string;
 } | undefined>(undefined);
 
-export function MessageFileAction({ path, available, busy, activate, folder, noBase, error, children }: {
-  path?: string; available: boolean; busy: boolean; activate: (origin: HTMLElement) => void; noBase: string;
+const escapes = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && !isImeKeydown(event);
+
+export function MessageFileAction({ path, available, busy, activate, folder, noBase, error, onEscape, children }: {
+  path?: string; available: boolean; busy: boolean; activate: (origin: HTMLElement) => void; noBase: string; onEscape?: () => void;
   folder?: { label: string; activate: (origin: HTMLElement) => void }; error?: string; children: ComponentChildren;
 }) {
-  return <>{path && available ? <span class="message-file-actions">
+  return <>{path && available ? <span class="message-file-actions" onKeyDown={event => { if (onEscape && escapes(event)) onEscape(); }}>
     <button type="button" class="message-file-link" title={path} aria-busy={busy} onClick={event => activate(event.currentTarget)}>{children}</button>
     {folder && <IconButton glyph="artifact.reveal" label={folder.label} class="message-file-folder" compactIcon onClick={event => folder.activate(event.currentTarget)} />}
   </span> : <span title={path ?? noBase}>{children}</span>}
@@ -60,12 +62,8 @@ export function MessageFileAction({ path, available, busy, activate, folder, noB
 type FileNoticeView = { status: string; path: string; label: string; dismiss: (ownsFocus: boolean) => void };
 export function MessageFileNotice({ failure }: { failure?: FileNoticeView }) {
   const surface = useRef<HTMLDivElement>(null);
-  const overlay = useOverlayOwner();
-  useLayoutEffect(() => {
-    if (!failure) return;
-    return overlay?.onUnclaimedEscape(() => failure.dismiss(!!surface.current?.contains(document.activeElement)));
-  }, [failure, overlay]);
-  return <div ref={surface} class={failure ? "message-file-toast" : undefined}>
+  return <div ref={surface} class={failure ? "message-file-toast" : undefined}
+    onKeyDown={event => { if (failure && escapes(event)) failure.dismiss(!!surface.current?.contains(document.activeElement)); }}>
     <div role="status">{failure && <>{failure.status}<div dir="auto">{failure.path}</div></>}</div>
     {failure && <IconButton glyph="settings.close" label={failure.label} aria-keyshortcuts="Escape" compactIcon onClick={() => failure.dismiss(!!surface.current?.contains(document.activeElement))} />}
   </div>;
