@@ -49,8 +49,8 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
-    pending_hold: Option<(String, HistoryBody)>,
-    pending_hold_lost: BTreeSet<String>,
+    pub(crate) pending_hold: Option<(String, Arc<str>)>,
+    pub(crate) pending_hold_lost: BTreeSet<String>,
     pub execution_selection: Option<(u64, bool)>,
     pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
@@ -61,53 +61,8 @@ pub struct Pending {
         BTreeMap<(String, String), shellboy_protocol::event_reply::EventShellPlacementChange>,
 }
 
-struct ChangedBudget {
-    remaining: usize,
-    has_history: bool,
-}
-
-impl ChangedBudget {
-    fn from_base(frame: &ServerFrame) -> Self {
-        let size = serde_json::to_vec(frame).map_or(MAX_SERVER_FRAME_BYTES, |base| base.len());
-        Self {
-            remaining: MAX_SERVER_FRAME_BYTES.saturating_sub(size),
-            has_history: false,
-        }
-    }
-
-    fn charge(&mut self, size: usize) -> bool {
-        let Some(remaining) = self.remaining.checked_sub(size) else {
-            return false;
-        };
-        self.remaining = remaining;
-        true
-    }
-
-    fn history(&mut self, size: usize) -> bool {
-        let overhead = if self.has_history {
-            1
-        } else {
-            r#","history":[]"#.len()
-        };
-        if !self.charge(overhead + size) {
-            return false;
-        }
-        self.has_history = true;
-        true
-    }
-
-    fn hold(&mut self, size: usize) -> bool {
-        self.charge(r#","pending_hold":"#.len() + size)
-    }
-}
-
 impl Pending {
-    fn changed_frame(
-        &self,
-        history: Vec<Arc<serde_json::value::RawValue>>,
-        hold: Option<Arc<serde_json::value::RawValue>>,
-        loss: Vec<String>,
-    ) -> ServerFrame {
+    fn changed_frame(&self, history: Vec<Arc<serde_json::value::RawValue>>) -> ServerFrame {
         ServerFrame::Changed {
             thread_ids: self.threads.iter().cloned().collect(),
             list: false,
@@ -117,59 +72,50 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
-            pending_hold: hold,
-            pending_hold_lost: loss,
         }
     }
 
-    pub(crate) fn changed_frames(&self) -> impl Iterator<Item = ServerFrame> {
-        let has_body = !self.threads.is_empty()
-            || self.summaries.is_some()
-            || !self.history_ends.is_empty()
-            || self.config_changed
-            || self.index_changed
-            || self.retention_changed;
-        let mut frame = self.changed_frame(Vec::new(), None, Vec::new());
-        let mut budget = ChangedBudget::from_base(&frame);
+    pub(crate) fn changed(&self) -> Option<ServerFrame> {
+        if self.threads.is_empty()
+            && self.summaries.is_none()
+            && !self.config_changed
+            && !self.index_changed
+            && !self.retention_changed
+        {
+            return None;
+        }
         let mut rows: Vec<_> = self.history.values().collect();
         rows.sort_unstable_by_key(|row| row.seq);
-        let mut loss = self.pending_hold_lost.clone();
-        let ServerFrame::Changed {
-            history,
-            pending_hold,
-            pending_hold_lost,
-            ..
-        } = &mut frame
-        else {
-            unreachable!("changed_frame constructs Changed")
-        };
-        // Admit History first, then the optional hold. Loss keys never refit either body.
-        for row in rows {
-            if budget.history(row.json.get().len()) {
-                history.push(row.json.clone());
-            }
+        Some(self.changed_frame(rows.into_iter().map(|row| row.json.clone()).collect()))
+    }
+
+    fn admit_history_bodies(&mut self) {
+        if self.history.is_empty() {
+            return;
         }
-        if let Some((id, hold)) = &self.pending_hold {
-            if budget.hold(hold.json.get().len()) {
-                *pending_hold = Some(hold.json.clone());
+        // Measure mandatory metadata before optional bodies spend any bytes. Body
+        // JSON is encoded once on arrival, shared across tabs, and emitted as-is.
+        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new())) else {
+            self.history.clear();
+            return;
+        };
+        let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base.len());
+        let mut rows: Vec<_> = self
+            .history
+            .iter()
+            .map(|(id, row)| (row.seq, id.clone(), row.json.get().len()))
+            .collect();
+        rows.sort_unstable_by_key(|&(seq, _, _)| seq);
+        let mut first = true;
+        for (_, id, size) in rows {
+            let bytes = size + if first { r#","history":[]"#.len() } else { 1 };
+            if bytes <= remaining {
+                remaining -= bytes;
+                first = false;
             } else {
-                loss.insert(id.clone());
+                self.history.remove(&id);
             }
         }
-        let has_body = has_body || !history.is_empty() || pending_hold.is_some();
-        let loss: Vec<_> = loss.into_iter().collect();
-        let overflow = if loss.is_empty() {
-            None
-        } else if serde_json::to_vec(&loss)
-            .is_ok_and(|keys| budget.charge(r#","pending_hold_lost":"#.len() + keys.len()))
-        {
-            *pending_hold_lost = loss;
-            None
-        } else {
-            Some(Pending::default().changed_frame(Vec::new(), None, loss))
-        };
-        let main = (has_body || !pending_hold_lost.is_empty()).then_some(frame);
-        main.into_iter().chain(overflow)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -869,25 +815,18 @@ impl Hub {
             ))
         });
         use shellboy_protocol::event_reply::PendingHoldUpdate;
-        #[derive(serde::Serialize)]
-        struct PendingHoldOffer<'a> {
-            thread_id: &'a str,
-            update: &'a PendingHoldUpdate,
-        }
         let holds: Vec<_> = history_changes
             .iter()
             .filter_map(|change| {
                 let update = change.pending_hold.as_ref()?;
                 let body = if matches!(update, PendingHoldUpdate::Complete { .. }) {
-                    serde_json::value::to_raw_value(&PendingHoldOffer {
-                        thread_id: &change.thread_id,
-                        update,
+                    serde_json::to_string(&ServerFrame::PendingHold {
+                        thread_id: change.thread_id.clone(),
+                        update: update.clone(),
                     })
                     .ok()
-                    .map(|json| HistoryBody {
-                        seq: change.seq,
-                        json: Arc::from(json),
-                    })
+                    .filter(|frame| frame.len() <= MAX_SERVER_FRAME_BYTES)
+                    .map(Arc::<str>::from)
                 } else {
                     None
                 };
@@ -1053,6 +992,9 @@ impl Hub {
                     named,
                     reset || owner.is_some() || session.pending.resync,
                 );
+            }
+            if touched {
+                session.pending.admit_history_bodies();
             }
             for id in &changed {
                 if session.watch.contains(id) {
@@ -1297,7 +1239,7 @@ mod tests {
         .unwrap();
         offer("after", "fact", vec![fact.clone()]);
         offer("fact", "quiet", vec![]);
-        let page = hub.take(&tab).0.changed_frames().next().unwrap();
+        let page = hub.take(&tab).0.changed().unwrap();
         let wire = serde_json::to_value(page).unwrap();
         assert_eq!(wire["summaries"]["to"], "quiet");
         assert_eq!(wire["summaries"]["changes"][0]["active"], false);
@@ -1308,7 +1250,7 @@ mod tests {
         }))
         .unwrap();
         offer("committed", "notice", vec![preserving]);
-        let wire = serde_json::to_value(hub.take(&tab).0.changed_frames().next().unwrap()).unwrap();
+        let wire = serde_json::to_value(hub.take(&tab).0.changed().unwrap()).unwrap();
         assert_eq!(wire["summaries"]["from"], "quiet");
         assert_eq!(wire["summaries"]["to"], "notice");
         assert_eq!(wire["summaries"]["coverage_lost"], true);
@@ -1569,10 +1511,10 @@ mod tests {
         hub.watch(&a, vec!["t2".into(), "t3".into()], false, None)
             .unwrap();
         let (pending, _) = hub.take(&a);
-        let frame = serde_json::to_value(pending.changed_frames().next().unwrap()).unwrap();
+        let frame = serde_json::to_value(pending.changed().unwrap()).unwrap();
         assert_eq!(frame["thread_ids"], serde_json::json!(["t2"]));
-        assert_eq!(frame["pending_hold_lost"], serde_json::json!(["t3"]));
-        assert_eq!(frame["pending_hold"]["thread_id"], "t2");
+        assert_eq!(pending.pending_hold_lost, BTreeSet::from(["t3".into()]));
+        assert_eq!(pending.pending_hold.unwrap().0, "t2");
     }
 
     #[test]

@@ -1063,19 +1063,19 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
             ..EventUpdate::default()
         },
     );
-    let frame = next_t(&mut watching, "changed").await;
-    assert_eq!(frame["pending_hold_lost"], json!(["a"]));
-    let surviving = &frame["pending_hold"];
+    let surviving = next(&mut watching).await;
+    assert_eq!(surviving["t"], "pending_hold");
     assert_eq!(surviving["thread_id"], "b");
     let item = &surviving["update"]["items"][0];
     assert_eq!(item["message_id"], "pending");
     assert_eq!(item["held_by"]["execution_id"], "shell");
+    assert_eq!(
+        next(&mut watching).await,
+        json!({"t":"pending_hold_lost","thread_ids":["a"]})
+    );
 
-    // Calibrate from the real History-only frame, then leave zero slack for
-    // even the loss key. Both named outcomes must arrive in this drain.
-    use shellboy_studio::ws_limits::MAX_SERVER_FRAME_BYTES as CEILING;
-    let probe_size = CEILING - 4096;
-    let history = |large: String| {
+    let history = || {
+        let large = "saved";
         json!({"base_revision":4,"revision":5,"total":2,"predecessor_node_id":"input",
         "row":{"node_id":"saved-a","kind":"assistant_response","excerpt":"saved","payload_chars":large.len(),
             "items":[{"kind":"text","item_identity":"answer","text":large,"text_complete":true}],
@@ -1083,7 +1083,16 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
             "context":{"state":"completed"},"selection":{"thread_id":"a","ordinal":1,"current_cwd":"/"},
             "execution_count":0,"executions_truncated":false}})
     };
-    let publish = |change| {
+    for (seq, oversize) in [(3, false), (4, true)] {
+        use shellboy_studio::ws_limits::MAX_SERVER_FRAME_BYTES;
+        let message = if oversize {
+            "x".repeat(MAX_SERVER_FRAME_BYTES)
+        } else {
+            "pending".into()
+        };
+        let change = serde_json::from_value(json!({"thread_id":"a","seq":seq,"history":history(),
+            "pending_hold":{"coverage":"complete","read_sequence":seq,"items":[{"message_id":message}]}
+        })).unwrap();
         state.hub.apply_events(
             None,
             ["a"],
@@ -1093,34 +1102,21 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
                 history_changes: &[change],
                 ..EventUpdate::default()
             },
-        )
-    };
-    publish(
-        serde_json::from_value(
-            json!({"thread_id":"a","seq":3,"history":history("x".repeat(probe_size))}),
-        )
-        .unwrap(),
-    );
-    let probe = next_t(&mut watching, "changed").await;
-    assert_eq!(probe["history"][0]["history"]["row"]["node_id"], "saved-a");
-    let slack = CEILING - serde_json::to_vec(&probe).unwrap().len();
-    publish(
-        serde_json::from_value(json!({"thread_id":"a","seq":4,
-        "history":history("x".repeat(probe_size + slack)),
-        "pending_hold":{"coverage":"complete","read_sequence":4,"items":[]}}))
-        .unwrap(),
-    );
-    let (mut append, mut loss) = (false, false);
-    while !append || !loss {
-        let frame = next_t(&mut watching, "changed").await;
-        assert!(frame.get("pending_hold").is_none());
-        if frame["history"][0]["seq"] == 4 {
-            assert_eq!(frame["history"][0]["history"]["row"]["node_id"], "saved-a");
-            append = true;
-        }
-        if frame["pending_hold_lost"] == json!(["a"]) {
-            assert!(serde_json::to_vec(&frame).unwrap().len() <= CEILING);
-            loss = true;
+        );
+        let changed = next(&mut watching).await;
+        assert_eq!(changed["t"], "changed");
+        assert_eq!(changed["history"][0]["seq"], seq);
+        assert_eq!(
+            changed["history"][0]["history"]["row"]["node_id"],
+            "saved-a"
+        );
+        let hold = next(&mut watching).await;
+        if oversize {
+            assert_eq!(hold, json!({"t":"pending_hold_lost","thread_ids":["a"]}));
+        } else {
+            assert_eq!(hold["t"], "pending_hold");
+            assert_eq!(hold["thread_id"], "a");
+            assert_eq!(hold["update"]["read_sequence"], seq);
         }
     }
 
