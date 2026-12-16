@@ -1,4 +1,3 @@
-import type { ConfigEditor, SettingsTarget } from "./config";
 // First-run connection setup: pick a service, give a key, test, pick a model, save. The steps
 // are the operations of Shellboy #269 (`connection.test`, `credentials.set`, `config.set`), which
 // sit behind the `connection.setup` capability. Nothing here is optimistic, and nothing here
@@ -6,7 +5,7 @@ import type { ConfigEditor, SettingsTarget } from "./config";
 // and the input is cleared the moment it is sent.
 import { batch, computed, signal, type ReadonlySignal, type Signal } from "@preact/signals-core";
 import { Cancel, type Dialect, type OpError, type Operations, type TestFacts, type TestFailureClass } from "../../data/src";
-import { fieldOf, looksLikeCredential, readConfigFacts, type ConfigFacts } from "./config";
+import { fieldOf, looksLikeCredential, readConfigFacts, type ConfigFacts, type ConfigEditor, type SettingsTarget } from "./config";
 import { presetOf, type ServiceId, type ServicePreset } from "./presets";
 
 export const CAPABILITY_CONNECTION_SETUP = "connection.setup";
@@ -123,6 +122,7 @@ export class ConnectionSetup {
   private seq = 0;
   private visit = 0;
 
+  private releaseSettingsAdd?: () => void;
   private settingsAdd: { target: SettingsTarget | null; editor: ConfigEditor } | undefined;
 
   constructor(private readonly ops: Operations) {
@@ -227,12 +227,26 @@ export class ConnectionSetup {
   /** Start a fresh connection: nothing of an earlier save or choice stays. */
   beginAdd(editor?: ConfigEditor): void {
     this.leave();
-    this.settingsAdd = editor ? { editor, target: editor.settingsTarget() ?? null } : undefined;
+    const target = editor?.settingsTarget();
+    this.settingsAdd = editor ? { editor, target: target ?? null } : undefined;
+    this.releaseSettingsAdd = editor?.settingsRevision.subscribe(() => {
+      if (!target || !editor.ownsSettingsTarget(target)) this.expireSettingsAdd();
+    });
     this.entered = false;
     this.enter();
   }
 
+  private expireSettingsAdd() {
+    this.cancel.cancel();
+    batch(() => {
+      this.wipeKey();
+      this.keyDraft.value = "";
+      this.saveState.value = { kind: "expired" };
+    });
+  }
+
   choose(id: ServiceId): void {
+    if (this.saveState.peek().kind === "expired") return;
     const s = presetOf(id);
     this.cancel.cancel();
     this.cancel = new Cancel();
@@ -349,6 +363,7 @@ export class ConnectionSetup {
   }
 
   async runTest(): Promise<void> {
+    if (this.saveState.peek().kind === "expired") return;
     const s = this.service.peek();
     if (!s || !this.canTest.peek()) return;
     const useEnv = this.env.peek().kind === "using";
@@ -391,7 +406,7 @@ export class ConnectionSetup {
     const settings = this.settingsAdd;
     const settingsCurrent = () => !settings || visit === this.visit && !!settings.target && settings.editor.ownsSettingsTarget(settings.target);
     const expire = () => {
-      if (visit === this.visit) { this.wipeKey(); this.saveState.value = { kind: "expired" }; }
+      if (visit === this.visit) this.expireSettingsAdd();
     };
     if (!settingsCurrent()) { expire(); return; }
     // Admitted writes can finish after navigation; only their own visit may publish UI results.
@@ -499,6 +514,8 @@ export class ConnectionSetup {
 
   /** Leaving the screen drops every in-flight read and every held key. */
   leave(): void {
+    this.releaseSettingsAdd?.();
+    this.releaseSettingsAdd = undefined;
     this.settingsAdd = undefined;
     this.visit++;
     this.cancel.cancel();
