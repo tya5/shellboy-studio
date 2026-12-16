@@ -50,3 +50,11 @@
 @media (any-pointer:coarse){
   .message-file-actions .message-file-folder{opacity:1;pointer-events:auto}
 }
+
+/* consecutive image-only lines; fixed-size thumbnails wrap. */
+.message-markdown .message-image-grid{display:flex;flex-wrap:wrap;align-items:start;gap:var(--space-8);margin:var(--space-12) 0}
+.message-markdown .message-image-grid>*{box-sizing:border-box;inline-size:var(--size-image-thumb)}
+.message-markdown .message-image-thumb{display:grid;gap:var(--space-4);padding:var(--space-4);color:var(--fg);text-decoration:none;background:var(--raised);border:1px solid var(--line);border-radius:var(--radius-s);cursor:zoom-in}
+.message-markdown .message-image-thumb:hover{border-color:var(--line-strong)}
+.message-markdown .message-image-thumb img{inline-size:100%;aspect-ratio:16 / 9;object-fit:contain;background:var(--stage);border-radius:var(--radius-s)}
+.message-markdown .message-image-caption{padding-inline:var(--space-4);color:var(--muted);overflow-wrap:anywhere}

@@ -129,6 +129,10 @@ export const ICON_ROLES = [
   "summary.details",
   "tab.close",
   "tab.add",
+  "viewer.previous",
+  "viewer.next",
+  "viewer.zoomIn",
+  "viewer.zoomOut",
  ] as const;
 
 export type IconRole = (typeof ICON_ROLES)[number];
@@ -172,6 +176,7 @@ const glyphs = {
   search: () => <><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></>,
   gear: () => <><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></>,
   plus: () => <><path d="M5 12h14" /><path d="M12 5v14" /></>,
+  minus: () => <path d="M5 12h14" />,
   send: () => <><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /><path d="m21.854 2.147-10.94 10.939" /></>,
   tree: () => <><rect x="16" y="16" width="6" height="6" rx="1" /><rect x="2" y="16" width="6" height="6" rx="1" /><rect x="9" y="2" width="6" height="6" rx="1" /><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" /><path d="M12 12V8" /></>,
   tag: () => <><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></>,
@@ -334,6 +339,10 @@ const iconTheme = {
   "summary.details": "layers",
   "tab.close": "cross",
   "tab.add": "plus",
+  "viewer.previous": "arrow-left",
+  "viewer.next": "arrow",
+  "viewer.zoomIn": "plus",
+  "viewer.zoomOut": "minus",
 } as const satisfies Record<IconRole, GlyphName>;
 
 function glyphForRole(role: IconRole) {

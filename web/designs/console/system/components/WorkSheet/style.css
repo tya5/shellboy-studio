@@ -23,3 +23,6 @@
 .work-sheet-body, .work-sheet [data-picker-layout] > * { padding:calc(var(--focus-stroke) + var(--focus-offset)); }
 
 .work-sheet-confirmation[hidden] { display: none; }
+
+/* Image viewer placement: centered, up to the viewer width. */
+.work-sheet:has(> .work-sheet-body > [data-image-viewer]){box-sizing:border-box;inline-size:min(var(--size-image-viewer),calc(100% - 2 * var(--space-12)));max-inline-size:none;max-block-size:calc(100dvh - 2 * var(--space-12));inset:50% auto auto 50%;margin:0;transform:translate(-50%,-50%)}

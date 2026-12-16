@@ -1,11 +1,11 @@
 import type { ComponentChildren } from "preact";
 
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { composerAction } from "../../../../../ui-core/src";
 import { Icon } from "../Icon";
 import { Button } from "../Button";
 
-export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
+export function Composer(props: { label: string; placeholder: string; feedback?: string; shortcutHint?: string; sendLabel: string; sendBlockReason?: string; emptyReason?: string; busyReason?: string; canSend: boolean; busy: boolean; hasContent?: boolean; draftStatus?: (text: string) => { blocked: boolean; feedback?: string }; draftScope?: string; controlledDraft?: { readonly?: boolean; text: string; read(): string; update(text: string): void }; attachments?: ComponentChildren; onPaste?: (event: ClipboardEvent) => void; onDrop?: (event: DragEvent) => void; onDragOver?: (event: DragEvent) => void; start?: ComponentChildren; context?: ComponentChildren; stop: { label: string; disabledReason: string; run?: () => void }; disabledInput?: boolean; onSend?: (text: string, onReserved?: () => void) => Promise<boolean> }) {
   const [, renderDraft] = useState(0);
   const drafts = useRef(new Map<string | undefined, string>());
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -27,7 +27,7 @@ export function Composer(props: { label: string; placeholder: string; feedback?:
 
   const decideSend = (text: string, draft = props.draftStatus?.(text)) => !props.canSend
     ? { reason: props.sendBlockReason } : props.busy ? { reason: props.busyReason }
-      : draft?.blocked ? { reason: draft.feedback } : !text.trim() ? { reason: props.emptyReason } : undefined;
+      : draft?.blocked ? { reason: draft.feedback } : !text.trim() && !props.hasContent ? { reason: props.emptyReason } : undefined;
   const blocked = decideSend(text, status);
   const submitting = useRef(false);
   const submit = async () => {
@@ -132,6 +132,23 @@ export function DraftFileChip({ name, size, status, remove }: {
   return <div class={remove ? "draft-file-chip draft-file-token" : "draft-file-chip"}>
     <span><bdi>{name}</bdi><span class="caption muted">{size}</span>{status && <span role="status" class="caption">{status}</span>}</span>
     {remove && <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button>}
+  </div>;
+}
+
+/** Pending area notes: one row per note, in note order, above the text field. */
+export function AreaNoteList({ heading, children }: { heading: string; children: ComponentChildren }) {
+  const id = useId();
+  return <section class="area-notes" aria-labelledby={id}><h3 id={id} class="area-notes-heading">{heading}</h3>{children}</section>;
+}
+
+export function AreaNoteRow({ file, name, line, status, remove }: {
+  file?: File; name: string; line: string; status?: string;
+  remove?: { label: string; run: () => void; ref?: import("preact").Ref<HTMLButtonElement> };
+}) {
+  return <div class="area-note-row">
+    <ImageThumbnail file={file} name={name} status={status} />
+    <span class="area-note-line" dir="auto">{line}</span>
+    {remove ? <Button variant="ghost" buttonRef={remove.ref} icon compactIcon label={remove.label} title={remove.label} onClick={remove.run}><Icon role="composer.removeAttachment" size="small" /></Button> : <span />}
   </div>;
 }
 

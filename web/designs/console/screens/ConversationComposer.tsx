@@ -3,10 +3,10 @@ import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { draftControls, isComposerImage } from "../../../ui-core/src/page-drafts";
+import { draftControls, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
-import { Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
+import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
 import { Notice } from "../system/components/Notice";
 import { OwnerDiagnostic } from "./OwnerDiagnostic";
 
@@ -76,6 +76,15 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
     if (pickerBlock) return;
     setSources(method === "pointer" && sources ? undefined : method);
   };
+  const removal = (image: (typeof draft.images)[number], index: number) => controls.editable && removable(image) ? {
+    label: t("composer.images.remove", { name: image.name }), ref: (node: HTMLButtonElement | null) => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
+    run: () => {
+      focusAfterRemoval.current = draft.images.slice(index + 1).find(removable)?.id ?? draft.images.slice(0, index).reverse().find(removable)?.id ?? "picker";
+      removeImage(image.id);
+    },
+  } : undefined;
+  const notes = draft.images.flatMap((image, index) => image.note ? [{ image, index, note: image.note }] : []);
+  const files = draft.images.flatMap((image, index) => image.note ? [] : [{ image, index }]);
   const status = (failure?.state === "unconfirmed" ? failure.reason ? `${t("composer.images.lost")} ${failure.reason}` : t("composer.images.lost") : failure?.reason);
   return <>
       {send.kind === "failed" ? <Notice tone="bad" actions={send.configuration ? configurationRecovery : undefined}><OwnerDiagnostic t={t} {...send.diagnostic} message={t("composer.failed", { message: send.message })} /></Notice> : null}
@@ -86,7 +95,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
       <Composer label={t("composer.label")} placeholder={t("composer.placeholder")} shortcutHint={t("composer.hint")}
         feedback={pending ? t(`composer.pending.${pending.phase}`) : undefined}
         draftStatus={text => {
-          const readiness = admission(text);
+          const readiness = admission(draftMessageText({ text, images: draft.images }));
           return { blocked: readiness !== "ready", feedback: readiness === "slotsfull" ? t("composer.pending.slotsfull") : readiness === "bytesfull" ? t("composer.pending.bytesfull") : undefined };
         }} start={<>{enabled && <ComposerAttachmentPicker label={t("composer.images.attach")} buttonRef={picker} disabled={!!pickerBlock} disabledReason={pickerBlock ? t(pickerBlock) : ""} onPick={pick} source={openDevice => <>
           <Button tooltipSlot icon buttonRef={picker} id={`${menuId}-trigger`} label={t("composer.images.attach")} actionTooltip={t("composer.images.attach")} variant="ghost" aria-haspopup="menu" aria-expanded={!!sources}
@@ -100,15 +109,13 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
         canSend={!sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
         draftScope={scope}
         controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
-        attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <ImageThumbnailStrip>{draft.images.map((image, index) => {
+        hasContent={enabled && hasTarget && notes.length > 0}
+        attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
+          {notes.map(({ image, index, note }) => <AreaNoteRow key={image.id} file={image.file} name={image.name} line={note}
+            status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={removal(image, index)} />)}
+        </AreaNoteList> : null}{files.length || draft.pathAttachment ? <ImageThumbnailStrip>{files.map(({ image, index }) => {
           const status = image.state === "ready" ? undefined : t(`composer.images.${image.state}`);
-          const remove = controls.editable && removable(image) ? {
-            label: t("composer.images.remove", { name: image.name }), ref: (node: HTMLButtonElement | null) => { if (node) removers.current.set(image.id, node); else removers.current.delete(image.id); },
-            run: () => {
-              focusAfterRemoval.current = draft.images.slice(index + 1).find(removable)?.id ?? draft.images.slice(0, index).reverse().find(removable)?.id ?? "picker";
-              removeImage(image.id);
-            },
-          } : undefined;
+          const remove = removal(image, index);
           return image.kind === "image"
             ? <ImageThumbnail key={image.id} file={image.file} name={image.name} status={status} remove={remove} />
             : <DraftFileChip key={image.id} name={image.name} size={formatBytes(image.size)} status={status} remove={remove} />;
@@ -119,7 +126,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
           return item.kind === "image"
             ? <ImageThumbnail name={item.name} status={t("composer.images.unavailable")} remove={remove} />
             : <DraftFileChip name={item.name} size={item.bytes === null ? undefined : formatBytes(item.bytes)} remove={remove} />;
-        })()}</ImageThumbnailStrip> : undefined}
+        })()}</ImageThumbnailStrip> : null}</> : undefined}
         onPaste={enabled && hasTarget ? event => {
           const files = Array.from(event.clipboardData?.files ?? []).filter(isComposerImage);
           if (!files.length) return;

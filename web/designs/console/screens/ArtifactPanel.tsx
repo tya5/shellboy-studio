@@ -17,6 +17,7 @@ import { useSignal } from "@preact/signals";
 import { artifactReadIn, selectedArtifactVersion, transitionArtifactRead, transitionArtifactVersion, type ArtifactRead, type ArtifactVersionState } from "./artifact-panel-state";
 
 import { Markdown } from "../system/components/Message";
+import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
 
 const media = (mime: string | null) => mime?.split(";", 1)[0]?.trim().toLowerCase();
 function artifactIcon(mime: string | null): IconRole {
@@ -219,10 +220,17 @@ function usePreview(files: ArtifactFiles, scope: object, target: ArtifactContent
   return artifactReadIn(state.value, scope)?.result;
 }
 
+/** Outputs image previews open the shared image viewer. */
+function PreviewImage({ src, alt }: { src: string; alt: string }) {
+  const viewer = useContext(ImageViewerHost);
+  return viewer ? <ImageViewerOpener label={alt} fill onOpen={opener => viewer([{ src, alt }], 0, opener)}><img src={src} alt={alt} /></ImageViewerOpener>
+    : <img src={src} alt={alt} />;
+}
+
 function PreviewView({ t, mime, title, content }: { t: AppModel["t"]["value"]; mime: string; title: string; content: PreviewContent | undefined }) {
   return <div class="artifact-preview" aria-label={t("artifact.preview")}>
     {content === undefined ? <p role="status">{t("artifact.loading")}</p> : content === "unavailable" ? <p role="status">{t("artifact.noPreview")}</p>
-      : content.kind === "image" ? <img src={content.value} alt={title} />
+      : content.kind === "image" ? <PreviewImage src={content.value} alt={title} />
       : mime === "text/markdown" ? <Markdown text={content.value} copyLabel={t("code.copy")} copiedLabel={t("code.copied")} copyFailedLabel={t("output.copyFailed")} />
       : <pre>{content.value}</pre>}
   </div>;

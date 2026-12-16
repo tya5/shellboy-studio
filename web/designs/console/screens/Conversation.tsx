@@ -23,6 +23,8 @@ import { renderSpeakerFacts } from "../system/section/speaker";
 import { panelFocusReturn, SidePanelBack, SidePanelBinding } from "./SidePanelBinding";
 import { ImageThumbnail } from "../system/components/Composer";
 import { RetainedImage } from "../system/components/RetainedImage";
+import { ImageViewerHost, ImageViewerOpener } from "../system/components/ImageViewer";
+import { ConversationImageViewer } from "./ConversationImageViewer";
 import { ConversationComposer, UnconfirmedSendNotice } from "./ConversationComposer";
 import { HistoryBodies } from "../../../ui-core/src/history-bodies";
 import { useClockText } from "./clock-display";
@@ -133,20 +135,28 @@ export function AcceptedWindowConversation({ reader, project, renderItem, render
   </section>;
 }
 
-function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string }) {
+function SavedAttachmentImage({ model, snapshot, attachment, siblings = [attachment] }: { model: AppModel; snapshot?: WindowAcceptedSnapshot; attachment: string; siblings?: readonly string[] }) {
   const owner = model.data.owner.value;
   const handle = model.handle.value;
   const reader = model.longReader.value;
   const thread = handle && reader && snapshot && reader.isCurrentThread(handle) && reader.acceptedView.isCurrent(snapshot) ? handle.threadId : undefined;
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
-  const src = model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(attachment)
-    ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(attachment)}` : undefined;
+  const preview = (id: string) => model.data.desktop.value && model.connection.value === "connected" && instance && thread && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)
+    ? `/composer-image-preview/${encodeURIComponent(instance)}/${encodeURIComponent(thread)}/${encodeURIComponent(id)}` : undefined;
+  const src = preview(attachment);
   const scope = model.data.sidebarOwner.value;
   const generation = model.data.connectionGeneration.value;
+  const viewer = useContext(ImageViewerHost);
   const t = model.t.value;
+  const name = t("composer.images.saved");
   return <RetainedImage key={JSON.stringify([scope, handle?.threadId ?? model.selectedId.value, attachment])}
     read={src ? { url: src, generation } : undefined}
-    image={props => <ImageThumbnail {...props} name={t("composer.images.saved")} />}
+    image={props => viewer ? <ImageViewerOpener label={name} onOpen={opener => {
+      // Next and previous move through the images saved with this message.
+      const images = siblings.flatMap(id => { const url = id === attachment ? props.src : preview(id); return url ? [{ id, src: url, alt: name }] : []; });
+      const index = images.findIndex(image => image.id === attachment);
+      if (index >= 0) viewer(images.map(({ src, alt }) => ({ src, alt })), index, opener);
+    }}><ImageThumbnail {...props} name={name} /></ImageViewerOpener> : <ImageThumbnail {...props} name={name} />}
     unavailable={<span class="caption muted">{t("composer.images.unavailable")}</span>} />;
 }
 
@@ -247,7 +257,8 @@ export function SavedConversationItems({ model, displayPlan, trailing, nodes, sn
       return planned?.membership === "empty-saved";
     }} localRegion={localRegion} renderWorkGroup={renderWorkGroup} trailing={trailing}
     renderItem={item => {
-      if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId} />;
+      if (item.source.kind === "attachment") return <SavedAttachmentImage model={model} snapshot={snapshot} attachment={item.source.attachmentId}
+        siblings={savedById.get(item.source.nodeId ?? "")?.items?.flatMap(part => part.kind === "attachment" ? [part.attachment_id] : [])} />;
       const presentation = planByKey.get(item.key);
       const displayEntry = presentation?.entry;
       const displayText = item.source.kind === "text" && "domain" in item.source && item.source.namespace === "handoff" ? item.source.text : displayEntry?.body.kind === "preview" || displayEntry?.body.kind === "typed-canonical" || displayEntry?.body.kind === "typed-partial" ? displayEntry.body.text : undefined;
@@ -1584,7 +1595,7 @@ export function OrderedHistory({ model, handle, win, t, openThreadSettings, reve
 }
 
 export function Conversation(props: Parameters<typeof ConversationContent>[0]) {
-  return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationContent {...props} /></ConversationFileFeedback></ConversationAppLinks>;
+  return <ConversationAppLinks model={props.model}><ConversationFileFeedback model={props.model}><ConversationImageViewer model={props.model}><ConversationContent {...props} /></ConversationImageViewer></ConversationFileFeedback></ConversationAppLinks>;
 }
 
 function ConversationContent({ model, ownerLabel, inspectorLayout = defaultConsoleLayout.rightSidebar, layoutContext, phoneLayout = false, panelCollapsed = false, rightPanelWidth, onPanelWidth, panelView: suppliedPanel, onRenameThread, onExpandDockedPanel }: { ownerLabel?: string; inspectorLayout?: ConsoleLayout["rightSidebar"]; layoutContext?: DesignContext; onExpandDockedPanel?: () => void; model: AppModel; phoneLayout?: boolean; panelCollapsed?: boolean; rightPanelWidth?: number; onPanelWidth?: (width: number) => void; panelView?: ConversationPanel; onRenameThread?: () => void }) {

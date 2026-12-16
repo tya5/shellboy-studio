@@ -76,6 +76,37 @@ export function createRenderer(): (text: string, externalImages?: boolean) => st
       block.children = result;
     }
   });
+  // Consecutive image-only lines become one thumbnail grid; a lone image keeps its inline form.
+  md.core.ruler.push("image_grid", state => {
+    const imageOnly = (inline: Token | undefined) => !!inline?.children?.length
+      && inline.children.some(token => token.type === "image")
+      && inline.children.every(token => token.type === "image" ? hasImageDestination(token)
+        : token.type === "softbreak" || (token.type === "text" && !token.content.trim()));
+    const tokens = state.tokens;
+    const result: Token[] = [];
+    for (let i = 0; i < tokens.length;) {
+      const run: Token[] = [];
+      let j = i;
+      while (tokens[j]?.type === "paragraph_open" && !tokens[j]!.hidden && imageOnly(tokens[j + 1]) && tokens[j + 2]?.type === "paragraph_close"
+        && (!run.length || tokens[j]!.level === tokens[i]!.level)) {
+        run.push(...tokens[j + 1]!.children!.filter(token => token.type === "image"));
+        j += 3;
+      }
+      if (run.length < 2) { result.push(...tokens.slice(i, Math.max(j, i + 1))); i = Math.max(j, i + 1); continue; }
+      const open = new state.Token("image_grid_open", "div", 1);
+      const inline = new state.Token("inline", "", 0);
+      const close = new state.Token("image_grid_close", "div", -1);
+      open.level = close.level = tokens[i]!.level;
+      inline.level = open.level + 1;
+      inline.children = run;
+      for (const image of run) image.meta = { ...image.meta, grid: true };
+      result.push(open, inline, close);
+      i = j;
+    }
+    state.tokens = result;
+  });
+  md.renderer.rules.image_grid_open = () => `<div class="message-image-grid" data-studio-image-grid="">`;
+  md.renderer.rules.image_grid_close = () => `</div>\n`;
   const escape = md.utils.escapeHtml;
   md.renderer.rules.fence = (tokens, i) =>
     `<div class="message-code" data-copy><pre><code>${escape(tokens[i]!.content)}</code></pre></div>`;
@@ -121,13 +152,14 @@ export function createRenderer(): (text: string, externalImages?: boolean) => st
     if (kind === "file") {
       const plain = self.renderInlineAsText(token.children ?? [], options, ALT_ONLY);
       const title = token.attrGet("title");
-      return `<span data-studio-local-image="${escape(src)}" data-alt="${escape(plain)}"${typeof title === "string" ? ` title="${escape(title)}"` : ""}>${alt()}</span>`;
+      return `<span data-studio-local-image="${escape(src)}" data-alt="${escape(plain)}"${token.meta?.grid ? ` data-grid=""` : ""}${typeof title === "string" ? ` title="${escape(title)}"` : ""}>${alt()}</span>`;
     }
-    const wrap = (html: string) => `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${html}</a>`;
+    const caption = () => token.meta?.grid ? `<span class="message-image-caption">${escape(self.renderInlineAsText(token.children ?? [], options, ALT_ONLY))}</span>` : "";
+    const wrap = (html: string, thumb = false) => `<a href="${escape(src)}"${thumb ? ` class="message-image-thumb"` : ""} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${html}${thumb ? caption() : ""}</a>`;
     if (env?.externalImages === false) return wrap(alt() || escape(src));
     token.attrSet("loading", "lazy");
     token.attrSet("referrerpolicy", "no-referrer");
-    return wrap(webImage(tokens, i, options, env, self));
+    return wrap(webImage(tokens, i, options, env, self), !!token.meta?.grid);
   };
   return (text, externalImages = true) => md.render(text, { externalImages });
 }

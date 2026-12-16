@@ -74,6 +74,7 @@
 @import "./components/ThreadDeleteDialog/style.css";
 @import "./components/WorkElementRow/style.css";
 @import "./components/WorkSheet/style.css";
+@import "./components/ImageViewer/style.css";
 @import "./components/useRowMenu/style.css";
 @import "./shared/screen-layout.css";
 
