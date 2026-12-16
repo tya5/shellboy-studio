@@ -13,8 +13,9 @@ allows an uncounted disclosure. Known zero running is distinct from unknown.
 
 The disclosure is a named button with `aria-expanded`, separate from the title
 and menu. Keep the existing tree Left/Right focus and disclosure behavior.
-At coarse pointer width its `size-touch` target extends into the row without
-widening the track. A static summary has no hit area. On the first child-page
+The hit area and its paint stay within the `size-row-action` track at every
+width. Coarse pointers get `size-touch` height, with the same centered glyph
+and chip-height hover fill. A static summary has no hit area. On the first child-page
 read, keep the same button and replace only its glyph with the loading spinner;
 no spinner for pagination or background refresh. Reads, settlements and focus
 handoff otherwise remain the tree owner's responsibility.

@@ -1,3 +1,4 @@
+import { checkChildChipOverlap } from './child-chip-overlap.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -124,6 +125,18 @@ async function capture(dist, side) {
           files.set(key, { file, boxes });
         }
       } finally { await context.close(); }
+    }
+    if (side === 'after') {
+      for (const width of [1280, 390]) for (const coarse of [false, true]) {
+        const context = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: coarse });
+        try {
+          await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+          const page = await context.newPage();
+          await page.goto(`${origin}/iframe.html?id=console-threaditem--expanded&viewMode=story`);
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+          await checkChildChipOverlap(page, coarse);
+        } finally { await context.close(); }
+      }
     }
   } finally { await new Promise(done => server.close(done)); }
   await writeFile(join(out, side, 'geometry.json'), JSON.stringify(Object.fromEntries([...files].map(([id, { boxes }]) => [id, boxes])), null, 2) + '\n');
