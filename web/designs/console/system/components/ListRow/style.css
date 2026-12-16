@@ -103,6 +103,8 @@ div.panel-list-main { cursor:default; }
   .list-row[data-row-family="list"][data-card-row] > .panel-list-main > .panel-list-title:not(.mono){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
   .list-row[data-row-family="list"][data-card-row][data-panel-row-stacked] .panel-list-facts{grid-column:2 / -1;display:grid;grid-template-columns:minmax(0,1fr) max-content;column-gap:var(--space-8);align-items:baseline;min-width:0}
   .panel-list-facts > :is(.panel-list-holder,.panel-list-subtitle:only-child){grid-column:1 / -1}
+  /* Let the timestamp participate in the facts grid even on a navigable row. */
+  .panel-list-facts:has(> .panel-list-secondary-status):has([data-row-timestamp]) > .panel-list-subtitle,
   .panel-list-facts:has(> .panel-list-secondary-status) > .panel-list-subtitle,
   .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-secondary-line{display:contents}
   .panel-list-facts:has(> .panel-list-secondary-status) .panel-list-fact-left{grid-column:1;color:var(--muted);font:var(--type-caption)}
