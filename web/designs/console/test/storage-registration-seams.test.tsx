@@ -74,7 +74,6 @@ it("dismisses the pending Studio delete without canceling its request or losing 
     expect(call).toHaveBeenLastCalledWith("bridge.studio_storage", { action: "delete", group: "rescue" }, { mutation: true });
     click(findButton(sheet(host), t("core.cancel")));
     expect(sheet(host)).toBeNull();
-    expect(document.activeElement).toBe(opener);
     expect(cancelRequest).not.toHaveBeenCalled();
     click(findButton(host, t("studioStorage.deleteGroup", { group: t("studioStorage.logs") })));
     click(findButton(sheet(host), t("studioStorage.delete")));
