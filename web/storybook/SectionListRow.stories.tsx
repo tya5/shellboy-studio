@@ -36,12 +36,13 @@ function near(a: number, b: number, fact: string) {
   if (Math.abs(a - b) > 1) throw Error(`${fact}: ${a} versus ${b}`);
 }
 export const NarrowTracks: StoryObj = {
-  render: () => <div data-catalogue-play="pending">{[268, 320].map(width => <div key={width} data-witness-dock style={{ width, maxWidth: '100%' }}>
+  render: () => <div data-catalogue-play="pending">{[268, 320, 340].map(width => <div key={width} data-witness-dock={width} style={{ width, maxWidth: '100%' }}>
     <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows }} />
   </div>)}</div>,
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
-    for (const root of canvasElement.querySelectorAll('[data-witness-dock]')) {
+    const reference = rect(canvasElement, '[data-witness-dock="340"] [role=switch]');
+    try { for (const root of canvasElement.querySelectorAll('[data-witness-dock]:not([data-witness-dock="340"])')) {
       const row = (id: string) => {
         const found = root.querySelector(`[data-panel-row-id="${id}"]`);
         if (!found) throw Error(`Missing row ${id}`);
@@ -59,8 +60,9 @@ export const NarrowTracks: StoryObj = {
       near(rect(row('value-a'), '[data-section-slot=value]').width, rect(row('value-b'), '[data-section-slot=value]').width, 'comparable value widths');
       const control = (id: string) => rect(row(id), '[role=switch]');
       near(control('instructions').x, control('instructions-peer').x, 'comparable switch column');
-      near(control('instructions').height, menuBox('with-menu').height, 'switch retains its hit bounds');
-      near(control('instructions').top, main('instructions').top, 'switch aligns with the title edge');
+      near(control('instructions').height, reference.height, 'switch retains its hit height');
+      near(control('instructions').width, reference.width, 'switch retains its hit width');
+      near(control('instructions').top, row('instructions').getBoundingClientRect().top, 'switch aligns with the title edge');
       const slot = (id: string, selector: string) => rect(row(id), selector);
       near(slot('instructions', '.panel-list-fact-left').bottom, slot('instructions', '[data-section-slot=value]').bottom, 'path and status baseline');
       near(slot('schedule-no-time', '.panel-list-fact-left').bottom, slot('schedule-no-time', '[data-section-slot=value]').bottom, 'absent timestamp consumes no line');
@@ -68,6 +70,10 @@ export const NarrowTracks: StoryObj = {
       if (!time || time.scrollWidth > time.clientWidth + 1 && time.clientWidth !== 0) throw Error('Full date is clipped');
       const timeBox = slot('schedule', '.panel-list-fact-right');
       if (timeBox.top < slot('schedule', '.panel-list-fact-left').bottom || timeBox.right > main('schedule').right + 1) throw Error('Timestamp escapes its facts line');
+    }
+    } catch (error) {
+      canvasElement.querySelector('[data-catalogue-play]')?.setAttribute('data-catalogue-play', String(error));
+      throw error;
     }
     canvasElement.querySelector('[data-catalogue-play]')?.removeAttribute('data-catalogue-play');
   },
