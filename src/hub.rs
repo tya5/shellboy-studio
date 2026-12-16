@@ -50,6 +50,8 @@ pub struct Pending {
     pub retention_changed: bool,
     pub summaries: Option<SummaryPage>,
     history: BTreeMap<String, HistoryBody>,
+    pending_hold: Option<(String, HistoryBody)>,
+    pending_hold_lost: BTreeSet<String>,
     pub execution_selection: Option<(u64, bool)>,
     pub execution: Option<(u64, Option<shellboy_protocol::event_reply::ThreadExecution>)>,
     /// Keyed adoption shares the terminal bound but does not depend on row coverage.
@@ -71,11 +73,18 @@ impl Pending {
             summaries: self.summaries.clone(),
             history,
             history_ends: self.history_ends.clone(),
+            pending_hold: self
+                .pending_hold
+                .as_ref()
+                .map(|(_, body)| body.json.clone()),
+            pending_hold_lost: self.pending_hold_lost.iter().cloned().collect(),
         }
     }
 
     pub(crate) fn changed(&self) -> Option<ServerFrame> {
-        if self.threads.is_empty()
+        if self.pending_hold.is_none()
+            && self.pending_hold_lost.is_empty()
+            && self.threads.is_empty()
             && self.summaries.is_none()
             && !self.config_changed
             && !self.index_changed
@@ -88,33 +97,50 @@ impl Pending {
         Some(self.changed_frame(rows.into_iter().map(|row| row.json.clone()).collect()))
     }
 
-    fn admit_history_bodies(&mut self) {
-        if self.history.is_empty() {
+    fn admit_changed_bodies(&mut self) {
+        if self.history.is_empty() && self.pending_hold.is_none() {
             return;
         }
-        // Measure mandatory metadata before optional bodies spend any bytes. Body
-        // JSON is encoded once on arrival, shared across tabs, and emitted as-is.
-        let Ok(base) = serde_json::to_vec(&self.changed_frame(Vec::new())) else {
-            self.history.clear();
-            return;
+        let hold = self.pending_hold.take();
+        let metadata_bytes = |pending: &Self| {
+            serde_json::to_vec(&pending.changed_frame(Vec::new()))
+                .map_or(MAX_SERVER_FRAME_BYTES, |base| base.len())
         };
-        let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base.len());
         let mut rows: Vec<_> = self
             .history
             .iter()
             .map(|(id, row)| (row.seq, id.clone(), row.json.get().len()))
             .collect();
         rows.sort_unstable_by_key(|&(seq, _, _)| seq);
-        let mut first = true;
-        for (_, id, size) in rows {
-            let bytes = size + if first { r#","history":[]"#.len() } else { 1 };
-            if bytes <= remaining {
-                remaining -= bytes;
-                first = false;
+        let fit_history = |base_len: usize| {
+            let mut remaining = MAX_SERVER_FRAME_BYTES.saturating_sub(base_len);
+            let mut admitted = BTreeSet::new();
+            for (_, id, size) in &rows {
+                let bytes = size
+                    + if admitted.is_empty() {
+                        r#","history":[]"#.len()
+                    } else {
+                        1
+                    };
+                if bytes <= remaining {
+                    remaining -= bytes;
+                    admitted.insert(id);
+                }
+            }
+            (admitted, remaining)
+        };
+        // History keeps its sequence order and first claim on optional bytes.
+        // If the hold does not fit, its real loss key joins required metadata.
+        let (mut admitted, remaining) = fit_history(metadata_bytes(self));
+        if let Some((id, body)) = hold {
+            if r#","pending_hold":"#.len() + body.json.get().len() <= remaining {
+                self.pending_hold = Some((id, body));
             } else {
-                self.history.remove(&id);
+                self.pending_hold_lost.insert(id);
+                (admitted, _) = fit_history(metadata_bytes(self));
             }
         }
+        self.history.retain(|id, _| admitted.contains(id));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -475,6 +501,18 @@ impl Hub {
             session.list = list;
             let watch = &session.watch;
             session.pending.history.retain(|id, _| watch.contains(id));
+            if session
+                .pending
+                .pending_hold
+                .as_ref()
+                .is_some_and(|(id, _)| !watch.contains(id))
+            {
+                session.pending.pending_hold = None;
+            }
+            session
+                .pending
+                .pending_hold_lost
+                .retain(|id| watch.contains(id));
             session
                 .pending
                 .history_ends
@@ -587,6 +625,8 @@ impl Hub {
         session.pending.output.clear();
         session.pending.summaries = None;
         session.pending.history.clear();
+        session.pending.pending_hold = None;
+        session.pending.pending_hold_lost.clear();
         session.pending.history_ends.clear();
         session.pending.attempt_ends.clear();
         session.pending.shell_placements.clear();
@@ -786,7 +826,7 @@ impl Hub {
                 active_unchanged: false,
                 history_revision: None,
                 history_coverage_lost: false,
-                pending_hold: change.pending_hold.clone(),
+                pending_hold: None,
                 thread_facts_seq: change.thread_facts_seq,
                 history: Some(body.clone()),
             })
@@ -799,6 +839,32 @@ impl Hub {
                 },
             ))
         });
+        use shellboy_protocol::event_reply::PendingHoldUpdate;
+        #[derive(serde::Serialize)]
+        struct PendingHoldOffer<'a> {
+            thread_id: &'a str,
+            update: &'a PendingHoldUpdate,
+        }
+        let holds: Vec<_> = history_changes
+            .iter()
+            .filter_map(|change| {
+                let update = change.pending_hold.as_ref()?;
+                let body = if matches!(update, PendingHoldUpdate::Complete { .. }) {
+                    serde_json::value::to_raw_value(&PendingHoldOffer {
+                        thread_id: &change.thread_id,
+                        update,
+                    })
+                    .ok()
+                    .map(|json| HistoryBody {
+                        seq: change.seq,
+                        json: Arc::from(json),
+                    })
+                } else {
+                    None
+                };
+                Some((&change.thread_id, body))
+            })
+            .collect();
         let mut inner = self.lock();
         let changed = if reset || text.is_some() {
             inner.live.apply(text.unwrap_or_default(), reset)
@@ -834,6 +900,28 @@ impl Hub {
                 touched = true;
             }
             if !resync && !session.pending.resync {
+                for (id, body) in &holds {
+                    if !session.watch.contains(*id) {
+                        continue;
+                    }
+                    if (body.is_some()
+                        || session
+                            .pending
+                            .pending_hold
+                            .as_ref()
+                            .is_some_and(|(key, _)| key == *id))
+                        && let Some((key, _)) = session.pending.pending_hold.take()
+                    {
+                        session.pending.pending_hold_lost.insert(key);
+                    }
+                    if let Some(body) = body {
+                        session.pending.pending_hold_lost.remove(*id);
+                        session.pending.pending_hold = Some(((*id).clone(), body.clone()));
+                    } else {
+                        session.pending.pending_hold_lost.insert((*id).clone());
+                    }
+                    touched = true;
+                }
                 if session.list
                     && (summaries.is_some() || thread_ids.clone().into_iter().next().is_some())
                 {
@@ -938,7 +1026,7 @@ impl Hub {
                 );
             }
             if touched {
-                session.pending.admit_history_bodies();
+                session.pending.admit_changed_bodies();
             }
             for id in &changed {
                 if session.watch.contains(id) {
@@ -972,6 +1060,8 @@ impl Hub {
         for session in inner.sessions.values_mut() {
             session.pending.attempt_ends.clear();
             session.pending.history.clear();
+            session.pending.pending_hold = None;
+            session.pending.pending_hold_lost.clear();
             session.pending.history_ends.clear();
             session.pending.shell_placements.clear();
             session.pending.output.clear();
@@ -1425,12 +1515,40 @@ mod tests {
     fn narrowing_the_watch_drops_stale_dirty_marks() {
         let hub = Hub::new();
         let (a, _) = hub.register().unwrap();
-        hub.watch(&a, vec!["t1".into(), "t2".into()], true, None)
+        hub.watch(&a, vec!["t1".into(), "t2".into(), "t3".into()], true, None)
             .unwrap();
         hub.hint(["t1", "t2"]);
-        hub.watch(&a, vec!["t2".into()], false, None).unwrap();
+        let loss = |thread_id: &str| {
+            serde_json::from_value(serde_json::json!({
+                "thread_id": thread_id, "seq": 1,
+                "pending_hold": {"coverage":"lost", "coalesced":true}
+            }))
+            .unwrap()
+        };
+        let offer = serde_json::from_value(serde_json::json!({
+            "thread_id":"t2", "seq":2,
+            "pending_hold":{"coverage":"complete", "read_sequence":2, "items":[]}
+        }))
+        .unwrap();
+        hub.apply_events(
+            None,
+            [],
+            None,
+            vec![],
+            EventUpdate {
+                history_changes: &[loss("t1"), loss("t3"), offer],
+                ..EventUpdate::default()
+            },
+        );
+        hub.watch(&a, vec!["t2".into(), "t3".into()], false, None)
+            .unwrap();
         let (p, _) = hub.take(&a);
         assert_eq!(p.threads, BTreeSet::from(["t2".to_owned()]));
+        assert_eq!(p.pending_hold_lost, BTreeSet::from(["t3".to_owned()]));
+        assert_eq!(
+            p.pending_hold.as_ref().map(|(id, _)| id.as_str()),
+            Some("t2")
+        );
     }
 
     #[test]

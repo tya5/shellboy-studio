@@ -2,6 +2,7 @@
 // Studio #167 (Core #437): running shells in Activity say Foreground or Background from the typed
 // owner foreground fact, and the row menu acts on the exact shell execution.
 import "@preact/signals";
+import { domPublication } from "../../../test-support/dom-publication";
 import { useState } from "preact/hooks";
 import { type ComponentChildren } from "preact";
 import { render as drawFixture } from "../../../test/mounted-render";
@@ -10,7 +11,7 @@ const render = (node: ComponentChildren, host: HTMLElement) => drawFixture(node 
 import { act } from "preact/test-utils";
 import { afterEach, expect, it } from "vitest";
 import { fixtureModel } from "../../../ui-core/test/fixture";
-import { details, flush, settle } from "../../../data/test/harness";
+import { details, flush, respondAsOwner, settle } from "../../../data/test/harness";
 import type { Lang } from "../../../ui-core/src/i18n";
 import { useConversationPanel } from "../screens/ConversationSurfaceView";
 import { Conversation } from "../screens/Conversation";
@@ -22,16 +23,17 @@ afterEach(() => {
   host = undefined;
 });
 
+const foregroundCommand = "cargo build";
 const started = "2026-11-07T10:20:00Z";
 const work = (id: string) => ({ kind: "shell", id: `work-${id}`, thread_id: "lead", run_id: "run-1", execution_id: id, state: "running", turn_id: "turn-1", started_at: started });
 
 async function open(lang: Lang = "en", phone = false) {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", capabilities: ["history.window"], lang, configure(db) {
     db.details.lead = details("lead", { run_id: "run-1", turn_id: "turn-1" });
-    db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, work("exec-fg"), work("exec-bg"), work("exec-unknown")];
+    db.work.lead = [{kind:"turn",id:"turn-1",thread_id:"lead",run_id:"run-1",state:"running"}, { ...work("exec-fg"), command_excerpt: foregroundCommand }, work("exec-bg"), work("exec-unknown")];
     db.history.lead = [{ node_id: "shell-node", kind: "assistant_response", items: [{ kind: "tool_call", item_identity: "shell-call", execution_ids: ["exec-fg"] }], executions: [{ execution_id: "exec-fg", kind: "shell", state: "running" }] }];
     db.shells.lead = [
-      { execution_id: "exec-fg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "cargo build", foreground: true },
+      { execution_id: "exec-fg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: foregroundCommand, foreground: true },
       { execution_id: "exec-bg", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "python -m http.server", foreground: false },
       { execution_id: "exec-unknown", thread_id: "lead", run_id: "run-1", turn_id: "turn-1", state: "running", started_at: started, command_excerpt: "sleep 30" },
     ];
@@ -143,7 +145,7 @@ it("coalesces placement hints and keeps accepted exact facts when an older list 
     await act(async () => { stop.click(); await flush(); });
     const confirmation = document.body.querySelector('[role="alertdialog"]');
     expect(confirmation?.textContent).toContain("cargo check --locked");
-    expect(confirmation?.textContent).not.toContain("cargo build");
+    expect(confirmation?.textContent).not.toContain(foregroundCommand);
     expect(f.t.calls("shell.stop")).toHaveLength(0);
   } finally { f.model.dispose(); f.data.stop(); }
 });
@@ -242,135 +244,100 @@ it("uses the Japanese words 前面 and 裏", async () => {
   } finally { f.model.dispose(); f.data.stop(); }
 });
 
-it("shows only the pending shell-wait caption from exact message.get held_by", async () => {
-  const f = await open("en", true);
+it("coalesces hold demand and preserves uncovered holders until a newer complete offer", async () => {
+  const f = await open();
   try {
-    let held = false;
-    const base = f.db.answer.bind(f.db);
-    f.db.answer = call => call.command === "message.get"
-      ? { ok: true, result: { message_id: "own-held", thread_id: "lead", delivery_status: "pending", ...(held ? { held_by: { kind: "foreground_shell", execution_id: "exec-fg" } } : {}) } }
-      : base(call);
-    await act(async () => {
-      void f.model.send("A queued update");
-      await flush(8);
-      const call = f.t.calls("message.send").at(-1)!;
-      f.db.answered.add(call.id);
-      f.t.ok(call.id, { message_id: "own-held", thread_id: "lead", delivery_status: "accepted" });
-      await flush(8);
-    });
-    const pending = () => host!.querySelector('[data-pending-own-message]')!;
-    expect(f.t.calls("message.get").map(call => call.args)).toContainEqual({ message_id: "own-held", source_thread_id: "lead" });
-    expect(pending().textContent).not.toContain("Waiting for the shell to finish");
-    held = true;
-    await act(async () => { f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }); await settle(f.t, f.db); });
-    expect(pending().textContent).toContain("Waiting for the shell to finish");
-    expect([...pending().querySelectorAll("button")].some(button => button.textContent === "Open shell in Activity")).toBe(false);
-  } finally { f.model.dispose(); f.data.stop(); }
-});
-
-it("keeps both held messages in place across unrelated History and re-reads only the invalidated hold", async () => {
-  const f = await open("en", true);
-  try {
-    const heldIds = new Set(["own-held-1", "own-held-2"]);
-    const base = f.db.answer.bind(f.db);
-    const holder = new Map([["own-held-1", "exec-fg"], ["own-held-2", "exec-unknown"]]);
-    f.db.answer = call => {
-      if (call.command !== "message.get") return base(call);
-      const { message_id } = call.args as { message_id: string };
-      return { ok: true, result: { message_id, thread_id: "lead", delivery_status: "pending",
-        ...(heldIds.has(message_id) ? { held_by: { kind: "foreground_shell", execution_id: holder.get(message_id) } } : {}) } };
+    respondAsOwner(f.t, f.db, call => !["message.send", "history.pending_cohort"].includes(call.command));
+    const holderMatches = (id: string, held: boolean) => {
+      const pending = row(id);
+      if (!pending) return false;
+      const named = pending.querySelector('[data-section-slot="line2"]')?.textContent?.includes(foregroundCommand) ?? false;
+      const actionLabel = f.model.t.value("panel.openExecution");
+      const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === actionLabel);
+      return named === held && hasAction === held;
     };
-    for (const [text, messageId] of [["First queued update", "own-held-1"], ["Second queued update", "own-held-2"]] as const) {
+    const expectHolders = (expected: Record<string, boolean>) => {
+      for (const [id, held] of Object.entries(expected)) expect(holderMatches(id, held), id).toBe(true);
+    };
+    const publish = async (expected: Record<string, boolean>, trigger: () => void) => {
+      const published = domPublication(host!, () => Object.entries(expected).every(([id, held]) => holderMatches(id, held)));
+      try { await act(trigger); await published.promise; } finally { published.dispose(); }
+    };
+    const held = (message_id: string) => ({ message_id, held_by: { kind: "foreground_shell", execution_id: "exec-fg" } });
+    const read = () => f.t.request("history.pending_cohort", call => (call.args as { thread_id: string }).thread_id === "lead");
+    const send = async (text: string, messageId: string) => {
+      const dispatch = f.t.request("message.send", call => (call.args as { text: string }).text === text);
       let sending!: Promise<boolean>;
-      await act(async () => { sending = f.model.send(text); await flush(8); });
-      const call = f.t.calls("message.send").at(-1)!;
+      await act(() => { sending = f.model.send(text); });
+      const call = await dispatch;
       f.db.answered.add(call.id);
-      await act(async () => { f.t.ok(call.id, { message_id: messageId, thread_id: "lead", delivery_status: "accepted" }); await sending; await flush(8); });
-    }
-    await act(async () => { await settle(f.t, f.db); });
-    const rows = () => [...host!.querySelectorAll<HTMLElement>("[data-pending-own-message]")];
-    const caption = "Waiting for the shell to finish";
-    expect(rows().map(row => row.textContent)).toEqual([
-      expect.stringContaining("First queued update"), expect.stringContaining("Second queued update"),
-    ]);
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-    const readsBefore = f.t.calls("message.get").length;
-    await act(async () => {
-      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-      await flush(); // Leave the ordinary History and shell reads unanswered for this assertion.
-    });
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-    expect(f.t.calls("message.get").slice(readsBefore)).toEqual([]);
-    await act(async () => { await settle(f.t, f.db); });
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-    expect(f.t.calls("message.get").slice(readsBefore)).toEqual([]);
-
-    const args = { message_id: "own-held-1", source_thread_id: "lead" };
-    const rechecks = () => f.t.calls("message.get").slice(readsBefore);
-    holder.set("own-held-1", "exec-bg"); // B is already known to be in the background.
-    // Deliver A's recheck response, but leave the recheck for B unanswered.
-    const ok = f.t.ok.bind(f.t);
-    let heldRead: number | undefined;
-    f.t.ok = (id, result) => {
-      if (rechecks()[1]?.id === id) heldRead = id;
-      else ok(id, result);
-    };
-    try {
       await act(async () => {
-        f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-fg" ? { ...shell, foreground: false } : shell);
-        const source = f.db.answer.bind(f.db);
-        f.db.answer = call => call.command === "shell.get"
-          ? { ok: true, result: f.db.shells.lead!.find(shell => shell.execution_id === (call.args as { execution_id: string }).execution_id)! }
-          : source(call);
-        placement(f);
-        await settle(f.t, f.db);
+        f.t.ok(call.id, { message_id: messageId, thread_id: "lead", delivery_status: "accepted" });
+        expect(await sending).toBe(true);
       });
-    } finally { f.t.ok = ok; }
-    expect(rechecks().map(call => call.args)).toEqual([args, args]);
-    expect(heldRead).toBeDefined();
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-    await act(async () => {
-      ok(heldRead!, { message_id: "own-held-1", thread_id: "lead", delivery_status: "pending",
-        held_by: { kind: "foreground_shell", execution_id: "exec-bg" } });
-      await flush();
-    });
-    await act(async () => {
-      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-      await settle(f.t, f.db);
-    });
-    expect(rechecks().map(call => call.args)).toEqual([args, args]);
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-
-    // Terminal evidence starts a read. Neither a refusal nor a reply for a
-    // different Thread can replace the last qualified hold or settle that evidence.
-    const answer = f.db.answer;
-    f.db.answer = call => call.command === "message.get" ? { ok: false, code: "unavailable" } : answer(call);
-    await act(async () => {
-      f.db.shells.lead = f.db.shells.lead!.map(shell => shell.execution_id === "exec-bg" ? { ...shell, state: "exited", exit_code: 0 } : shell);
-      f.db.work.lead = f.db.work.lead!.filter(item => item.execution_id !== "exec-bg");
-      f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-      await settle(f.t, f.db);
-    });
-    expect(rechecks().map(call => call.args)).toEqual([args, args, args]);
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
-
-    const ownerHint = async () => {
-      await act(async () => {
-        f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false });
-        await settle(f.t, f.db);
-      });
+      f.db.work.lead!.push({ kind: "message", id: messageId, message_id: messageId, thread_id: "lead", state: "accepted", excerpt: text });
+      const pendingRow = (): HTMLElement | null => row(messageId);
+      const published = domPublication(host!, () => Boolean(pendingRow()));
+      const showAll = () => host!.querySelector<HTMLButtonElement>('#panel-page-work button[data-section-slot="show-all"]');
+      try {
+        await act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: ["lead"], list: false }));
+        if (!pendingRow()) {
+          const navigation = domPublication(host!, () => Boolean(pendingRow() || showAll()));
+          try { await navigation.promise; } finally { navigation.dispose(); }
+          const disclosure = !pendingRow() && showAll();
+          if (disclosure) await act(() => disclosure.click());
+        }
+        await published.promise;
+      } finally { published.dispose(); }
+      expect(pendingRow()?.textContent).toContain(text);
     };
-    f.db.answer = call => call.command === "message.get"
-      ? { ok: true, result: { message_id: "own-held-1", thread_id: "other", delivery_status: "pending" } }
-      : answer(call);
-    await ownerHint();
-    expect(rechecks().map(call => call.args)).toEqual([args, args, args, args]);
-    expect(rows().every(row => row.textContent?.includes(caption))).toBe(true);
+    const first = read();
+    await send("First queued update", "own-1");
+    const initial = await first;
+    await publish({ "own-1": true }, () => f.t.ok(initial.id, { read_sequence: 1, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
+    expectHolders({ "own-1": true });
+    await act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
+      pending_hold: { thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), held("own-2")] } } }));
+    await send("Second queued update", "own-2");
+    expectHolders({ "own-1": true, "own-2": true });
 
-    f.db.answer = answer;
-    heldIds.delete("own-held-1");
-    await ownerHint();
-    expect(rechecks().map(call => call.args)).toEqual([args, args, args, args, args]);
-    expect(rows().map(row => row.textContent?.includes(caption))).toEqual([false, true]);
+    const reconcile = async (sequence: number, total: number, expected: Record<string, boolean>) => {
+      const dispatched = read();
+      await act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, pending_hold_lost: ["lead"] }));
+      const call = await dispatched;
+      await publish(expected, () => f.t.ok(call.id, { read_sequence: sequence, pending: { items: [{ message_id: "own-2" }], total, total_exact: true } }));
+    };
+    await reconcile(3, 2, { "own-1": true, "own-2": false });
+    expectHolders({ "own-1": true, "own-2": false });
+    const started = read();
+    const lose = () => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, pending_hold_lost: ["lead"] });
+    await act(lose);
+    const pending = await started;
+    await send("Third queued update", "own-3");
+    await act(lose);
+    expectHolders({ "own-1": true, "own-2": false, "own-3": false });
+    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(pending.id);
+    expect(f.t.sent).not.toContainEqual({ t: "cancel", id: pending.id });
+
+    await publish({ "own-1": false, "own-2": false, "own-3": true }, () => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
+      pending_hold: { thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } } }));
+    await act(() => f.t.ok(pending.id, { read_sequence: 4, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
+    expectHolders({ "own-1": false, "own-2": false, "own-3": true });
+    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(pending.id);
+
+    const partialRead = read();
+    await act(lose);
+    const partial = await partialRead;
+    await send("Fourth queued update", "own-4");
+    await send("Fifth queued update", "own-5");
+    const residual = read();
+    await publish({ "own-1": false, "own-2": false, "own-3": true, "own-4": true, "own-5": false }, () => f.t.ok(partial.id, {
+      read_sequence: 6, pending: { items: [held("own-4")], total: 3, total_exact: true },
+    }));
+    const followUp = await residual;
+    await publish({ "own-1": false, "own-2": false, "own-3": true, "own-4": true, "own-5": true }, () => f.t.ok(followUp.id, {
+      read_sequence: 7, pending: { items: [held("own-3"), held("own-4"), held("own-5")], total: 3, total_exact: true },
+    }));
+    expect(f.t.calls("history.pending_cohort").at(-1)?.id).toBe(followUp.id);
   } finally { f.model.dispose(); f.data.stop(); }
 });

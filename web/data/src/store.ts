@@ -1,4 +1,5 @@
 import type { NamedWatch } from "./named-request-cut";
+import { pendingHoldEnvelope, type PendingHoldCut } from "./pending-hold";
 import { activePosition, applyActivePage, type ActivePage } from "./active-cut";
 import { decodeHistoryEnds, decodeHistoryOffers, HISTORY_IMAGE_CAPABILITY, type HistoryOffer } from "./history-image";
 import { summaryImages, SUMMARY_IMAGE_CAPABILITY, type SummaryEnvelope } from "./summary-image";
@@ -693,6 +694,14 @@ export class ShellboyData {
     };
   }
 
+  private pendingHoldObserver?: { threadId: string; publish: (cut: PendingHoldCut | undefined) => void };
+
+  observePendingHold(threadId: string, publish: (cut: PendingHoldCut | undefined) => void): () => void {
+    const observer = { threadId, publish };
+    this.pendingHoldObserver = observer;
+    return () => { if (this.pendingHoldObserver === observer) this.pendingHoldObserver = undefined; };
+  }
+
   private readonly enrolledQuestionHints = new Set<() => void>();
 
   watchEnrolledQuestions(notify: () => void): Handle {
@@ -1220,6 +1229,12 @@ export class ShellboyData {
         const historyCapable = this.capabilities.peek().includes(HISTORY_IMAGE_CAPABILITY);
         const historyEnds = historyCapable ? decodeHistoryEnds(f.history_ends, f.thread_ids) : undefined;
         const history = historyEnds && decodeHistoryOffers(f.history, f.thread_ids, historyEnds);
+        const observer = this.pendingHoldObserver;
+        if (observer) {
+          const hold = pendingHoldEnvelope(f.pending_hold, observer.threadId);
+          if (hold) observer.publish(hold.cut);
+          else if (Array.isArray(f.pending_hold_lost) && f.pending_hold_lost.includes(observer.threadId)) observer.publish(undefined);
+        }
         const imageOffered = f.summaries !== undefined;
         const owner = this.session.peek().owner;
         const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
@@ -1406,6 +1421,7 @@ export class ShellboyData {
       if (advancesLiveEpoch(reason)) entry.live.advanceEpoch();
       entry.live.discard(reason);
     }
+    if (reason === "resync") this.pendingHoldObserver?.publish(undefined);
   }
 
   private markSessionStale(): void {

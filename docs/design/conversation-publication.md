@@ -244,3 +244,21 @@ v0.11.1 behavior. Read-only owner verification belongs to the separately
 authorized lane and is not performed by this source/synthetic unit.
 
 Notification rendering keeps factual kind/time context and never infers body text; routine copy decisions remain delegated and hidden diagnostics are separate.
+
+### Committed pending-input holds (#466)
+
+The existing Host `events.wait` requests scoped offers for watched Threads.
+The Host forwards a complete pending-hold offer only to tabs watching that
+Thread, separately from ordinary History and Thread facts. A tab has room for
+one undelivered offer body within the existing frame ceiling; if an offer is
+lost or its body is dropped, the Host sends a keyed loss instead.
+
+The Conversation uses the owner's committed hold decision by message ID for
+the existing pending-input holder label. It adds no Conversation caption and does not infer a hold
+from shell placement, or request `message.get` to qualify one. The screen reads
+one pending-only baseline on entry and re-reads only the
+pending cohort (`history.pending_cohort`) for an uncovered accepted send or
+a lost offer. The selected Conversation
+cancels that read when its scope closes and will not let an earlier read
+sequence replace a newer offer. The read and offer keep Core's 128-row bound;
+ordinary History and Work observation are unchanged.

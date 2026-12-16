@@ -1,3 +1,4 @@
+import type { PendingHoldCut } from "../../data/src/pending-hold";
 import { HISTORY_IMAGE_CAPABILITY } from "../../data/src/history-image";
 import type { EnrolledAnswers } from "../../data/src/enrolled-answers";
 import { OWN_SEND_CAPACITY } from "../../data/src/protocol";
@@ -50,7 +51,7 @@ import { ConnectionSetup } from "./setup";
 import { type PendingAdapter } from "./pending";
 import { HumanInbox } from "../../data/src";
 import { formatRoute, type Route, type ViewName } from "./route";
-import { isThreadRecovery, statusOfShell } from "./status"
+import { isThreadRecovery } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
 
@@ -330,17 +331,11 @@ export class AppModel {
   private readonly appRequests: AppRequests;
   readonly appRequestState: AppRequests["view"];
 
-  private readonly ownHoldFacts = signal<ReadonlyMap<string, { threadId: string; executionId?: string }>>(new Map());
-  // The screen calls this only for local rows that the accepted History plan has not replaced.
-  ownMessageWaitsForShell(row: PendingOwnMessage): boolean {
-    const fact = row.phase === "accepted" && row.messageId ? this.ownHoldFacts.value.get(row.messageId) : undefined;
-    return fact?.threadId === row.threadId && fact.executionId !== undefined;
-  }
+  private readonly ownHoldProjection = signal<{ context: ThreadContext; facts: ReadonlyMap<string, string | null> } | undefined>(undefined);
   panelMessageHolder(context: ThreadContext, messageId: string): string | undefined {
-    const handle = this.handle.value;
-    if (!handle || handle.context.owner !== context.owner || handle.threadId !== context.threadId) return undefined;
-    const fact = this.ownHoldFacts.value.get(messageId);
-    return fact && fact.threadId === context.threadId ? fact.executionId : undefined;
+    const projection = this.ownHoldProjection.value;
+    return projection?.context.owner === context.owner && projection?.context.threadId === context.threadId
+      ? projection.facts.get(messageId) ?? undefined : undefined;
   }
   private readonly nowMs: () => number;
   private readonly onNavigate: ((hash: string) => void) | undefined;
@@ -423,7 +418,12 @@ export class AppModel {
     this.enrolledAnswers = options.enrolledAnswers;
     this.shellActivity = new ShellActivity({ data: this.data, handle: this.handle, route: this.route,
       connection: () => this.connection, accepted: () => this.longReader.value?.acceptedView.current.rows ?? [],
-      running: () => this.work.value.running, holds: () => this.ownHoldFacts.value, threadCancel: () => this.threadReads });
+      running: () => this.work.value.running, holds: () => {
+        const projection = this.ownHoldProjection.value;
+        const handle = this.handle.value;
+        return projection && handle && projection.context.owner === handle.context.owner && projection.context.threadId === handle.threadId
+          ? projection.facts.values() : [];
+      }, threadCancel: () => this.threadReads });
     this.retainedBodies = new RetainedBodies(this.data.retainedBudget);
     this.disposers.push(() => { this.retainedBodies.clear(); this.shellActivity.clearOutputs(); });
     let bodyOwner: string | undefined;
@@ -828,96 +828,75 @@ export class AppModel {
   }
 
   private observeOwnHolds(): void {
-    let scope: { handle: ThreadHandle; epoch: number; ownerId: string | null } | undefined;
-    type ShellEvidence = "background" | "terminal";
-    type HoldRead = {
-      last?: { kind: "qualified" | "unresolved"; tick: number };
-      consumed: Map<string, ShellEvidence>;
-      pending?: Cancel;
-    };
-    const reads = new Map<string, HoldRead>();
-    const completed = signal(0);
-    const clear = () => {
-      for (const read of reads.values()) read.pending?.cancel();
-      reads.clear();
-    };
+    const selected = computed(() => this.route.value.view === "conversation" ? this.handle.value : undefined);
     this.disposers.push(effect(() => {
-      const handle = this.handle.value;
-      const epoch = handle?.liveEpochSignal.value;
-      const tick = handle?.historyTick.value;
+      const handle = selected.value;
       const owner = this.data.owner.value;
       const connected = owner.state === "connected" && this.data.connection.value === "open";
-      const ownerId = owner.state === "connected" ? owner.info.instance_id : scope?.ownerId ?? null;
-      const pending = this.pendingOwnMessage.value;
-      const accepted = this.acceptedOwnMessages.value;
-      const shells = this.shellActivity.placementCut.value;
-      let facts = this.ownHoldFacts.value;
-      completed.value;
-      if (scope?.handle !== handle || scope?.epoch !== epoch || scope?.ownerId !== ownerId) {
-        clear();
-        scope = handle && epoch !== undefined ? { handle, epoch, ownerId } : undefined;
-        if (facts.size) this.ownHoldFacts.value = facts = new Map();
-      }
-      const ids = new Set([...accepted, ...(pending ? [pending] : [])].flatMap(row =>
-        row.phase === "accepted" && row.threadId === handle?.threadId && row.messageId ? [row.messageId] : []));
-      for (const [id, read] of reads) {
-        if (!ids.has(id)) {
-          read.pending?.cancel();
-          reads.delete(id);
-        } else if (!connected && read.pending) {
-          read.pending.cancel();
-          read.pending = undefined;
+      if (!handle || !connected) return;
+      let sequence = -1;
+      let acceptedIds = new Set<string>();
+      let latestIds: ReadonlySet<string> = new Set();
+      let request: Cancel | undefined;
+      let needsBaseline = true;
+      const uncoveredSends = new Set<string>();
+      const adopt = (cut: PendingHoldCut) => {
+        if (cut.sequence <= sequence) return false;
+        sequence = cut.sequence;
+        // Preserve previously proved facts for displayed pending rows outside a partial prefix.
+        const relevant = new Set([...acceptedIds, ...this.work.peek().pending.map(row => row.id)]);
+        const previous = this.ownHoldProjection.peek()?.facts;
+        const facts = new Map(cut.complete || !previous ? [] : [...previous].filter(([id]) => relevant.has(id)));
+        latestIds = new Set(cut.items.keys());
+        for (const [id, held] of cut.items) {
+          facts.set(id, held?.kind === "foreground_shell" ? held.execution_id : null);
+          uncoveredSends.delete(id);
         }
-      }
-      if ([...facts.keys()].some(id => !ids.has(id))) {
-        this.ownHoldFacts.value = facts = new Map([...facts].filter(([id]) => ids.has(id)));
-      }
-      if (!handle || tick === undefined || !connected || [...reads.values()].some(read => read.pending)) return;
-      for (const id of ids) {
-        const read: HoldRead = reads.get(id) ?? { consumed: new Map() };
-        const fact = facts.get(id);
-        const executionId = fact?.executionId;
-        if (shells) {
-          // Keep consumed evidence bounded by the accepted shell page and the current holder.
-          for (const consumedId of read.consumed.keys()) {
-            if (consumedId !== executionId && !shells.has(consumedId)) read.consumed.delete(consumedId);
-          }
-        }
-        const shell = executionId ? shells?.get(executionId) : undefined;
-        const status = statusOfShell(shell?.state, shell?.exit_code);
-        const evidence = status !== undefined && status !== "running" ? "terminal"
-          : shell?.foreground === false ? "background" : undefined;
-        if (read.last?.kind === "unresolved" || !fact) {
-          if (read.last?.tick === tick) continue;
-        } else if (!executionId || !evidence || read.consumed.get(executionId) === evidence) continue;
-        const cancel = new Cancel();
-        read.pending = cancel;
-        reads.set(id, read);
-        void this.ops.messageGet(id, handle.context, { cancel }).then(out => {
-          if (cancel.cancelled || reads.get(id)?.pending !== cancel) return;
-          read.pending = undefined;
-          batch(() => {
-            if (out.ok) {
-              read.last = { kind: "qualified", tick };
-              if (executionId && evidence) read.consumed.set(executionId, evidence);
-              const message = out.value;
-              const next = new Map(this.ownHoldFacts.peek());
-              if (message.delivery_status !== "pending") next.set(id, { threadId: handle.threadId });
-              else if (message.held_by?.kind === "foreground_shell") {
-                next.set(id, { threadId: handle.threadId, executionId: message.held_by.execution_id });
-              } else next.delete(id);
-              this.ownHoldFacts.value = next;
-            } else {
-              // Keep the accepted caption and wait for a new owner event after this failure.
-              read.last = { kind: "unresolved", tick: handle.historyTick.peek() };
-            }
-            completed.value = completed.peek() + 1;
-          });
+        this.ownHoldProjection.value = { context: handle.context, facts };
+        return true;
+      };
+      const reconcile = () => {
+        if (request || (!needsBaseline && !uncoveredSends.size)) return;
+        // Consume this read's demand once. A later loss needs another qualified cut,
+        // and a later send is covered only if the running read proves its exact ID.
+        needsBaseline = false;
+        uncoveredSends.clear();
+        const cancel = request = new Cancel();
+        void this.ops.pendingHoldCut(handle.context, cancel).then(result => {
+          if (cancel.cancelled || request !== cancel) return;
+          request = undefined;
+          if (result.ok) adopt(result.value);
+          reconcile();
         });
-        // One hold read at a time; unanswered observations must not crowd out sends.
-        break;
-      }
-    }), clear);
+      };
+      const unregister = this.data.observePendingHold(handle.threadId, cut => {
+        if (cut) {
+          if (adopt(cut) && cut.complete) needsBaseline = false;
+        } else {
+          needsBaseline = true;
+          reconcile();
+        }
+      });
+      const stop = effect(() => {
+        const nextIds = new Set(this.acceptedOwnMessages.value.flatMap(row =>
+          row.threadId === handle.threadId && row.messageId ? [row.messageId] : []));
+        const facts = this.ownHoldProjection.peek()?.facts;
+        const relevant = new Set([...latestIds, ...nextIds, ...this.work.value.pending.map(row => row.id)]);
+        if (facts && [...facts.keys()].some(id => !relevant.has(id))) {
+          this.ownHoldProjection.value = { context: handle.context, facts: new Map([...facts].filter(([id]) => relevant.has(id))) };
+        }
+        for (const id of uncoveredSends) if (!nextIds.has(id)) uncoveredSends.delete(id);
+        for (const id of nextIds) if (!acceptedIds.has(id) && !facts?.has(id)) uncoveredSends.add(id);
+        acceptedIds = nextIds;
+        reconcile();
+      });
+      return () => {
+        stop();
+        unregister();
+        request?.cancel();
+        this.ownHoldProjection.value = undefined;
+      };
+    }));
   }
 
   dispose(): void {

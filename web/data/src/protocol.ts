@@ -145,7 +145,7 @@ export type ServerFrame =
   | { t: "operation_id"; id: number; operation_id: string }
   | { t: "measurement_retired"; id: number }
   | { t: "result"; id: number; response?: OwnerResponse; error?: BridgeError }
-  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown }
+  | { t: "changed"; thread_ids: string[]; list: boolean; config_changed: boolean; index_changed?: boolean; retention_changed?: boolean; summaries?: unknown; history?: unknown; history_ends?: unknown; pending_hold?: unknown; pending_hold_lost?: unknown }
   | { t: "execution_selection"; selection: number; owned: boolean }
   | { t: "execution"; selection: number; execution: ThreadExecution | null }
   | { t: "live"; thread_id: string; attempt_id: string; reply_id?: string; position?: ReplyPosition; input_through_node_id?: string | null; input_operation_id?: string; gap: boolean; deltas: { offset: number; reasoning: boolean; text: string }[] }
@@ -165,7 +165,7 @@ export type ServerFrame =
 
 export type ParsedFrame = { ok: true; frame: ServerFrame } | { ok: false; reason: string; code?: "frame_too_large" };
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
+export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -901,9 +901,28 @@ export interface MessageReplied {
   [key: string]: unknown;
 }
 
+const messageHoldKinds = [
+  "response_generation", "run_completion", "recovery_wait", "stopping", "previous_instance_interrupted",
+  "terminal_before_path_admission", "uncertain_path_admission", "unknown",
+] as const;
+const messageHoldKindSet: ReadonlySet<unknown> = new Set(messageHoldKinds);
+type MessageHoldKind = (typeof messageHoldKinds)[number];
+const isMessageHoldKind = (kind: unknown): kind is MessageHoldKind => messageHoldKindSet.has(kind);
+
 export type MessageHeldBy =
   | { kind: "foreground_shell"; execution_id: string }
-  | { kind: "response_generation" | "run_completion" | "recovery_wait" | "stopping" | "previous_instance_interrupted" | "terminal_before_path_admission" | "uncertain_path_admission" | "unknown" };
+  | { kind: MessageHoldKind };
+
+export function decodeMessageHeldBy(value: unknown): MessageHeldBy | undefined {
+  if (!isObject(value)) return;
+  const { kind, execution_id } = value;
+  if (kind === "foreground_shell") {
+    if (typeof execution_id === "string" && execution_id) return { kind, execution_id };
+  } else if (isMessageHoldKind(kind)) {
+    return { kind };
+  }
+}
+
 export type ReceivedAsk = Extract<MessageProvenance, { reply_state: string }>;
 
 export interface MessageDetails {

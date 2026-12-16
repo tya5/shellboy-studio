@@ -1,4 +1,5 @@
 import { isNamedCursor, isNamedOrder, type NamedRow } from "./named-request-cut";
+import { decodePendingHold, type PendingHoldCut } from "./pending-hold";
 import { ACTIVE_LIMIT, activePosition, type ActiveBaseline, type ProvedActiveRow } from "./active-cut";
 import type { AdmittedRead, ReadOutcome, ReadRejection, ThreadReadOutcome } from "./errors";
 import { type BoundThread, type OwnerBinding, type OwnerAvailability, type OwnerReadProvenance, type ReadProvenance, type ThreadContext, type ThreadReadProvenance } from "./owner-context";
@@ -954,6 +955,16 @@ export class Operations {
     const args = change.kind === "add" ? { id: change.id, ...source(change.source) }
       : { ...(change.kind === "remove" ? layerTarget(change.row) : { id: change.row.id, owner: change.row.owner, ...(change.row.thread && { thread_id: change.row.thread }) }), ...(change.kind === "edit" ? source(change.source) : change.kind === "toggle" ? { enabled: change.enabled } : {}) };
     return this.mutate(command, args, outcomeDecoder(decodeRecord), { dispatch });
+  }
+  pendingHoldCut(context: ThreadContext, cancel: Cancel): Promise<ThreadReadOutcome<PendingHoldCut>> {
+    return this.read("history.pending_cohort", { thread_id: context.threadId }, outcomeDecoder(value => {
+      const pending = isObject(value) ? value.pending : undefined;
+      if (!isObject(value) || !isObject(pending) || !Array.isArray(pending.items) ||
+        typeof pending.total !== "number" || !Number.isSafeInteger(pending.total) || pending.total < pending.items.length ||
+        typeof pending.total_exact !== "boolean") return { ok: false, reason: "Invalid pending cohort coverage" };
+      const cut = decodePendingHold(value.read_sequence, pending.items, pending.total_exact && pending.total === pending.items.length);
+      return cut ? { ok: true, value: cut } : { ok: false, reason: "Invalid pending cohort" };
+    }), { cancel }, context);
   }
   historyWindow(context: ThreadContext, input: Omit<HistoryWindowArgs, "thread_id">, read?: ReadOptions): Promise<ThreadReadOutcome<HistoryWindowInput>> {
     const args = { ...input, thread_id: context.threadId };
