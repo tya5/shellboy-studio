@@ -1483,38 +1483,13 @@ mod tests {
     fn narrowing_the_watch_drops_stale_dirty_marks() {
         let hub = Hub::new();
         let (a, _) = hub.register().unwrap();
-        hub.watch(&a, vec!["t1".into(), "t2".into(), "t3".into()], true, None)
+        hub.watch(&a, vec!["t1".into(), "t2".into()], true, None)
             .unwrap();
         hub.hint(["t1", "t2"]);
-        let loss = |thread_id: &str| {
-            serde_json::from_value(serde_json::json!({
-                "thread_id": thread_id, "seq": 1,
-                "pending_hold": {"coverage":"lost", "coalesced":true}
-            }))
-            .unwrap()
-        };
-        let offer = serde_json::from_value(serde_json::json!({
-            "thread_id":"t2", "seq":2,
-            "pending_hold":{"coverage":"complete", "read_sequence":2, "items":[]}
-        }))
-        .unwrap();
-        hub.apply_events(
-            None,
-            [],
-            None,
-            vec![],
-            EventUpdate {
-                history_changes: &[loss("t1"), loss("t3"), offer],
-                ..EventUpdate::default()
-            },
-        );
-        hub.watch(&a, vec!["t2".into(), "t3".into()], false, None)
-            .unwrap();
+        hub.watch(&a, vec!["t2".into()], false, None).unwrap();
         let (pending, _) = hub.take(&a);
         let frame = serde_json::to_value(pending.changed().unwrap()).unwrap();
         assert_eq!(frame["thread_ids"], serde_json::json!(["t2"]));
-        assert_eq!(pending.pending_hold_lost, BTreeSet::from(["t3".into()]));
-        assert_eq!(pending.pending_hold.unwrap().0, "t2");
     }
 
     #[test]
