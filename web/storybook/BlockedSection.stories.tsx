@@ -46,11 +46,13 @@ function Instructions({ blocked }: { blocked: boolean }) {
     write: { kind: blocked ? 'writing' : 'done' }, submit: () => false };
   return <InstructionList {...props as unknown as Props<typeof InstructionList>} />;
 }
-function Embeddings({ blocked }: { blocked: boolean }) {
-  const embedding = { connection: signal('Local connection'), connections: signal(['Local connection']), list: signal({ kind: 'idle' }),
-    current: signal(undefined), unsupported: signal(false), saveBlock: signal(blocked ? 'model' : undefined), saveState: signal({ kind: 'idle' }),
-    canSave: signal(!blocked), models: signal(['local-embedding']), modelDraft: signal(blocked ? '' : 'local-embedding'),
-    setModel: noop, choose: noop, startAdd: noop, save: noop, apiOf: () => 'OpenAI' };
+function Embeddings({ blocker }: { blocker?: 'model' | 'unsupported' }) {
+  const unsupported = blocker === 'unsupported';
+  const connection = unsupported ? 'Anthropic connection' : 'Local connection';
+  const embedding = { connection: signal(connection), connections: signal([connection]), list: signal({ kind: 'idle' }),
+    current: signal(undefined), unsupported: signal(unsupported), saveBlock: signal(blocker), saveState: signal({ kind: 'idle' }),
+    canSave: signal(!blocker), models: signal(unsupported ? [] : ['local-embedding']), modelDraft: signal(blocker ? '' : 'local-embedding'),
+    setModel: noop, choose: noop, startAdd: noop, save: noop, apiOf: () => unsupported ? 'Anthropic' : 'OpenAI' };
   return <SetupEmbedding context={{ model: { ...model, embedding } } as unknown as Props<typeof SetupEmbedding>['context']} />;
 }
 export const SettingsEnabled: Story = { render: () => <Settings blocked={false} /> };
@@ -59,5 +61,6 @@ export const PagingEnabled: Story = { render: () => <Paging blocked={false} /> }
 export const PagingBlocked: Story = { render: () => <Paging blocked /> };
 export const HeadingEnabled: Story = { render: () => <Instructions blocked={false} /> };
 export const HeadingBlocked: Story = { render: () => <Instructions blocked /> };
-export const EmbeddingsEnabled: Story = { render: () => <Embeddings blocked={false} /> };
-export const EmbeddingsBlocked: Story = { render: () => <Embeddings blocked /> };
+export const EmbeddingsEnabled: Story = { render: () => <Embeddings /> };
+export const EmbeddingsBlocked: Story = { render: () => <Embeddings blocker="model" /> };
+export const EmbeddingsUnsupported: Story = { render: () => <Embeddings blocker="unsupported" /> };
