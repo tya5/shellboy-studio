@@ -92,6 +92,10 @@ div.panel-list-main { cursor:default; }
 .panel-list-fact-right{margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 .panel-list-secondary-status{display:block;min-block-size:1lh;max-inline-size:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+@container section-list (width > 20rem) {
+  .panel-list-fact-right:has(> time){box-sizing:border-box;display:block;flex:none;inline-size:var(--size-stable-elapsed);min-inline-size:0;overflow:hidden;text-overflow:ellipsis;text-align:end}
+}
+
 /* The Section body can be narrow in either the dock or the phone sheet. */
 @container section-list (max-width:20rem) {
   .list-row[data-row-family="list"][data-card-row] > .panel-list-main:not(:has(> [data-execution-line], > .panel-list-value)){grid-template-columns:var(--size-icon) minmax(0,1fr)}

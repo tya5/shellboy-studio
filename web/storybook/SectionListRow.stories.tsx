@@ -25,6 +25,8 @@ const rows: ListRowSpec[] = [
   { ...base, id: 'execution', title: 'Verification', mark: { kind: 'execution', icon: 'work.terminal', status: 'running', command: 'cargo test --locked' }, target: open, menu },
 ];
 
+const elapsedReference: ListRowSpec = { ...base, id: 'elapsed-reference', title: 'Elapsed reference', line2: { right: { kind: 'duration', ms: 42_000 } } };
+
 const meta = { title: 'Console/SectionListRow', decorators: [Story => <OverlayHost><Story /></OverlayHost>] } satisfies Meta;
 export default meta;
 function rect(root: Element, selector: string) {
@@ -44,7 +46,7 @@ function near(a: number, b: number, fact: string) {
 }
 export const NarrowTracks: StoryObj = {
   render: () => <div data-catalogue-play="pending">{[268, 320, 340].map(width => <div key={width} data-witness-dock={width} style={{ width, maxWidth: '100%' }}>
-    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows }} />
+    <Section subject={`tracks-${width}`} t={t} spec={{ title: `Section body ${width}`, state: 'ready', rows: width === 340 ? [...rows, elapsedReference] : rows }} />
   </div>)}</div>,
   play: async ({ canvasElement }) => {
     await document.fonts.ready;
@@ -54,6 +56,12 @@ export const NarrowTracks: StoryObj = {
     const menuSelector = '[data-row-action] button';
     const menuReference = rect(wide, `[data-panel-row-id=execution] ${menuSelector}`);
     if (menuReference.width <= 0 || menuReference.height <= 0) throw Error('Wide execution menu has no hit area');
+    const wideDate = wide.querySelector<HTMLElement>('[data-panel-row-id=schedule] .panel-list-fact-right');
+    const wideElapsed = wide.querySelector<HTMLElement>('[data-panel-row-id=elapsed-reference] [data-stable-value=elapsed]');
+    if (!wideDate || !wideElapsed || wideDate.clientWidth <= 0 || wideDate.scrollWidth <= wideDate.clientWidth) {
+      throw Error('Wide date must use the existing bounded time slot');
+    }
+    near(wideDate.getBoundingClientRect().width, wideElapsed.getBoundingClientRect().width, 'wide date and elapsed slots share a width');
     try { for (const root of canvasElement.querySelectorAll('[data-witness-dock]:not([data-witness-dock="340"])')) {
       const row = (id: string) => {
         const found = root.querySelector(`[data-panel-row-id="${id}"]`);
