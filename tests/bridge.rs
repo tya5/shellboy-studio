@@ -1047,6 +1047,24 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
         .await;
         next_t(ws, "result").await;
     }
+    let marker = |seq: u64| {
+        serde_json::from_value(
+            json!({"thread_id":"c","attempt_id":format!("isolation-{seq}"),
+            "seq":seq,"outcome":"adopted"}),
+        )
+        .unwrap()
+    };
+    async fn through_marker(other: &mut Ws, seq: u64) {
+        let attempt_id = format!("isolation-{seq}");
+        loop {
+            let frame = next(other).await;
+            match frame["t"].as_str() {
+                Some("pending_hold" | "pending_hold_lost") => panic!("foreign hold frame: {frame}"),
+                Some("attempt_end") if frame["attempt_id"] == attempt_id => break,
+                _ => {}
+            }
+        }
+    }
     let offer = |thread_id: &str, seq: u64| {
         serde_json::from_value(json!({"thread_id":thread_id,"seq":seq,
             "pending_hold":{"coverage":"complete","read_sequence":seq,
@@ -1057,7 +1075,7 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
         None,
         [],
         None,
-        vec![],
+        vec![marker(2)],
         EventUpdate {
             history_changes: &[offer("a", 1), offer("b", 2)],
             ..EventUpdate::default()
@@ -1073,6 +1091,8 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
         next(&mut watching).await,
         json!({"t":"pending_hold_lost","thread_ids":["a"]})
     );
+
+    through_marker(&mut other, 2).await;
 
     let history = || {
         let large = "saved";
@@ -1097,7 +1117,7 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
             None,
             ["a"],
             None,
-            vec![],
+            vec![marker(seq)],
             EventUpdate {
                 history_changes: &[change],
                 ..EventUpdate::default()
@@ -1118,13 +1138,9 @@ async fn watched_tab_receives_scoped_pending_hold_and_keyed_loss() {
             assert_eq!(hold["thread_id"], "a");
             assert_eq!(hold["update"]["read_sequence"], seq);
         }
+        through_marker(&mut other, seq).await;
     }
 
-    state.hub.hint(["c"]);
-    let frame = next_t(&mut other, "changed").await;
-    assert_eq!(frame["thread_ids"], json!(["c"]));
-    assert!(frame.get("pending_hold").is_none());
-    assert!(frame.get("pending_hold_lost").is_none());
     cancel.cancel();
 }
 
