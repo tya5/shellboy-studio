@@ -7,6 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EventEmitter, once } from 'node:events';
 import { launchChrome } from './chrome-pipe.mjs';
+import { watchReadingAnchor, checkReadingAnchor } from './reading-anchor-witness.mjs';
 
 const runFile = promisify(execFile);
 const [profile, control, chromeBin, core, scratch, budget, mode, captures] = process.argv.slice(2);
@@ -282,33 +283,8 @@ try {
     return !!view && view.scrollHeight - view.clientHeight - view.scrollTop <= 1;
   };
   // The first row intersecting the scrollport is the reading anchor; record its largest drift.
-  const watchAnchor = () => evaluate(() => {
-    const view = document.querySelector('.convo .scroll');
-    const top = () => view.getBoundingClientRect().top;
-    const row = [...view.querySelectorAll('.conversation-row')].find(candidate => {
-      const box = candidate.getBoundingClientRect();
-      return box.bottom > top() + 1 && box.top < top() + view.clientHeight;
-    });
-    const offset = () => row.isConnected ? row.getBoundingClientRect().top - top() : NaN;
-    const witness = { node: row.dataset.node, initial: offset(), drift: 0, lost: false };
-    const sample = () => {
-      const now = offset();
-      if (Number.isNaN(now)) witness.lost = true;
-      else witness.drift = Math.max(witness.drift, Math.abs(now - witness.initial));
-    };
-    const observer = new MutationObserver(sample);
-    observer.observe(view, { subtree: true, childList: true, attributes: true, characterData: true });
-    view.addEventListener('scroll', sample);
-    const frame = () => { sample(); if (window.tailAnchor) requestAnimationFrame(frame); };
-    window.tailAnchor = { witness, stop: () => { observer.disconnect(); view.removeEventListener('scroll', sample); delete window.tailAnchor; } };
-    requestAnimationFrame(frame);
-    return { node: witness.node, initial: witness.initial };
-  });
-  const checkAnchor = (finish = false) => evaluate(done => {
-    const { witness, stop } = window.tailAnchor;
-    if (done) stop();
-    return witness;
-  }, finish);
+  const watchAnchor = () => evaluate(watchReadingAnchor);
+  const checkAnchor = finish => evaluate(checkReadingAnchor, finish);
 
   // CDP sends a real pointer click at a point currently owned by the target.
   const hitTarget = (kind, text) => {
