@@ -1,6 +1,6 @@
 # StepRow
 
-- **Use for:** Disclose one tool call or child Thread; use a grouped row for related tool calls.
+- **Use for:** Disclose one tool call or child Thread; use WorkGroupHeading for related tool calls.
 - **Do not use for:** Use Disclosure for generic content and WorkElementRow for issued Work members.
 - **Why:** A compact heading preserves state and timing while output stays behind the disclosure in LogBlock.
 - **Source:** 出典なし（この Studio で決めた）
