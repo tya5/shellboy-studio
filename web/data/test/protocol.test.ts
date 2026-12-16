@@ -4,6 +4,14 @@ import { parseServerFrame } from "../src/protocol";
 const j = (v: unknown) => JSON.stringify(v);
 
 describe("parseServerFrame", () => {
+  it("parses separate pending hold offers and keyed losses", () => {
+    const offer = { t: "pending_hold", thread_id: "a", update: { coverage: "complete", read_sequence: 1, items: [] } };
+    const loss = { t: "pending_hold_lost", thread_ids: ["a"] };
+    for (const frame of [offer, loss]) expect(parseServerFrame(JSON.stringify(frame))).toEqual({ ok: true, frame });
+    expect(parseServerFrame(JSON.stringify({ ...offer, thread_id: "" })).ok).toBe(false);
+    expect(parseServerFrame(JSON.stringify({ ...loss, thread_ids: [1] })).ok).toBe(false);
+  });
+
   it("accepts every frame the bridge defines", () => {
     const owner = { state: "connected", info: { protocol_version: 5, instance_id: null, operation_epoch: null, capabilities: [] } };
     for (const f of [

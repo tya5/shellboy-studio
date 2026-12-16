@@ -296,8 +296,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     const initial = await first;
     await publish({ "own-1": true }, () => f.t.ok(initial.id, { read_sequence: 1, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
     expectHolders({ "own-1": true });
-    await act(() => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
-      pending_hold: { thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), held("own-2")] } } }));
+    await act(() => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 2, items: [held("own-1"), held("own-2")] } }));
     await send("Second queued update", "own-2");
     expectHolders({ "own-1": true, "own-2": true });
 
@@ -310,7 +309,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     await reconcile(3, 2, { "own-1": true, "own-2": false });
     expectHolders({ "own-1": true, "own-2": false });
     const started = read();
-    const lose = () => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false, pending_hold_lost: ["lead"] });
+    const lose = () => f.t.push({ t: "pending_hold_lost", thread_ids: ["lead"] });
     await act(lose);
     const pending = await started;
     await send("Third queued update", "own-3");
@@ -318,8 +317,7 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
     expectHolders({ "own-1": true, "own-2": false, "own-3": false });
     expect(f.t.sent).not.toContainEqual({ t: "cancel", id: pending.id });
 
-    await publish({ "own-1": false, "own-2": false, "own-3": true }, () => f.t.push({ t: "changed", config_changed: false, thread_ids: [], list: false,
-      pending_hold: { thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } } }));
+    await publish({ "own-1": false, "own-2": false, "own-3": true }, () => f.t.push({ t: "pending_hold", thread_id: "lead", update: { coverage: "complete", read_sequence: 5, items: [held("own-3")] } }));
     await act(() => f.t.ok(pending.id, { read_sequence: 4, pending: { items: [held("own-1")], total: 1, total_exact: true } }));
     expectHolders({ "own-1": false, "own-2": false, "own-3": true });
 

@@ -190,10 +190,13 @@ pub enum ServerFrame {
         history: Vec<std::sync::Arc<serde_json::value::RawValue>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         history_ends: Vec<shellboy_protocol::event_reply::EventAttemptEnd>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        pending_hold: Option<std::sync::Arc<serde_json::value::RawValue>>,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        pending_hold_lost: Vec<String>,
+    },
+    PendingHold {
+        thread_id: String,
+        update: shellboy_protocol::event_reply::PendingHoldUpdate,
+    },
+    PendingHoldLost {
+        thread_ids: Vec<String>,
     },
     /// The demand belongs to this selection until it is replaced or released.
     ExecutionSelection {
