@@ -30,3 +30,5 @@ Use the `storageTotal` list-row anatomy for a storage count and byte size, or un
 The standalone effort property uses the shared ModelPicker effort control: it keeps the chip group intact and displays a blocked reason once above it, not under individual chips.
 
 For explicitly enrolled settings and Instructions heading actions, the Section owner supplies one reason; only the marked row editors, Undo actions, or text heading action reference it. RemoteThreadList supplies its own Notice ID to its continuation and keeps the Reading live region visually hidden during paging. Other Sections and row actions do not opt in by ancestry.
+
+Work pending-input rows (#512) publish `pendingInput.holder` as an accepted shell or Run fact, not as line-two party metadata. Section puts the holder below the title, before ordinary secondary facts, and uses a compact disclosure lane rather than the fixed status-value column. A shell may supply its accepted label; a Run uses the localized Run label. Do not infer a holder from another running row. Other Work rows keep their existing anatomy.

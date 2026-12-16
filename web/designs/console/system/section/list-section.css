@@ -71,3 +71,9 @@
 .section-storage-facts > [data-stable-value="size"]{text-align:end;font-variant-numeric:tabular-nums}
 
 .section-status-hidden{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* A pending input has a disclosure cue, but no fixed-width status value. */
+[data-section] > [data-section-body] > [data-row-family="list"][data-row-title-lane="pending-input"] > .panel-list-main{grid-template-columns:var(--size-icon) minmax(0,1fr) auto}
+[data-section-body][data-reserved-menu] > [data-row-title-lane="pending-input"]:not([data-has-row-menu]){padding-inline-end:0}
+[data-section-body] [data-section-slot="holder"]{display:block;color:var(--muted);font:var(--type-caption);overflow-wrap:anywhere}
+[data-section-body] [data-row-title-lane="pending-input"] .panel-list-facts:empty{display:none}

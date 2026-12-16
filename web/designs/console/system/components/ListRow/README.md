@@ -83,3 +83,5 @@ For ordinary controls beside infrequent destructive operations, follow the [mixe
 For a narrow output card, stack title and subtitle. The card subtitle ellipsizes inside its allocated column instead of overflowing the row and sibling actions.
 
 Conversation panel rows (#457) may supply a leading status mark, title, metadata, and an optional trailing control using the existing ListRow surface. A static fact is not a button. Follow the Apple inspector/logical list pattern: one flat row per item, with the action separate from its navigation target.
+
+For the [Work pending input](https://github.com/tya5/shellboy-studio/issues/512), use the stacked layout with `titleLane: "pending-input"`: the title can ellipsize in the available space beside the existing disclosure cue. Publish the holder in its own noninteractive slot below the title, never in `subtitle` or an action slot. It can wrap independently of ordinary metadata. Keep holder actions separate from the row target; do not opt execution or ordinary metadata rows into this lane.

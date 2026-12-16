@@ -1440,11 +1440,14 @@ function useInspectorWork(context: ThreadContext): ReturnType<ThreadPart> {
   }
   for (const row of card?.work.pending ?? []) {
     const holder = live ? model.panelMessageHolder(context, row.id) : undefined;
-    const name = holder && (card?.work.running.find(item => item.id === holder)?.label ?? t("output.shellSummary"));
+    const executionId = holder?.kind === "foreground_shell" ? holder.execution_id : undefined;
+    const heldBy = executionId ? { kind: "shell" as const, label: card?.work.running.find(item => item.id === executionId)?.label }
+      : holder?.kind === "run_completion" ? { kind: "run" as const } : undefined;
     rows.push({ family: "list", id: row.id, title: row.label || t("work.pending"), mark: { kind: "thread-status", state: "waiting" },
-      line2: { left: name ? { kind: "party", name, relation: "holder" } : { kind: "delivery", state: row.state },
-        right: row.startedAt ? { kind: "clock-time", iso: row.startedAt } : undefined },
-      control: holder ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(holder, opener); } } : undefined,
+      pendingInput: { holder: heldBy },
+      line2: !heldBy || row.startedAt ? { left: !heldBy ? { kind: "delivery", state: row.state } : undefined,
+        right: row.startedAt ? { kind: "clock-time", iso: row.startedAt } : undefined } : undefined,
+      control: executionId ? { kind: "icon", icon: "output.openDetails", label: t("panel.openExecution"), run: opener => { if (opener) open(executionId, opener); } } : undefined,
       target: live ? { kind: "open", open: () => jumpQueued(row.id) } : { kind: "none" } });
   }
   return { t, subject: "work", language: model.lang.value, clock: runtime.visible ? model.now : undefined, spec: {
