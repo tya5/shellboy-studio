@@ -22,7 +22,7 @@ export function StudioStorage({ model }: { model: StudioStorageInput }) {
     const request = next.list?.id !== previous.list?.id && next.list
       || next.deletion?.id !== previous.deletion?.id && next.deletion;
     if (!request) return;
-    const args = request.kind === "delete" ? { action: "delete", group: request.group } : { action: "list" };
+    const args = request.kind === "delete" ? { action: "delete", group: request.selection.group } : { action: "list" };
     void model.data.link.call("bridge.studio_storage", args, { mutation: request.kind === "delete" }).promise
       .then(reply => advance({ type: "result", request, error: reply.ok ? undefined : reply.error }));
   }
