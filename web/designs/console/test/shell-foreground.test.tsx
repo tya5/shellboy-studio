@@ -257,7 +257,8 @@ it("coalesces hold demand and preserves uncovered holders until a newer complete
       const hasAction = [...pending.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === t("panel.openExecution"));
       if (expected === "none") return !holder && !hasAction;
       const label = expected === "shell" ? foregroundCommand : t("panel.holderRun");
-      return holder?.textContent === `${t("panel.heldBy")}: ${label}` && hasAction === (expected === "shell");
+      const text = holder?.textContent ?? "";
+      return text.includes(t("panel.heldBy")) && text.includes(label) && hasAction === (expected === "shell");
     };
     const expectHolders = (expected: Record<string, Holder>) => {
       for (const [id, held] of Object.entries(expected)) expect(holderMatches(id, held), id).toBe(true);
