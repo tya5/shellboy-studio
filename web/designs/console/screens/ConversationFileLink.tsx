@@ -78,9 +78,9 @@ export function ConversationFileFeedback({ model, children, port = browser }: {
   </FileFeedback.Provider>;
 }
 
-type NodeLinkModel = LinkModel & Pick<AppModel, "connection"> & {
+type NodeLinkModel = LinkModel & Pick<AppModel, "connection" | "longReader"> & {
   handle: ReadonlySignal<Pick<ThreadHandle, "threadId"> | undefined>;
-  data: Pick<AppModel["data"], "owner" | "pathBrowse">;
+  data: Pick<AppModel["data"], "owner" | "pathBrowse" | "sidebarOwner" | "connectionGeneration">;
 };
 
 export function ConversationFileLinks({ model, node, children }: {
@@ -93,7 +93,13 @@ export function ConversationFileLinks({ model, node, children }: {
   const t = model.t.value;
   const instance = owner.state === "connected" ? owner.info.instance_id : undefined;
   const epoch = owner.state === "connected" ? owner.info.operation_epoch : undefined;
-  const local = model.connection.value === "connected" && model.data.pathBrowse.value === "available" && model.handle.value?.threadId === thread;
+  const localCapability = model.data.pathBrowse.value === "available";
+  const local = model.connection.value === "connected" && localCapability && model.handle.value?.threadId === thread;
+  const scope = model.data.sidebarOwner.value;
+  const generation = model.data.connectionGeneration.value;
+  const reader = model.longReader.value;
+  const snapshot = reader?.acceptedView.current;
+  const accepted = snapshot && reader?.acceptedView.isCurrent(snapshot) ? `${snapshot.generation}:${snapshot.revision}` : undefined;
   const context = useMemo(() => {
     const bind = (href: string) => bindFileLink(href, { cwd }, thread, details, instance);
     const action = (bound: ReturnType<typeof bindFileLink>, label: ComponentChildren) =>
@@ -103,15 +109,17 @@ export function ConversationFileLinks({ model, node, children }: {
       image: (href: string) => {
         const bound = bind(href);
         const target = bound.target;
-        if (!local || !epoch || !thread || !target) return undefined;
-        const path = target.path;
-        const url = `/markdown-image/${[target.instance, epoch, path].map(encodeURIComponent).join("/")}`;
-        return { key: JSON.stringify([thread, url]), url, fallback: action(bound, <code>{path}</code>) };
+        const path = bound.path;
+        if (!localCapability || !thread || !path || !scope) return undefined;
+        const url = local && epoch && target && (!reader || accepted)
+          ? `/markdown-image/${[target.instance, epoch, path].map(encodeURIComponent).join("/")}` : undefined;
+        return { key: JSON.stringify([scope, thread, path]), read: url ? { url, generation, accepted } : undefined,
+          fallback: action(bound, <code>{path}</code>) };
       },
       unavailable: t("convo.imageUnavailable"),
       inertImageReason: t(local ? "convo.imageUnavailable" : "convo.imageLocalOnly"),
     };
-  }, [model, cwd, owner, thread, details, instance, epoch, local, t]);
+  }, [model, cwd, owner, thread, details, instance, epoch, local, localCapability, scope, generation, reader, accepted, t]);
   return <MessageFileLinks.Provider value={context}>{children}</MessageFileLinks.Provider>;
 }
 

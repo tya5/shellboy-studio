@@ -38,6 +38,7 @@ export type SessionState = {
   invalidFrames: { count: number; last: string | undefined };
   bridgeError?: { code: string; message: string };
   readEpoch: number;
+  connectionGeneration: number;
   watchQueued: boolean;
   watchKey?: string;
 };
@@ -47,7 +48,7 @@ export function initSession(): SessionState {
     owner: { state: "unknown" }, desktop: false, desktopDiagnostic: null, rescue: null,
     releaseNotice: null, launcher: null, startupProgress: null, startupStage: null,
     pathBrowse: undefined, localReveal: false, coreManagement: false, invalidFrames: { count: 0, last: undefined },
-    readEpoch: 0, watchQueued: false,
+    readEpoch: 0, connectionGeneration: 0, watchQueued: false,
   };
 }
 
@@ -135,7 +136,9 @@ export function sessionLifecycle(state: SessionState, event: Lifecycle) {
       } : {};
       const sidebarOwner = owner.state === "connected" ? owner.info.instance_id : state.sidebarOwner;
       const locations = owner.state === "connected" ? owner.info.locations : undefined;
-      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, readEpoch }, identity, restarted,
+      const connectionGeneration = state.connectionGeneration + Number(owner.state === "connected" &&
+        (frame.t === "hello" || state.owner.state !== "connected" || restarted || identity === "replaced"));
+      return { kind: "announcement", state: { ...state, ...startup, owner, locations, sidebarOwner, readEpoch, connectionGeneration }, identity, restarted,
         unavailable: owner.state !== "connected", refreshTracked: owner.state === "connected" } as const;
     }
   }

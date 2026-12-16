@@ -47,8 +47,8 @@ it("shows reveal only on the current open notice and leaves a refusal beside its
   const host = document.body.appendChild(document.createElement("div"));
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
-    connection: signal("connected" as const), handle: signal(undefined),
-    data: { pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
+    connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
+    data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
   };
   const perform = vi.fn<FileLinkPort["perform"]>(async (owner, path, intent) => {
     expect(owner).toBe("owner");
@@ -93,8 +93,8 @@ it.each(["refusal", "focus elsewhere"] as const)("settles reveal after its origi
   const host = document.body.appendChild(document.createElement("div"));
   const model = {
     t: signal(translator("en")), selectedId: signal("lead"), details: signal<ThreadDetails | undefined>(details),
-    connection: signal("connected" as const), handle: signal(undefined),
-    data: { pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
+    connection: signal("connected" as const), longReader: signal(undefined), handle: signal(undefined),
+    data: { sidebarOwner: signal("owner"), connectionGeneration: signal(1), pathBrowse: signal(undefined), owner: signal<OwnerState>({ state: "connected", info: { instance_id: "owner", protocol_version: 95, capabilities: [] } }) },
   };
   let finish!: (result: Awaited<ReturnType<FileLinkPort["perform"]>>) => void;
   const pending = new Promise<Awaited<ReturnType<FileLinkPort["perform"]>>>(resolve => { finish = resolve; });

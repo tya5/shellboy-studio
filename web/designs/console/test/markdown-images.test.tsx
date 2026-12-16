@@ -26,8 +26,8 @@ function imageInputs(locality: "available" | "remote_owner") {
   const owner = { state: "connected", info: { instance_id: "i1", operation_epoch: "i1.epoch", protocol_version: 97, capabilities: [] } } satisfies OwnerState;
   const model = {
     t: signal(translator("en")), selectedId: signal(thread.thread_id), details: signal<ThreadDetails | undefined>(thread),
-    connection: signal("connected" as const), handle: signal({ threadId: thread.thread_id }),
-    data: { owner: signal<OwnerState>(owner), pathBrowse: signal(locality) },
+    connection: signal("connected" as const), longReader: signal(undefined), handle: signal({ threadId: thread.thread_id }),
+    data: { sidebarOwner: signal("i1"), connectionGeneration: signal(1), owner: signal<OwnerState>(owner), pathBrowse: signal(locality) },
   } satisfies ComponentProps<typeof ConversationFileLinks>["model"];
   return { model, owner };
 }
@@ -41,7 +41,7 @@ it.each([
   const settlement = completion<FileLinkResult>();
   const perform = vi.fn<FileLinkPort["perform"]>(() => settlement.promise);
   try {
-    act(() => render(<ConversationFileFeedback model={model} port={{ perform, save() {} }}>
+    await act(async () => render(<ConversationFileFeedback model={model} port={{ perform, save() {} }}>
       <ConversationFileLinks model={model} node={node}>
         <Markdown text={source} renderer={createRenderer} copyLabel="Copy" copiedLabel="Copied" live={live} />
       </ConversationFileLinks>
@@ -53,10 +53,6 @@ it.each([
     expect(url.origin).toBe(location.origin);
     const imageTarget = decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1));
     expect(imageTarget).toBe(path);
-    expect(image.closest("a")?.href).toBe(image.src);
-    expect(image.getAttribute("loading")).toBe("lazy");
-    expect(image.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
-
     act(() => { image.dispatchEvent(new Event("error")); });
     expect(host.querySelector('img[alt="Local"]')).toBeNull();
     expect(host.textContent).toContain(model.t.peek()("convo.imageUnavailable"));
@@ -78,10 +74,17 @@ it.each([
     } finally { observer.disconnect(); }
 
     perform.mockClear();
-    act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; });
+    await act(async () => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; model.data.connectionGeneration.value++; });
     expect(host.contains(fallback)).toBe(false);
     const next = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
     expect(next.src).not.toBe(image.src);
+    expect(next.closest("a")?.href).toContain("i1.next");
+    expect(next.getAttribute("loading")).toBe("lazy");
+    expect(next.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
+    act(() => { next.dispatchEvent(new Event("load")); });
+    act(() => { model.data.owner.value = { state: "unknown" }; });
+    expect(host.querySelector('img[alt="Local"]')).toBe(next);
+    expect(host.textContent).not.toContain(model.t.peek()("convo.imageUnavailable"));
     act(() => fallback.click());
     expect(perform).not.toHaveBeenCalled();
   } finally {

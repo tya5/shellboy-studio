@@ -258,6 +258,7 @@ export class ShellboyData {
   private readonly session = signal(initSession());
   private readonly deferWatch: Schedule;
   private get readQualificationEpoch() { return this.session.peek().readEpoch; }
+  readonly connectionGeneration = computed(() => this.session.value.connectionGeneration);
   readonly desktop = computed(() => this.session.value.desktop);
   readonly desktopDiagnostic = computed(() => this.session.value.desktopDiagnostic);
   readonly rescue = computed(() => this.session.value.rescue);
