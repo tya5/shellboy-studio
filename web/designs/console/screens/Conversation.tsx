@@ -146,7 +146,7 @@ function SavedAttachmentImage({ model, snapshot, attachment }: { model: AppModel
   const generation = model.data.connectionGeneration.value;
   const t = model.t.value;
   return <RetainedImage key={JSON.stringify([scope, handle?.threadId ?? model.selectedId.value, attachment])}
-    read={src ? { url: src, generation, accepted: snapshot && `${snapshot.generation}:${snapshot.revision}` } : undefined}
+    read={src ? { url: src, generation } : undefined}
     image={props => <ImageThumbnail {...props} name={t("composer.images.saved")} />}
     unavailable={<span class="caption muted">{t("composer.images.unavailable")}</span>} />;
 }

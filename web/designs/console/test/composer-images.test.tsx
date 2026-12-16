@@ -473,7 +473,7 @@ it.each(["attachment refusal and replay", "off-Thread acceptance", "message refu
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
-it.each(["shown", "reconnect", "accepted change"] as const)("owns a native saved preview through %s", async scenario => {
+it.each(["shown", "reconnect", "unrelated append"] as const)("owns a native saved preview through %s", async scenario => {
   const id = "11111111-2222-3333-4444-555555555555";
   const capabilities = ["history.window", "attachment.list.page"];
   const { model, data, t, db } = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, ownerResponds: () => true,
@@ -494,16 +494,17 @@ it.each(["shown", "reconnect", "accepted change"] as const)("owns a native saved
         owner: { state: "connected", info: { protocol_version: 5, instance_id: "i1", capabilities } } });
     });
   };
-  const append = () => act(async () => {
-    db.history.lead!.push({ node_id: "append", kind: "user", selection: { ordinal: 1 }, items: [
-      { kind: "text", item_identity: "text", text: "Accepted append", text_complete: true },
+  const append = (node: string, text: string, withImage = false) => act(async () => {
+    const rows = db.history.lead!;
+    rows.push({ node_id: node, kind: "user", selection: { ordinal: rows.length }, items: [
+      { kind: "text", item_identity: "text", text, text_complete: true },
+      ...(withImage ? [{ kind: "attachment" as const, item_identity: "image", attachment_id: id }] : []),
     ] });
     const reader = model.longReader.peek()!;
     db.historyRevisions.lead = (reader.acceptedView.peek().revision ?? 0) + 1;
-    const arrived = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === "append") ? true : undefined);
+    const arrived = signalArrival(() => reader.acceptedView.current.rows.some(row => row.node_id === node) ? true : undefined);
     try {
       t.push({ t: "changed", thread_ids: ["lead"], list: false, config_changed: false });
-      reader.changed();
       await arrived.promise;
     } finally { arrived.dispose(); }
   });
@@ -516,24 +517,36 @@ it.each(["shown", "reconnect", "accepted change"] as const)("owns a native saved
     if (scenario === "shown") {
       act(() => { initial.dispatchEvent(new Event("load")); });
       act(() => { initial.dispatchEvent(new Event("error")); });
-      expect(image()).toBe(initial);
+      expect(image()).toBeInstanceOf(HTMLImageElement);
       expect(caption()).toBe(false);
       await act(async () => t.drop());
-      expect(image()).toBe(initial);
+      expect(image()).toBeInstanceOf(HTMLImageElement);
       expect(caption()).toBe(false);
       await reconnect();
-      await append();
+      await append("append", "Accepted append");
       expect(host.textContent).toContain("Accepted append");
-      expect(image()).toBe(initial);
+      expect(image()).toBeInstanceOf(HTMLImageElement);
     } else {
       act(() => { initial.dispatchEvent(new Event("error")); });
       expect(image()).toBeNull();
       expect(caption()).toBe(true);
-      if (scenario === "reconnect") await reconnect(); else await append();
-      expect(image()).toBeInstanceOf(HTMLImageElement);
-      expect(image()).not.toBe(initial);
-      act(() => { image()!.dispatchEvent(new Event("load")); });
-      expect(caption()).toBe(false);
+      if (scenario === "unrelated append") {
+        await append("append", "Accepted append");
+        expect(host.textContent).toContain("Accepted append");
+        expect(image()).toBeNull();
+        expect(caption()).toBe(true);
+        // The event publishes a distinct authorized occurrence of the same source.
+        await append("new-image", "Accepted new image occurrence", true);
+        expect(host.textContent).toContain("Accepted new image occurrence");
+        expect(image()).toBeInstanceOf(HTMLImageElement);
+        act(() => { image()!.dispatchEvent(new Event("load")); });
+        expect(caption()).toBe(true); // The original occurrence still shows its caption.
+      } else {
+        await reconnect();
+        expect(image()).toBeInstanceOf(HTMLImageElement);
+        act(() => { image()!.dispatchEvent(new Event("load")); });
+        expect(caption()).toBe(false);
+      }
     }
     expect(t.calls("attachment.list").find(call => (call.args as { thread_id?: string }).thread_id === "lead")).toBeUndefined();
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }

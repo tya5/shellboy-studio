@@ -40,7 +40,7 @@ type AppLinkRenderer = (destination: string, children: ComponentChildren) => Com
 export const MessageAppLinks = createContext<AppLinkRenderer | undefined>(undefined);
 export const MessageFileLinks = createContext<{
   render: AppLinkRenderer;
-  image: (destination: string) => { key: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
+  image: (destination: string) => { key: string; href?: string; read?: ImageRead; fallback: ComponentChildren } | undefined;
   unavailable: string;
   inertImageReason: string;
 } | undefined>(undefined);
@@ -85,7 +85,7 @@ function LocalMarkdownImage({ destination, alt, title, children }: { destination
   if (!target) return <span>{children} <code>{fileDestination(destination)}</code>{links && <> — {links.inertImageReason}</>}</span>;
   return <RetainedImage key={target.key} read={target.read} pending={<>{children} <code>{fileDestination(destination)}</code></>}
     unavailable={<span>{links?.unavailable} {target.fallback}</span>}
-    image={props => <a href={props.src} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+    image={props => <a href={target.href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
       <img {...props} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
     </a>} />;
 }

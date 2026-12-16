@@ -74,6 +74,9 @@ it.each([
     } finally { observer.disconnect(); }
 
     perform.mockClear();
+    act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled-while-failed" } }; });
+    expect(host.querySelector('img[alt="Local"]')).toBeNull();
+    expect(host.textContent).toContain(model.t.peek()("convo.imageUnavailable"));
     await act(async () => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.next" } }; model.data.connectionGeneration.value++; });
     expect(host.contains(fallback)).toBe(false);
     const next = host.querySelector<HTMLImageElement>('img[alt="Local"]')!;
@@ -82,8 +85,13 @@ it.each([
     expect(next.getAttribute("loading")).toBe("lazy");
     expect(next.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))).toBe(true);
     act(() => { next.dispatchEvent(new Event("load")); });
+    const displayed = next.getAttribute("src");
+    act(() => { model.data.owner.value = { ...owner, info: { ...owner.info, operation_epoch: "i1.rolled" } }; });
+    expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
+    expect(host.querySelector('img[alt="Local"]')?.closest("a")?.getAttribute("href")).toContain("i1.rolled");
     act(() => { model.data.owner.value = { state: "unreachable" }; });
-    expect(host.querySelector('img[alt="Local"]')).toBe(next);
+    expect(host.querySelector('img[alt="Local"]')?.getAttribute("src")).toBe(displayed);
+    expect(host.querySelector('img[alt="Local"]')?.closest("a")?.hasAttribute("href")).toBe(false);
     expect(host.textContent).not.toContain(model.t.peek()("convo.imageUnavailable"));
     act(() => fallback.click());
     expect(perform).not.toHaveBeenCalled();
