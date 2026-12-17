@@ -123,6 +123,27 @@ it.each(["refused", "lost"] as const)("keeps the page draft scoped during a held
   } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
 });
 
+it("sends an image with no text through one draft submission (#525)", async () => {
+  const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true });
+  const { model, data, t } = f;
+  transfers(f);
+  const host = document.body.appendChild(document.createElement("div"));
+  try {
+    act(() => render(<ConversationComposer model={model} allowImages />, host));
+    expect(button(host, "Send").getAttribute("aria-disabled")).toBe("true");
+    act(() => pick(host, [png("only.png")]));
+    const send = button(host, "Send");
+    expect(host.querySelector("textarea")!.value).toBe("");
+    expect(send.disabled).toBe(false);
+    expect(send.getAttribute("aria-disabled")).not.toBe("true");
+    const pending = t.request("draft.submit", leadSubmit);
+    act(() => send.click());
+    expect(await pending).toMatchObject({ selected_instance: "i1", args: { thread_id: "lead", deliver: "next",
+      draft: { text: "\ufffc", attachments: [{ id: "managed-1", position: 0 }] } } });
+    expect(t.calls("message.send")).toHaveLength(0);
+  } finally { act(() => render(null, host)); host.remove(); model.dispose(); data.stop(); }
+});
+
 it("settles a lost submit from its receipt and leaves the opaque saved row unscanned", async () => {
   const f = await fixtureModel({ route: "conversation", threadId: "lead", desktop: true, capabilities: ["history.window", "attachment.list.page"], configure(db) { db.history.lead = []; } });
   const { model, data, t, db } = f;

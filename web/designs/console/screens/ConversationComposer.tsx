@@ -3,7 +3,7 @@ import { Icon } from "../system/components/Icon";
 import { Menu, isMenuOpenKey } from "../system/components/Menu";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentProps } from "preact";
-import { draftControls, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
+import { draftControls, draftHasContent, draftMessageText, isComposerImage } from "../../../ui-core/src/page-drafts";
 import { formatBytes, type AppModel } from "../../../ui-core/src";
 import { Button } from "../system/components/Button";
 import { AreaNoteList, AreaNoteRow, Composer, ComposerAttachmentPicker, DraftFileChip, ImageThumbnail, ImageThumbnailStrip } from "../system/components/Composer";
@@ -109,7 +109,7 @@ export function ConversationComposerView({ t, turn, allowStop, canStop, stopMode
         canSend={!sendBlock} sendBlockReason={sendBlock ? t(sendBlock) : undefined} emptyReason={t("composer.enterMessage")} busyReason={t("activity.actionPending")} busy={send.kind === "sending" || !!draft.preparingImages}
         draftScope={scope}
         controlledDraft={enabled ? { readonly: !hasTarget || !controls.editable, text: draft.text, read, update } : undefined}
-        hasContent={enabled && hasTarget && notes.length > 0}
+        hasContent={enabled && hasTarget && draftHasContent(draft)}
         attachments={enabled && hasTarget && (draft.images.length || draft.pathAttachment) ? <>{notes.length ? <AreaNoteList heading={notes.length === 1 ? t("composer.notes.one") : t("composer.notes.many", { n: notes.length })}>
           {notes.map(({ image, index, note }) => <AreaNoteRow key={image.id} file={image.file} name={image.name} line={note}
             status={image.state === "ready" ? undefined : t(`composer.images.${image.state}`)} remove={removal(image, index)} />)}

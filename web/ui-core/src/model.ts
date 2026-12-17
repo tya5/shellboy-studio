@@ -11,7 +11,7 @@ import type { DesignScheduler } from "./design";
 import { answerErrorPointer, type ReplyInput } from "../../data/src/typed-answer";
 import { InstructionLayers } from "./instruction-layers";
 import { GuideSources } from "./guide-sources";
-import { PageDrafts, draftMessageText, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
+import { PageDrafts, draftHasContent, draftMessageText, draftOutcomeUncertain, type DraftMessagePayload, type DraftTarget } from "./page-drafts";
 import { definitionActionReason, transitionDefinitionAction } from "./definition-action";
 import type { DefinitionAction, DefinitionKind, ShellDefinition } from "../../data/src/schedules";
 import type { MessageHeldBy, MessageProvenance, ReceivedAsk } from "../../data/src/protocol";
@@ -182,7 +182,7 @@ export class AppModel {
     const current = this.composerTarget();
     const draft = this.pageDrafts.get(target);
     const message = draftMessageText(draft);
-    if (current?.instance !== target.instance || current.thread !== target.thread || draft.text !== text || !message.trim()) return Promise.resolve(false);
+    if (current?.instance !== target.instance || current.thread !== target.thread || draft.text !== text || !draftHasContent(draft)) return Promise.resolve(false);
     return this.deliver(target.thread, message, draft.pathAttachment?.key, undefined, target);
   }
 

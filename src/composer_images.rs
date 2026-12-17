@@ -8,7 +8,10 @@ use axum::{
 };
 use futures_util::StreamExt;
 use shellboy::protocol::{AttachmentListArgs, Command, DraftSubmitArgs, PROTOCOL_VERSION};
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
@@ -105,10 +108,9 @@ pub(crate) fn submit_scope(args: &DraftSubmitArgs) -> bool {
 }
 
 pub(crate) fn submit_paths(args: &DraftSubmitArgs, root: &Path) -> bool {
-    args.draft
-        .attachments
-        .iter()
-        .all(|item| managed_name(&item.path, &item.id, &item.kind) && safe_path(root, &item.path))
+    args.draft.attachments.iter().all(|item| {
+        managed_name(&item.path, &item.id, &item.kind) && managed_file(root, &item.path).is_some()
+    })
 }
 
 fn ordinary(meta: &fs::Metadata) -> bool {
@@ -122,17 +124,22 @@ fn ordinary(meta: &fs::Metadata) -> bool {
     !meta.is_symlink()
 }
 
-fn safe_path(root: &Path, path: &Path) -> bool {
-    let managed = root.join("managed");
-    let clipboard = managed.join("clipboard");
-    path.parent() == Some(clipboard.as_path())
-        && path
-            .file_name()
-            .is_some_and(|leaf| clipboard.join(leaf).as_os_str() == path.as_os_str())
-        && [root, managed.as_path(), clipboard.as_path()]
-            .into_iter()
-            .all(|dir| fs::symlink_metadata(dir).is_ok_and(|m| ordinary(&m) && m.is_dir()))
-        && fs::symlink_metadata(path).is_ok_and(|m| ordinary(&m) && m.is_file())
+/// Resolves a Core-reported path to a managed clipboard file by identity, not spelling.
+/// Core canonicalizes its data dir (a `\\?\` prefix on Windows), so both sides are resolved
+/// with the same `fs::canonicalize` before comparing. A path that does not resolve is refused.
+fn managed_file(root: &Path, path: &Path) -> Option<PathBuf> {
+    let clipboard = fs::canonicalize(root.join("managed").join("clipboard")).ok()?;
+    // The named leaf itself must be an ordinary file, never a link that resolves elsewhere.
+    let leaf = path.file_name()?;
+    if !fs::symlink_metadata(path).is_ok_and(|m| ordinary(&m) && m.is_file()) {
+        return None;
+    }
+    let resolved = fs::canonicalize(path).ok()?;
+    (resolved.parent() == Some(clipboard.as_path())
+        && resolved.file_name() == Some(leaf)
+        && fs::symlink_metadata(&clipboard).is_ok_and(|m| ordinary(&m) && m.is_dir())
+        && fs::symlink_metadata(&resolved).is_ok_and(|m| ordinary(&m) && m.is_file()))
+    .then_some(resolved)
 }
 
 pub(crate) async fn preview<O: Owner>(
@@ -192,9 +199,7 @@ pub(crate) async fn preview<O: Owner>(
         let path = preview_path(reply.result.as_ref(), &thread, &attachment)?;
         let root = &state.config.data_dir;
         let (_, format) = managed_image(path).ok_or(StatusCode::BAD_GATEWAY)?;
-        if !safe_path(root, path) {
-            return Err(StatusCode::BAD_GATEWAY);
-        }
+        let path = managed_file(root, path).ok_or(StatusCode::BAD_GATEWAY)?;
         let mut open = tokio::fs::OpenOptions::new();
         open.read(true);
         #[cfg(unix)]
@@ -387,12 +392,96 @@ mod tests {
         ));
     }
 
+    fn submission(path: &Path, id: &str) -> DraftSubmitArgs {
+        let command: Command = serde_json::from_value(json!({"command":"draft.submit","args":{
+            "thread_id":THREAD,"create":{},"deliver":"next","draft":{
+                "draft_id":Uuid::new_v4().to_string(),"revision":0,"text":"\u{fffc}","cursor":3,
+                "attachments":[{"id":id,"path":path,"kind":"image","state":"ready","position":0}],
+                "folds":[],"literal_paste":false}}}))
+        .unwrap();
+        let Command::DraftSubmit(args) = command else {
+            unreachable!()
+        };
+        assert!(submit_scope(&args));
+        *args
+    }
+
+    /// A data dir with one managed clipboard image, as Core's upload leaves it.
+    fn clipboard_image(name: &str) -> (TestDirectory, PathBuf) {
+        let root = std::env::temp_dir().join(format!("studio-{name}-{}", Uuid::new_v4()));
+        let clipboard = root.join("managed").join("clipboard");
+        fs::create_dir_all(&clipboard).unwrap();
+        let image = clipboard.join(format!("{MANAGED}.png"));
+        fs::write(&image, b"\x89PNG\r\n\x1a\n....").unwrap();
+        (TestDirectory(root), image)
+    }
+
+    #[test]
+    fn draft_submit_compares_file_identity_not_spelling() {
+        let (dir, image) = clipboard_image("submit");
+        let root = dir.0.as_path();
+        // Core canonicalizes its data dir and reports that spelling; Studio's config may not.
+        let reported = fs::canonicalize(&image).unwrap();
+        assert!(submit_paths(&submission(&reported, MANAGED), root));
+        assert!(submit_paths(&submission(&image, MANAGED), root));
+        // A non-canonical data dir spelling still names the same folder.
+        let dotted = root.join("managed").join("..");
+        assert!(submit_paths(&submission(&reported, MANAGED), &dotted));
+
+        // Outside the clipboard folder, `..` escapes, and paths that do not resolve are refused.
+        let outside = root.join(format!("{MANAGED}.png"));
+        fs::write(&outside, b"png").unwrap();
+        let sibling = root.join("managed").join(format!("{MANAGED}.png"));
+        fs::write(&sibling, b"png").unwrap();
+        let escape = image
+            .parent()
+            .unwrap()
+            .join("..")
+            .join(format!("{MANAGED}.png"));
+        let missing = image.with_file_name(format!("{ATTACHMENT}.png"));
+        for refused in [&outside, &sibling, &escape, &missing] {
+            assert!(
+                !submit_paths(&submission(refused, MANAGED), root),
+                "{refused:?}"
+            );
+        }
+        // The ID still binds the managed file name.
+        assert!(!submit_paths(&submission(&reported, ATTACHMENT), root));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn draft_submit_accepts_a_symlinked_data_dir_but_not_a_linked_leaf() {
+        let (dir, image) = clipboard_image("linked");
+        let link = dir.0.with_extension("link");
+        std::os::unix::fs::symlink(&dir.0, &link).unwrap();
+        let _link = TestDirectory(link.clone());
+        let reported = fs::canonicalize(&image).unwrap();
+        assert!(submit_paths(&submission(&reported, MANAGED), &link));
+        // A link inside the clipboard folder that resolves to another file is not that file.
+        let outside = dir.0.join("outside.png");
+        fs::write(&outside, b"png").unwrap();
+        let named = image.with_file_name(format!("{ATTACHMENT}.png"));
+        std::os::unix::fs::symlink(&outside, &named).unwrap();
+        assert!(!submit_paths(&submission(&named, ATTACHMENT), &link));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn draft_submit_accepts_the_verbatim_path_core_reports() {
+        let (dir, image) = clipboard_image("verbatim");
+        // Core reports `\\?\C:\...` from its canonicalized data dir (#525).
+        let reported = fs::canonicalize(&image).unwrap();
+        assert!(reported.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(!dir.0.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(submit_paths(&submission(&reported, MANAGED), &dir.0));
+    }
+
     #[tokio::test]
     async fn authenticated_preview_serves_bytes_and_separates_absence_from_retry() {
-        let root = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("studio-preview-{}", Uuid::new_v4()));
+        // The data dir keeps the platform's temp spelling (on macOS `/var` links to
+        // `/private/var`); the bridge must compare identity, not spelling (#525).
+        let root = std::env::temp_dir().join(format!("studio-preview-{}", Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let _directory = TestDirectory(root.clone());
         let root_dir = root.clone();
