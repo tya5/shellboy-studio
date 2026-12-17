@@ -3,11 +3,11 @@ import type { Outcome, OwnerView, WorkItem } from "../../../data/src";
 
 export type Snapshot = { instance: string; rows: readonly WorkItem[]; complete: boolean };
 const workStamp = (snapshot: Snapshot) => JSON.stringify([snapshot.instance, snapshot.complete, snapshot.rows.map(coreWorkKey).sort()]);
-type Command = { action: "start" | "exit" } | { action: "restart" | "stop"; instance?: string } | { action: "shutdown"; instance: string };
+type Command = { action: "start" } | { action: "restart" | "stop"; instance?: string } | { action: "shutdown"; instance: string };
 type Request = { id: number; command: Command; owner: OwnerView };
 export type CoreSettingsState = {
   sequence: number; confirmExit?: boolean; restartStamp?: string; request?: Request; shutdown?: Request;
-  feedback?: { message: string; owner: OwnerView } | { key: "core.notSent" | "launcher.exitNotSent" };
+  feedback?: { message: string; owner: OwnerView } | { key: "core.notSent" };
   refusal?: { owner: OwnerView; message: string };
 };
 export type CoreSettingsFacts = {
@@ -44,11 +44,11 @@ export function transitionCoreSettings(previous: CoreSettingsState, facts: CoreS
     case "cancelRestart": return { ...state, restartStamp: undefined };
     case "askExit": return facts.desktop ? { ...state, confirmExit: true } : state;
     case "cancelExit": return { ...state, confirmExit: false };
-    case "exit": return facts.desktop && state.confirmExit ? issue({ action: "exit" }, { confirmExit: false }) : state;
+    // Quit itself runs through the App's shared Quit state (#528); this only closes the confirmation.
+    case "exit": return facts.desktop && state.confirmExit ? { ...state, confirmExit: false } : state;
     case "sent": {
       if (state.request?.id !== event.request.id) return state;
-      return { ...state, request: undefined, feedback: event.sent ? event.request.command.action === "exit" ? undefined : state.feedback
-        : { key: event.request.command.action === "exit" ? "launcher.exitNotSent" : "core.notSent" } };
+      return { ...state, request: undefined, feedback: event.sent ? state.feedback : { key: "core.notSent" } };
     }
     case "shutdownResult": {
       if (state.shutdown !== event.request || event.request.command.action !== "shutdown") return state;

@@ -16,13 +16,24 @@ Press Escape or tap outside to dismiss. Never replace the line with an in-flow
 notice, grow it to fit the message, or open the popover in response to a connection
 change. This does not change the desktop footer or startup/Rescue placement.
 
-`AppStartupChrome` occupies the existing startup or detached App surface. It
+`AppStartupChrome` occupies the existing startup or quit end-state App surface. It
 keeps the App brand header and delegates progress and troubleshooting to the
 existing PageHeader, status and action patterns in StartupProgress and
 StartupTroubleshooting. Do not use it as a dialog or an overlay on the normal
 shell. AppRescuePlacement still owns startup/Rescue/normal placement.
 
 `app-connection-state` projects accepted Session and launcher publications plus
-the local connected-once and Exit state. The App binding owns subscriptions and
-command execution; an unsent Exit stays attached, and a sent Exit schedules
-detach before stopping Link. No startup reads originate from the chrome.
+the local connected-once state and the one Quit state (#528). The App binding owns
+subscriptions, command execution and Quit: both Quit buttons (startup progress and
+Settings › Core after its confirmation) call the binding's shared Quit through
+`AppQuit`; neither keeps its own exit state. The bridge answers
+`bridge.studio_exit` on that call. While the answer is pending both Quit buttons
+are disabled. An unsent request or a refusal keeps the page, shows the existing
+not-sent notice or the bridge's reason where Quit was pressed, and leaves Quit
+available. A lost answer is unknown: the state clears and the page shows Link's
+real connection state, never quit or refused. An accepted Quit is published before
+Link stops, so nothing reconnects. The App then shows the startup end state in
+`AppStartupChrome`: "Studio has quit", and as a second line the database line only
+when a startup database stage was running at acceptance. No Core status,
+"Connecting to Core" or footer follows a quit. No startup reads originate from the
+chrome.

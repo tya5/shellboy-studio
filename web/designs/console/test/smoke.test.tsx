@@ -185,8 +185,26 @@ describe("Desktop navigation", () => {
       expect(dialog()).toBeNull();
       expect(sent()).toEqual([]);
       act(() => quitButton(el)!.click());
-      act(() => quitButton(dialog())!.click());
-      expect(sent()).toEqual([{ t: "launcher", action: "exit" }]);
+      await act(async () => { quitButton(dialog())!.click(); });
+      expect(sent()).toEqual([]);
+      const [exit] = t.calls("bridge.studio_exit");
+      expect(exit?.args).toBeUndefined();
+      expect(quitButton(el)!.disabled).toBe(true);
+      await act(async () => { t.push({ t: "result", id: exit!.id, error: { code: "not_allowed", message: "Quitting Studio requires the desktop launcher" } }); });
+      expect(el.textContent).toContain("Quitting Studio requires the desktop launcher");
+      expect(quitButton(el)!.disabled).toBe(false);
+      expect(t.isOpen).toBe(true);
+      act(() => quitButton(el)!.click());
+      await act(async () => { quitButton(dialog())!.click(); });
+      const [, second] = t.calls("bridge.studio_exit");
+      await act(async () => { t.okRaw(second!.id, { accepted: true }); });
+      // Settings and startup end in the same Studio-quit state; nothing reconnects or claims a Core connection.
+      expect(t.isOpen).toBe(false);
+      expect(data.connection.value).toBe("closed");
+      expect(el.querySelector("main.startup-troubleshooting [role=status]")?.textContent).toBe(model.t.value("launcher.quitDone"));
+      expect(footers()).toHaveLength(0);
+      expect(el.textContent).not.toContain(model.t.value("core.connecting"));
+      expect(el.textContent).not.toContain(model.t.value("conn.connecting"));
     } finally { model.dispose(); data.stop(); }
   });
 

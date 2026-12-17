@@ -810,7 +810,9 @@ async fn windows_desktop_starts_the_bundled_owner_with_empty_or_existing_config(
             client
                 .ws
                 .send(Message::Text(
-                    json!({"t":"launcher","action":"exit"}).to_string().into(),
+                    json!({"t":"call","id":90,"command":"bridge.studio_exit"})
+                        .to_string()
+                        .into(),
                 ))
                 .await
                 .unwrap();

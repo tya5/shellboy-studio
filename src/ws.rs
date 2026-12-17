@@ -562,57 +562,53 @@ fn handle_frame<O: Owner>(
                     "launcher control is not available",
                 ));
             };
-            if matches!(action, crate::launcher::Action::Exit) {
-                control.exit_requested.cancel();
-            } else {
-                use crate::launcher::{Action, Phase};
-                let lifecycle = control.state.borrow();
-                if lifecycle
-                    .maintenance
-                    .as_ref()
-                    .is_some_and(|operation| operation.active())
-                {
-                    return Some(error_frame("busy", "managed maintenance is in progress"));
+            use crate::launcher::{Action, Phase};
+            let lifecycle = control.state.borrow();
+            if lifecycle
+                .maintenance
+                .as_ref()
+                .is_some_and(|operation| operation.active())
+            {
+                return Some(error_frame("busy", "managed maintenance is in progress"));
+            }
+            let owner = state.hub.owner_state();
+            let allowed = match (&owner, action, lifecycle.phase) {
+                (
+                    OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
+                    Action::Start | Action::Restart,
+                    Phase::Stopped | Phase::Exited | Phase::Failed | Phase::External,
+                ) => instance_id.is_none(),
+                (
+                    OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
+                    Action::Stop,
+                    Phase::Starting,
+                ) => instance_id.is_none(),
+                (
+                    OwnerState::Connected { info },
+                    Action::Stop | Action::Restart,
+                    Phase::Running,
+                ) => {
+                    instance_id.is_some()
+                        && instance_id == info.instance_id
+                        && instance_id == lifecycle.instance_id
                 }
-                let owner = state.hub.owner_state();
-                let allowed = match (&owner, action, lifecycle.phase) {
-                    (
-                        OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
-                        Action::Start | Action::Restart,
-                        Phase::Stopped | Phase::Exited | Phase::Failed | Phase::External,
-                    ) => instance_id.is_none(),
-                    (
-                        OwnerState::Unreachable | OwnerState::ProtocolRefused { .. },
-                        Action::Stop,
-                        Phase::Starting,
-                    ) => instance_id.is_none(),
-                    (
-                        OwnerState::Connected { info },
-                        Action::Stop | Action::Restart,
-                        Phase::Running,
-                    ) => {
-                        instance_id.is_some()
-                            && instance_id == info.instance_id
-                            && instance_id == lifecycle.instance_id
-                    }
-                    _ => false,
-                };
-                if !allowed {
-                    return Some(error_frame(
-                        "invalid_state",
-                        "Core is not down or is not the Core Studio started",
-                    ));
-                }
-                if control
-                    .requests
-                    .try_send(crate::launcher::Request::Lifecycle {
-                        action,
-                        instance_id,
-                    })
-                    .is_err()
-                {
-                    return Some(error_frame("busy", "launcher action already queued"));
-                }
+                _ => false,
+            };
+            if !allowed {
+                return Some(error_frame(
+                    "invalid_state",
+                    "Core is not down or is not the Core Studio started",
+                ));
+            }
+            if control
+                .requests
+                .try_send(crate::launcher::Request::Lifecycle {
+                    action,
+                    instance_id,
+                })
+                .is_err()
+            {
+                return Some(error_frame("busy", "launcher action already queued"));
             }
             None
         }
@@ -651,6 +647,35 @@ fn handle_frame<O: Owner>(
             mut operation_id,
             selected_instance,
         } => {
+            if command == "bridge.studio_exit" {
+                // Quit is answered on its own call: accepted only by a desktop launcher.
+                let Some(control) = &state.launcher else {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new(
+                            "not_allowed",
+                            "Quitting Studio requires the desktop launcher",
+                        ),
+                    ));
+                };
+                if args.as_ref().is_some_and(|args| !args.is_null())
+                    || operation_id.is_some()
+                    || handles.contains_key(&id)
+                {
+                    return Some(result_error(
+                        id,
+                        BridgeError::new("invalid_call", "Invalid quit call"),
+                    ));
+                }
+                control.exit_requested.cancel();
+                return Some(ServerFrame::Result {
+                    id,
+                    response: Some(
+                        json!({"ok": true, "operation_id": "gateway", "protocol_version": 0, "result": {"accepted": true}}),
+                    ),
+                    error: None,
+                });
+            }
             if command == "bridge.managed_maintenance" {
                 let error = |code, text| Some(result_error(id, BridgeError::new(code, text)));
                 let Some(control) = state

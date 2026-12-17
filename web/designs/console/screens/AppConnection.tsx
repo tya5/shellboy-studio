@@ -1,5 +1,5 @@
 import { useShellExtent } from "../system/shell-extent";
-import type { ComponentChildren } from "preact";
+import { createContext, type ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import type { StartupStage } from "../../../data/src/protocol";
 import type { StartupProgressRecord } from "../../../data/src/startup-progress";
@@ -11,7 +11,7 @@ import { BrandLogo } from "../system/components/BrandLogo";
 import { StatusMark } from "../system/components/StatusMark";
 import { StartupProgress } from "./StartupPlan";
 import { protocolRefusalText } from "./StartupTroubleshooting";
-import { transitionAppConnection, type AppConnectionState, type projectAppConnection } from "./app-connection-state";
+import type { projectAppConnection, QuitView } from "./app-connection-state";
 
 type View = ReturnType<typeof projectAppConnection>;
 
@@ -55,14 +55,12 @@ export function AppStartupChrome({ view, t, stage, record, trouble, onQuit }: {
 }) {
   return <>
     <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-    {view.detached ? <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
+    {view.quit.ended ? <main class="startup-troubleshooting"><div role="status">{t("launcher.quitDone")}</div>
+      {view.quit.ended.databaseRunning ? <div role="status">{t("launcher.exitDeferred")}</div> : null}</main>
       : view.startup?.kind === "trouble" ? trouble
-      : view.startup?.kind === "progress" ? <StartupProgress stage={stage} record={record} t={t} quitNotSent={view.quitNotSent} onQuit={onQuit} /> : null}
+      : view.startup?.kind === "progress" ? <StartupProgress stage={stage} record={record} t={t} quit={view.quit} onQuit={onQuit} /> : null}
   </>;
 }
 
-export function dispatchStartupExit(link: { launcherAction(action: "exit"): boolean; stop(): void }, state: AppConnectionState, publish: (state: AppConnectionState) => void) {
-  const next = transitionAppConnection(state, { type: "exitResult", sent: link.launcherAction("exit") });
-  publish(next.state);
-  if (next.stopLink) link.stop();
-}
+/** The App binding's shared Quit (#528): both Quit buttons call it and read the same state. */
+export const AppQuit = createContext<{ quit(): void; view: QuitView } | undefined>(undefined);

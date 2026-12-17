@@ -110,7 +110,7 @@ export interface LauncherState {
   failure: { kind: Exclude<typeof launcherFailures[number], "protocol_mismatch">; message: string }
     | { kind: "protocol_mismatch"; message: ProtocolRefusal } | null;
 }
-export type LauncherAction = "start" | "stop" | "restart" | "exit";
+export type LauncherAction = "start" | "stop" | "restart";
 
 export const studioStorageGroups = ["reports", "rescue", "logs", "guides"] as const;
 export type StudioStorageGroup = typeof studioStorageGroups[number];

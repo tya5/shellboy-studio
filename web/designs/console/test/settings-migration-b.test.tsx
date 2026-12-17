@@ -7,7 +7,9 @@ import { expect, it, vi } from "vitest";
 import type { LauncherState, Outcome, OwnerView, WorkItem } from "../../../data/src";
 import { type AppModel, translator } from "../../../ui-core/src";
 import { readConfigFacts } from "../../../ui-core/src/config";
-import { CoreSettings } from "../screens/CoreSettings";
+import { CoreSettings, coreState } from "../screens/CoreSettings";
+import { AppQuit } from "../screens/AppConnection";
+import type { QuitView } from "../screens/app-connection-state";
 import { ConnectionModelBinding, ModelCatalogView } from "../system/components/ModelPicker/ConnectionModelBinding";
 import { SettingsShareBinding, SettingsShareView } from "../screens/SettingsShare";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsFacts } from "../screens/core-settings-state";
@@ -147,12 +149,13 @@ function coreInput(launcher: LauncherState | null) {
   const owner = signal<OwnerView>(connected("core"));
   const lifecycle = signal<LauncherState | null>(launcher);
   const stage = signal<Input["data"]["startupStage"]["value"]>(null);
+  const connection = signal<Input["data"]["connection"]["value"]>("open");
   const model: Input = { t: signal(t), lang: signal("en"), coreActivityThread: signal(undefined), navigate: vi.fn(), coreShutdownRefusal: signal(undefined),
     config: { pendingRestart: signal<readonly string[]>(["ui.language"]) }, ops: { ownerShutdown: shutdown }, data: {
-      owner, launcher: lifecycle, startupStage: stage, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, error: undefined }),
+      owner, launcher: lifecycle, startupStage: stage, connection, coreWork: signal({ snapshot: { instance: "core", rows: work, complete: true }, error: undefined }),
       coreManagement: signal(true), desktop: signal(true), dataDir: signal("/synthetic path"), link: { launcherAction }, watchCoreStatus,
     } };
-  return { model, owner, lifecycle, stage, launcherAction, shutdown, watchCoreStatus, close };
+  return { model, owner, lifecycle, stage, connection, launcherAction, shutdown, watchCoreStatus, close };
 }
 
 it("uses the Core status watch and restarts the exact managed instance after confirmation", () => mount((host, draw) => {
@@ -191,10 +194,11 @@ it("stops the exact external owner and displays its typed refusal", () => mount(
   expect(button(host, t("core.stop"))).toBeUndefined();
 }));
 
-it("starts, stops startup, and exits only after confirming using the exact launcher commands", () => mount((host, draw) => {
+it("starts and stops startup with the exact launcher commands and quits only through the App's shared Quit after confirming", () => mount((host, draw) => {
   const { model, owner, lifecycle, stage, launcherAction, shutdown } = coreInput(stopped);
   owner.value = { state: "unreachable" };
-  draw(<CoreSettings model={model} />);
+  const quit = vi.fn();
+  draw(<AppQuit.Provider value={{ quit, view: { quitting: false } }}><CoreSettings model={model} /></AppQuit.Provider>);
   click(button(host, t("core.start")));
   expect(launcherAction.mock.calls).toEqual([["start"]]);
   act(() => { lifecycle.value = { ...stopped, phase: "starting" }; stage.value = "database_migration"; });
@@ -207,10 +211,38 @@ it("starts, stops startup, and exits only after confirming using the exact launc
   click(button(host, t("launcher.exit")));
   expect(sheet(host)).not.toBeNull();
   expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  expect(quit).not.toHaveBeenCalled();
   click(button(sheet(host), t("launcher.exit")));
-  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined], ["exit"]]);
+  expect(launcherAction.mock.calls).toEqual([["start"], ["stop", undefined]]);
+  expect(quit).toHaveBeenCalledTimes(1);
+  expect(sheet(host)).toBeNull();
   expect(shutdown).not.toHaveBeenCalled();
 }));
+
+it("shows the shared Quit state on Settings: disabled while quitting, then the bridge's refusal with Quit available again", () => mount((host, draw) => {
+  const { model } = coreInput({ ...stopped, phase: "running", instance_id: "core" });
+  const quit = vi.fn();
+  const show = (view: QuitView) => draw(<AppQuit.Provider value={{ quit, view }}><CoreSettings model={model} /></AppQuit.Provider>);
+  show({ quitting: true });
+  expect(button(host, t("launcher.exit")).disabled).toBe(true);
+  show({ quitting: false, problem: { reason: "Quitting Studio requires the desktop launcher" } });
+  expect(button(host, t("launcher.exit")).disabled).toBe(false);
+  expect(host.textContent).toContain("Quitting Studio requires the desktop launcher");
+  show({ quitting: false, problem: { key: "launcher.exitNotSent" } });
+  expect(host.textContent).toContain(t("launcher.exitNotSent"));
+}));
+
+it("reads Connecting to Core only while Link really attempts a connection", () => {
+  const { model, owner, connection } = coreInput(null);
+  owner.value = { state: "unknown" };
+  connection.value = "connecting";
+  expect(coreState(model).phase).toBe("connecting");
+  connection.value = "open";
+  expect(coreState(model).phase).toBe("connecting");
+  connection.value = "closed";
+  expect(coreState(model).phase).not.toBe("connecting");
+  expect(coreState(model).label).not.toBe(t("core.connecting"));
+});
 
 it("allows replacement B to Stop while A's shutdown is held and ignores A's late refusal", () => mount(async (host, draw) => {
   const { model, owner, shutdown } = coreInput(null);
