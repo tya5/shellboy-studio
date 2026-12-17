@@ -170,3 +170,22 @@ it("retains human rows when the recipients directory omits You", async () => {
     expect(badge(el)?.textContent).toBe("2");
   } finally { model.dispose(); }
 });
+
+it("keeps a linked request's status while the human list re-reads (#530)", async () => {
+  const { model, t, db } = await fixtureModel({ route: "inbox", realPending: true, configure: db => { db.replies = questions(2); } });
+  try {
+    const el = draw(model);
+    await act(async () => { await settle(t, db); });
+    await act(async () => { model.applyRoute({ view: "inbox", messageId: "missing-request" }); await settle(t, db); });
+    const status = () => el.querySelector(".qdetail [role=status]")?.textContent;
+    expect(status()).toBe(model.t.value("panel.requestUnavailable"));
+    const held = t.request("message.list", call => (call.args as { to?: string }).to === "human");
+    act(() => { t.push({ t: "changed", thread_ids: [], list: false, index_changed: true, config_changed: false }); });
+    const read = await held;
+    await act(async () => {});
+    expect(status()).toBe(model.t.value("panel.requestUnavailable"));
+    db.answered.add(read.id);
+    await act(async () => { const r = db.answer(read); if (r.ok) t.ok(read.id, r.result); await settle(t, db); });
+    expect(status()).toBe(model.t.value("panel.requestUnavailable"));
+  } finally { model.dispose(); }
+});

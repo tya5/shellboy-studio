@@ -96,3 +96,48 @@ it("announces first-load only and keeps the accepted row during scoped Refresh a
     act(() => render(null, host)); host.remove(); data.retireReadOwner();
   }
 });
+
+it("keeps Refresh as it was while a hint re-reads the accepted list (#530)", async () => {
+  const endpoint = "https://studio.example";
+  const queue = () => {
+    const waiting: ((reply: unknown) => void)[] = [];
+    const arrivals: ((release: (reply: unknown) => void) => void)[] = [];
+    return {
+      take: () => new Promise<unknown>(resolve => { const next = arrivals.shift(); if (next) next(resolve); else waiting.push(resolve); }),
+      next: () => new Promise<(reply: unknown) => void>(resolve => { const ready = waiting.shift(); if (ready) resolve(ready); else arrivals.push(resolve); }),
+    };
+  };
+  const changes = queue(), reads = queue();
+  const owners = new OwnerSwitch(new RetainedBudget(), async (path, body) => {
+    if (path === "changes") return changes.take();
+    if (path === "owner") return { owner: endpoint };
+    if (path !== "thread-list" || (body as { awaiting_human?: boolean }).awaiting_human !== true) return;
+    return reads.take();
+  });
+  await owners.discover();
+  const owner = owners.remote.peek()!;
+  owners.enableAwaiting(owner);
+  const data = owners.session.peek()!.data;
+  const t = translator("en");
+  const host = document.body.appendChild(document.createElement("div"));
+  const refresh = () => [...host.querySelectorAll("button")].find(node => node.getAttribute("aria-label") === t("owners.refreshNamed", { owner: "Studio B" }))!;
+  const page = (title: string) => ({ owner: endpoint, state: "ready", page: { limit: 50, filters: {}, items: [summary("first", { title })] } });
+  const shown = domPublication(host, () => host.textContent?.includes("First duty") === true);
+  try {
+    act(() => render(<AwaitingSection t={t} binding={{ owner, data, label: "Studio B", open() {}, refresh: () => owners.refreshAwaiting(owner) }} />, host));
+    await act(async () => { (await reads.next())(page("First duty")); });
+    await shown.promise;
+    await act(async () => { (await changes.next())({ owner: endpoint, state: "ready", page: { cursor: "c1", reset: false, reconcile: false, thread_ids: [] } }); });
+    const before = refresh().outerHTML;
+    expect(refresh().disabled).toBe(false);
+    const reread = reads.next();
+    await act(async () => { (await changes.next())({ owner: endpoint, state: "ready", page: { cursor: "c2", reset: false, reconcile: false, thread_ids: ["first"] } }); });
+    const release = await reread;
+    expect(refresh().outerHTML).toBe(before);
+    await act(async () => { release(page("First duty")); });
+    expect(refresh().outerHTML).toBe(before);
+  } finally {
+    shown.dispose();
+    act(() => render(null, host)); host.remove(); data.retireReadOwner();
+  }
+});
