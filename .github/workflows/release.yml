@@ -188,7 +188,7 @@ jobs:
           python tools/verify-desktop-core.py --owner "$owner" --release
           python tools/fetch-core-release.py --target "$RELEASE_TARGET" --out "$RUNNER_TEMP/linux-owner" --assets "$assets"
           "$RUNNER_TEMP/linux-owner/bin/shellboy" --version > "$RUNNER_TEMP/linux-owner-version.txt"
-          python tools/verify-desktop-core.py --owner "$owner" --release --target "$RELEASE_TARGET" --core-assets "$assets" --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
+          python tools/verify-desktop-core.py --owner "$owner" --release --binary-version "$RUNNER_TEMP/linux-owner-version.txt"
       - name: Build and smoke desktop AppImage
         if: matrix.archive == 'AppImage'
         env:

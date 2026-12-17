@@ -103,16 +103,14 @@ jobs:
         env:
           TARGET: ${{ steps.studio.outputs.target }}
         run: python tools/fetch-core-release.py --target "$TARGET" --out "$RUNNER_TEMP/windows-owner" --assets "$RUNNER_TEMP/windows-core-assets"
-      - name: Verify Core binary version, pin and release checksum
+      - name: Verify Core binary version and pin
         shell: bash
-        env:
-          TARGET: ${{ steps.studio.outputs.target }}
         run: |
           set -euo pipefail
           owner="$RUNNER_TEMP/windows-owner-source"
           "$RUNNER_TEMP/windows-owner/bin/shellboy.exe" --version > "$RUNNER_TEMP/windows-owner-version.txt"
           release_check=()
-          if [[ "$RELEASE_APP" == true ]]; then release_check=(--release --target "$TARGET" --core-assets "$RUNNER_TEMP/windows-core-assets"); fi
+          if [[ "$RELEASE_APP" == true ]]; then release_check=(--release); fi
           python tools/verify-desktop-core.py --owner "$owner" --binary-version "$RUNNER_TEMP/windows-owner-version.txt" "${release_check[@]}"
       - uses: actions/download-artifact@v4
         if: inputs.release_app

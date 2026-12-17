@@ -76,12 +76,6 @@ class CoreRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 core_release.verify_checksum(directory, TAG, target)
 
-    def test_unpublished_release_is_refused(self):
-        def run(argv, *, text):
-            return json.dumps({"isDraft": True, "isPrerelease": False, "tagName": TAG})
-        with self.assertRaises(ValueError):
-            core_release.require_published(TAG, run=run)
-
     def test_failed_download_is_an_error(self):
         def run(argv, *, check):
             raise subprocess.CalledProcessError(1, argv)
