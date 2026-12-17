@@ -1623,7 +1623,8 @@ export class AppModel {
     const handle = this.handle.value;
     const work = handle?.work.value;
     return {
-      pending: work?.value && !work.loading && !work.stale && !work.error ? work.value : undefined,
+      // The last accepted Work page decides; a read in flight is not a state (#530). A failed read is.
+      pending: work?.error ? undefined : work?.value,
       owed_by: this.replyPages.owed_by.value,
       asked_by: this.replyPages.asked_by.value,
     };
