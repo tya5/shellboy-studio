@@ -14,8 +14,8 @@ import { AppRescue, AppRescueConversation, AppRescuePlacement } from "./app-resc
 import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
-import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
-import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
+import { AppConnectionFooter, AppQuit, AppStartupChrome } from "./AppConnection";
+import { isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
@@ -389,13 +389,16 @@ function AppSurface({ context }: { context: DesignContext }) {
   const desktopDiagnostic = model.data.desktopDiagnostic.value;
   const title = route.view === "conversation" ? (row?.summary.title ?? details?.title) : t(`view.${route.view}`);
 
-  const [connection, setConnection] = useState<AppConnectionState>({ wasConnected: false });
+  // The App connection owner, including the one Quit state both Quit buttons share (#528).
+  const connection = useSignal<AppConnectionState>({ wasConnected: false });
   const launcher = model.data.launcher.value;
   const managedDesktop = desktop && model.data.coreManagement.value;
   useLayoutEffect(() => {
-    setConnection(state => transitionAppConnection(state, { type: "connection", connection: conn, managedShellShown: managedDesktop && !remote }).state);
+    connection.value = transitionAppConnection(connection.peek(), { type: "connection", connection: conn, managedShellShown: managedDesktop && !remote }).state;
   }, [conn, managedDesktop, remote]);
-  const chrome = projectAppConnection(connection, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
+  const chrome = projectAppConnection(connection.value, { connection: conn, launcher, owner: model.data.owner.value, managedDesktop });
+  const quit = useCallback(() => runQuit(model.data.link, () => connection.peek(), next => { connection.value = next; },
+    () => isDatabaseStage(model.data.startupStage.peek())), [model]);
   const keepStorage = route.view === "analytics" && route.section === "storage" && (launcher?.maintenance?.phase === "starting" || launcher?.maintenance?.phase === "start_failed");
 
   const rescue = model.data.rescue.value;
@@ -404,16 +407,17 @@ function AppSurface({ context }: { context: DesignContext }) {
     {!rescue.closing && rescue.session && rescue.thread && <AppRescueConversation key={JSON.stringify([rescue.session, rescue.thread])}
       main={model} session={rescue.session} thread={rescue.thread} />}
   </AppRescue> : null;
+  const ended = !!chrome.quit.ended;
   const startup = <AppStartupChrome view={chrome} t={t}
-    stage={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
-    record={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
-    trouble={!chrome.detached && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
-    onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection)} />;
+    stage={!ended && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
+    record={!ended && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
+    trouble={!ended && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
+    onQuit={quit} />;
   const rejection = context.layoutFiles?.rejection.value;
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>}>
     {t("layout.rejected", { reason: t(`layout.reason.${rejection}`) })}
   </Notice>;
-  if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
+  if (!remote && ended) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
   const sidebar: AppSidebarFacts = { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
@@ -426,9 +430,11 @@ function AppSurface({ context }: { context: DesignContext }) {
 
   return <div class="app" ref={appRef}>
     {layoutNotice}
-    <ThreadInstructionsBinding scope={instructionsScope}>
-      <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={<AppShell shell={shell} />} />
-    </ThreadInstructionsBinding>
+    <AppQuit.Provider value={{ quit, view: chrome.quit }}>
+      <ThreadInstructionsBinding scope={instructionsScope}>
+        <AppRescuePlacement startupVisible={!remote && !!chrome.startup && !keepStorage} state={remote ? null : rescue} startup={startup} rescue={remote ? null : rescueChat} normal={<AppShell shell={shell} />} />
+      </ThreadInstructionsBinding>
+    </AppQuit.Provider>
   </div>;
 }
 

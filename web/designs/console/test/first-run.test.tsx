@@ -248,7 +248,7 @@ it('keeps the app usable and lets the person copy setup facts without a retry ac
   }
 });
 
-it('detaches startup Quit without asking or retrying the Core', async () => {
+it('ends startup Quit in the Studio-quit state once the bridge accepts, without asking or retrying the Core', async () => {
   const f = await fixtureModel({ route: 'conversation', lang: 'en' });
   await mounted(f, 'app', async (host, step) => {
     await step(() => {
@@ -257,11 +257,13 @@ it('detaches startup Quit without asking or retrying the Core', async () => {
     });
     await step(() => button(host, f.model.t.value('launcher.exit')).click());
     expect(host.querySelector('[role=alertdialog]')).toBeNull();
+    // The fixture owner answers the bridge call; the page ends only on that answer.
+    expect(f.t.calls('bridge.studio_exit')).toHaveLength(1);
     const notice = host.querySelector<HTMLElement>('main [role=status]');
     expect(notice?.checkVisibility({ visibilityProperty: true })).toBe(true);
-    expect(notice?.textContent?.trim()).toBeTruthy();
+    expect(notice?.textContent).toBe(f.model.t.value('launcher.quitDone'));
     expect(f.t.isOpen).toBe(false);
-    expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);
+    expect(f.t.sent.filter(frame => frame.t === 'launcher')).toEqual([]);
   });
 });
 
@@ -275,9 +277,9 @@ it('keeps startup and Quit available when the transport refuses Exit', async () 
     });
     const quit = button(host, f.model.t.value('launcher.exit'));
     const send = f.t.send.bind(f.t);
-    const transportSend = vi.spyOn(f.t, 'send').mockImplementation(frame => frame.t === 'launcher' ? false : send(frame));
+    const transportSend = vi.spyOn(f.t, 'send').mockImplementation(frame => frame.t === 'call' && frame.command === 'bridge.studio_exit' ? false : send(frame));
     await step(() => quit.click());
-    expect(transportSend.mock.calls.map(([frame]) => frame).filter(frame => frame.t === 'launcher')).toEqual([{ t: 'launcher', action: 'exit' }]);
+    expect(transportSend.mock.calls.map(([frame]) => frame).filter(frame => frame.t === 'call' && frame.command === 'bridge.studio_exit')).toHaveLength(1);
     const page = host.querySelector<HTMLElement>('main.startup-progress');
     expect(page).not.toBeNull();
     const availableQuit = button(page!, f.model.t.value('launcher.exit'));

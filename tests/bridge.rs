@@ -2115,7 +2115,15 @@ exit 93
         phase_and_clear(&mut ws, "running").await;
         gate.0.write_all(b"abort\n").unwrap();
         until_frame(&mut ws, "exited", |frame| is_phase(frame, "exited")).await;
-        put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+        put(
+            &mut ws,
+            json!({"t":"call","id":90,"command":"bridge.studio_exit"}),
+        )
+        .await;
+        assert_eq!(
+            next_t(&mut ws, "result").await["response"]["result"]["accepted"],
+            true
+        );
         assert!(
             tokio::time::timeout(Duration::from_secs(5), child.wait())
                 .await
@@ -2126,12 +2134,15 @@ exit 93
         return;
     }
     let pid = fs::read_to_string(core.with_file_name("entered")).unwrap();
-    put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
-    // A subsequent rejected action proves the authenticated socket handled Exit first.
-    put(&mut ws, json!({"t":"launcher","action":"restart"})).await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":90,"command":"bridge.studio_exit"}),
+    )
+    .await;
+    // The bridge answers Quit on its own call before the drain stops this socket.
     assert_eq!(
-        next_t(&mut ws, "error").await["error"]["code"],
-        "invalid_state"
+        next_t(&mut ws, "result").await["response"]["result"]["accepted"],
+        true
     );
     assert!(child.try_wait().unwrap().is_none());
     assert!(!core.with_file_name("ready").exists());
@@ -2173,10 +2184,20 @@ async fn ordinary_bridge_cannot_run_launcher_actions() {
         .await
         .unwrap();
     next_t(&mut ws, "hello").await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":90,"command":"bridge.studio_exit"}),
+    )
+    .await;
+    assert_eq!(
+        next_t(&mut ws, "result").await["error"]["code"],
+        "not_allowed"
+    );
+    // The old fire-and-forget launcher exit is not a frame any more.
     put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
     assert_eq!(
         next_t(&mut ws, "error").await["error"]["code"],
-        "not_allowed"
+        "invalid_frame"
     );
     assert!(!state.cancel.is_cancelled());
     cancel.cancel();
@@ -2316,7 +2337,15 @@ async fn desktop_restart_follows_owner_transition_for_each_instance() {
             })
         ));
     }
-    put(&mut ws, json!({"t":"launcher","action":"exit"})).await;
+    put(
+        &mut ws,
+        json!({"t":"call","id":90,"command":"bridge.studio_exit"}),
+    )
+    .await;
+    assert_eq!(
+        next_t(&mut ws, "result").await["response"]["result"]["accepted"],
+        true
+    );
     tokio::time::timeout(Duration::from_secs(2), exit_requested.cancelled())
         .await
         .unwrap();

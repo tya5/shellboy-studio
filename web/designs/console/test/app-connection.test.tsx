@@ -6,8 +6,9 @@ import type { LauncherState, StartupStage } from "../../../data/src/protocol";
 import type { StartupProgressRecord } from "../../../data/src/startup-progress";
 import { manualScheduler } from "../../../test-support/manual-scheduler";
 import { translator } from "../../../ui-core/src/i18n";
-import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "../screens/AppConnection";
-import { projectAppConnection, transitionAppConnection, type AppConnectionFacts, type AppConnectionState } from "../screens/app-connection-state";
+import { AppConnectionFooter, AppStartupChrome } from "../screens/AppConnection";
+import { isDatabaseStage, projectAppConnection, runQuit, transitionAppConnection, type AppConnectionFacts, type AppConnectionState } from "../screens/app-connection-state";
+import type { CallReply } from "../../../data/src/link";
 import { OverlayHost } from "../system/components/OverlayHost";
 import { StartupTroubleshooting } from "../screens/StartupTroubleshooting";
 
@@ -109,22 +110,54 @@ it("keeps startup progress until connected and reserves troubleshooting for star
   }
 });
 
-it("shows failed Exit without detaching, then publishes detach before stopping Link on successful Exit", () => {
-  let state = initial;
-  let sent = false;
+const accepted: CallReply = { ok: true, response: { ok: true, operation_id: "gateway", protocol_version: 0, result: { accepted: true } } };
+function quitHarness(stage: () => StartupStage | null) {
+  let state: AppConnectionState = { wasConnected: false };
   const effects: string[] = [];
-  const link = { launcherAction: (action: "exit") => { effects.push(action); return sent; }, stop: () => { effects.push(`stop:${state.exit}`); } };
+  let answer: (reply: CallReply) => void = () => {};
+  const link = { studioExit: () => { effects.push("exit"); return new Promise<CallReply>(resolve => { answer = resolve; }); }, stop: () => { effects.push(`stop:${state.quit?.phase}`); } };
   const draw = () => render(<AppStartupChrome view={projectAppConnection(state, { ...desktop, launcher: starting })} t={t} record={null}
-    onQuit={() => dispatchStartupExit(link, state, next => { state = next; draw(); })} />, el);
+    onQuit={() => runQuit(link, () => state, next => { state = next; draw(); }, () => isDatabaseStage(stage()))} />, el);
   act(draw);
-  act(() => el.querySelector<HTMLButtonElement>(".startup-progress button")!.click());
-  expect(effects).toEqual(["exit"]);
+  const quit = () => el.querySelector<HTMLButtonElement>(".startup-progress button");
+  return { effects, quit, state: () => state, press: () => act(() => quit()!.click()), answer: (reply: CallReply) => act(async () => { answer(reply); }) };
+}
+
+it("keeps startup and Quit when the bridge cannot be asked, refuses, or its answer is lost", async () => {
+  const quit = quitHarness(() => null);
+  quit.press();
+  expect(quit.quit()!.disabled).toBe(true);
+  expect(quit.effects).toEqual(["exit"]);
+  await quit.answer({ ok: false, error: { kind: "not_connected", message: "not connected to Studio" } });
+  expect(quit.quit()!.disabled).toBe(false);
   expect(el.textContent).toContain(t("launcher.exitNotSent"));
-  sent = true;
-  act(() => el.querySelector<HTMLButtonElement>(".startup-progress button")!.click());
-  expect(effects).toEqual(["exit", "exit", "stop:detached"]);
-  expect(el.textContent).toContain(t("launcher.exitDeferred"));
+  quit.press();
+  await quit.answer({ ok: false, error: { kind: "bridge", code: "not_allowed", message: "Quitting Studio requires the desktop launcher" } });
+  expect(el.textContent).toContain("Quitting Studio requires the desktop launcher");
+  expect(el.textContent).not.toContain(t("launcher.quitDone"));
+  quit.press();
+  await quit.answer({ ok: false, error: { kind: "unconfirmed", message: "The reply was lost" } });
+  expect(quit.state().quit).toBeUndefined();
+  expect(el.textContent).not.toContain(t("launcher.exitNotSent"));
+  expect(el.textContent).not.toContain(t("launcher.quitDone"));
+  expect(el.querySelector(".startup-progress")).not.toBeNull();
+  expect(quit.effects).toEqual(["exit", "exit", "exit"]);
+});
+
+it("publishes the accepted Quit before stopping Link and ends with the quit line only", async () => {
+  const quit = quitHarness(() => "owner_lock");
+  quit.press();
+  await quit.answer(accepted);
+  expect(quit.effects).toEqual(["exit", "stop:quit"]);
+  expect([...el.querySelectorAll("main.startup-troubleshooting [role=status]")].map(node => node.textContent)).toEqual([t("launcher.quitDone")]);
   expect(el.querySelector(".startup-progress")).toBeNull();
+});
+
+it("adds the database line as a second line only while a startup database stage runs", async () => {
+  const quit = quitHarness(() => "database_quick_check");
+  quit.press();
+  await quit.answer(accepted);
+  expect([...el.querySelectorAll("main.startup-troubleshooting [role=status]")].map(node => node.textContent)).toEqual([t("launcher.quitDone"), t("launcher.exitDeferred")]);
 });
 
 it("updates startup ages every second and cancels the next update when startup exits", () => {

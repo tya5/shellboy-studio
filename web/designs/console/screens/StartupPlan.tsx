@@ -9,6 +9,7 @@ import { projectStartup, startupSteps, type StartupProgressRecord } from "../../
 import type { Translate } from "../../../ui-core/src/i18n";
 import { StatusMark } from "../system/components/StatusMark";
 import { CopyDetails, startupMessage } from "./StartupTroubleshooting";
+import type { QuitView } from "./app-connection-state";
 
 const seconds = (ms: number) => Math.floor(ms / 1000);
 const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
@@ -19,13 +20,13 @@ const interruptionCopy: Readonly<Record<string, Parameters<Translate>[0]>> = {
   rebind_endpoint: "startup.plan.endpointCost", unclean_close: "startup.plan.closeCost",
 };
 
-export function StartupProgress({ stage, record, t, onQuit, quitNotSent }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quitNotSent: boolean }) {
+export function StartupProgress({ stage, record, t, onQuit, quit }: { stage: StartupStage | null | undefined; record: StartupProgressRecord | null; t: Translate; onQuit: () => void; quit: QuitView }) {
   return <main class={record ? "startup-progress startup-plan" : "startup-progress"}>
     <PageHeader title={t("core.starting")} />
     <div key="progress" class={record ? "startup-plan-content" : undefined}>{record ? <StartupPlan record={record} t={t} /> : <div role="status"><StatusMark status="running" label={startupMessage(stage, t)} /></div>}</div>
     <div key="quit">
-      <Button onClick={onQuit}>{t("launcher.exit")}</Button>
-      {quitNotSent ? <Notice tone="bad">{t("launcher.exitNotSent")}</Notice> : null}
+      <Button disabled={quit.quitting} onClick={onQuit}>{t("launcher.exit")}</Button>
+      {quit.problem ? <Notice tone="bad">{"key" in quit.problem ? t(quit.problem.key) : quit.problem.reason}</Notice> : null}
     </div>
   </main>;
 }

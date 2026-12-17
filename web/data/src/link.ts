@@ -141,6 +141,12 @@ export class Link {
     return this.call("rescue.action", request, { mutation: true }).promise;
   }
 
+  /** Ask the desktop bridge to quit Studio; the bridge accepts or refuses on this call.
+   * It is bridge-local, so it is sent at once rather than queued behind owner calls. */
+  studioExit(): Promise<CallReply> {
+    return this.call("bridge.studio_exit", undefined, { mutation: true, waits: true }).promise;
+  }
+
   launcherAction(action: import("./protocol").LauncherAction, instance?: string): boolean {
     return this.conn.peek() === "open" && this.transport.send({ t: "launcher", action, ...(instance ? { instance_id: instance } : {}) });
   }

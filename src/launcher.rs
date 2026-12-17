@@ -9,7 +9,6 @@ pub enum Action {
     Restart,
     Start,
     Stop,
-    Exit,
 }
 
 #[derive(Debug)]
