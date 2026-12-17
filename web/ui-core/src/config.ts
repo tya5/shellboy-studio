@@ -237,7 +237,6 @@ export class ConfigEditor {
   private confirmation?: { field: string; expected: string; instance: string | undefined; observed?: string; saved?: SavedSetting; onConfirmed?: () => void };
 
   private readonly connectionGeneration = signal(0);
-  private connectionPublished = -1;
 
   /** A config mark or resync invalidates the shared configuration snapshot. */
   configChanged(): void {
@@ -643,13 +642,13 @@ export class ConfigEditor {
     }
   }
 
+  /** The last accepted page decides (#532): a hint re-read changes nothing; a failed read or another owner does. */
   loadedConnections(instance: string) {
     const read = this.read.value;
-    const current = this.connectionGeneration.value;
     const loaded = instance === this.acceptedInstance ? read.value?.loaded : undefined;
     return {
       loaded,
-      status: loaded && !read.error && this.connectionPublished === current ? "ready" as const
+      status: loaded && lastAcceptedPage(read) && this.settingsPublishedOwner === this.settingsOwner.value ? "ready" as const
         : read.loading ? "pending" as const : "unavailable" as const,
     };
   }
@@ -708,7 +707,6 @@ export class ConfigEditor {
         continue;
       }
       if (out.ok) {
-        this.connectionPublished = generation;
         const value = readConfigFacts(out.value);
         this.acceptedInstance = instance;
         this.settingsPublishedOwner = settingsOwner;

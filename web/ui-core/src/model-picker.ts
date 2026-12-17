@@ -304,7 +304,8 @@ export class ModelPicker {
     const active = () => this.state.peek().write === write.receipt && sameScope(write.receipt.scope, this.scope()) === true;
     const { target } = write;
     const finish = (error?: SubmitError) => this.advance({ type: "written", receipt: write.receipt, scope: this.scope(), error });
-    const configPublication = demand.configStatus === "pending" ? this.config.settleLoadedConnections() : undefined;
+    // The write waits for a config read in flight and plans from the page it accepts; the view keeps the last accepted page (#532).
+    const configPublication = this.config.settleLoadedConnections();
     const settingsPublication = handle.savedSettingsPublication();
     if (configPublication || settingsPublication) await Promise.all([configPublication, settingsPublication]);
     const settings = this.currentSettings();

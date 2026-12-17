@@ -177,7 +177,7 @@ it("holds picker writes during a config hint and retires only the replaced defin
     await publication(picker.view, view => view.choices.some(entry => entry.connection === "accepted"), () => initial.resolve(publishConfig(same())));
     expect(modelList).toHaveBeenCalledTimes(3);
     config.configChanged();
-    expect(picker.view.value).toMatchObject({ qualified: false, choices: [{ connection: "accepted", model: "keep" }] });
+    expect(picker.view.value).toMatchObject({ qualified: true, configStatus: "ready", choices: [{ connection: "accepted", model: "keep" }] });
     expect(configGet).toHaveBeenCalledTimes(2);
     const submit = picker.write(accepted);
     for (const choice of [manual, effort]) await picker.write(choice);
@@ -261,7 +261,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     const catalogue = await publication(picker.view, view => view.choices.length === 2, () => picker.open());
     expect(catalogue.configStatus).toBe("ready");
     config.configChanged();
-    expect(picker.view.value.configStatus).toBe("pending");
+    expect(picker.view.value).toMatchObject({ configStatus: "ready", qualified: true, choices: catalogue.choices });
     await publication(picker.view, view => view.configStatus === "unavailable", () => refused.resolve({ ok: false, source: fixtureSource, error: { kind: "owner", code: "io_failed", message: "Read refused" } }));
     expect(picker.view.value.choices).toEqual(catalogue.choices);
     await picker.write(old);
@@ -275,7 +275,7 @@ it("replaces a redacted definition only when the loaded ID changes, not on a ref
     expect(picker.view.value.kinds.has("missing")).toBe(false);
     expect(modelList).toHaveBeenCalledTimes(2);
     config.configChanged();
-    await publication(picker.view, view => view.configStatus === "ready", () => replaced.resolve(wire("saved-changed", "loaded-after")));
+    await publication(picker.view, view => view.configStatus === "ready" && view.choices.length === 1, () => replaced.resolve(wire("saved-changed", "loaded-after")));
     expect(picker.view.value.choices).toEqual([{ connection: "stable", model: "unchanged" }]);
     expect(modelList.mock.calls.map(([args]) => args?.connection)).toEqual(["provider", "stable", "provider"]);
     await picker.write(old);

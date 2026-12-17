@@ -19,7 +19,7 @@ import { expect, it } from "vitest";
 const READS: Record<string, readonly [count: number, reason: string]> = {
   "ui-core/src/apps.ts": [2, "busy/loading only before the first accepted page or for an explicit refresh"],
   "ui-core/src/branch-compare.ts": [1, "own `stale`: the compared path changed, not a read in flight"],
-  "ui-core/src/config.ts": [2, "model picker catalogue status without an accepted page; the editor's own read flag on cancel. Writes decide from the last accepted page and Core refuses a stale hash (#532)"],
+  "ui-core/src/config.ts": [2, "model picker status is `pending` only when no accepted page serves the current owner (before the first page, after a failed read or an owner change), never during a hint re-read; the editor's own read flag on cancel. Writes decide from the last accepted page and Core refuses a stale hash (#532)"],
   "ui-core/src/headings.ts": [3, "read scheduling, not display"],
   "ui-core/src/insights.ts": [7, "read scheduling; bucket ranking marked stale only for other bounds or a failure; storage cleanup decides from the last accepted read through qualifiedResource (#532)"],
   "ui-core/src/large-threads-consult.ts": [1, "own `stale`: the list changed since a manual cut, no read in flight"],

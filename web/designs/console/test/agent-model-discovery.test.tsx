@@ -17,7 +17,7 @@ const catalogue = (models: string[]) => ({ connection: "local-agent", api: "agen
 
 it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config first", "settings first", "replaced", "cannot start", "unsupported protocol"] as const)("opens the agent picker with an empty catalogue: %s", async scenario => {
   let holdDetails = false, holdConfig = false;
-  let forbidCheck = false, forbidCatalogue = false;
+  let forbidCheck = false;
   const unexpected: string[] = [];
   let settled = false;
   let unexpectedDiscovery: string | undefined;
@@ -60,7 +60,7 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
     t.onCall = call => {
       observeCall?.(call);
       if (!namesConnection(call, "local-agent")) return;
-      if (call.command === "connection.test" && forbidCheck || call.command === "model.list" && forbidCatalogue) unexpected.push(call.command);
+      if (call.command === "connection.test" && forbidCheck) unexpected.push(call.command);
     };
     const invalidate = async () => {
       holdConfig = true;
@@ -119,9 +119,9 @@ it.each(["ready", "catalogue first", "settings refreshed", "sent check", "config
       if (scenario === "sent check") {
         const { refresh } = await invalidate();
         const config = await refresh;
-        forbidCatalogue = true;
         await act(async () => { t.ok(check.id, checkResult); });
-        forbidCatalogue = false;
+        // The catalogue lists from the last accepted config page while the hint re-read is held (#532).
+        await reread;
         await restore(config);
       } else act(() => t.ok(check.id, checkResult));
       const listed = await reread;
