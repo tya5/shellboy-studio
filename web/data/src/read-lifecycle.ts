@@ -118,6 +118,7 @@ export function transition<C>(state: Lifecycle<C>, event: Event<C>): { next: Lif
       } else if (!next.current) start(event.request);
       else if (event.request.intent === "hint") { finish(next.hint); update({ hint: event.request }, false); }
       else if (next.current.work.request.intent === "hint" && !next.queued) update({ queued: event.request });
+      // Only a duplicate click reaches here: `admits` shows one action at a time and a hint never queues, so this repeats the queued action (#532).
       else finish(event.request);
       break;
     }
