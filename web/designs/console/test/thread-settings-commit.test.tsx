@@ -54,6 +54,40 @@ it.each(edits)("shows the committed %s answer with no re-read", async (field, wi
   expect(text.includes(shown) || row(field).querySelector(`[title="${shown}"]`) !== null).toBe(true);
 });
 
+// Core advances detail_revision by one for an actual working folder change (Core #719, protocol.md:1074).
+const folder = { before: "/home/me/dev/shellboy", after: "/home/me/dev/other" };
+
+async function changeFolder() {
+  const f = await panel();
+  const { t, model, row } = f;
+  const label = model.t.value("threadSettings.changeNamed", { field: row("cwd").querySelector("dt")!.textContent! });
+  act(() => [...row("cwd").querySelectorAll("button")].find(button => button.getAttribute("aria-label") === label)!.click());
+  const input = row("cwd").querySelector<HTMLInputElement>("input")!;
+  act(() => { input.value = folder.after; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  const call = t.calls("thread.set").at(-1)!;
+  expect(call.args).toEqual({ thread_id: "lead", cwd: folder.after });
+  const shows = (path: string) => row("cwd").textContent!.includes(path) || row("cwd").querySelector(`[title="${path}"]`) !== null;
+  return { ...f, call, shows, reads: t.calls("thread.get").length };
+}
+
+it("shows the committed cwd answer with no re-read", async () => {
+  const { t, db, call, shows, reads } = await changeFolder();
+  await act(async () => { t.ok(call.id, { ...db.details.lead, cwd: folder.after, detail_revision: 2 }); await flush(); });
+  expect(t.calls("thread.get")).toHaveLength(reads);
+  expect(shows(folder.after)).toBe(true);
+  expect(shows(folder.before)).toBe(false);
+});
+
+// The same answer differs only in its revision: an equal one (an older Core, before #719) is dropped, not shown.
+it.each([[1, false], [2, true]])("shows a cwd answer at detail_revision %i only when it is newer: %s", async (revision, newer) => {
+  const { t, db, call, shows, reads } = await changeFolder();
+  await act(async () => { t.ok(call.id, { ...db.details.lead, cwd: folder.after, detail_revision: revision }); await flush(); });
+  expect(shows(folder.after)).toBe(newer);
+  expect(shows(folder.before)).toBe(!newer);
+  if (newer) expect(t.calls("thread.get")).toHaveLength(reads);
+});
+
 it("shows the committed inherited value after a reset with no re-read", async () => {
   const { t, db, model, row } = await panel();
   const label = model.t.value("threadSettings.changeNamed", { field: row("spill").querySelector("dt")!.textContent! });
