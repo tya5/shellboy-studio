@@ -235,6 +235,9 @@ pub fn access(command: &Command) -> Access {
         | Command::AgentTurnWait(..)
         | Command::AgentTurnAppend(..)
         | Command::AgentTurnFinish(..)
+        | Command::AgentTurnStart(..)
+        | Command::AgentBackgroundReport(..)
+        | Command::OutputsWindow(..)
         | Command::AgentCheckFinish(..)
         | Command::AttachmentReload(..) => Access::Denied,
     }
