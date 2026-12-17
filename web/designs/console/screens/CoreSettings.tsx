@@ -15,6 +15,7 @@ import { StatusMark } from "../system/components/StatusMark";
 import { visibleFocusTarget } from "../system/focus";
 import { WorkSheet } from "../system/components/WorkSheet";
 
+import { settingsQuit } from "./app-connection-state";
 import { coreWorkState, transitionCoreSettings, type CoreSettingsEvent, type CoreSettingsIntent, type CoreSettingsState } from "./core-settings-state";
 import { protocolRefusalText } from "./StartupTroubleshooting";
 
@@ -84,6 +85,7 @@ export function CoreSettings({ model }: { model: CoreSettingsInput }) {
     } else {
       const sent = "instance" in command ? model.data.link.launcherAction(command.action, command.instance) : model.data.link.launcherAction(command.action);
       advance({ type: "sent", request, sent });
+      if (sent && command.action === "exit") { settingsQuit.value = true; model.data.link.stop(); }
     }
   }
   return <CoreSettingsView view={{ state: { ...state.value, refusal: model.coreShutdownRefusal.value }, facts: coreSettingsFacts(model), t: model.t.value, lang: model.lang.value,

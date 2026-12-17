@@ -55,14 +55,14 @@ export function AppStartupChrome({ view, t, stage, record, trouble, onQuit }: {
 }) {
   return <>
     <header class="brand"><BrandLogo /><span class="brand-label">{t("brand")}</span></header>
-    {view.detached ? <main class="startup-troubleshooting"><div role="status">{t("launcher.exitDeferred")}</div></main>
+    {view.detached ? <main class="startup-troubleshooting"><div role="status">{t("launcher.quitDone")}</div>{view.checking ? <div role="status">{t("launcher.exitDeferred")}</div> : null}</main>
       : view.startup?.kind === "trouble" ? trouble
       : view.startup?.kind === "progress" ? <StartupProgress stage={stage} record={record} t={t} quitNotSent={view.quitNotSent} onQuit={onQuit} /> : null}
   </>;
 }
 
-export function dispatchStartupExit(link: { launcherAction(action: "exit"): boolean; stop(): void }, state: AppConnectionState, publish: (state: AppConnectionState) => void) {
-  const next = transitionAppConnection(state, { type: "exitResult", sent: link.launcherAction("exit") });
+export function dispatchStartupExit(link: { launcherAction(action: "exit"): boolean; stop(): void }, state: AppConnectionState, publish: (state: AppConnectionState) => void, checking = false) {
+  const next = transitionAppConnection(state, { type: "exitResult", sent: link.launcherAction("exit"), checking });
   publish(next.state);
   if (next.stopLink) link.stop();
 }

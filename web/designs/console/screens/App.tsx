@@ -15,7 +15,7 @@ import { useSignal } from "@preact/signals";
 import { type ComponentChildren, type ComponentProps, type ComponentType, type RefObject } from "preact";
 import { visibleFocusTarget } from "../system/focus";
 import { AppConnectionFooter, AppStartupChrome, dispatchStartupExit } from "./AppConnection";
-import { projectAppConnection, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
+import { projectAppConnection, settingsQuit, transitionAppConnection, type AppConnectionState } from "./app-connection-state";
 import { useWorkSheetDialog } from "../system/components/WorkSheet";
 import { sidebarAge, useClockPane } from "./clock-display";
 import { SetupWarning, StartupTroubleshooting } from "./StartupTroubleshooting";
@@ -404,16 +404,17 @@ function AppSurface({ context }: { context: DesignContext }) {
     {!rescue.closing && rescue.session && rescue.thread && <AppRescueConversation key={JSON.stringify([rescue.session, rescue.thread])}
       main={model} session={rescue.session} thread={rescue.thread} />}
   </AppRescue> : null;
-  const startup = <AppStartupChrome view={chrome} t={t}
-    stage={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
-    record={!chrome.detached && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
-    trouble={!chrome.detached && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
-    onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection)} />;
+  const quit = chrome.detached || settingsQuit.value;
+  const startup = <AppStartupChrome view={{ ...chrome, detached: quit }} t={t}
+    stage={!quit && chrome.startup?.kind === "progress" ? model.data.startupStage.value : undefined}
+    record={!quit && chrome.startup?.kind === "progress" ? model.data.startupProgress.value : null}
+    trouble={!quit && chrome.startup?.kind === "trouble" ? <StartupTroubleshooting key={chrome.startup.launcher.phase} state={chrome.startup.launcher} t={t} dataDir={model.data.dataDir.value} onRetry={() => model.data.link.launcherAction("start")} /> : undefined}
+    onQuit={() => dispatchStartupExit(model.data.link, connection, setConnection, model.data.startupStage.value != null)} />;
   const rejection = context.layoutFiles?.rejection.value;
   const layoutNotice = rejection && <Notice banner tone="bad" actions={<Button variant="ghost" onClick={() => context.layoutFiles?.reset()}>{t("layout.reset")}</Button>}>
     {t("layout.rejected", { reason: t(`layout.reason.${rejection}`) })}
   </Notice>;
-  if (!remote && chrome.detached) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
+  if (!remote && quit) return <div class="app" ref={appRef}>{layoutNotice}{startup}</div>;
 
   const firstSidebarRow = groups.find(group => group.open && group.roots.length > 0)?.roots[0]?.occurrence;
   const sidebar: AppSidebarFacts = { model, t, route, query, frameIntent, filterEntries, activeFilters, canTag, canCwd, setDrawer, threadSelection,
