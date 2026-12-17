@@ -700,7 +700,7 @@ mod tests {
                 panic!("ordinary hints must not reread")
             };
             assert_eq!(args.change_cursor, Some(cursor(2)));
-            assert!(hub.take(&tab).0.threads.contains("other"));
+            assert!(hub.take(&tab).0.threads.contains_key("other"));
             current
                 .send(page(
                     3,

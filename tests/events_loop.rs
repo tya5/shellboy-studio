@@ -7,7 +7,6 @@ use shellboy_studio::{
     events,
     hub::{Hub, Pending, SessionGuard},
 };
-use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
 fn start_loop(owner: std::sync::Arc<MockOwner>, hub: std::sync::Arc<Hub>) -> CancellationToken {
@@ -70,10 +69,13 @@ async fn fans_out_thread_list_and_config_hints() {
         true,
     ))
     .unwrap();
-    let pending = wait_hint(&hub, &tab, |p| p.threads.contains("t1") && p.config_changed).await;
+    let pending = wait_hint(&hub, &tab, |p| {
+        p.threads.contains_key("t1") && p.config_changed
+    })
+    .await;
     assert_eq!(
-        pending.threads,
-        BTreeSet::from(["t1".to_owned(), "t9".to_owned()]),
+        pending.threads.keys().collect::<Vec<_>>(),
+        ["t1", "t9"],
         "watched Threads and changed IDs for list subscribers are marked"
     );
     assert!(pending.config_changed);
@@ -163,7 +165,7 @@ async fn work_capacity_busy_does_not_report_an_owner_loss() {
         !p.threads.is_empty() || p.owner.is_some() || p.resync
     })
     .await;
-    assert!(pending.threads.contains("t1"));
+    assert!(pending.threads.contains_key("t1"));
     assert!(pending.owner.is_none());
     assert!(!pending.resync);
     cancel.cancel();

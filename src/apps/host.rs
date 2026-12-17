@@ -463,7 +463,11 @@ impl<O: Owner> AppHost<O> {
         }
         let (more, _) = self.apps.hub.take(guard);
         let notify_list = (resumed && list) || list_changed(&pending) || list_changed(&more);
-        let threads: Vec<String> = pending.threads.into_iter().chain(more.threads).collect();
+        let threads: Vec<String> = pending
+            .threads
+            .into_keys()
+            .chain(more.threads.into_keys())
+            .collect();
         let changed =
             resumed || notify_list || !threads.is_empty() || pending.resync || more.resync;
         Ok(json!({"changed": changed, "threads": threads, "list": notify_list}))
