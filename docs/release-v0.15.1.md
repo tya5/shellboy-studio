@@ -15,7 +15,7 @@ Changes since Studio v0.15.0.
 
 ### Settings
 
-- In Thread Settings, changes to max output tokens, the auto-summary threshold, the retained share, max summary characters and spill now show as soon as Core answers. Before, the row stayed on “Reading” until the Thread was re-read. The Settings title row shows the same title as the header after a rename. The working folder row is unchanged and still waits for Core ([#527](https://github.com/tya5/shellboy-studio/issues/527)).
+- In Thread Settings, changes to max output tokens, the auto-summary threshold, the retained share, max summary characters and spill now show as soon as Core answers. Before, the row stayed on “Reading” until the Thread was re-read. The Settings title row shows the same title as the header after a rename. The working folder row is unchanged: it still updates only after the Thread is re-read ([#527](https://github.com/tya5/shellboy-studio/issues/527)).
 
 ### Core pairing and verification
 
@@ -36,7 +36,7 @@ Studio v0.15.0 からの変更点です。
 
 ### 設定
 
-- スレッド設定で、最大出力トークン、自動要約の閾値、保持する割合、要約の最大文字数、退避の変更が、Core の応答後すぐに表示されます。これまでは、スレッドが読み直されるまで行が「読み込み中」のままでした。また、名前を変更した後、設定のタイトル行がヘッダーと同じタイトルを表示します。作業フォルダの行は変わらず、これまでどおり Core の応答を待ちます（[#527](https://github.com/tya5/shellboy-studio/issues/527)）。
+- スレッド設定で、最大出力トークン、自動要約の閾値、保持する割合、要約の最大文字数、退避の変更が、Core の応答後すぐに表示されます。これまでは、スレッドが読み直されるまで行が「読み込み中」のままでした。また、名前を変更した後、設定のタイトル行がヘッダーと同じタイトルを表示します。作業フォルダの行は変わらず、これまでどおりスレッドが読み直されたときに更新されます（[#527](https://github.com/tya5/shellboy-studio/issues/527)）。
 
 ### Core の組み合わせと検証
 
