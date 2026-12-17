@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import runpy
 import subprocess
+import sys
 
 
 CORE_REPO = "tya5/shellboy"
@@ -39,12 +40,21 @@ def main():
     parser.add_argument("--owner", type=Path, required=True)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--binary-version", type=Path)
+    parser.add_argument("--core-assets", type=Path,
+                        help="directory with the downloaded Core release asset and SHA256SUMS (requires --release and --target)")
+    parser.add_argument("--target")
     args = parser.parse_args()
     root = Path.cwd()
     verifier = runpy.run_path(str(root / "tools/exact-owner.py"))
     info = verifier["verify"](root, args.owner, args.binary_version)
     if args.release:
         require_published_core(info["owner_commit"], info["package_version"])
+    if args.core_assets is not None:
+        if not args.release or not args.target:
+            parser.error("--core-assets requires --release and --target")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import core_release
+        core_release.verify_checksum(args.core_assets, "v" + info["package_version"], args.target)
     print(json.dumps(info, sort_keys=True))
 
 

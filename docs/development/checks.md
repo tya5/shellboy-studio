@@ -76,7 +76,27 @@ release tags may also use qualifying main-push Checks. A missing, skipped, or
 unfinished proof stops packaging. Checks still runs the owner suite; candidate
 and release workflows do not run a second copy. Release builds and the draft
 verify the exact tag commit; the desktop jobs still verify the official Core
-source and, for release ZIPs, the published stable Core tag.
+source and the published stable Core tag.
+
+### Bundled Core in release packages (#524)
+
+Release desktop packages (macOS ZIP, Windows ZIP, Linux AppImage) bundle the
+published Core release asset for the pinned Core tag, not a Core compiled by the
+release workflow. `tools/fetch-core-release.py` downloads
+`shellboy-vX.Y.Z-<target>.{tar.gz,zip}` and `SHA256SUMS` from the Core release
+(`tya5/shellboy`), and `tools/core_release.py` requires the release to be
+published and stable, the asset to be listed exactly once in `SHA256SUMS`, and the
+archive digest to match, then unpacks the executable. The desktop jobs then run
+`tools/verify-desktop-core.py --release --target T --core-assets DIR`, which
+repeats the tag and checksum check and compares the binary's `--version` with the
+pin. A missing release, missing asset or checksum mismatch fails the job; there
+is no fallback to a source build. Core publishes assets for
+`aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`;
+`tools/test-core-release.py` requires every Studio recipe target to map to one of
+them.
+
+Main builds, candidates and the exact-owner Checks between releases still build
+Core from the pinned commit.
 
 CLI and desktop packaging use dependency caches scoped by OS, target, Rust
 version, build mode, lock and Core revision. The frontend and locked Cargo

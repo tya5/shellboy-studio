@@ -80,14 +80,26 @@ jobs:
           RELEASE_RECIPE: ${{ inputs.release_recipe }}
         run: bash tools/build-release-studio.sh "$RELEASE_RECIPE" macos-15
       - name: Build locked Core binary
+        if: ${{ !inputs.release_app }}
         shell: bash
         env:
           TARGET: ${{ steps.studio.outputs.target }}
         run: cargo +1.99.1 install --target-dir "$GITHUB_WORKSPACE/target" --locked --path "$RUNNER_TEMP/macos-owner-source" --root "$RUNNER_TEMP/macos-owner" --target "$TARGET"
-      - name: Verify built Core binary version and pin
+      - name: Bundle the published Core release asset
+        if: inputs.release_app
+        shell: bash
+        env:
+          TARGET: ${{ steps.studio.outputs.target }}
+        run: python tools/fetch-core-release.py --target "$TARGET" --out "$RUNNER_TEMP/macos-owner" --assets "$RUNNER_TEMP/macos-core-assets"
+      - name: Verify Core binary version, pin and release checksum
+        shell: bash
+        env:
+          RELEASE_APP: ${{ inputs.release_app }}
+          TARGET: ${{ steps.studio.outputs.target }}
         run: |
           "$RUNNER_TEMP/macos-owner/bin/shellboy" --version > "$RUNNER_TEMP/macos-owner-version.txt"
-          python tools/verify-desktop-core.py --owner "$RUNNER_TEMP/macos-owner-source" --binary-version "$RUNNER_TEMP/macos-owner-version.txt"
+          if [ "$RELEASE_APP" = true ]; then set -- --release --target "$TARGET" --core-assets "$RUNNER_TEMP/macos-core-assets"; else set --; fi
+          python tools/verify-desktop-core.py --owner "$RUNNER_TEMP/macos-owner-source" --binary-version "$RUNNER_TEMP/macos-owner-version.txt" "$@"
       - uses: actions/download-artifact@v4
         if: inputs.release_app
         with:
