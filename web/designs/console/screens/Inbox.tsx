@@ -71,7 +71,7 @@ export function Inbox({ model }: { model: AppModel }) {
   const target = requested === undefined ? undefined : {
     id: requested,
     humanIds: [...human.items.map(item => item.id), ...(facts.target ? [facts.target.id] : [])],
-    status: exact?.id === requested && "status" in exact ? exact.status : human.error ? "failed" : human.loading || !human.loaded ? "loading"
+    status: exact?.id === requested && "status" in exact ? exact.status : human.error ? "failed" : !human.loaded ? "loading"
       : human.complete === true ? "unavailable" : "partial",
   } as const;
   const snapshot = { type: "visible", ids: visible.map(item => item.id), target } as const;

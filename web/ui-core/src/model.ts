@@ -55,6 +55,7 @@ import { isThreadRecovery } from "./status"
 import { projectThread, threadTree, type ThreadPresentation, type ThreadRow } from "./threads"
 import { contextFacts, needsConnectionSetup, recoveryFacts, type ContextFacts, type RecoveryFacts } from "./usage";
 
+import { lastAcceptedPage } from "./accepted-page";
 import { ModelPicker } from "./model-picker";
 
 export type ConnectionView = import("../../data/src").OwnerAvailability;
@@ -1623,8 +1624,7 @@ export class AppModel {
     const handle = this.handle.value;
     const work = handle?.work.value;
     return {
-      // The last accepted Work page decides; a read in flight is not a state (#530). A failed read is.
-      pending: work?.error ? undefined : work?.value,
+      pending: lastAcceptedPage(work),
       owed_by: this.replyPages.owed_by.value,
       asked_by: this.replyPages.asked_by.value,
     };

@@ -680,7 +680,8 @@ export class Insights {
     const { context } = panel.key;
     const walk = continuation ?? new UsageWalk(this.ops, context === undefined ? "thread" : "model", () => bounds, context);
     const attempt: BucketReading = { state: "reading", walk };
-    this.bucketPanel.value = { ...panel, displayed: this.staleRanking(panel.displayed), attempt };
+    // Continuing the same bounds keeps the accepted ranking as it is; a read in flight is not a state.
+    this.bucketPanel.value = { ...panel, displayed: continuation ? panel.displayed : this.staleRanking(panel.displayed), attempt };
     void (continuation ? walk.continue() : walk.start()).then(() => this.settleBucket(attempt));
   }
 
