@@ -42,9 +42,11 @@ The cache list omits caches reported unavailable because there is no terminal-UI
 
 The Memory screen treats a typed capacity refusal as an owner-busy result. It reuses the existing header action for a Memory-only Retry; retry is manual and is never automatic. Ordinary Refresh keeps the existing paired Memory and bridge reads.
 
-Thread Settings uses the selected handle’s existing `thread.get` read. A row publishes
-no mutation receipt value: it waits for the existing change/resync read, and Undo
-restores the observed raw field only while the saved value still matches. The title
+Thread Settings uses the selected handle’s saved settings. A row's committed
+`thread.set` answer goes to that same owner by `detail_revision`, so the new value
+shows without waiting for a change/resync read; an older read never replaces it.
+While that answer is newer than the detail read, its effective values show the inherited default.
+Undo restores the observed raw field only while the saved value still matches. The title
 row cannot Undo because Core publishes the display title, not its raw override.
 
 ## Conversation status announcements (#121)
